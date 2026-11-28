@@ -54,7 +54,9 @@ guide picture's skeleton and each part of the shipped one (torso, shoulder and h
 thigh, shin, head) takes the picture's length, the hips start where the picture's are and the feet stay on its
 ground line. Moving and scaling alone left a realistic operator ~6% off the cartoon-built walker while standing
 still (docs/animate-operator-cycles.md). Without bin/bodypose, or with no skeleton read, it is used as shipped. A
-cycle made for the asset's own sprite-stack character is not refitted: it already has that body's proportions.
+cycle made for the asset's own sprite-stack character has that body's build, but its rig pivots the thighs at the
+crotch where the picture's hips (as Vision and LTX see them) are at the top of the thigh: only its torso, hip width
+and legs are fitted (skeleton.HIP_PARTS), its arms and head kept.
 
 --side with no picture uses the asset's own side view, the one the 2D stage drew (find_side): the turnaround's
 flat/views/right.png or left.png (head right, head left), else the pixel sheet's flat/views/side.png or the sprite
@@ -89,7 +91,8 @@ overridable by environment):
   PIPELINE_LTX_GEMMA   <root>/weights/gemma-3-12b-it-4bit, else the Hugging Face cache's
                        mlx-community/gemma-3-12b-it-4bit snapshot
   PIPELINE_BODYPOSE    <root>/bin/bodypose (scripts/bodypose.swift): reads the guide picture's skeleton, which
-                       the shipped skeleton is refitted to, and the result's skeleton for the check
+                       the shipped skeleton is refitted to, and the result's skeleton for the check. Missing,
+                       Animate builds it there itself from scripts/bodypose.swift (swiftc, Xcode's tools)
 scripts/bootstrap.sh animate sets these up. About 40 GB at its peak and a minute or so a clip: one big model at a
 time on the Mac (the factory runs it in its one job slot, after freeing the draw model).
 """
@@ -365,10 +368,44 @@ def fit_guide(picture: Path, size: int, out: Path, figure: dict | None = None,
     return ground, shrink
 
 
+def _runs(m, axis: int):
+    """For each True pixel of a 2-D mask, the length of the unbroken run of True it is in along axis (0: down a
+    column, 1: along a row); 0 where False."""
+    import numpy as np
+
+    b = np.moveaxis(m, axis, 1).astype(np.int8)
+    out = np.zeros(b.shape, dtype=np.int32)
+    for i, row in enumerate(b):
+        d = np.diff(np.concatenate(([0], row, [0])))
+        starts, ends = np.where(d == 1)[0], np.where(d == -1)[0]
+        for s, e in zip(starts, ends):
+            out[i, s:e] = e - s
+    return np.moveaxis(out, 1, axis)
+
+
+# A drawn line, not a body: a run along at least LINE_LONG of the frame that is at most LINE_THIN of it thick. The
+# 2D stage's side views can carry a panel's border (the walker's pixel-sheet side view has one down its left and
+# along its foot), and counted as the character they put its box, and so the fitted figure, off to one side.
+LINE_LONG, LINE_THIN = 0.5, 0.02
+
+
+def _drop_lines(m):
+    """The mask without long thin straight lines (LINE_*), across or down, and their soft edges (a few pixels
+    round them, which break into short runs a line's own test misses)."""
+    from scipy import ndimage
+
+    h, w = m.shape
+    across, down = _runs(m, 1), _runs(m, 0)
+    line = ((across >= LINE_LONG * w) & (down <= LINE_THIN * h)) | ((down >= LINE_LONG * h) & (across <= LINE_THIN * w))
+    if line.any():
+        line = ndimage.binary_dilation(line, iterations=max(2, round(0.005 * max(h, w))))
+    return m & ~line
+
+
 def _figure_box(im, ground: tuple[int, int, int], lift: Path | None, scratch: Path):
     """The character's box in a picture: Apple Vision's foreground (bin/lift-subject) when it is there, else what
-    stands off the ground colour (rows and columns with enough of it; a box that runs into the frame's edge, as a
-    studio floor's shading does, counts as not found).
+    stands off the ground colour (rows and columns with enough of it, drawn lines left out (_drop_lines); a box that
+    runs into the frame's edge, as a studio floor's shading does, counts as not found).
     Returns (cut-out RGBA or None, box or None)."""
     import numpy as np
     from PIL import Image
@@ -385,7 +422,7 @@ def _figure_box(im, ground: tuple[int, int, int], lift: Path | None, scratch: Pa
             if box:
                 return cut, box
     a = np.asarray(im.convert("RGB")).astype(int)
-    m = np.abs(a - np.array(ground)).sum(2) > 60
+    m = _drop_lines(np.abs(a - np.array(ground)).sum(2) > 60)
     rows = np.where(m.sum(1) > m.shape[1] * 0.01)[0]
     cols = np.where(m.sum(0) > m.shape[0] * 0.01)[0]
     if not len(rows) or not len(cols):
@@ -780,34 +817,79 @@ def strip_cells(cutouts: list[Path], every: int, cell_h: int, margin: int = 4, l
     return cells, [int(p.stem) for p in picks], list(box)
 
 
+def _runnable(p: Path) -> bool:
+    return p.is_file() and os.access(p, os.X_OK)
+
+
 def bodypose_tool(root: Path) -> Path | None:
+    """Apple Vision's body pose reader: PIPELINE_BODYPOSE when set (and only it), else <root>/bin/bodypose or the
+    one beside these scripts, else built into <root>/bin from scripts/bodypose.swift (a checkout's, or the copy the
+    app ships beside animate.py) when swiftc is on this Mac. None when there is none and it cannot be built."""
     env = os.environ.get("PIPELINE_BODYPOSE")
-    for p in ([Path(env)] if env else []) + [root / "bin" / "bodypose", HERE.parent / "bin" / "bodypose"]:
-        if p.is_file() and os.access(p, os.X_OK):
+    if env:
+        return Path(env) if _runnable(Path(env)) else None
+    for p in (root / "bin" / "bodypose", HERE.parent / "bin" / "bodypose"):
+        if _runnable(p):
             return p
-    return None
+    return build_bodypose(root)
 
 
-def check_pose(tool: Path, frames_dir: Path, control: list[dict], out: Path) -> dict:
-    """The result's skeleton (Apple Vision) against the control, frame by frame from frame 1."""
+def _dev_tools() -> bool:
+    """Xcode's command line tools are installed: without them macOS's /usr/bin/swiftc is a stub that asks to install
+    them, which a run must never set off."""
+    if sys.platform != "darwin":
+        return True
+    try:
+        return subprocess.run(["xcode-select", "-p"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=10).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def build_bodypose(root: Path) -> Path | None:
+    """<root>/bin/bodypose compiled from scripts/bodypose.swift, as scripts/bootstrap.sh does; None when there is no
+    source, no swiftc or no Xcode command line tools, or the build fails (the run then goes on without the fit and the check)."""
+    src = next((s for s in (root / "scripts" / "bodypose.swift", HERE / "bodypose.swift") if s.is_file()), None)
+    swiftc = shutil.which("swiftc")
+    if not src or not swiftc or not _dev_tools():
+        return None
+    out = root / "bin" / "bodypose"
+    print(f"animate: building bin/bodypose from {src} (Apple Vision)", flush=True)
+    try:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        tmp = out.with_name(f".bodypose.{os.getpid()}")
+        subprocess.run([swiftc, "-O", "-o", str(tmp), str(src), "-framework", "Vision", "-framework", "AppKit"],
+                       check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, timeout=600)
+        tmp.replace(out)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"animate: could not build bin/bodypose ({e})", flush=True)
+        return None
+    return out if _runnable(out) else None
+
+
+def check_pose(tool: Path, frames_dir: Path, control: list[dict], out: Path, turn: int = 0) -> dict:
+    """The result's skeleton (Apple Vision) against the control, frame by frame from frame 1, and how far across the
+    body stands from the control's (SK.drift) after the turn (from frame turn + 1; from frame 1 with no turn)."""
     got = SK.read_frames(tool, frames_dir, out)
     res = SK.pose_error(control, got, skip=1)
     res["frames_with_skeleton"] = sum(1 for j in got if j)
+    res["drift"] = SK.drift(control, got, skip=turn + 1)
     return res
 
 
-def fit_control(root: Path, control: list[dict], work: Path) -> tuple[list[dict], dict]:
+def fit_control(root: Path, control: list[dict], work: Path,
+                parts: tuple[str, ...] | None = None) -> tuple[list[dict], dict]:
     """The skeleton refitted to the guide picture's own body (skeleton.refit: its hips, shoulders, limb lengths
-    and feet, read by Apple Vision), so a character built unlike the skeleton's does not start off it. Without
-    bin/bodypose, or when Vision reads no neck, hips and feet in the picture, the skeleton is used as shipped and
-    the returned note says why."""
+    and feet, read by Apple Vision; or only the parts named), so a character built unlike the skeleton's does not
+    start off it. Without bin/bodypose, or when Vision reads no neck, hips and feet in the picture, the skeleton is
+    used as shipped and the returned note says why."""
     tool = bodypose_tool(root)
     if not tool:
         print("animate: no bin/bodypose; the skeleton is used as shipped, not fitted to the picture", flush=True)
         return control, {"fitted": False, "why": "no bin/bodypose"}
     target = SK.read_picture(tool, work / "guide.png", work)
     try:
-        fitted, info = SK.refit(control, target)
+        fitted, info = SK.refit(control, target, parts)
     except SK.SkeletonError as e:
         print(f"animate: {e}; the skeleton is used as shipped", flush=True)
         return control, {"fitted": False, "why": str(e)}
@@ -956,11 +1038,9 @@ def _run(root: Path, stem: str, folder: Path, work: Path, paths: dict[str, Path]
                             if skeleton_fps != FPS else SK.load(control_src), frames)
     if shrink < 1.0:
         control = SK.scale_about(control, figure["x"], figure["ground"], shrink)
-    if made_for == "this character":  # made from this character's own rig: its proportions are already the body's,
-        # and Vision's read of a drawn picture would only bend them (the walker: thighs x1.5, torso x0.64)
-        fit = {"fitted": False, "why": "the cycle is made for this character's own body"}
-    else:
-        control, fit = fit_control(root, control, work)
+    # A cycle made from this character's own rig has its build, but the rig pivots the thighs at the crotch where
+    # the picture's hips are higher (skeleton.HIP_PARTS): only the hips and legs are fitted, the arms and head kept.
+    control, fit = fit_control(root, control, work, SK.HIP_PARTS if made_for == "this character" else None)
     (work / "control.json").write_text(json.dumps({"fps": FPS, "fit": fit,
                                                    "frames": [{"joints2d": j} for j in control]}) + "\n")
     SK.draw_video(control, size, size, FPS, work / "skeleton.mp4")
@@ -1032,9 +1112,11 @@ def _run(root: Path, stem: str, folder: Path, work: Path, paths: dict[str, Path]
     pose = None
     tool = bodypose_tool(root) if check else None
     if tool:
-        pose = check_pose(tool, work / "frames", control, work / "pose.json")
+        pose = check_pose(tool, work / "frames", control, work / "pose.json", turn=meta["turn_frames"] or 0)
         print(f"animate: skeleton within {pose['mean_joint_error_pct']}% of the control "
-              f"(moving joints {pose['mean_limb_error_pct']}%)", flush=True)
+              f"(moving joints {pose['mean_limb_error_pct']}%); the body {pose['drift']['mean_pct']:+}% across "
+              f"from the skeleton's middle from frame {pose['drift']['from_frame']} "
+              f"(worst {pose['drift']['worst_pct']:+}%)", flush=True)
     else:
         print("animate: no bin/bodypose; the skeleton check was skipped", flush=True)
 
