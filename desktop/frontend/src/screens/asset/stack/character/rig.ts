@@ -12,6 +12,15 @@
 // neck has its own height; the hip limit allows for bob and twist, and a swinging foot is kept within reach, so the
 // legs never stretch (a part stack cannot stretch).
 //
+// The animation principles (pipeline#8; in the rig's walk since hearth#847) are on by default, as in the skeleton
+// cycles; createWalker's `principles: false` gives the walk exactly as before. Only the body above the feet changes,
+// so a planted foot still never moves:
+//  - follow-through and overlap: the hips drop into their down pose just after each foot lands; the upper body
+//    pitches after the bob; the upper arm swings behind the shoulders and the forearm behind the upper arm (bone by
+//    bone, a drag, not a stiff pendulum); the head nods after the body drops and holds its look ahead;
+//  - exaggeration: bob, twist and arm swing are pushed about 25% past the rig's own numbers.
+// The timing (PRINCIPLES) is the skeleton walk's (skeleton.ts gaitOf), so the two read alike.
+//
 // World axes: x and y on the ground, z up; a character facing heading h looks along (cos h, sin h). All lengths
 // are in cells (one voxel of the part stacks). Side index 0 is the character's right, 1 its left.
 
@@ -59,6 +68,27 @@ export const RIG_DEFAULTS: RigConfig = {
   foreArm: 4.6, armSwing: 0.55,
 };
 
+/** The principles in the rig's walk: the overlap of the skeleton walk (skeleton.ts gaitOf, parts of a loop each part
+ * runs behind the one that drives it) and how much bigger the body's motion is. */
+export const PRINCIPLES = {
+  /** Bob, twist and arm swing, times the rig's own. */
+  exaggerate: 1.25,
+  /** Where in the loop the hips are lowest: just after a foot lands (the plain walk is lowest on landing). */
+  bobLow: 0.07,
+  armLag: 0.04,
+  foreLag: 0.05,
+  /** The forearm bent forward from the upper arm (radians). */
+  elbowBend: 0.3,
+  /** The upper body's tilt forward, and its pitch with the bob, this far behind the low. */
+  lean: 0.03,
+  leanBob: 0.015,
+  leanLag: 0.04,
+  headNod: 0.05,
+  headLag: 0.06,
+  /** How much of the shoulders' turn the head takes back, to keep looking ahead. */
+  headHold: 0.6,
+} as const;
+
 interface Foot {
   x: number;
   y: number;
@@ -82,6 +112,14 @@ export interface Walker {
   /** Touchdowns so far. */
   steps: number;
   feet: [Foot, Foot];
+  /** With the animation principles (the default) or plain. */
+  principles: boolean;
+}
+
+/** The bob, twist and arm swing the walk plays: the rig's own, or pushed further with the principles. */
+export function motionOf(w: Pick<Walker, "c" | "principles">) {
+  const k = w.principles ? PRINCIPLES.exaggerate : 1;
+  return { bob: w.c.bob * k, twist: w.c.twist * k, armSwing: w.c.armSwing * k };
 }
 
 export interface LegPose {
@@ -168,10 +206,13 @@ function hipGround(w: Walker, i: number, h: number): [number, number] {
   return [w.x + Math.cos(h) * c.hipFwd - Math.sin(h) * s * c.hipHalf, w.y + Math.sin(h) * c.hipFwd + Math.cos(h) * s * c.hipHalf];
 }
 
-export function createWalker(cfg: Partial<RigConfig> = {}): Walker {
+export function createWalker(cfg: Partial<RigConfig> = {}, o: { principles?: boolean } = {}): Walker {
   const c = { ...RIG_DEFAULTS, ...cfg };
   const foot = (): Foot => ({ x: 0, y: 0, z: 0, rot: 0, planted: true, fx: 0, fy: 0, frot: 0 });
-  const w: Walker = { c, x: 0, y: 0, h: 0, dx: 1, dy: 0, phase: 0, hipZ: c.standHip, steps: 0, feet: [foot(), foot()] };
+  const w: Walker = {
+    c, x: 0, y: 0, h: 0, dx: 1, dy: 0, phase: 0, hipZ: c.standHip, steps: 0, feet: [foot(), foot()],
+    principles: o.principles ?? true,
+  };
   place(w, 0, 0, 0);
   return w;
 }
@@ -254,9 +295,10 @@ export function step(w: Walker, x: number, y: number, h: number, dt = 1 / 60) {
   }
   // hip height: as high as standing allows, never so high that a planted foot is out of reach, even at the top of
   // the bob (pose() adds it) and with the hips turned by the twist
+  const m = motionOf(w);
   const reach = c.thigh + c.shin - 0.3;
-  far += c.hipHalf * Math.sin(Math.abs(c.twist));
-  const most = c.ankle + Math.sqrt(Math.max(1, reach * reach - far * far)) - c.bob;
+  far += c.hipHalf * Math.sin(Math.abs(m.twist));
+  const most = c.ankle + Math.sqrt(Math.max(1, reach * reach - far * far)) - m.bob;
   const want = Math.min(c.standHip, most);
   w.hipZ += (want - w.hipZ) * Math.min(1, dt * 14);
   if (w.hipZ > most) w.hipZ = most;
@@ -265,17 +307,29 @@ export function step(w: Walker, x: number, y: number, h: number, dt = 1 / 60) {
 /** Every joint for drawing, as plain data. */
 export function pose(w: Walker): Pose {
   const c = w.c;
+  const m = motionOf(w);
+  const O = PRINCIPLES;
   const ph = w.phase * TAU;
   const fwd: V3 = [Math.cos(w.h), Math.sin(w.h), 0];
-  const twist = c.twist * Math.cos(ph);
+  const twist = m.twist * Math.cos(ph);
   const hipsAngle = w.h + twist;
   const shouldersAngle = w.h - twist * 1.2;
-  const pz = w.hipZ - c.bob * Math.cos(2 * ph);
+  // the down pose: on landing (plain), or just after it, eased out of the step (principles)
+  const low = w.principles ? O.bobLow * TAU : 0;
+  const pz = w.hipZ - m.bob * Math.cos(2 * (ph - low));
+  // the upper body: upright (plain), or tilted forward and pitching after the bob; the spine leans from the pelvis
+  const lean = w.principles ? O.lean + O.leanBob * Math.cos(2 * (ph - low - O.leanLag * TAU)) : 0;
+  const up = (len: number): V3 => [w.x + fwd[0] * len * Math.sin(lean), w.y + fwd[1] * len * Math.sin(lean), pz + len * Math.cos(lean)];
   const P: Pose = {
-    x: w.x, y: w.y, heading: w.h, phase: w.phase, pelvis: [w.x, w.y, pz], top: [w.x, w.y, pz + c.spine],
-    neck: [w.x, w.y, pz + c.neck],
+    x: w.x, y: w.y, heading: w.h, phase: w.phase, pelvis: [w.x, w.y, pz], top: up(c.spine), neck: up(c.neck),
     hipsAngle, shouldersAngle, legs: [], arms: [],
   };
+  if (w.principles) {
+    P.lean = lean;
+    // the head takes back most of the shoulders' turn (it keeps looking ahead) and nods after the body drops
+    P.headAngle = shouldersAngle - O.headHold * (shouldersAngle - w.h);
+    P.headLean = lean + O.headNod * Math.cos(2 * (ph - low - O.headLag * TAU));
+  }
   for (let i = 0; i < 2; i++) {
     const s = sideSign(i);
     const f = w.feet[i];
@@ -299,11 +353,20 @@ export function pose(w: Walker): Pose {
     if (!c.arms) continue;
     // the arm swings against the leg on its side; the elbow bends backwards
     const sh: V3 = [
-      w.x + Math.cos(shouldersAngle) * c.shoulderFwd - Math.sin(shouldersAngle) * s * c.shoulderHalf,
-      w.y + Math.sin(shouldersAngle) * c.shoulderFwd + Math.cos(shouldersAngle) * s * c.shoulderHalf,
-      pz + c.spine,
+      P.top[0] + Math.cos(shouldersAngle) * c.shoulderFwd - Math.sin(shouldersAngle) * s * c.shoulderHalf,
+      P.top[1] + Math.sin(shouldersAngle) * c.shoulderFwd + Math.cos(shouldersAngle) * s * c.shoulderHalf,
+      P.top[2],
     ];
-    const a = s * c.armSwing * Math.cos(ph);
+    if (w.principles) {
+      // bone by bone: the upper arm behind the shoulders' swing, the forearm behind it and bent a little forward
+      const upper = s * m.armSwing * Math.cos(ph - O.armLag * TAU) - lean * 0.5;
+      const fore = s * m.armSwing * Math.cos(ph - (O.armLag + O.foreLag) * TAU) - lean * 0.5 + O.elbowBend;
+      const elbow: V3 = [sh[0] + fwd[0] * Math.sin(upper) * c.upperArm, sh[1] + fwd[1] * Math.sin(upper) * c.upperArm, sh[2] - Math.cos(upper) * c.upperArm];
+      const hand: V3 = [elbow[0] + fwd[0] * Math.sin(fore) * c.foreArm, elbow[1] + fwd[1] * Math.sin(fore) * c.foreArm, elbow[2] - Math.cos(fore) * c.foreArm];
+      P.arms.push({ shoulder: sh, elbow, hand });
+      continue;
+    }
+    const a = s * m.armSwing * Math.cos(ph);
     const L = (c.upperArm + c.foreArm) * 0.93;
     const hand: V3 = [sh[0] + fwd[0] * Math.sin(a) * L, sh[1] + fwd[1] * Math.sin(a) * L, sh[2] - Math.cos(a) * L];
     P.arms.push({ shoulder: sh, elbow: solveTwoBone(sh, hand, c.upperArm, c.foreArm, [-fwd[0], -fwd[1], 0]), hand });

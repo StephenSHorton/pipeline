@@ -21,14 +21,24 @@ export const COMPARE_COLUMNS: CompareColumn[] = [
   { cycle: "attack", principles: true, label: "Punch, with" },
 ];
 
+/** The Stack stage's Rig walk (the rig's own, not a skeleton cycle; hearth#847), without and with, on the spot. */
+export const RIG_COLUMNS: { principles: boolean; label: string }[] = [
+  { principles: false, label: "Rig walk, without" },
+  { principles: true, label: "Rig walk, with" },
+];
+
 export const COMPARE_COPY = {
   open: "Compare principles",
-  openTitle: "The same walk, run and punch without and with the animation principles, side by side: the skeleton the video model follows, and this walker on it.",
+  openTitle:
+    "The same walk, run and punch without and with the animation principles, side by side: the skeleton the video model follows, this walker on it, and the stage's Rig walk.",
   title: "Animation principles: without and with",
   blurb:
     "With: a deeper wind-up, held a frame, before a two-frame strike led by the hips; the body carrying on past the hit (both versions freeze three frames on it), the fist back on a low arc and the head settling last; the walk and run dropping into their down pose after each foot lands; eased poses; arms and head trailing the body; bob, twist and swing pushed about 25%. Each pair has the same feet, frame count and moment of impact.",
   skeleton: "Skeleton the video model follows",
   walker: "Sprite-stack walker on the same frames",
+  rig: "The stage's Rig walk: the rig's own walk, on the spot",
+  rigBlurb:
+    "With: the hips drop just after each foot lands, the upper body pitches after them, the arms drag behind the shoulders (the forearm behind the upper arm), the head nods after the body and keeps looking ahead; bob, twist and arm swing about 25% bigger. The feet are the same: each lands on the same square at the same moment and stays there.",
   close: "Close the comparison",
 } as const;
 

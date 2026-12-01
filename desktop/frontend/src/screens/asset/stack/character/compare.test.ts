@@ -1,7 +1,7 @@
 // The principles compare (pipeline#8): walk, run and punch, without and with, each in a column that holds it whole.
 import { describe, expect, it } from "vitest";
-import { columnFrame, COMPARE_COLUMNS, compareCycles, compareFromSearch, skeletonAt, toCanvas } from "./compare";
-import { RIG_DEFAULTS } from "./rig";
+import { columnFrame, COMPARE_COLUMNS, compareCycles, compareFromSearch, RIG_COLUMNS, skeletonAt, toCanvas } from "./compare";
+import { createWalker, place, pose, RIG_DEFAULTS, step } from "./rig";
 import { bodyFromRig } from "./skeleton";
 
 const RIG = {
@@ -30,6 +30,25 @@ describe("the principles compare", () => {
           expect(y).toBeLessThan(h);
         }
     });
+  });
+
+  it("shows the stage's Rig walk without then with, each inside its two-column half", () => {
+    expect(RIG_COLUMNS.map((c) => c.principles)).toEqual([false, true]);
+    const f = columnFrame(64, "walk");
+    for (const principles of [false, true]) {
+      // on the spot, as the compare draws it: walked along x and drawn back to its start
+      const w = createWalker(RIG, { principles });
+      place(w, 0, 0, 0, true);
+      for (let k = 1; k <= 600; k++) {
+        step(w, k * 0.4, 0, 0);
+        const P = pose(w);
+        const joints = [P.pelvis, P.top, P.neck, ...P.legs.flatMap((L) => [L.hip, L.knee, L.ankle, L.sole]), ...P.arms.flatMap((A) => [A.elbow, A.hand])];
+        for (const p of joints) {
+          expect(Math.abs(p[0] - w.x)).toBeLessThan(f.width); // its half is two columns wide
+          expect(p[2]).toBeLessThan(f.height - f.ground);
+        }
+      }
+    }
   });
 
   it("opens from ?compare=principles", () => {
