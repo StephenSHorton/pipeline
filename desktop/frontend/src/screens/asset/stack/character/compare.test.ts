@@ -1,4 +1,4 @@
-// The principles compare (pipeline#8): walk and punch, without and with, each in a column that holds it whole.
+// The principles compare (pipeline#8): walk, run and punch, without and with, each in a column that holds it whole.
 import { describe, expect, it } from "vitest";
 import { columnFrame, COMPARE_COLUMNS, compareCycles, compareFromSearch, RIG_COLUMNS, skeletonAt, toCanvas } from "./compare";
 import { createWalker, place, pose, RIG_DEFAULTS, step } from "./rig";
@@ -10,8 +10,8 @@ const RIG = {
 };
 
 describe("the principles compare", () => {
-  it("lays each pair next to each other: walk without, with, punch without, with", () => {
-    expect(COMPARE_COLUMNS.map((c) => `${c.cycle}:${c.principles}`)).toEqual(["walk:false", "walk:true", "attack:false", "attack:true"]);
+  it("lays each pair next to each other: walk, run, punch, each without then with", () => {
+    expect(COMPARE_COLUMNS.map((c) => `${c.cycle}:${c.principles}`)).toEqual(["walk:false", "walk:true", "run:false", "run:true", "attack:false", "attack:true"]);
   });
 
   it("keeps every joint of every frame inside its column", () => {
