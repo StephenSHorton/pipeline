@@ -165,7 +165,14 @@ plain cycles', so `makeCycle(name, body, { principles: false })` (and `skeleton-
 cycle exactly, to compare. A frame may carry `head: {turn, nod}`, which `rigPose` passes on as `Pose.headAngle` /
 `headLean`. In the app, the Stack stage's **Compare principles** (Look panel, a walking character; or
 `?compare=principles`) plays the walk and the punch without and with, side by side: the OpenPose skeleton a video
-model follows, and the walker's own parts on the same frames, on the spot at 24 fps.
+model follows, and the walker's own parts on the same frames, on the spot at 24 fps. Under them it plays the
+stage's **Rig walk** (the rig's own walk, `rig.ts`) without and with, on the spot (hearth#847).
+
+The Rig walk has the same principles, on by default: the hips drop just after each foot lands, the upper body pitches
+after the bob, the arms swing behind the shoulders bone by bone, the head nods after the body and holds its look
+ahead, and bob, twist and arm swing are about 25% bigger (the timing in `rig.ts` `PRINCIPLES` is the skeleton
+walk's). Only the body above the feet changes, so a planted foot still stays on its square; `createWalker(rig, {
+principles: false })` gives the walk as it was.
 
 - `rigPose(frame, body, x, y, heading)` gives the rig's `Pose` for a frame, so `placeParts` hangs the stack's parts
   on it as it does for the walk (the torso and head now lean with `Pose.lean`). `createWalkView({ cycle: "run" })`

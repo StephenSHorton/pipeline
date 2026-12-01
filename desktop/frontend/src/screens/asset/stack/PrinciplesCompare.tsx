@@ -1,6 +1,7 @@
 // The animation principles side by side (pipeline#8), over the Stack stage: the walk and the punch without and with
 // them. The top row is the skeleton a video model follows (drawn as the skeleton video is), the bottom row this
-// walking character hung on the same frames, all four on one clock at the cycles' own 24 fps, on the spot.
+// walking character hung on the same frames, all four on one clock at the cycles' own 24 fps, on the spot. Under them
+// the Stack stage's Rig walk (the rig's own walk, hearth#847) without and with, on the spot at its own rate.
 import { X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { AmbientLight, DirectionalLight, Group, MeshLambertMaterial, OrthographicCamera, PlaneGeometry, Mesh, MeshBasicMaterial, Scene, WebGLRenderer } from "three";
@@ -8,63 +9,89 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { PANEL } from "@/screens/viewer/classes";
-import { columnFrame, COMPARE_COLUMNS, COMPARE_COPY, compareCycles, drawSkeleton, skeletonAt } from "./character/compare";
+import { columnFrame, COMPARE_COLUMNS, COMPARE_COPY, compareCycles, drawSkeleton, RIG_COLUMNS, skeletonAt } from "./character/compare";
 import type { CharacterDoc } from "./character/parts";
 import { bodyFromRig } from "./character/skeleton";
-import { createWalkView, type WalkView } from "./character/walkView";
+import { createWalkView, type WalkViewOptions } from "./character/walkView";
 
 const FPS = 24;
 /** The camera's look down on the walkers (radians): low, so the side view matches the skeleton's. */
 const ELEVATION = (12 * Math.PI) / 180;
 
+type Frame = ReturnType<typeof columnFrame>;
+
+/** Walkers in a row on one canvas four columns wide (each walker at its own x, rig cells), lit and seen side on as
+ * the skeletons are drawn. */
+function walkerRow(canvas: HTMLCanvasElement, doc: CharacterDoc, strips: Map<string, ArrayLike<number>>, F: Frame, walkers: Pick<WalkViewOptions, "cycle" | "principles" | "spot">[]) {
+  const renderer = new WebGLRenderer({ canvas, antialias: false, alpha: false });
+  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  renderer.setClearColor(0x0c0d0b);
+  const scene = new Scene();
+  scene.add(new AmbientLight(0xffffff, 1.6));
+  const sun = new DirectionalLight(0xffffff, 1.4);
+  sun.position.set(0.4, 1, 0.8);
+  scene.add(sun);
+  const root = new Group();
+  scene.add(root);
+  const material = new MeshLambertMaterial();
+  const H = Math.max(1, doc.height - 1);
+  const W = F.width;
+  // rig x is three's x, rig y three's -z (walkView's frame)
+  const walks = walkers.map((w) =>
+    createWalkView({ parent: root, doc, strips, pitch: 1, material, look: "cubes", color: (byte, layer) => (byte / 255) * (0.55 + 0.45 * (layer / H)), ...w }),
+  );
+  // the ground under the walkers, so a drop or a lunge reads against it
+  const groundGeo = new PlaneGeometry(4 * W, 0.35 * doc.height);
+  const groundMat = new MeshBasicMaterial({ color: 0x23251f });
+  const ground = new Mesh(groundGeo, groundMat);
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -0.05;
+  scene.add(ground);
+  const cam = new OrthographicCamera(-2 * W, 2 * W, F.height / 2, -F.height / 2, -10 * doc.height, 10 * doc.height);
+  const mid = F.height / 2 - F.ground;
+  cam.position.set(0, mid + Math.sin(ELEVATION) * 4 * doc.height, Math.cos(ELEVATION) * 4 * doc.height);
+  cam.lookAt(0, mid, 0);
+  return {
+    fit() {
+      const r = canvas.getBoundingClientRect();
+      renderer.setSize(Math.max(1, r.width), Math.max(1, r.height), false);
+    },
+    tick(dt: number) {
+      for (const w of walks) w.tick(dt);
+    },
+    render: () => renderer.render(scene, cam),
+    dispose() {
+      for (const w of walks) w.dispose();
+      material.dispose();
+      groundGeo.dispose();
+      groundMat.dispose();
+      renderer.dispose();
+    },
+  };
+}
+
 export function PrinciplesCompare({ doc, strips, onClose }: { doc: CharacterDoc; strips: Map<string, ArrayLike<number>>; onClose: () => void }) {
   const skel = useRef<(HTMLCanvasElement | null)[]>([]);
   const stage = useRef<HTMLCanvasElement>(null);
+  const rigStage = useRef<HTMLCanvasElement>(null);
   const frames = COMPARE_COLUMNS.map((c) => columnFrame(doc.height, c.cycle));
   const aspect = frames[0].width / frames[0].height;
 
   useEffect(() => {
     const body = bodyFromRig(doc.rig, doc.height);
     const cycles = compareCycles(body);
-    const canvas = stage.current!;
-    const renderer = new WebGLRenderer({ canvas, antialias: false, alpha: false });
-    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-    renderer.setClearColor(0x0c0d0b);
-    const scene = new Scene();
-    scene.add(new AmbientLight(0xffffff, 1.6));
-    const sun = new DirectionalLight(0xffffff, 1.4);
-    sun.position.set(0.4, 1, 0.8);
-    scene.add(sun);
-    const root = new Group();
-    scene.add(root);
-    const material = new MeshLambertMaterial();
-    const H = Math.max(1, doc.height - 1);
-    const W = frames[0].width;
-    // Four columns of one width each, left to right; rig x is three's x, rig y three's -z (walkView's frame).
-    const walks: WalkView[] = COMPARE_COLUMNS.map((c, i) =>
-      createWalkView({
-        parent: root, doc, strips, pitch: 1, material, look: "cubes",
-        color: (byte, layer) => (byte / 255) * (0.55 + 0.45 * (layer / H)),
-        cycle: c.cycle, principles: c.principles, spot: { x: (i - 1.5) * W + frames[i].x, y: 0, h: 0 },
-      }),
-    );
-    // the ground under each walker, so a drop or a lunge reads against it
-    const groundGeo = new PlaneGeometry(4 * W, 0.35 * doc.height);
-    const groundMat = new MeshBasicMaterial({ color: 0x23251f });
-    const ground = new Mesh(groundGeo, groundMat);
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.y = -0.05;
-    scene.add(ground);
     const F = frames[0];
-    const cam = new OrthographicCamera(-2 * W, 2 * W, F.height / 2, -F.height / 2, -10 * doc.height, 10 * doc.height);
-    const mid = F.height / 2 - F.ground;
-    cam.position.set(0, mid + Math.sin(ELEVATION) * 4 * doc.height, Math.cos(ELEVATION) * 4 * doc.height);
-    cam.lookAt(0, mid, 0);
-
+    const W = F.width;
+    // Four columns of one width each, left to right
+    const cycleRow = walkerRow(stage.current!, doc, strips, F, COMPARE_COLUMNS.map((c, i) => ({
+      cycle: c.cycle, principles: c.principles, spot: { x: (i - 1.5) * W + frames[i].x, y: 0, h: 0 },
+    })));
+    // the Rig walk: two columns, each two wide, walking right
+    const rigRow = walkerRow(rigStage.current!, doc, strips, F, RIG_COLUMNS.map((c, i) => ({ principles: c.principles, spot: { x: (2 * i - 1) * W, y: 0, h: 0 } })));
     const ctxs = skel.current.map((c) => c?.getContext("2d") ?? null);
     const fit = () => {
-      const r = canvas.getBoundingClientRect();
-      renderer.setSize(Math.max(1, r.width), Math.max(1, r.height), false);
+      cycleRow.fit();
+      rigRow.fit();
       for (const c of skel.current) {
         if (!c) continue;
         const b = c.getBoundingClientRect();
@@ -73,8 +100,15 @@ export function PrinciplesCompare({ doc, strips, onClose }: { doc: CharacterDoc;
         c.height = Math.max(1, Math.round(b.height * dpr));
       }
     };
-    const ro = new ResizeObserver(fit);
-    ro.observe(canvas);
+    // a resize clears the skeleton canvases: draw again at once, not on the next frame of the cycles (draw is set
+    // below, before any resize is reported)
+    const ro = new ResizeObserver(() => {
+      fit();
+      draw();
+      rigRow.render();
+    });
+    ro.observe(stage.current!);
+    ro.observe(rigStage.current!);
     fit();
 
     let k = 0;
@@ -83,31 +117,33 @@ export function PrinciplesCompare({ doc, strips, onClose }: { doc: CharacterDoc;
     let raf = 0;
     const draw = () => {
       ctxs.forEach((ctx, i) => ctx && drawSkeleton(ctx, skeletonAt(cycles[i], k), frames[i]));
-      renderer.render(scene, cam);
+      cycleRow.render();
     };
     const loop = (now: number) => {
-      acc = Math.min(acc + (now - last) / 1000, 4 / FPS);
+      const dt = Math.min((now - last) / 1000, 0.1);
+      acc = Math.min(acc + dt, 4 / FPS);
       last = now;
       let moved = false;
       while (acc >= 1 / FPS) {
         acc -= 1 / FPS;
         k += 1;
-        for (const w of walks) w.tick(1 / FPS);
+        cycleRow.tick(1 / FPS);
         moved = true;
       }
       if (moved) draw();
+      // the rig walks at its own rate (its fixed steps), as in the stage
+      rigRow.tick(dt);
+      rigRow.render();
       raf = requestAnimationFrame(loop);
     };
     draw();
+    rigRow.render();
     raf = requestAnimationFrame(loop);
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
-      for (const w of walks) w.dispose();
-      material.dispose();
-      groundGeo.dispose();
-      groundMat.dispose();
-      renderer.dispose();
+      cycleRow.dispose();
+      rigRow.dispose();
     };
     // one build per character; the frames follow from it
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -143,6 +179,16 @@ export function PrinciplesCompare({ doc, strips, onClose }: { doc: CharacterDoc;
           ))}
           <div className="col-span-4 mt-1 text-[0.72rem] font-semibold tracking-[0.06em] text-ink-3 uppercase">{COMPARE_COPY.walker}</div>
           <canvas ref={stage} aria-label={COMPARE_COPY.walker} style={{ aspectRatio: String(4 * aspect) }} className="col-span-4 block w-full" />
+        </div>
+        <div className="grid grid-cols-2 gap-x-0 gap-y-1" data-compare="rig">
+          <div className="col-span-2 mt-2 text-[0.72rem] font-semibold tracking-[0.06em] text-ink-3 uppercase">{COMPARE_COPY.rig}</div>
+          <p className="col-span-2 m-0 max-w-[80ch] text-[0.8rem] leading-snug text-ink-3">{COMPARE_COPY.rigBlurb}</p>
+          {RIG_COLUMNS.map((c) => (
+            <div key={c.label} className={cn("text-center text-[0.8rem] font-semibold", c.principles ? "text-ink" : "text-ink-3")}>
+              {c.label}
+            </div>
+          ))}
+          <canvas ref={rigStage} aria-label={COMPARE_COPY.rig} style={{ aspectRatio: String(4 * aspect) }} className="col-span-2 block w-full" />
         </div>
       </Card>
     </div>

@@ -51,7 +51,7 @@ describe("placeParts", () => {
         part({ name, side: name.endsWith("_L") ? "L" : name.endsWith("_R") ? "R" : null }),
       ),
     };
-    const w = createWalker(rig);
+    const w = createWalker(rig, { principles: false }); // upright: the principles lean the body forward
     place(w, 0, 0, 0);
     const P = pose(w);
     const placed = placeParts(doc, P);

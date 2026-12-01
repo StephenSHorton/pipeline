@@ -20,7 +20,7 @@ import {
   UnsignedByteType,
   Vector3,
 } from "three";
-import { createWalker, lapPoint, place, pose, step, type Pose, type Walker } from "./rig";
+import { createWalker, lapPoint, place, pose, step, type Pose, type V3, type Walker } from "./rig";
 import { bodyFromRig, cycleFrame, makeCycle, rigPose, spotFrame, type CycleName } from "./skeleton";
 import { partCells, partKind, placeParts, type CharacterDoc, type CharacterPart, type PartCells, type Placement } from "./parts";
 
@@ -39,10 +39,11 @@ export interface WalkViewOptions {
   look?: "cubes" | "slices";
   /** Play a code-made skeleton cycle (pipeline#14) round the lap instead of the rig's own walk. */
   cycle?: CycleName;
-  /** The cycle with the animation principles (pipeline#8, the default) or plain (pipeline#14's). */
+  /** The cycle, or the rig's own walk, with the animation principles (pipeline#8, hearth#847; the default) or plain. */
   principles?: boolean;
-  /** Play the cycle on the spot here (rig cells; h its heading), as on a treadmill, not round the lap: the
-   * side-by-side compare (pipeline#8) stands its walkers still so their motion can be laid next to each other. */
+  /** Play the cycle, or the rig's walk, on the spot here (rig cells; h its heading), as on a treadmill, not round
+   * the lap: the side-by-side compare (pipeline#8) stands its walkers still so their motion can be laid next to each
+   * other. The rig walks a straight line at the lap's speed and is drawn back onto the spot. */
   spot?: { x: number; y: number; h: number };
 }
 
@@ -68,6 +69,16 @@ export function slicePixels(part: CharacterPart, rgba: ArrayLike<number>, s: num
       out[o + 3] = 255;
     }
   return out;
+}
+
+/** A pose moved by (dx, dy) on the ground: every joint, and the body's place. */
+export function shiftPose(P: Pose, dx: number, dy: number): Pose {
+  const m = (v: V3): V3 => [v[0] + dx, v[1] + dy, v[2]];
+  return {
+    ...P, x: P.x + dx, y: P.y + dy, pelvis: m(P.pelvis), top: m(P.top), neck: m(P.neck),
+    legs: P.legs.map((L) => ({ ...L, hip: m(L.hip), knee: m(L.knee), ankle: m(L.ankle), sole: m(L.sole) })),
+    arms: P.arms.map((A) => ({ shoulder: m(A.shoulder), elbow: m(A.elbow), hand: m(A.hand) })),
+  };
 }
 
 export interface WalkView {
@@ -194,16 +205,27 @@ export function createWalkView(o: WalkViewOptions): WalkView {
   }
   recolor();
 
-  const walker: Walker = createWalker(doc.rig);
+  const walker: Walker = createWalker(doc.rig, { principles: o.principles ?? true });
   let frame = 0;
   const start = lapPoint(0, walker.c, strides, lapFrames);
-  place(walker, start.x, start.y, start.h, true);
+  // On the spot (the compare): a straight line along the heading, as fast as the lap, drawn back onto the spot.
+  const lineStep = (strides * walker.c.stride) / lapFrames;
+  const rigAt = (f: number) =>
+    o.spot
+      ? { x: o.spot.x + Math.cos(o.spot.h) * lineStep * f, y: o.spot.y + Math.sin(o.spot.h) * lineStep * f, h: o.spot.h }
+      : lapPoint(f, walker.c, strides, lapFrames);
+  const s0 = rigAt(0);
+  place(walker, s0.x, s0.y, s0.h, true);
   // One lap first, unseen, so the loop the stage shows is the steady one (the frame after the last is the first).
   for (let f = 1; f <= lapFrames; f++) {
-    const p = lapPoint(f, walker.c, strides, lapFrames);
+    const p = rigAt(f);
     step(walker, p.x, p.y, p.h, 1 / fps);
   }
   frame = lapFrames;
+  function rigShown(): Pose {
+    const P = pose(walker);
+    return o.spot ? shiftPose(P, o.spot.x - walker.x, o.spot.y - walker.y) : P;
+  }
 
   // A skeleton cycle round the same lap: its frames at its own rate, the body moved along the circle by the cycle's
   // own travel and turned along it (on the spot for the attack, which does not travel).
@@ -234,7 +256,7 @@ export function createWalkView(o: WalkViewOptions): WalkView {
 
   const mat = new Matrix4();
   function apply() {
-    const placed = placeParts(doc, cyc ? cyclePose() : pose(walker));
+    const placed = placeParts(doc, cyc ? cyclePose() : rigShown());
     for (const p of pieces) {
       const at = placed.get(p.part);
       if (!at) {
@@ -275,7 +297,7 @@ export function createWalkView(o: WalkViewOptions): WalkView {
       while (acc >= 1 / fps) {
         acc -= 1 / fps;
         frame += 1;
-        const p = lapPoint(frame, walker.c, strides, lapFrames);
+        const p = rigAt(frame);
         step(walker, p.x, p.y, p.h, 1 / fps);
         moved = true;
       }
@@ -284,6 +306,7 @@ export function createWalkView(o: WalkViewOptions): WalkView {
     where() {
       // rig (x, y) -> three (x, -y) on the ground
       if (cyc) return where.set(cycWhere.x * pitch, 0, -cycWhere.y * pitch);
+      if (o.spot) return where.set(o.spot.x * pitch, 0, -o.spot.y * pitch);
       return where.set(walker.x * pitch, 0, -walker.y * pitch);
     },
     height: doc.height * pitch,
