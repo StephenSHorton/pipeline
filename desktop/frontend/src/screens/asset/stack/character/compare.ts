@@ -1,4 +1,4 @@
-// The animation principles side by side (pipeline#8): the same walk and punch without and with them, for both the
+// The animation principles side by side (pipeline#8): the same walk, run and punch without and with them, for both the
 // skeleton a video model follows and the sprite-stack walker hung on it. No drawing of the walker here, only the
 // columns, their framing in cells and the skeleton's 2D drawing (OpenPose colours, as LTX-2.3 is given it).
 import { OPENPOSE, OPENPOSE_COLORS, OPENPOSE_LIMBS, seenJoints } from "./openpose";
@@ -11,20 +11,22 @@ export interface CompareColumn {
   label: string;
 }
 
-/** Walk then punch, each without and then with: the pairs to judge sit next to each other. */
+/** Walk, run, then punch, each without and then with: the pairs to judge sit next to each other. */
 export const COMPARE_COLUMNS: CompareColumn[] = [
   { cycle: "walk", principles: false, label: "Walk, without" },
   { cycle: "walk", principles: true, label: "Walk, with" },
+  { cycle: "run", principles: false, label: "Run, without" },
+  { cycle: "run", principles: true, label: "Run, with" },
   { cycle: "attack", principles: false, label: "Punch, without" },
   { cycle: "attack", principles: true, label: "Punch, with" },
 ];
 
 export const COMPARE_COPY = {
   open: "Compare principles",
-  openTitle: "The same walk and punch without and with the animation principles, side by side: the skeleton the video model follows, and this walker on it.",
+  openTitle: "The same walk, run and punch without and with the animation principles, side by side: the skeleton the video model follows, and this walker on it.",
   title: "Animation principles: without and with",
   blurb:
-    "With: a deeper wind-up, held a frame, before a two-frame strike led by the hips; the body carrying on past the hit (both versions freeze three frames on it), the fist back on a low arc and the head settling last; eased poses; arms and head trailing the body; bob, twist and swing pushed about 25%. Each pair has the same feet, frame count and moment of impact.",
+    "With: a deeper wind-up, held a frame, before a two-frame strike led by the hips; the body carrying on past the hit (both versions freeze three frames on it), the fist back on a low arc and the head settling last; the walk and run dropping into their down pose after each foot lands; eased poses; arms and head trailing the body; bob, twist and swing pushed about 25%. Each pair has the same feet, frame count and moment of impact.",
   skeleton: "Skeleton the video model follows",
   walker: "Sprite-stack walker on the same frames",
   close: "Close the comparison",

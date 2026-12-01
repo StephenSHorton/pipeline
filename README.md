@@ -164,7 +164,7 @@ bob, twist, lean and arm swing are about 25% bigger. Every pose is eased. The fe
 plain cycles', so `makeCycle(name, body, { principles: false })` (and `skeleton-cycle.ts --plain`) gives pipeline#14's
 cycle exactly, to compare. A frame may carry `head: {turn, nod}`, which `rigPose` passes on as `Pose.headAngle` /
 `headLean`. In the app, the Stack stage's **Compare principles** (Look panel, a walking character; or
-`?compare=principles`) plays the walk and the punch without and with, side by side: the OpenPose skeleton a video
+`?compare=principles`) plays the walk, the run and the punch without and with, side by side: the OpenPose skeleton a video
 model follows, and the walker's own parts on the same frames, on the spot at 24 fps.
 
 - `rigPose(frame, body, x, y, heading)` gives the rig's `Pose` for a frame, so `placeParts` hangs the stack's parts
