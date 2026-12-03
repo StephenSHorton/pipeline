@@ -1235,6 +1235,20 @@ class Factory:
             if not (stem_dir(self.root, stem) / "flat" / "source.png").is_file():
                 raise FileNotFoundError("no picture to work from; drop one first")
         reference = None
+        # guide "blockout": draw from the asset's Forma blockout (scripts/blockout.py, out/<stem>/blockout/guide.png)
+        # rather than a photo. Its build and pose guide the drawing; the words give the subject's look.
+        guide = str(body.get("guide") or "").strip().lower() or None
+        if guide is not None:
+            if guide != "blockout":
+                raise ValueError("guide must be blockout")
+            if kind != "flat2d" or drop:
+                raise ValueError("guide is for a flat2d draw")
+            if body.get("reference") in (None, ""):
+                if not (stem_dir(self.root, stem) / "blockout" / "guide.png").is_file():
+                    raise FileNotFoundError("this asset has no blockout; make one with scripts/blockout.py first")
+                body = {**body, "reference": f"out/{stem}/blockout/guide.png"}
+            if not prompt:
+                raise ValueError("a blockout draw needs words for the subject")
         if body.get("reference") not in (None, ""):
             # A photo the user added: a reference the four views are drawn from, never a view itself.
             if kind != "flat2d" or drop:
@@ -1275,6 +1289,8 @@ class Factory:
         payload: dict[str, Any] = {"prompt": prompt, "intent": clean_intent(body.get("intent"))}
         if reference is not None:
             payload["reference"] = str(reference)
+        if guide is not None:
+            payload["guide"] = guide
         views = body.get("views")
         pixel = False
         if views not in (None, ""):  # API-only opt-in (plan 1.1): views 1 is the old single draw, 4 the sheet,
@@ -1323,6 +1339,7 @@ class Factory:
             "stack": stack,
             "source": "drop" if drop else None,
             "reference": str(reference.relative_to(self.root.resolve())) if reference is not None else None,
+            "guide": guide,
             "backend": backend,
             "count": count,
             "log": str(stem_dir(self.root, stem) / "draw.log"),

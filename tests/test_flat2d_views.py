@@ -510,6 +510,70 @@ class PhotoDrawTests(unittest.TestCase):
             reference_path(self.root, "in/notes.png")
 
 
+class BlockoutDrawTests(unittest.TestCase):
+    """A Forma blockout's render (scripts/blockout.py) guides the four views: its own lead, a build-and-pose likeness
+    ask, and views.json records it as sheet.blockout, never sheet.reference (generate.sh bakes a reference photo)."""
+
+    setUp_views = GenerateViewsTests.setUp
+    tearDown_views = GenerateViewsTests.tearDown
+    setUp = PhotoDrawTests.setUp
+    tearDown = PhotoDrawTests.tearDown
+    flat = GenerateViewsTests.flat
+    codes = staticmethod(PhotoDrawTests.codes)
+
+    def blockout_draw(self, prompt="a farm pig", asks=("YES",)):
+        guide = self.root / "out" / "pig" / "blockout" / "guide.png"
+        guide.parent.mkdir(parents=True)
+        Image.new("RGB", (512, 512), (200, 200, 200)).save(guide)
+        self.guide = guide
+        seq = list(asks)
+        questions: list[str] = []
+
+        def ask(_png, question, keep=False):
+            questions.append(question)
+            return seq.pop(0)
+
+        with mock.patch.object(facing, "ask", side_effect=ask), \
+                mock.patch.object(facing, "detect_image", return_value=det("right")):
+            saved = optional.draw(self.root, "pig", prompt, intent={"output": "model", "kind": "quadruped"},
+                                  reference=guide, guide="blockout")
+        self.assertEqual(seq, [])
+        return saved, questions
+
+    def test_the_blockout_guides_the_views_and_is_never_a_reference_photo(self) -> None:
+        from flat2d import photo
+
+        saved, questions = self.blockout_draw()
+        prompt, ref, _w, _h = self.edits[0]
+        self.assertEqual(ref, str(self.guide))
+        self.assertTrue(prompt.startswith(optional.BLOCKOUT_LEAD))
+        self.assertNotIn(optional.PHOTO_LEAD, prompt)
+        self.assertIn("a farm pig.", prompt)
+        self.assertEqual(questions, [photo.BLOCKOUT_LIKENESS_Q])
+        doc = json.loads((self.flat("pig") / "views.json").read_text())
+        self.assertNotIn("reference", doc["sheet"])
+        self.assertEqual(doc["sheet"]["blockout"]["file"], "out/pig/blockout/guide.png")
+        self.assertIs(doc["sheet"]["blockout"]["likeness"]["same"], True)
+        self.assertEqual(saved["blockout"], "out/pig/blockout/guide.png")
+        self.assertNotIn("reference", saved)
+        self.assertEqual(self.codes(saved), [])
+
+    def test_a_drift_from_the_blockout_is_redrawn_then_degraded(self) -> None:
+        saved, _ = self.blockout_draw(asks=("NO", "NO"))
+        self.assertEqual(len(self.edits), 2)
+        drift = [d for d in saved["degraded"] if d["code"] == "drift"]
+        self.assertEqual(drift[0]["message"], "the drawn views drift from the blockout")
+
+    def test_a_blockout_draw_needs_words(self) -> None:
+        with self.assertRaises(optional.FlatUnavailable):
+            self.blockout_draw(prompt="", asks=())
+
+    def test_no_photo_draw_model_fails_rather_than_keep_the_grey_render(self) -> None:
+        with mock.patch("flat2d.sheet.edit_backend", return_value=""), self.assertRaises(optional.FlatUnavailable):
+            self.blockout_draw(asks=())
+        self.assertFalse((self.flat("pig") / "source.png").exists())
+
+
 class PromptTests(unittest.TestCase):
     def test_sheet_prompt(self) -> None:
         p = pose.sheet_prompt("A PS1 style chicken", "avian")

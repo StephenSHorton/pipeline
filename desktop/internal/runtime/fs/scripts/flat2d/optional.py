@@ -950,14 +950,15 @@ def is_pixel(views) -> bool:
 
 
 def draw(root: Path, stem: str, prompt: str, intent: dict | None = None, views=None, reference=None,
-         size=None, style=None) -> dict:
+         size=None, style=None, guide=None) -> dict:
     """views 'pixel' draws the pixel art sheet (generate_pixel_views; size: the sprite's length in pixels; style:
     'pixel' or 'clean', pose.PIXEL_STYLES). The draw a request gets: generate_views for a 3D-bound intent, else (or with views: 1) generate_still.
-    reference: the user's photo, drawn from (never kept as a view); only a 3D-bound draw takes one."""
+    reference: the user's photo, drawn from (never kept as a view); only a 3D-bound draw takes one.
+    guide 'blockout': the reference is a Forma blockout's render (scripts/blockout.py), not a photo."""
     if is_pixel(views):
         return generate_pixel_views(root, stem, prompt, size=size, style=style, intent=intent)
     if reference:
-        return generate_views(root, stem, prompt, intent, reference=reference)
+        return generate_views(root, stem, prompt, intent, reference=reference, guide=guide)
     if wants_views(intent, views):
         return generate_views(root, stem, prompt, intent)
     return generate_still(root, stem, prompt, intent=intent)
@@ -981,6 +982,15 @@ def edit_image(prompt: str, reference, seed: int = 1, width: int = 1024, height:
 PHOTO_LEAD = ("Redraw the subject of this picture as a clean game-asset turnaround: the same subject with the same "
               "shape, parts, markings and colours, without the picture's background, lighting or grain, and without "
               "any writing, signature, watermark, frame or border that is in the picture. ")
+
+
+# The blockout draw's lead (scripts/blockout.py): the picture is grey primitives standing in for the subject, so the
+# drawing keeps its build and pose and takes its look from the words. Its grey must not become the subject's colour.
+BLOCKOUT_LEAD = ("This picture is a rough grey 3D blockout of the subject, made of simple shapes. Redraw it as a clean "
+                 "game-asset turnaround of the real, finished subject the words describe: keep the blockout's body "
+                 "proportions, the size and place of each part and its pose, but give it the subject's own colours, "
+                 "markings and surface detail, not the grey, and smooth the simple shapes into one natural form. ")
+GUIDES = ("blockout",)
 
 
 def photo_as_still(root: Path, stem: str, photo: Path, text: str) -> dict:
@@ -1012,7 +1022,8 @@ def _phase(name: str) -> None:
         DRAW.phase(name)
 
 
-def generate_views(root: Path, stem: str, prompt: str, intent: dict | None = None, reference=None) -> dict:
+def generate_views(root: Path, stem: str, prompt: str, intent: dict | None = None, reference=None,
+                   guide=None) -> dict:
     """The four-view draw (plan 1.1-1.3): one sheet, front | right | back | left, split at its magenta gaps,
     cut out and checked (flat2d/views.py). At most SHEET_REDRAWS new sheets, for hard flaws only (a cloudy ground
     or a shadow is a note); when every sheet is flawed the best one is kept with consistent: false.
@@ -1021,6 +1032,10 @@ def generate_views(root: Path, stem: str, prompt: str, intent: dict | None = Non
     also asked whether it still shows the photo's subject (photo.likeness): a drift is redrawn like a flaw, and a
     sheet that still drifts is kept with DEGRADED views drift (the views agree with each other; they are not
     inconsistent). No edit model: the photo is the one picture, DEGRADED draw no_photo_draw.
+    guide 'blockout': the reference is a blockout's render (scripts/blockout.py): the words are needed, the lead is
+    BLOCKOUT_LEAD, the likeness asks about build and pose only, and views.json records it as sheet.blockout, never
+    sheet.reference (generate.sh bakes a reference photo onto the model; a grey render must not be). No edit model
+    fails the draw: a grey blockout is never the concept picture.
     Writes flat/sheet.png, flat/views/*.png, flat/views.json, flat/source.png (the canonical panel), key.json
     (+ "views": "flat/views.json") and prompt.txt."""
     from flat2d import photo as P
@@ -1028,9 +1043,16 @@ def generate_views(root: Path, stem: str, prompt: str, intent: dict | None = Non
 
     text = " ".join((prompt or "").split())
     photo = Path(reference) if reference else None
+    blockout = guide == "blockout"
+    if guide not in (None, "", *GUIDES):
+        raise FlatUnavailable(f"unknown guide {guide!r}")
+    if blockout and (photo is None or not text):
+        raise FlatUnavailable("a blockout draw needs the blockout's render and words for the subject")
     if not text and photo is None:
         raise FlatUnavailable("empty prompt")
     backend = edit_backend() if photo is not None else still_backend()
+    if blockout and not backend:
+        raise FlatUnavailable("No local photo-draw model to draw from the blockout. Install mflux.")
     if photo is not None and not backend:
         return photo_as_still(root, stem, photo, text)
     if not backend:
@@ -1063,7 +1085,7 @@ def generate_views(root: Path, stem: str, prompt: str, intent: dict | None = Non
     w, h, layout = sheet_size()
     ask = sheet_prompt(text, kind, layout)
     if photo is not None:
-        ask = PHOTO_LEAD + ask
+        ask = (BLOCKOUT_LEAD if blockout else PHOTO_LEAD) + ask
     seed = random.randint(1, 2**31 - 1)
     tries: list[dict] = []
     redrawn: list[str] = []
@@ -1081,7 +1103,8 @@ def generate_views(root: Path, stem: str, prompt: str, intent: dict | None = Non
         key = ground_key(image)
         _check_cancel()
         result = V.check_panels(image, key, kind, layout, phase=_phase)
-        like = P.likeness(photo, image) if photo is not None else None
+        like = (P.likeness(photo, image, P.BLOCKOUT_LIKENESS_Q if blockout else P.LIKENESS_Q)
+                if photo is not None else None)
         drift = bool(like) and like.get("same") is False
         again = V.redrawable(result["flaws"]) + (["drift"] if drift else [])
         tries.append({"image": image, "seed": seed, "key": key, "result": result, "likeness": like,
@@ -1089,8 +1112,10 @@ def generate_views(root: Path, stem: str, prompt: str, intent: dict | None = Non
         if DRAW is not None and hasattr(DRAW, "line"):
             DRAW.line("Views: " + (", ".join(result["flaws"]) if result["flaws"] else "consistent") + ".")
             if like is not None:
-                DRAW.line({True: "They show your photo's subject.", False: "They drift from your photo.",
-                           None: "Could not compare them with your photo."}[like.get("same")])
+                DRAW.line(({True: "They keep the blockout's build.", False: "They drift from the blockout.",
+                            None: "Could not compare them with the blockout."} if blockout else
+                           {True: "They show your photo's subject.", False: "They drift from your photo.",
+                            None: "Could not compare them with your photo."})[like.get("same")])
         if not again or attempt == SHEET_REDRAWS:
             break
         redrawn.extend(again)
@@ -1104,7 +1129,8 @@ def generate_views(root: Path, stem: str, prompt: str, intent: dict | None = Non
     if photo is not None:
         like = best["likeness"] or {}
         if best["drift"]:
-            degraded.append(degraded_entry("views", "drift", "the drawn views drift from your photo"))
+            degraded.append(degraded_entry("views", "drift", "the drawn views drift from the blockout" if blockout
+                                           else "the drawn views drift from your photo"))
         elif like.get("same") is None:
             degraded.append(degraded_entry("views", "likeness_unchecked",
                                            like.get("why") or "could not compare the views with your photo"))
@@ -1123,8 +1149,9 @@ def generate_views(root: Path, stem: str, prompt: str, intent: dict | None = Non
     meta = {"w": w, "h": h, "layout": layout, "seed": best["seed"], "redraws": len(tries) - 1,
             "model": info["model"], "licence": info["licence"], "backend": backend, "prompt": ask}
     if photo is not None:
-        meta["reference"] = {"file": _root_rel(root, photo), "sha256": V.sha256_file(photo),
-                             "likeness": best["likeness"]}
+        meta["blockout" if blockout else "reference"] = {"file": _root_rel(root, photo),
+                                                         "sha256": V.sha256_file(photo),
+                                                         "likeness": best["likeness"]}
     doc = V.write_views(folder, image, result, kind=kind, canonical=canonical, meta=meta, degraded=degraded)
     key = ground_key(result["panels"][canonical])
     key["views"] = "flat/views.json"
@@ -1140,7 +1167,7 @@ def generate_views(root: Path, stem: str, prompt: str, intent: dict | None = Non
     write_json(folder / "key.json", key)
     (folder / "prompt.txt").write_text(text + "\n", encoding="utf-8")
     if photo is not None:
-        saved["reference"] = meta["reference"]["file"]
+        saved["blockout" if blockout else "reference"] = _root_rel(root, photo)
     saved.update({"prompt": text, "key": key["rgb"], "still": backend, "seed": best["seed"], "redrawn": redrawn,
                   "views": "flat/views.json", "consistent": doc["consistent"], "flaws": doc["flaws"],
                   "notes": [V.NOTE_TEXT.get(n, n) for n in doc["notes"]], "degraded": degraded,
