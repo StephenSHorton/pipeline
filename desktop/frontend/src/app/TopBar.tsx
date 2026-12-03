@@ -125,7 +125,7 @@ function FactoryPill() {
   return (
     <span
       role="status"
-      title={`Factory: ${healthLabel(h)}${shapeMvNote(h?.features)}`}
+      title={state === "error" || (!h && state === "running") ? text : `Factory: ${healthLabel(h)}${shapeMvNote(h?.features)}`}
       className={cn("max-w-[22rem] truncate px-2 text-[0.8rem] max-sm:hidden", state === "error" ? "text-danger-text" : "text-ink-3")}
     >
       {text === "Ready." || !text ? "Factory ready" : text}

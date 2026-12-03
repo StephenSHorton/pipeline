@@ -20,6 +20,21 @@ node frontend/scripts/copy-factory.mjs
 command -v cargo >/dev/null 2>&1 || { echo "package: cargo not found; install Rust from https://rustup.rs (forma ships in the app)" >&2; exit 1; }
 cargo build --release --locked --manifest-path ../forma/Cargo.toml --bin forma
 
+# uv makes the factory's Python in the data folder on first run (internal/runtime/venv.go): it ships beside the host
+# too, so a clean Mac needs neither Homebrew nor a python3 with the factory's packages. Only a real uv binary will do
+# (on an agent's computer the first uv on PATH can be a shell wrapper).
+UV_BIN="${UV_BIN:-}"
+if [[ -z "$UV_BIN" ]]; then
+  while IFS= read -r c; do
+    if file -b "$c" | grep -q "Mach-O"; then UV_BIN="$c"; break; fi
+  done < <(which -a uv 2>/dev/null; ls "$HOME/.local/bin/uv" /opt/homebrew/bin/uv /usr/local/bin/uv 2>/dev/null)
+fi
+[[ -n "$UV_BIN" ]] || { echo "package: no uv binary found; install it (brew install uv) or set UV_BIN (uv ships in the app)" >&2; exit 1; }
+if otool -L "$UV_BIN" | tail -n +2 | grep -v -E "^\s*(/usr/lib/|/System/)" | grep -q .; then
+  echo "package: $UV_BIN links libraries outside the system; use a standalone uv (UV_BIN=...)" >&2
+  exit 1
+fi
+
 mkdir -p bin
 CGO_ENABLED=1 MACOSX_DEPLOYMENT_TARGET=14.0 CGO_CFLAGS="-mmacosx-version-min=14.0" CGO_LDFLAGS="-mmacosx-version-min=14.0" \
   go build -tags production -trimpath -buildvcs=false -ldflags "-w -s -X main.version=${VERSION}" -o bin/pipeline
@@ -28,6 +43,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp bin/pipeline "$APP/Contents/MacOS/pipeline"
 cp ../forma/target/release/forma "$APP/Contents/MacOS/forma"
+cp "$(realpath "$UV_BIN")" "$APP/Contents/MacOS/uv"
 cp build/darwin/icons.icns "$APP/Contents/Resources/"
 [[ -f build/darwin/Assets.car ]] && cp build/darwin/Assets.car "$APP/Contents/Resources/"
 cp build/darwin/Info.plist "$APP/Contents/Info.plist"

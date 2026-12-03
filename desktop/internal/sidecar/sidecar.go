@@ -30,7 +30,15 @@ type Sidecar struct {
 	script  string
 	root    string
 	lastErr error
+	// needsSetup: the installed app's .venv is not set up yet (SetupAndStart does it). settingUp: it runs now.
+	needsSetup  bool
+	settingUp   bool
+	setupCancel context.CancelFunc
+	stopped     bool
 }
+
+// SettingUpText is what /health says while the factory's Python is set up on first run.
+const SettingUpText = "First start: setting up the factory's Python (a minute or two)…"
 
 func New(version string) *Sidecar {
 	s := &Sidecar{}
@@ -38,8 +46,83 @@ func New(version string) *Sidecar {
 	s.root = res.Root
 	s.python = res.Python
 	s.script = res.Script
+	s.needsSetup = res.NeedsSetup
 	s.lastErr = err
 	return s
+}
+
+// NeedsSetup is true until the installed app's own Python environment is set up (SetupAndStart).
+func (s *Sidecar) NeedsSetup() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.needsSetup
+}
+
+// SettingUp is true while SetupAndStart makes the factory's Python.
+func (s *Sidecar) SettingUp() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.settingUp
+}
+
+// SetupAndStart makes the data folder's .venv when it is not set up (the installed app's first run), then
+// starts the factory. The lock is not held while uv runs, so /health answers "setting up" meanwhile; Stop
+// cancels uv. Run it off the main goroutine: the window opens while it works.
+func (s *Sidecar) SetupAndStart(startTimeout time.Duration) error {
+	s.mu.Lock()
+	if s.stopped {
+		s.mu.Unlock()
+		return fmt.Errorf("factory stopped")
+	}
+	if s.needsSetup {
+		ctx, cancel := context.WithCancel(context.Background())
+		s.settingUp = true
+		s.setupCancel = cancel
+		s.lastErr = nil
+		root := s.root
+		s.mu.Unlock()
+
+		err := s.setup(ctx, root)
+		cancel()
+
+		s.mu.Lock()
+		s.settingUp = false
+		s.setupCancel = nil
+		if err != nil {
+			s.lastErr = err
+			s.mu.Unlock()
+			return err
+		}
+		s.needsSetup = false
+		if s.stopped {
+			s.mu.Unlock()
+			return fmt.Errorf("factory stopped")
+		}
+	}
+	s.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
+	defer cancel()
+	return s.Start(ctx)
+}
+
+func (s *Sidecar) setup(ctx context.Context, root string) error {
+	if err := os.MkdirAll(filepath.Join(root, "out"), 0o755); err != nil {
+		return err
+	}
+	logPath := filepath.Join(root, "out", "factory_setup.log")
+	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return fmt.Errorf("Could not set up the factory's Python: %w", err)
+	}
+	defer func() { _ = logFile.Close() }()
+	_, _ = fmt.Fprintf(logFile, "pipeline: setting up the factory's Python in %s (%s)\n", runtime.VenvDir(root), time.Now().Format(time.RFC3339))
+	err = runtime.SetupVenv(ctx, root, logFile)
+	if err != nil {
+		_, _ = fmt.Fprintf(logFile, "pipeline: setup failed: %v\n", err)
+	} else {
+		_, _ = fmt.Fprintf(logFile, "pipeline: setup done\n")
+	}
+	return err
 }
 
 func (s *Sidecar) Root() string { return s.root }
@@ -85,6 +168,12 @@ func (s *Sidecar) Start(ctx context.Context) error {
 	defer s.mu.Unlock()
 	if s.lastErr != nil && (s.python == "" || s.script == "") {
 		return s.lastErr
+	}
+	if s.stopped {
+		return fmt.Errorf("factory stopped")
+	}
+	if s.needsSetup {
+		return s.failLocked(fmt.Errorf("the factory's Python is not set up yet"))
 	}
 	s.killStale()
 	if err := waitPortFree(Port, 3*time.Second); err != nil {
@@ -146,6 +235,10 @@ func (s *Sidecar) Start(ctx context.Context) error {
 func (s *Sidecar) Stop() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.stopped = true
+	if s.setupCancel != nil {
+		s.setupCancel()
+	}
 	s.stopLocked()
 }
 
@@ -228,13 +321,17 @@ func (s *Sidecar) writeDown(w http.ResponseWriter, extra string) {
 	if extra != "" && s.lastErr == nil {
 		errStr = extra
 	}
+	if s.settingUp {
+		errStr = SettingUpText
+	}
 	payload := map[string]any{
-		"ok":      false,
-		"service": "ai-asset-pipeline",
-		"error":   errStr,
-		"python":  s.python,
-		"script":  s.script,
-		"root":    s.root,
+		"setting_up": s.settingUp,
+		"ok":         false,
+		"service":    "ai-asset-pipeline",
+		"error":      errStr,
+		"python":     s.python,
+		"script":     s.script,
+		"root":       s.root,
 	}
 	s.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
