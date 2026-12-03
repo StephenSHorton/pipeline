@@ -9,7 +9,7 @@ afterEach(() => usePanels.setState({ open: null }));
 
 describe("copy", () => {
   it("cubby titles match the legacy page", () => {
-    expect(PANEL_TITLES).toEqual({ cleanup: "Cleanup", paint: "Paint", lods: "Detail levels", rig: "Rig check", weights: "Weights" });
+    expect(PANEL_TITLES).toEqual({ build: "Build", cleanup: "Cleanup", paint: "Paint", lods: "Detail levels", rig: "Rig check", weights: "Weights" });
     expect(RIG_CLOSE_TITLE).toBe("Close the rig check");
     expect(RIG_CLOSE_LABEL).toBe("Close");
     expect(closeTitle("rig")).toBe("Close the rig check");
@@ -29,7 +29,8 @@ describe("copy", () => {
 
 describe("panelsFor", () => {
   it("left rail in legacy order on 3D and Rig (Detail levels 3D only); the Rig check only on Rig", () => {
-    expect(panelsFor("mesh", "left")).toEqual(["cleanup", "paint", "lods"]);
+    // Build (new, not legacy) first: in 3D it runs right after the shape, before remesh and paint; not on Rig.
+    expect(panelsFor("mesh", "left")).toEqual(["build", "cleanup", "paint", "lods"]);
     expect(panelsFor("rig", "left")).toEqual(["cleanup", "paint"]);
     expect(panelsFor("mesh", "right")).toEqual([]);
     expect(panelsFor("rig", "right")).toEqual(["rig", "weights"]);

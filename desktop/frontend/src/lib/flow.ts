@@ -6,6 +6,9 @@ import { enc, factoryJson, onFlowDirty, type AssetOutput } from "./api";
 
 export const STAGES = ["ideas", "concept", "flat", "mesh", "rig", "stack", "export"] as const;
 export type Stage = (typeof STAGES)[number];
+/** Stages the flow keeps versions of. build is the 3D stage's Build step (scripts/forma_build.py): it has its own
+ * versions (a Forma script and the model it made) but no place on the rail; the 3D stage's Build panel shows it. */
+export type FlowStage = Stage | "build";
 export type Workflow = "2d" | "3d";
 export type FlatMode = "picture" | "motion" | "pieces" | "say" | "sound" | "animate";
 
@@ -66,7 +69,7 @@ export interface FlowTake {
 }
 
 export interface FlowEntry {
-  stage: Stage;
+  stage: FlowStage;
   pick: string | null;
   takes: FlowTake[];
   live: boolean;
@@ -83,7 +86,7 @@ export interface FlowState {
   stages: FlowEntry[];
 }
 
-export const flowEntry = (flow: FlowState | null | undefined, stage: Stage): FlowEntry | null =>
+export const flowEntry = (flow: FlowState | null | undefined, stage: FlowStage): FlowEntry | null =>
   flow?.stages.find((s) => s.stage === stage) ?? null;
 
 export const isLive = (flow: FlowState | null | undefined, stage: Stage) => !!flowEntry(flow, stage)?.live;
@@ -184,7 +187,7 @@ export function queueFlowRefresh(): void {
 if (typeof window !== "undefined") onFlowDirty(() => queueFlowRefresh());
 
 /** POST /flow/<s>/pick: the response is the whole flow state. */
-export async function pickTake(stem: string, stage: Stage, take: string): Promise<FlowState> {
+export async function pickTake(stem: string, stage: FlowStage, take: string): Promise<FlowState> {
   const flow = await factoryJson<FlowState>(`/flow/${enc(stem)}/pick`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

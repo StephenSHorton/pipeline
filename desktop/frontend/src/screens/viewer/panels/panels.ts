@@ -6,13 +6,14 @@
 // rest of the session once a job started (index.html 3748, 6891). No React here.
 import type { Stage } from "@/lib/flow";
 
-export type PanelId = "cleanup" | "paint" | "lods" | "rig" | "weights";
+export type PanelId = "build" | "cleanup" | "paint" | "lods" | "rig" | "weights";
 export type PanelSide = "left" | "right";
 /** The stages the viewer draws. */
 export type ViewerStage = Extract<Stage, "mesh" | "rig">;
 
 /** The cubby titles, word for word (index.html 2092, 2108, 2131; the Rig check bar, rig-inspect.js 896). */
 export const PANEL_TITLES: Record<PanelId, string> = {
+  build: "Build",
   cleanup: "Cleanup",
   paint: "Paint",
   lods: "Detail levels",
@@ -32,6 +33,10 @@ interface PanelDef {
 
 /** Legacy rail order. The left cubbies sat in the mesh pane, shown on 3D and Rig; the Rig check only on Rig. */
 export const PANELS: PanelDef[] = [
+  // Crafted Forma parts on or beside the AI mesh (./BuildPanel.tsx). New, not legacy. First: in 3D it comes right
+  // after the shape, before remesh and paint (shape -> Build -> remesh -> paint -> rig -> stack). 3D only: the rig
+  // is made after it.
+  { id: "build", side: "left", stages: ["mesh"] },
   { id: "cleanup", side: "left", stages: ["mesh", "rig"] },
   { id: "paint", side: "left", stages: ["mesh", "rig"] },
   { id: "lods", side: "left", stages: ["mesh"] },  // its model list switches away from the rigged model: 3D only
