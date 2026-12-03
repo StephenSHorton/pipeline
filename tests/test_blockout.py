@@ -99,6 +99,145 @@ class BlockoutTest(unittest.TestCase):
         self.assertFalse((self.root / "out" / "pig").exists())
 
 
+@unittest.skipUnless(CAN_BUILD, "no bin/forma and no cargo (https://rustup.rs) to build it")
+class BlockoutRouteTest(unittest.TestCase):
+    """GET/POST /blockout/<stem>, the Concept stage's Blockout panel: the script, its pictures, and the dressed
+    picture and views drawn from it, as the picked Concept take has them."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        if not FORMA.is_file():
+            subprocess.run([str(ROOT / "scripts" / "build_forma.sh")], check=True)
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        (self.root / "bin").mkdir()
+        os.symlink(FORMA, self.root / "bin" / "forma")
+        self.folder = self.root / "out" / "pig"
+        self.folder.mkdir(parents=True)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def call(self, method: str, body: dict | None = None, path: str = "/blockout/pig") -> tuple[int, dict]:
+        import json
+
+        status, raw, kind = blockout.handle(self.root, method, path, json.dumps(body).encode() if body else b"")
+        self.assertTrue(kind.startswith("application/json"))
+        return status, json.loads(raw)
+
+    def draw(self, name: str) -> None:
+        """What the guided draw leaves (flat2d.optional): the dressed picture, the views, views.json's sheet.blockout,
+        the words; then the job's concept autosave."""
+        import json
+
+        from flat2d.views import sha256_file
+
+        flat = self.folder / "flat"
+        (flat / "views").mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (32, 32), (200, 120, 120)).save(self.folder / "blockout" / "dressed.png")
+        Image.new("RGB", (32, 32), (200, 120, 120)).save(flat / "source.png")
+        for v in ("front", "side"):
+            Image.new("RGB", (32, 32), (len(name), 1, 2)).save(flat / "views" / f"{v}.png")
+        guide = self.folder / "blockout" / "guide.png"
+        (flat / "views.json").write_text(json.dumps({
+            "views": [{"id": v, "file": f"flat/views/{v}.png"} for v in ("front", "side")],
+            "sheet": {"blockout": {"file": "out/pig/blockout/guide.png", "sha256": sha256_file(guide),
+                                   "dressed": "out/pig/blockout/dressed.png"}},
+        }))
+        (flat / "prompt.txt").write_text(name + "\n")
+        flow.autosave(self.root, "pig", ("concept",))
+
+    def test_an_asset_with_no_blockout_reads_a_starter_that_builds(self) -> None:
+        status, read = self.call("GET")
+        self.assertEqual(status, 200)
+        self.assertFalse(read["saved"])
+        self.assertTrue(read["forma"])
+        self.assertEqual((read["render"], read["guide"], read["dressed"], read["views"]), ("", "", "", []))
+        self.assertIsNone(read["intent"])
+        (self.folder / "intent.json").write_text('{"output": "model", "poly": "medium"}')
+        self.assertEqual(self.call("GET")[1]["intent"], {"output": "model", "poly": "medium"})
+        status, built = self.call("POST", {"script": read["script"]})
+        self.assertEqual(status, 200, built)
+        self.assertTrue(built["created"])
+
+    def test_build_saves_a_concept_take_and_the_same_script_makes_none(self) -> None:
+        status, built = self.call("POST", {"script": PIG})
+        self.assertEqual(status, 200, built)
+        self.assertEqual(built["take"]["id"], "t1")
+        b = built["blockout"]
+        self.assertEqual((b["saved"], b["script"]), (True, PIG))
+        self.assertEqual((b["render"], b["guide"], b["dressed"]), ("blockout/render.png", "blockout/guide.png", ""))
+        concept = next(s for s in built["stages"] if s["stage"] == "concept")
+        self.assertEqual(concept["pick"], "t1")
+        self.draw("a farm pig")
+        status, again = self.call("POST", {"script": PIG})
+        self.assertFalse(again["created"])
+        self.assertEqual(again["blockout"]["dressed"], "blockout/dressed.png", "the same script keeps its dressed picture")
+
+    def test_a_failing_script_answers_with_formas_words_and_changes_nothing(self) -> None:
+        self.call("POST", {"script": PIG})
+        status, err = self.call("POST", {"script": "body = nonsense(1)\n"})
+        self.assertEqual(status, 422)
+        self.assertIn("nonsense", err["error"])
+        self.assertNotIn('"ok"', err["error"], "forma's words, not its JSON")
+        self.assertEqual((self.folder / "blockout" / "blockout.forma").read_text(), PIG)
+        self.assertEqual(self.call("POST", {})[0], 422)
+        self.assertEqual(self.call("GET", path="/blockout/nobody")[0], 404)
+        self.assertEqual(self.call("GET", path="/blockout/..")[0], 400)
+        self.assertIsNone(blockout.handle(self.root, "GET", "/forma/pig", b""))
+
+    def test_a_job_on_the_asset_refuses_a_build(self) -> None:
+        status, raw, _ = blockout.handle(self.root, "POST", "/blockout/pig", b'{"script": "x"}', busy=lambda s: True)
+        self.assertEqual(status, 409)
+
+    def test_the_dressed_picture_and_views_follow_the_picked_concept_take(self) -> None:
+        # A concept drawn before any blockout: its own take, with no blockout in it.
+        (self.folder / "flat").mkdir()
+        Image.new("RGB", (32, 32), (90, 90, 90)).save(self.folder / "flat" / "source.png")
+        plain = flow.snapshot(self.root, "pig", "concept", note="first drawing")["take"]["id"]
+        built = self.call("POST", {"script": PIG})[1]["take"]["id"]
+        self.draw("a farm pig")
+        _, read = self.call("GET")
+        self.assertEqual(read["dressed"], "blockout/dressed.png")
+        self.assertEqual(read["views"], ["flat/views/front.png", "flat/views/side.png"])
+        self.assertEqual(read["prompt"], "a farm pig")
+        drawn = next(s for s in flow.state(self.root, "pig")["stages"] if s["stage"] == "concept")["pick"]
+
+        # A new blockout: its own take; the old dressed picture and views are not this blockout's.
+        self.call("POST", {"script": PIG.replace("0.66", "0.9")})
+        _, read = self.call("GET")
+        self.assertEqual((read["dressed"], read["views"], read["prompt"]), ("", [], ""))
+        self.assertEqual(read["words"], "a farm pig", "the concept's words still start the field")
+        self.assertIn("0.9", read["script"])
+
+        # Picking the drawn take back brings its blockout, dressed picture and views with it.
+        flow.pick(self.root, "pig", "concept", drawn)
+        _, read = self.call("GET")
+        self.assertEqual(read["script"], PIG)
+        self.assertEqual(read["dressed"], "blockout/dressed.png")
+        self.assertEqual(read["views"], ["flat/views/front.png", "flat/views/side.png"])
+
+        # And back: the blockout's take from before the draw has no dressed picture or views; the first drawing has
+        # no blockout at all.
+        flow.pick(self.root, "pig", "concept", built)
+        _, read = self.call("GET")
+        self.assertEqual((read["script"], read["guide"]), (PIG, "blockout/guide.png"))
+        self.assertEqual((read["dressed"], read["views"]), ("", []))
+        flow.pick(self.root, "pig", "concept", plain)
+        _, read = self.call("GET")
+        self.assertFalse(read["saved"])
+        self.assertEqual((read["render"], read["guide"], read["dressed"], read["views"]), ("", "", "", []))
+
+    def test_the_factory_routes_blockout(self) -> None:
+        import factory_http
+
+        factory = factory_http.Factory(self.root)
+        status, raw, _ = factory_http._dispatch(factory, "GET", "/blockout/pig", ["blockout", "pig"], {}, b"")
+        self.assertEqual(status, 200, raw)
+
+
 class FactoryGuideTest(unittest.TestCase):
     """POST /2d/draw {"guide": "blockout"}: the asset's own guide picture is the reference, words are needed."""
 
