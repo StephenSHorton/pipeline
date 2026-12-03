@@ -52,6 +52,11 @@ class BuildError(ValueError):
 
 
 def forma_bin(root: Path) -> Path:
+    """The forma the installed app ships (Pipeline.app/Contents/MacOS/forma, which the host names in PIPELINE_FORMA),
+    else <root>/bin/forma (scripts/build_forma.sh in a checkout)."""
+    shipped = os.environ.get("PIPELINE_FORMA", "")
+    if shipped and Path(shipped).is_file() and os.access(shipped, os.X_OK):
+        return Path(shipped)
     return Path(root) / "bin" / "forma"
 
 
