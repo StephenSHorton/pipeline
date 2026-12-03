@@ -93,3 +93,14 @@ describe("an Animate job (POST /2d/animate/<stem>)", () => {
     expect(jobStage(j)).toBe("flat");
   });
 });
+
+describe("factorySettingUp", () => {
+  it("is true only for the host's 503 while it sets up the factory's Python", async () => {
+    const { ApiError } = await import("./api");
+    const { factorySettingUp } = await import("./jobs");
+    expect(factorySettingUp(new ApiError("Setting up", 503, { ok: false, setting_up: true }))).toBe(true);
+    expect(factorySettingUp(new ApiError("Could not set up the factory's Python", 503, { ok: false, setting_up: false }))).toBe(false);
+    expect(factorySettingUp(new ApiError("busy", 409, { setting_up: true }))).toBe(false);
+    expect(factorySettingUp(new Error("Factory failed to start"))).toBe(false);
+  });
+});

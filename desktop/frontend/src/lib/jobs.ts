@@ -442,13 +442,38 @@ export async function reattachJob(h?: Health | null): Promise<void> {
 
 /** At load: /health sets the factory line ("The factory is busy with another job." / "Ready."), then reattach. */
 export async function checkFactory(): Promise<Health | null> {
-  try {
-    const h = await getHealth();
-    useJobs.setState(h.busy ? { statusText: "The factory is busy with another job.", statusState: "running" } : { statusText: "Ready.", statusState: "" });
-    await reattachJob(h);
-    return h;
-  } catch (err) {
-    useJobs.setState({ statusText: err instanceof Error ? err.message : String(err), statusState: "error" });
-    return null;
+  let sawSetup = false;
+  for (;;) {
+    try {
+      const h = await getHealth();
+      // The first run set up the factory's Python while the screens loaded against a factory that was not up:
+      // load them again now that it is.
+      if (sawSetup) {
+        window.location.reload();
+        return h;
+      }
+      useJobs.setState(h.busy ? { statusText: "The factory is busy with another job.", statusState: "running" } : { statusText: "Ready.", statusState: "" });
+      await reattachJob(h);
+      return h;
+    } catch (err) {
+      if (factorySettingUp(err)) {
+        // An installed app's first run: the host downloads Python and the factory's packages (sidecar.SettingUpText).
+        sawSetup = true;
+        useJobs.setState({ statusText: err instanceof Error ? err.message : String(err), statusState: "running" });
+        await new Promise((r) => setTimeout(r, 2000));
+        continue;
+      }
+      const text = err instanceof Error ? err.message : String(err);
+      useJobs.setState({ statusText: text, statusState: "error" });
+      if (sawSetup || text.includes("factory's Python")) toast(text);
+      return null;
+    }
   }
+}
+
+/** The host's 503 while it sets up the factory's Python on first run ({setting_up: true}). */
+export function factorySettingUp(err: unknown): boolean {
+  if (!(err instanceof ApiError) || err.status !== 503) return false;
+  const p = err.payload as { setting_up?: unknown } | null;
+  return !!p && p.setting_up === true;
 }

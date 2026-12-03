@@ -71,11 +71,24 @@ func main() {
 	if err := sc.LastError(); err != nil {
 		log.Printf("pipeline: factory runtime: %v", err)
 	}
-	startCtx, startCancel := context.WithTimeout(context.Background(), 25*time.Second)
-	if err := sc.Start(startCtx); err != nil {
-		log.Printf("pipeline: factory sidecar: %v", err)
+	if sc.NeedsSetup() {
+		// First run of an installed app: uv makes the factory's Python in the data folder. That downloads, so it
+		// runs while the window is open; /health says "setting up" until the factory starts.
+		log.Printf("pipeline: setting up the factory's Python in %s", sc.Root())
+		go func() {
+			if err := sc.SetupAndStart(25 * time.Second); err != nil {
+				log.Printf("pipeline: factory sidecar: %v", err)
+			} else {
+				log.Printf("pipeline: factory's Python set up; factory started")
+			}
+		}()
+	} else {
+		startCtx, startCancel := context.WithTimeout(context.Background(), 25*time.Second)
+		if err := sc.Start(startCtx); err != nil {
+			log.Printf("pipeline: factory sidecar: %v", err)
+		}
+		startCancel()
 	}
-	startCancel()
 	defer sc.Stop()
 
 	ui := control.Handler(assetHandler(sc.Root(), sc), sc, version)

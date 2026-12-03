@@ -6,7 +6,7 @@ caption(photo)             a short subject phrase for the sheet prompt when the 
 likeness(photo, sheet)     does the drawn sheet show the photo's subject? One vision ask on the photo and the
                            sheet side by side, told to ignore style, colour grading, background and angle (an old
                            sepia photo against a clean drawing must not fail on colour). {same: bool|None, how,
-                           answer}; how 'unavailable' is never a pass.
+                           answer}; how 'unavailable' is never a pass. question=DRESS_Q for a dressed blockout.
 """
 from __future__ import annotations
 
@@ -22,6 +22,12 @@ LIKENESS_Q = ("The left side is a photo. The right side is a drawing of four vie
               "Is the drawn subject the same subject as in the photo: the same kind of thing, with the same shape, "
               "parts and markings? Ignore the drawing style, colour grading, background and viewing angle. "
               "Answer YES or NO.")
+# A blockout (scripts/blockout.py) dressed as the real subject (optional.dress_blockout): is it the finished subject,
+# not grey shapes, with the blockout's build?
+DRESS_Q = ("The left side is a rough grey 3D blockout made of simple shapes. The right side should be the real, "
+           "finished subject in the blockout's build. Is the right side a real, finished subject with its own colours "
+           "and surface (not grey simple shapes), with the blockout's body proportions, the same parts in the same "
+           "places and the same pose? Answer YES or NO.")
 CAPTION_MAX = 60
 PANE = 512
 
@@ -72,14 +78,14 @@ def side_by_side(photo: Path, sheet: Image.Image) -> Image.Image:
     return out
 
 
-def likeness(photo: Path, sheet: Image.Image) -> dict:
+def likeness(photo: Path, sheet: Image.Image, question: str = LIKENESS_Q) -> dict:
     import facing
 
     with tempfile.TemporaryDirectory(prefix="likeness_") as tmp:
         png = Path(tmp) / "pair.png"
         side_by_side(photo, sheet).save(png)
         try:
-            answer = facing.ask(png, LIKENESS_Q)
+            answer = facing.ask(png, question)
         except facing.VLMUnavailable as e:
             return {"same": None, "how": "unavailable", "why": str(e)}
     same = facing.parse_yes(answer)

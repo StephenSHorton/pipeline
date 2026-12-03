@@ -2,8 +2,24 @@
 // take), the stale note when the 3D version it was made from moves, and the revise box's script going to the factory.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FlowEntry, FlowState } from "@/lib/flow";
-import { BUILD_GLB, BUILD_STEP, BUILD_STEPS, buildBlock, buildEntry, buildStale, builtToast, buildVersions, NO_FORMA, usesLine, WAIT_FOR_JOB } from "./build";
-import { postBuild, readBuild } from "./buildApi";
+import {
+  BUILD_GLB,
+  BUILD_STEP,
+  BUILD_STEPS,
+  buildBlock,
+  buildEntry,
+  buildStale,
+  builtToast,
+  buildVersions,
+  changedToast,
+  NO_FORMA,
+  NO_REVISER,
+  reviseBlock,
+  usesLine,
+  versionWords,
+  WAIT_FOR_JOB,
+} from "./build";
+import { postBuild, postRevise, readBuild } from "./buildApi";
 import { PANEL_TITLES, panelsFor } from "./panels";
 
 const entry = (over: Partial<FlowEntry> = {}): FlowEntry => ({
@@ -54,6 +70,15 @@ describe("versions", () => {
     expect(v.some((x) => /take/i.test(x.label + x.title))).toBe(false);
   });
 
+  it("show the words that made each one beside it, and none for a version built by hand", () => {
+    const e = entry();
+    e.takes[1] = { ...e.takes[1], note: "taller antenna, two knobs on the front" };
+    const v = buildVersions(e);
+    expect(v.map((x) => x.words)).toEqual(["", "taller antenna, two knobs on the front"]);
+    expect(versionWords(undefined)).toBe("");
+    expect(versionWords(" Built ")).toBe("");
+  });
+
   it("press none while the files on disk are not a version yet", () => {
     expect(buildVersions(entry({ unsaved: true })).every((x) => !x.pressed)).toBe(true);
   });
@@ -94,6 +119,31 @@ describe("Build", () => {
     const got = await readBuild("my radio");
     expect(calls[1].url).toBe("/forma/my%20radio");
     expect(got.glb).toBe("forma/model.glb");
+  });
+
+  it("sends the words and the box's script to POST /forma/<stem>/revise", async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      calls.push({ url, init });
+      return new Response(JSON.stringify({ ok: true, stem: "radio", stages: [entry()], take: { id: "t3" }, created: true, words: "two knobs", script: "k\n" }), { status: 200 });
+    });
+    const answer = await postRevise("my radio", "two knobs", "s\n");
+    expect(calls[0].url).toBe("/forma/my%20radio/revise");
+    expect(calls[0].init?.method).toBe("POST");
+    expect(JSON.parse(String(calls[0].init?.body))).toEqual({ words: "two knobs", script: "s\n" });
+    expect(answer.script).toBe("k\n");
+  });
+
+  it("says why a change by words cannot run, and throws why one failed", async () => {
+    const ok = { forma: true, reviser: true, jobOnAsset: false, busy: false };
+    expect(reviseBlock("two knobs", ok)).toBe("");
+    expect(reviseBlock("two knobs", { ...ok, reviser: false })).toBe(NO_REVISER);
+    expect(reviseBlock("two knobs", { ...ok, forma: false })).toBe(NO_FORMA);
+    expect(reviseBlock("  ", ok)).toMatch(/what to change/);
+    expect(reviseBlock("x".repeat(201), ok)).toMatch(/200/);
+    expect(changedToast(true, 3)).toBe("Changed: Version 3");
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ ok: false, error: "The edit did not build, so nothing changed. Forma said:\nunknown function 'nope'" }), { status: 422 }));
+    await expect(postRevise("radio", "two knobs", "s")).rejects.toThrow("nothing changed");
   });
 
   it("throws forma's own words when the script fails", async () => {

@@ -17,7 +17,7 @@ go build -o bin/pipeline
 
 The window and `:8777` serve the React app at `/`; it is the only UI (the old single-file page, `/legacy.html`, is retired). UI work without rebuilding the Go host: keep `./bin/pipeline` running and use `npm --prefix frontend run dev` (Vite on `127.0.0.1:9245`, proxying the host and factory routes to `:8777`). `npm --prefix frontend test` runs the vitest suite.
 
-From a factory checkout the host uses `.venv` / `python3`. The installed app extracts scripts into `~/Library/Application Support/Pipeline`. Do not point the installed app at the git checkout.
+From a factory checkout the host uses `.venv` / `python3`. The installed app extracts scripts into `~/Library/Application Support/Pipeline` and runs its own Python there: on first run the `uv` shipped in the app (`Contents/MacOS/uv`) downloads CPython into `uv-python/` and makes `.venv` from `requirements.txt` (log: `out/factory_setup.log`); `/health` answers `setting_up: true` meanwhile. It needs the internet once; later launches reuse `.venv` until `requirements.txt` changes. Do not point the installed app at the git checkout.
 
 ```sh
 wails3 task darwin:package PACKAGE_MANAGER=npm VERSION=0.1.0

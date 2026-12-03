@@ -27,10 +27,13 @@ type Result struct {
 	Root   string
 	Python string
 	Script string
+	// NeedsSetup: the installed app's own .venv (Python) is not set up yet; run SetupVenv(Root) before
+	// starting Script with Python.
+	NeedsSetup bool
 }
 
 // Ensure places factory_http.py (and the rest of scripts/) under DataDir and
-// finds a runnable python. A git checkout that
+// finds a runnable python (or says the data folder's .venv needs SetupVenv). A git checkout that
 // already has scripts/factory_http.py is used for CLI/dev, but DataDir is
 // still refreshed so an exe-only update cannot leave 0.0.7 factory files.
 func Ensure(version string) (Result, error) {
@@ -58,12 +61,10 @@ func Ensure(version string) (Result, error) {
 			Script: filepath.Join(home, "scripts", "factory_http.py"),
 		}, err
 	}
-	py, err := FindPython(data)
+	// The installed app runs its own environment in the data folder (SetupVenv makes it on first run), never
+	// a python3 found on PATH, which on a clean Mac lacks what factory_http.py imports.
 	script := filepath.Join(data, "scripts", "factory_http.py")
-	if err != nil {
-		return Result{Root: data, Script: script}, err
-	}
-	return Result{Root: data, Python: py, Script: script}, nil
+	return Result{Root: data, Python: VenvPython(data), Script: script, NeedsSetup: !VenvReady(data)}, nil
 }
 
 func scriptExists(home string) bool {

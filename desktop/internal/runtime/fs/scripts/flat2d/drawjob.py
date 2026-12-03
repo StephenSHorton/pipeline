@@ -462,7 +462,7 @@ def _run_flat(factory, spec: dict[str, Any], payload: dict[str, Any], hooks: lis
             hook.attempt_t0 = time.time()
         with optional.drawing(hook):
             saved = optional.draw(root, stem, str(payload.get("prompt") or ""), intent=payload.get("intent"),
-                                  views=payload.get("views"), reference=reference,
+                                  views=payload.get("views"), reference=reference, guide=payload.get("guide"),
                                   size=payload.get("size"), style=payload.get("style"))
         hook.ground_done()
         result["seed"] = saved.get("seed")

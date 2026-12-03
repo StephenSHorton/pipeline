@@ -26,7 +26,7 @@ process.on("exit", () => factory.kill());
 for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => process.exit(0));
 
 const FACTORY_EXACT = new Set(["health", "assets", "status", "generate", "upload", "clean", "2d", "activity", "projects"]);
-const FACTORY_PREFIX = ["inspect/", "status/", "glb/", "stack/", "assets/", "paint/", "2d/", "flow/", "forma/", "export/", "cancel/", "intent/", "rig/", "facing/", "projects/"];
+const FACTORY_PREFIX = ["inspect/", "status/", "glb/", "stack/", "assets/", "paint/", "2d/", "flow/", "forma/", "blockout/", "export/", "cancel/", "intent/", "rig/", "facing/", "projects/"];
 const isFactory = (p: string) => {
   const s = p.replace(/^\//, "");
   return FACTORY_EXACT.has(s) || FACTORY_PREFIX.some((pre) => s.startsWith(pre));

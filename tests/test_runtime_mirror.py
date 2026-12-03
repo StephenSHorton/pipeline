@@ -47,6 +47,12 @@ class RuntimeMirror(unittest.TestCase):
     def test_bodypose_source_ships(self):
         self.assertTrue((DST / "bodypose.swift").is_file())
 
+    def test_requirements_ship(self):
+        # The installed app sets up its own Python (the data folder's .venv) from this copy on first run.
+        shipped = DST.parent / "requirements.txt"
+        self.assertTrue(shipped.is_file(), "run node desktop/frontend/scripts/copy-factory.mjs")
+        self.assertEqual(shipped.read_text(), (ROOT / "requirements.txt").read_text())
+
     def test_copy_factory_keeps_json(self):
         js = (ROOT / "desktop" / "frontend" / "scripts" / "copy-factory.mjs").read_text()
         self.assertIn('".json"', js)
