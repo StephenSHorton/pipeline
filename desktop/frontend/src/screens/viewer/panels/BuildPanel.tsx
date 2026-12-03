@@ -26,6 +26,8 @@ import {
   builtToast,
   buildVersions,
   RESET_LABEL,
+  USES_LABEL,
+  usesLine,
   RESET_TITLE,
   SCRIPT_LABEL,
   SCRIPT_TITLE,
@@ -49,6 +51,7 @@ export function BuildPanel(p: ViewerPanelProps) {
   const entry = buildEntry(flow);
   const versions = buildVersions(entry);
   const stale = buildStale(entry);
+  const uses = usesLine(flow);
   const busy = useBuilding((s) => s.busy);
   const jobOnAsset = useJobs((s) => !!s.job && s.job.state === "running" && s.job.stem === stem);
   const [read, setRead] = useState<BuildRead | null>(null);
@@ -131,6 +134,12 @@ export function BuildPanel(p: ViewerPanelProps) {
         ))}
       </ol>
       <p className={MUTE}>{BUILD_HINT}</p>
+      {uses ? (
+        <p className={cn(MUTE, "rounded-[8px] bg-[rgba(226,232,242,0.6)] px-2 py-1.5 text-ink")} role="status" aria-label={USES_LABEL}>
+          <span className="font-semibold">{USES_LABEL}: </span>
+          {uses}
+        </p>
+      ) : null}
       {versions.length ? (
         <div className="flex flex-col gap-1">
           <span className={LABEL}>Versions</span>

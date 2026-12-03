@@ -1102,8 +1102,15 @@ class Factory:
         fill: str | None = None,
         mirror_ends: bool | None = None,
         delight: bool | float | None = None,
+        repaint: bool = False,
+        remesh: int | None = None,
     ) -> dict[str, Any]:
-        """mesh: a .glb under out/<stem>/ that generate.sh takes as the shape instead of hy3d's (the stem is that
+        """repaint: paint (and remesh) the model the 3D stage is on, never a new shape: the Build's model when a Build
+        version is picked and made from the AI shape on disk, else the AI shape (flow.uses()). The AI shape is kept
+        (generate.sh --keep-shape), so the Build stays fresh; the result is a new 3D version, made from the Build when
+        it painted one. Needs stem; image defaults to the asset's own picture; quality stack paints as textured.
+        remesh: a quad count, generate.sh --remesh (AutoRemesher before paint).
+        mesh: a .glb under out/<stem>/ that generate.sh takes as the shape instead of hy3d's (the stem is that
         folder's when none is given). paint False: no paint model, the mesh is unwrapped and only the photo bakes.
         paint "trellis": TRELLIS.2's texturing paints the mesh instead of hy3d (MIT, no Hunyuan output).
         The picture is required either way: isolate, the orientation check and the bake read it.
@@ -1128,6 +1135,29 @@ class Factory:
         if delight is not None and not isinstance(delight, bool) and not (
                 isinstance(delight, (int, float)) and 0 < delight <= 1):
             raise ValueError("delight must be true, false or a strength between 0 and 1")
+        if remesh is not None and (isinstance(remesh, bool) or not isinstance(remesh, int) or not 100 <= remesh <= 200000):
+            raise ValueError("remesh must be a quad count from 100 to 200000")
+        made_from: tuple[str, ...] | None = None
+        keep_shape = False
+        if repaint:
+            if mesh:
+                raise ValueError("repaint takes the 3D stage's own model; leave mesh out")
+            if not stem:
+                raise ValueError("repaint needs stem")
+            stem = check_stem(str(stem))
+            folder = stem_dir(self.root, stem)
+            if not folder.is_dir():
+                raise FileNotFoundError(f"no asset {stem!r}")
+            use = flow.uses(self.root, stem)
+            if use["source"] == "none":
+                raise ValueError("this asset has no 3D model to paint yet; make one first")
+            mesh = str(folder / use["paint"])
+            keep_shape = True
+            made_from = ("concept", "build") if use["source"] == "build" else ("concept",)
+            if quality == "stack":
+                quality = "textured"  # a repaint makes the finished model; the stack is sliced on its own
+            if not image:
+                image = next((str(folder / rel) for rel in ("flat/source.png", *flow.INPUTS) if (folder / rel).is_file()), "")
         poly_in = str(poly or "medium")
         poly = normalize_poly(poly_in)
         # No 3D without a picture: the main image, every ref and every view must be one.
@@ -1176,6 +1206,9 @@ class Factory:
             "views_json": str(views_json) if views_json else None,
             "degraded": degraded,
             "mesh": str(mesh_path) if mesh_path else None,
+            "keep_shape": keep_shape,
+            "remesh": remesh,
+            "made_from": list(made_from) if made_from else None,
             "paint": paint,
             "fill": fill or "none",
             "mirror_ends": mirror_ends,
@@ -1483,7 +1516,10 @@ class Factory:
         if not stem_dir(self.root, stem).is_dir():
             raise FileNotFoundError(f"no asset {stem!r}")
         argv = rig_argv(self.python, self.root, stem, body)
-        return self._start_rig_job(stem, "rig", argv, stem_dir(self.root, stem) / "rig" / "rig.log")
+        # rig.py rigs the painted model: the Build's, crafted parts included, once a repaint painted the Build in use
+        # (flow.uses()); then the rig version records that Build and goes stale when it moves.
+        return self._start_rig_job(stem, "rig", argv, stem_dir(self.root, stem) / "rig" / "rig.log",
+                                   made_from=list(flow.rig_from(self.root, stem)))
 
     def start_render(self, stem: str, body: dict[str, Any]) -> dict[str, Any]:
         """Render the rig's contact sheet (scripts/rig_render.py, CPU) into rig/preview/, in the job slot."""
@@ -1686,7 +1722,8 @@ class Factory:
             elif ok:
                 state = "ok"
                 if not render and not animating:
-                    autosave(self.root, spec["stem"], ("rig",))
+                    autosave(self.root, spec["stem"], ("rig",),
+                             made_from=tuple(spec["made_from"]) if spec.get("made_from") else None)
             else:
                 state = "error"
                 text = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
@@ -1719,6 +1756,8 @@ class Factory:
             views_json=Path(spec["views_json"]) if spec.get("views_json") else None,
             degraded=list(spec.get("degraded") or []),
             mesh=Path(spec["mesh"]) if spec.get("mesh") else None,
+            keep_shape=bool(spec.get("keep_shape")),
+            remesh=spec.get("remesh"),
             paint="trellis" if spec.get("paint") == "trellis" else spec.get("paint", True) is not False,
             fill=spec.get("fill"),
             mirror_ends=spec.get("mirror_ends"),
@@ -1807,7 +1846,12 @@ class Factory:
             state = "ok" if rc == 0 and report.get("ok") else "error"
             err = None if state == "ok" else _generate_error(rc, report, spec.get("log"))
             if state == "ok":
-                autosave(self.root, spec["stem"], ("concept", "mesh", "stack"))
+                if spec.get("made_from"):
+                    # A repaint: the finished model is made from the Build (or the AI shape) it painted.
+                    autosave(self.root, spec["stem"], ("concept", "stack"))
+                    autosave(self.root, spec["stem"], ("mesh",), made_from=tuple(spec["made_from"]))
+                else:
+                    autosave(self.root, spec["stem"], ("concept", "mesh", "stack"))
             degraded = self._degraded(spec)
             with self._lock:
                 if self._job and self._job.get("job_id") == spec["job_id"]:
@@ -2412,6 +2456,17 @@ def _dispatch(
             mesh = payload.get("mesh")
             if mesh not in (None, "") and not isinstance(mesh, str):
                 raise ValueError("mesh must be a path to a .glb under out/<stem>/")
+            repaint = payload.get("repaint")
+            if isinstance(repaint, str):  # from the query string
+                repaint = {"true": True, "on": True, "1": True, "false": False, "off": False, "0": False}.get(
+                    repaint.strip().lower(), repaint)
+            if repaint not in (None, True, False):
+                raise ValueError("repaint must be true or false")
+            remesh = payload.get("remesh")
+            if isinstance(remesh, str) and remesh.strip().isdigit():  # from the query string
+                remesh = int(remesh.strip())
+            if remesh in ("", None):
+                remesh = None
             result = factory.start_generate(
                 image=str(payload.get("image") or ""),
                 quality=str(payload.get("quality") or "stack"),
@@ -2427,6 +2482,8 @@ def _dispatch(
                 fill=payload.get("fill"),
                 mirror_ends=mirror_ends,
                 delight=delight,
+                repaint=bool(repaint),
+                remesh=remesh,
             )
             return _json_bytes(result, 202)
         except FileNotFoundError as e:

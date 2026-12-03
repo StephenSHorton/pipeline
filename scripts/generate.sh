@@ -6,6 +6,9 @@
 # photo bake. When the views were drawn from a photo (views.json sheet.reference), that photo bakes over them.
 # --mesh <glb> takes the shape from a mesh made elsewhere (the workbench's clay) instead of hy3d; --paint off
 # unwraps the mesh instead of painting it, so a supplied mesh with --paint off loads no model at all.
+# --keep-shape (with --mesh) paints and remeshes the supplied model without touching the AI shape: the 3D stage's
+# Build output (out/<stem>/forma/model.glb) is reduced into mesh_finish.glb, every small crafted part kept, and
+# mesh.glb / mesh_hero.glb (what the Build loads) stay as they were, so the Build never reads as stale for it.
 # --fill photo gives every texel the photo: a front-on (or back-on) photo is also mirrored onto the opposite end
 # (--mirror-ends off keeps it to the one end), and scripts/workbench/fill.py paints a swatch of the photo's own
 # subject onto whatever the bake still did not reach. Off by default: a make without it is as before.
@@ -42,6 +45,7 @@ PSX_ATLAS=256
 PSX_UP="y"
 PSX_NAME=""
 MESH_IN=""
+KEEP_SHAPE=0
 PAINT="on"
 FILL="none"
 MIRROR_ENDS=""
@@ -49,7 +53,7 @@ DELIGHT="off"
 NO_PICTURE="3D needs a picture. Draw or add one first."
 
 usage() {
-  echo "usage: generate.sh --image <path> [--views-json <views.json>] [--degraded '<stage> <code>: <message>' ...] [--ref <path> ...] [--prompt text] [--quality draft|textured|pbr|stack|psx] [--poly high|medium|low|hero|lookdev|game|proxy] [--octree N] [--faces N] [--seed N] [--stem name] [--stack-res N] [--no-stack] [--remesh N] [--mesh <glb>] [--paint on|off|trellis] [--fill photo|none] [--mirror-ends on|off] [--delight on|off]" >&2
+  echo "usage: generate.sh --image <path> [--views-json <views.json>] [--degraded '<stage> <code>: <message>' ...] [--ref <path> ...] [--prompt text] [--quality draft|textured|pbr|stack|psx] [--poly high|medium|low|hero|lookdev|game|proxy] [--octree N] [--faces N] [--seed N] [--stem name] [--stack-res N] [--no-stack] [--remesh N] [--mesh <glb> [--keep-shape]] [--paint on|off|trellis] [--fill photo|none] [--mirror-ends on|off] [--delight on|off]" >&2
   echo "       psx: [--facing camera|right|left|away] [--psx-height N] [--psx-faces N] [--psx-atlas N] [--psx-up z|y] [--psx-name name]" >&2
   exit 2
 }
@@ -77,6 +81,7 @@ while [[ $# -gt 0 ]]; do
     --psx-up) PSX_UP="$2"; shift 2 ;;
     --psx-name) PSX_NAME="$2"; shift 2 ;;
     --mesh) MESH_IN="$2"; shift 2 ;;
+    --keep-shape) KEEP_SHAPE=1; shift ;;
     --paint) PAINT="$2"; shift 2 ;;
     --fill) FILL="$2"; shift 2 ;;
     --mirror-ends) MIRROR_ENDS="$2"; shift 2 ;;
@@ -123,6 +128,9 @@ case "$FACING" in
   camera|right|left|away) ;;
   *) echo "generate: unknown --facing $FACING (camera|right|left|away)" >&2; exit 2 ;;
 esac
+if [[ "$KEEP_SHAPE" -eq 1 && -z "$MESH_IN" ]]; then
+  echo "generate: --keep-shape needs --mesh <glb>" >&2; exit 2
+fi
 if [[ -n "$REMESH" && ! "$REMESH" =~ ^[0-9]+$ ]]; then
   echo "generate: --remesh takes a quad count" >&2; exit 2
 fi
@@ -319,6 +327,14 @@ EXT="${IMAGE##*.}"
 [[ "$IMAGE" -ef "$OUT/input.$EXT" ]] || cp "$IMAGE" "$OUT/input.$EXT"
 HERO="$OUT/mesh_hero.glb"
 MESH="$OUT/mesh.glb"
+# Shape-model crumbs under 2% of the area are dropped; a supplied model's small parts are meant (an antenna).
+MIN_PIECE=0.02
+if [[ "$KEEP_SHAPE" -eq 1 ]]; then
+  # The AI shape stays as it is: the supplied model is reduced, painted and baked beside it.
+  HERO="$OUT/mesh_finish_hero.glb"
+  MESH="$OUT/mesh_finish.glb"
+  MIN_PIECE=0
+fi
 # The supplied mesh becomes the hero here, before the clean-up below could remove it (it may be a product of the
 # last run, such as textured_photo.glb) and before isolate replaces views/.
 if [[ -n "$MESH_IN" ]]; then
@@ -393,6 +409,10 @@ done
 rm -f "$OUT/shape.json" "$OUT/textured.glb" "$OUT/pbr.glb" "$OUT/textured_photo.glb" "$OUT/textured_photo.albedo.png" \
   "$OUT/textured_photo.fit.json" "$OUT/textured_photo.cover.png" "$OUT/textured_photo.fill.json" "$OUT/textured_game.glb" "$OUT/lod_textured_game.json" "$OUT/mesh_quad.glb" \
   "$OUT/psx.glb" "$OUT/mesh_mv.glb"
+# A finish made from a supplied model (--keep-shape) is this run's own, or none: a new AI shape drops the old one.
+if [[ "$KEEP_SHAPE" -eq 0 ]]; then
+  rm -f "$OUT/mesh_finish.glb" "$OUT/mesh_finish_hero.glb"
+fi
 # Game / proxy LODs are no longer made; a remake of an older asset drops them so no stale copy outlives its shape.
 rm -f "$OUT/mesh_game.glb" "$OUT/lod_game.json" "$OUT/mesh_proxy.glb" "$OUT/lod_proxy.json"
 
@@ -701,12 +721,12 @@ stage reduce "Reducing the mesh"
 # reduce_mesh.py drops the pieces under 2% of the area (shape models leave floating crumbs) before it decimates.
 if [[ -n "$FACES" ]]; then
   echo "generate: reduce to $FACES faces (--poly $POLY)"
-  "$PYTHON" "$ROOT/scripts/reduce_mesh.py" "$HERO" -o "$MESH" --faces "$FACES" --preset "$POLY" --min-piece 0.02
+  "$PYTHON" "$ROOT/scripts/reduce_mesh.py" "$HERO" -o "$MESH" --faces "$FACES" --preset "$POLY" --min-piece "$MIN_PIECE"
 else
-  "$PYTHON" "$ROOT/scripts/reduce_mesh.py" "$HERO" -o "$MESH" --min-piece 0.02
+  "$PYTHON" "$ROOT/scripts/reduce_mesh.py" "$HERO" -o "$MESH" --min-piece "$MIN_PIECE"
 fi
 echo "generate: lookdev mesh"
-"$ROOT/scripts/reduce.sh" "$STEM"
+REDUCE_SRC="$HERO" REDUCE_MIN_PIECE="$MIN_PIECE" "$ROOT/scripts/reduce.sh" "$STEM"
 
 FINAL="$MESH"
 if [[ "$QUALITY" == "textured" || "$QUALITY" == "pbr" ]]; then

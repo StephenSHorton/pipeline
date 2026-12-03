@@ -2,7 +2,7 @@
 // take), the stale note when the 3D version it was made from moves, and the revise box's script going to the factory.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FlowEntry, FlowState } from "@/lib/flow";
-import { BUILD_GLB, BUILD_STEP, BUILD_STEPS, buildBlock, buildEntry, buildStale, builtToast, buildVersions, NO_FORMA, WAIT_FOR_JOB } from "./build";
+import { BUILD_GLB, BUILD_STEP, BUILD_STEPS, buildBlock, buildEntry, buildStale, builtToast, buildVersions, NO_FORMA, usesLine, WAIT_FOR_JOB } from "./build";
 import { postBuild, readBuild } from "./buildApi";
 import { PANEL_TITLES, panelsFor } from "./panels";
 
@@ -99,5 +99,30 @@ describe("Build", () => {
   it("throws forma's own words when the script fails", async () => {
     vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ ok: false, error: "line 2: nope(): unknown function 'nope'" }), { status: 422 }));
     await expect(postBuild("radio", "bad = nope(1)")).rejects.toThrow("unknown function 'nope'");
+  });
+});
+
+describe("which model paint and rig will use (flow uses)", () => {
+  const flow = (uses: FlowState["uses"]): FlowState => ({ ok: true, stem: "radio", stages: [entry()], uses });
+  const u = (over: Partial<NonNullable<FlowState["uses"]>>) =>
+    flow({ source: "build", paint: "forma/model.glb", build: "t2", painted: false, why: "", ...over });
+
+  it("names the picked Build version, and whether the rig has its parts yet", () => {
+    expect(usesLine(u({ painted: true }))).toBe("Build Version 2, crafted parts included. It is painted, so the rig has its parts too.");
+    expect(usesLine(u({}))).toBe(
+      "Build Version 2, crafted parts included, for paint and remesh. The rig takes the painted model, which has no crafted parts until Build Version 2 is painted.",
+    );
+  });
+
+  it("says the AI shape when there is no Build, or the Build is out of date", () => {
+    expect(usesLine(u({ source: "mesh", paint: "mesh.glb", build: null, painted: true }))).toBe("the AI shape (no Build yet).");
+    expect(usesLine(u({ source: "mesh", paint: "mesh.glb", build: "t1", why: "stale" }))).toBe(
+      "the AI shape. Build Version 1 was made from another 3D version: build again to use its parts.",
+    );
+    expect(usesLine(u({ source: "none", paint: "", build: null }))).toBe("nothing yet: make the 3D model first.");
+  });
+
+  it("says nothing to an older factory", () => {
+    expect(usesLine(flow(undefined))).toBe("");
   });
 });

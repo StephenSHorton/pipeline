@@ -62,6 +62,30 @@ export function buildStale(entry: FlowEntry | null): string {
   return note ? `${note} Build again to use the picked one.` : "";
 }
 
+/** The Build version's label ("Version N") by its id, or "" when it is not in the list. */
+function versionLabel(entry: FlowEntry | null, id: string | null): string {
+  const i = entry?.takes.findIndex((t) => t.id === id) ?? -1;
+  return i >= 0 ? `Version ${i + 1}` : "";
+}
+
+export const USES_LABEL = "Paint and rig use";
+
+/** Which model paint (and remesh) and the rig will use, in one or two plain sentences; "" from an older factory. */
+export function usesLine(flow: FlowState | null | undefined): string {
+  const u = flow?.uses;
+  if (!u) return "";
+  if (u.source === "none") return "nothing yet: make the 3D model first.";
+  const v = `Build ${versionLabel(buildEntry(flow), u.build) || "version"}`;
+  if (u.source === "build") {
+    return u.painted
+      ? `${v}, crafted parts included. It is painted, so the rig has its parts too.`
+      : `${v}, crafted parts included, for paint and remesh. The rig takes the painted model, which has no crafted parts until ${v} is painted.`;
+  }
+  if (u.why === "stale") return `the AI shape. ${v} was made from another 3D version: build again to use its parts.`;
+  if (u.why === "missing") return `the AI shape. ${v} has no built model: build again to use its parts.`;
+  return "the AI shape (no Build yet).";
+}
+
 /** Why Build can't run now, or "". */
 export function buildBlock(script: string, opts: { forma: boolean; jobOnAsset: boolean; busy: boolean }): string {
   if (!opts.forma) return NO_FORMA;

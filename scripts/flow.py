@@ -7,6 +7,12 @@ copies it back into place, so the viewer and generate.sh never know.
 Stages run ideas -> concept -> flat | mesh -> build -> rig -> stack -> export. Each take records which
 upstream takes were picked when it was saved; when an upstream pick changes,
 the downstream take reads as stale until it is rebuilt or re-picked.
+
+The mesh stage holds two things: the AI shape (mesh.glb, what a Build loads) and the finished model (remesh, paint
+and the photo bake). A Build is made from the shape, so it goes stale only when the shape changes, not when the
+finished model is painted again. A finished model painted from a Build records that Build, so it goes stale when the
+Build moves: shape -> Build -> remesh -> paint -> rig, with no cycle. uses() says which model paint, remesh and rig
+take.
 """
 from __future__ import annotations
 
@@ -32,7 +38,8 @@ UPSTREAM: dict[str, tuple[str, ...]] = {
     # Crafted parts on or beside the AI mesh (scripts/forma_build.py): a Forma script that can load() the picked mesh
     # version, so it reads as stale when that version moves.
     "build": ("mesh",),
-    # A rig is the mesh's skeleton, weights and baked clips (scripts/rig.py).
+    # A rig is the mesh's skeleton, weights and baked clips (scripts/rig.py). A rig made while a Build was in use
+    # (uses()) records the Build too (rig_from()), and goes stale when it moves.
     "rig": ("mesh",),
     # A stack is sliced from the mesh, or built straight from the concept still.
     "stack": ("mesh", "concept"),
@@ -115,6 +122,13 @@ FILES: dict[str, tuple[str, ...]] = {
 # Paths a stage's globs reach that belong to another stage: views/lifted/ is generate.sh's (the mesh take), not
 # the concept's views/**.
 EXCLUDE: dict[str, tuple[str, ...]] = {"concept": ("views/lifted/",)}
+
+# The AI shape in the mesh stage's files: what a Build's script loads. generate.sh --keep-shape never rewrites it.
+SHAPE = "mesh.glb"
+# The Build's model: the AI shape and every crafted part in one file (scripts/forma_build.py).
+BUILD_MODEL = "forma/model.glb"
+# The stages whose takes are made from the mesh stage's shape, not from its finished model.
+FROM_SHAPE = {"build"}
 
 MANIFEST = "flow.json"
 TAKES = "takes"
@@ -222,12 +236,35 @@ def _picks(data: dict[str, Any], stages: tuple[str, ...]) -> dict[str, str]:
     return {s: data["stages"][s]["pick"] for s in stages if data["stages"][s]["pick"]}
 
 
-def _stale(data: dict[str, Any], take: dict[str, Any] | None) -> list[str]:
-    """Upstream stages whose pick moved since this take was saved."""
+def _shape(folder: Path, data: dict[str, Any], take_id: str | None) -> str | None:
+    """The AI shape a mesh take holds, as the fingerprint of its mesh.glb (copies keep size and mtime), or None.
+    Takes saved before shapes were recorded are read from their copy."""
+    take = _find(data["stages"]["mesh"], take_id)
+    if not take:
+        return None
+    if take.get("shape"):
+        return str(take["shape"])
+    copy = folder / TAKES / "mesh" / str(take_id)
+    return fingerprint(copy, [SHAPE]) if (copy / SHAPE).is_file() else None
+
+
+def _stale(folder: Path, data: dict[str, Any], stage: str, take: dict[str, Any] | None) -> list[str]:
+    """Upstream stages whose pick moved since this take was saved. A stage made from the AI shape (a Build) is not
+    stale when another mesh take holding the same shape is picked: a finished model painted again keeps the shape."""
     if not take:
         return []
     made_from = take.get("from") or {}
-    return sorted(s for s, tid in made_from.items() if data["stages"][s]["pick"] != tid)
+    out = []
+    for s, tid in made_from.items():
+        now = data["stages"].get(s, {}).get("pick")
+        if now == tid:
+            continue
+        if s == "mesh" and stage in FROM_SHAPE:
+            shape = _shape(folder, data, tid)
+            if shape is not None and shape == _shape(folder, data, now):
+                continue
+        out.append(s)
+    return sorted(out)
 
 
 def _summary(path: Path) -> dict[str, Any] | None:
@@ -264,12 +301,53 @@ def state(root: Path, stem: str) -> dict[str, Any]:
                 "files": live,
                 # Files on disk that no take holds yet: a fresh generate, or an asset from before takes.
                 "unsaved": bool(live) and not any(t.get("print") in mark for t in entry["takes"]),
-                "stale": _stale(data, picked),
-                "upstream": list(UPSTREAM[stage]),
+                "stale": _stale(folder, data, stage, picked),
+                # A finished model painted from a Build lists it too (its take records it; UPSTREAM can't, or the
+                # Build, made from the mesh, would be its own upstream).
+                "upstream": list(UPSTREAM[stage]) + [s for s in (picked or {}).get("from") or {} if s not in UPSTREAM[stage]],
                 **extra,
             }
         )
-    return {"ok": True, "stem": stem, "stages": stages}
+    return {"ok": True, "stem": stem, "stages": stages, "uses": uses(root, stem)}
+
+
+def uses(root: Path, stem: str) -> dict[str, Any]:
+    """Which model the 3D stage's paint and remesh take (generate.sh --mesh <paint> --keep-shape): the Build's model
+    when a Build version is picked and made from the AI shape on disk, else the AI shape. source is "build", "mesh"
+    or "none"; paint is that file under out/<stem>/. The rig takes the painted model (rig.py's default), so painted
+    says whether the painted model on disk was painted from that same source: a Build painted, the rig has its
+    crafted parts. why says why a picked Build is not used: "stale" or "missing" ("" when it is, or there is none)."""
+    folder = stem_dir(root, stem)
+    data = read_manifest(folder)
+    build = data["stages"]["build"]
+    mesh = data["stages"]["mesh"]
+    picked_mesh = _find(mesh, mesh["pick"])
+    painted_from = (picked_mesh or {}).get("from") or {}
+    has_shape = (folder / SHAPE).is_file()
+    out: dict[str, Any] = {"source": "mesh" if has_shape else "none", "paint": SHAPE if has_shape else "",
+                           "build": None, "painted": False, "why": ""}
+    take = _find(build, build["pick"])
+    if take and (folder / BUILD_MODEL).is_file():
+        stale = _stale(folder, data, "build", take)
+        if stale:
+            out["why"] = "stale"
+            out["build"] = take["id"]
+        else:
+            out.update(source="build", paint=BUILD_MODEL, build=take["id"],
+                       painted=painted_from.get("build") == take["id"])
+    elif take:
+        out.update(why="missing", build=take["id"])
+    if out["source"] == "mesh":
+        # Painted from no Build: the painted model is the AI shape's.
+        out["painted"] = has_shape and picked_mesh is not None and "build" not in painted_from
+    return out
+
+
+def rig_from(root: Path, stem: str) -> tuple[str, ...]:
+    """The upstream stages a rig made now is made from: the mesh, and the Build when the painted model it rigs was
+    painted from the Build in use."""
+    use = uses(root, stem)
+    return ("mesh", "build") if use["source"] == "build" and use["painted"] else ("mesh",)
 
 
 def snapshot(
@@ -304,6 +382,8 @@ def snapshot(
             "files": live,
             "print": mark,
         }
+        if stage == "mesh" and (folder / SHAPE).is_file():
+            take["shape"] = fingerprint(folder, [SHAPE])
         dest = folder / TAKES / stage / take["id"]
         for rel in live:
             (dest / rel).parent.mkdir(parents=True, exist_ok=True)

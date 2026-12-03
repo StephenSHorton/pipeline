@@ -10,15 +10,19 @@ source "$ROOT/scripts/_common.sh"
 PYTHON="$(factory_python)"
 STEM="${1:-radio}"
 OUT="$ROOT/out/$STEM"
-MESH="$OUT/mesh_hero.glb"
+# REDUCE_SRC: the mesh to reduce instead (generate.sh --keep-shape: the supplied model, not the AI shape).
+MESH="${REDUCE_SRC:-$OUT/mesh_hero.glb}"
 [[ -f "$MESH" ]] || MESH="$OUT/mesh.glb"
 REDUCE="$PYTHON $ROOT/scripts/reduce_mesh.py"
+# REDUCE_MIN_PIECE: the share of the area under which a piece is dropped (reduce_mesh.py's own default when unset).
+PIECE=()
+[[ -n "${REDUCE_MIN_PIECE:-}" ]] && PIECE=(--min-piece "$REDUCE_MIN_PIECE")
 
 [[ -f "$MESH" ]] || { echo "reduce: missing hero mesh in $OUT" >&2; exit 1; }
 echo "reduce: source $MESH"
 
 echo "=== reduce lookdev (80k) ==="
-$REDUCE "$MESH" -o "$OUT/mesh_lookdev.glb" --preset lookdev --report "$OUT/lod_lookdev.json"
+$REDUCE "$MESH" -o "$OUT/mesh_lookdev.glb" --preset lookdev --report "$OUT/lod_lookdev.json" ${PIECE[@]+"${PIECE[@]}"}
 # pipeline.sh (and generate.sh's fallback) read the lookdev mesh by this older name.
 cp "$OUT/mesh_lookdev.glb" "$OUT/mesh_lod.glb"
 
