@@ -51,3 +51,16 @@ func TestIsFactoryAPI(t *testing.T) {
 		t.Fatal("static file is not factory API")
 	}
 }
+
+func TestHandlerSaysSettingUp(t *testing.T) {
+	s := &Sidecar{settingUp: true, needsSetup: true, root: "/data"}
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
+	var payload map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusServiceUnavailable || payload["setting_up"] != true || payload["error"] != SettingUpText {
+		t.Fatalf("code=%d body=%s", rec.Code, rec.Body.String())
+	}
+}

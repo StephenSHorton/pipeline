@@ -30,6 +30,9 @@ jobs:
         with:
           node-version: "22"
 
+      # uv ships inside Pipeline.app: it sets up the factory's Python on first run (build/darwin/package.sh).
+      - uses: astral-sh/setup-uv@v6
+
       - name: Resolve version
         id: ver
         run: |
