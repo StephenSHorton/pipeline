@@ -3,7 +3,7 @@
 // it; Pieces shows the parts strip; the bar at the bottom picks the mode (Picture / Motion / Pieces / Say / Sound),
 // opens the Audio panel, and holds the revise form. Concept shows the concept still; 2D shows the motion strip,
 // the source or the still (showStage).
-import { AudioLines, Bone, Film } from "lucide-react";
+import { AudioLines, Bone, Box, Film } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -17,10 +17,13 @@ import { toast } from "@/lib/ui";
 import { cn } from "@/lib/utils";
 import { useStage } from "../stage";
 import type { StageProps } from "../types";
-import { animate, flatSpecs, panelAudio, redraw, reviseStep } from "./actions";
+import { animate, drawFromBlockout, flatSpecs, panelAudio, redraw, reviseStep } from "./actions";
 import { getAnimateOffer, getFlatFlags, getSheet } from "./api";
 import { PANEL, TOGGLE, TRAY, TRAY_ITEM } from "@/screens/viewer/classes";
 import { AudioPanel, type Bound } from "./AudioPanel";
+import { TOGGLE_TITLE as BLOCKOUT_TOGGLE_TITLE } from "./blockout";
+import { BlockoutPanel } from "./BlockoutPanel";
+import type { NestedIntent } from "@/screens/home/make";
 import {
   ANIMATE_TITLE,
   KEEP_HINT,
@@ -79,6 +82,8 @@ export function FlatStage({ stem, stage, flow, flowVersion, enter }: StageProps)
   const [hear, setHear] = useState<Bound>(NONE);
   const [flags, setFlags] = useState<FlatFlags | null>(null);
   const [audioOpen, setAudioOpen] = useState(false);
+  // The Concept stage's Blockout panel (./BlockoutPanel.tsx). One panel open at a time: it and Audio share the space.
+  const [blockoutOpen, setBlockoutOpen] = useState(false);
   const [fields, setFields] = useState<AudioFields>(() => audioFields(null));
   const [players, setPlayers] = useState({ voice: NONE, sfx: NONE });
   const [audioStatus, setAudioStatus] = useState("");
@@ -227,8 +232,25 @@ export function FlatStage({ stem, stage, flow, flowVersion, enter }: StageProps)
     if (inside) toggleRef.current?.focus();
   }, [stem]);
 
-  // A mode button collapses every panel (legacy setFlatMode).
+  const blockoutToggle = useRef<HTMLButtonElement>(null);
+  const closeBlockout = useCallback(() => {
+    const inside = !!document.activeElement?.closest(`#${CSS.escape(`flat-blockout-${stem}`)}`);
+    setBlockoutOpen(false);
+    if (inside) blockoutToggle.current?.focus();
+  }, [stem]);
+
+  // A mode button collapses every panel (legacy setFlatMode); so does leaving Concept for the Blockout panel.
   useEffect(() => closeAudio(), [flatMode, closeAudio]);
+  useEffect(() => closeBlockout(), [flatMode, stage, closeBlockout]);
+
+  /** Draw from blockout (the Blockout panel): a redraw job guided by the blockout, held like Picture's. */
+  const onBlockoutDraw = async (words: string, intent: NestedIntent | null | undefined) => {
+    const r = await drawFromBlockout(stem, words, intent);
+    if (!r.started) return;
+    keepNext.current = true;
+    setStatus("");
+    setDrawing(true);
+  };
 
   /** A piece was clicked: the panel's fields go back to the one it leaves (legacy readAudio), then it fills. */
   const selectPart = (i: number) => {
@@ -327,6 +349,19 @@ export function FlatStage({ stem, stage, flow, flowVersion, enter }: StageProps)
           <FlatHear stem={stem} bound={hear} />
         </div>
         {animating ? <AnimateProgress job={animating} onError={setStatus} /> : null}
+        {blockoutOpen && stage === "concept" ? (
+          <BlockoutPanel
+            id={`flat-blockout-${stem}`}
+            stem={stem}
+            flowVersion={flowVersion}
+            words={prompt}
+            jobOnAsset={job?.state === "running" && job.stem === stem}
+            anyJob={job?.state === "running"}
+            drawing={redrawing}
+            onDraw={(w, i) => void onBlockoutDraw(w, i)}
+            onClose={closeBlockout}
+          />
+        ) : null}
         {audioOpen ? (
           <AudioPanel
             id={panelId}
@@ -363,7 +398,10 @@ export function FlatStage({ stem, stage, flow, flowVersion, enter }: StageProps)
               aria-expanded={audioOpen}
               aria-controls={audioOpen ? panelId : undefined}
               title="What it says and the sound it makes."
-              onClick={() => setAudioOpen((o) => !o)}
+              onClick={() => {
+                setBlockoutOpen(false);
+                setAudioOpen((o) => !o);
+              }}
               aria-label="Audio"
               className={cn(TOGGLE, "gap-1 max-sm:px-2")}
             >
@@ -371,6 +409,25 @@ export function FlatStage({ stem, stage, flow, flowVersion, enter }: StageProps)
               {/* Phones: the icon only, so the six buttons fit one row. */}
               <span className="max-sm:sr-only">Audio</span>
             </Button>
+          {stage === "concept" ? (
+            <Button
+              ref={blockoutToggle}
+              type="button"
+              variant="hud-ghost"
+              aria-expanded={blockoutOpen}
+              aria-controls={blockoutOpen ? `flat-blockout-${stem}` : undefined}
+              title={BLOCKOUT_TOGGLE_TITLE}
+              onClick={() => {
+                setAudioOpen(false);
+                setBlockoutOpen((o) => !o);
+              }}
+              aria-label="Blockout"
+              className={cn(TOGGLE, "gap-1 max-sm:px-2")}
+            >
+              <Box size={15} strokeWidth={2.2} aria-hidden="true" />
+              <span className="max-sm:sr-only">Blockout</span>
+            </Button>
+          ) : null}
           <form onSubmit={(e) => void onSubmit(e)} autoComplete="off" className="flex min-w-[min(100%,18rem)] flex-1 flex-wrap items-center gap-1.5">
             <label htmlFor="flat-revise-prompt" className="sr-only">
               {MODE_LABEL[flatMode]}

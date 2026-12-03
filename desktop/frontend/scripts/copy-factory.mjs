@@ -34,3 +34,6 @@ mkdirSync(fsRoot, { recursive: true });
 copyFileSync(join(desktop, "deps.json"), join(fsRoot, "deps.json"));
 console.log("copied factory scripts -> internal/runtime/fs/scripts");
 console.log("copied deps.json");
+// What the installed app's own Python (the data folder's .venv) is set up from on first run.
+copyFileSync(join(repo, "requirements.txt"), join(fsRoot, "requirements.txt"));
+console.log("copied requirements.txt");

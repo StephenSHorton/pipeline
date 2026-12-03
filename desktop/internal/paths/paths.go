@@ -66,12 +66,19 @@ func ExeDir() string {
 // BundledForma is the forma binary Pipeline.app ships beside the host
 // (Contents/MacOS/forma, put there by build/darwin/package.sh), or "" when
 // this host has none (a dev build from the checkout uses bin/forma there).
-func BundledForma() string {
+func BundledForma() string { return besideHost("forma") }
+
+// BundledUV is the uv binary Pipeline.app ships beside the host (Contents/MacOS/uv, put there by
+// build/darwin/package.sh), which makes the factory's Python on first run, or "" when this host has none.
+func BundledUV() string { return besideHost("uv") }
+
+// besideHost is the runnable file name in the host's own folder, or "".
+func besideHost(name string) string {
 	dir := ExeDir()
 	if dir == "" {
 		return ""
 	}
-	p := filepath.Join(dir, "forma")
+	p := filepath.Join(dir, name)
 	st, err := os.Stat(p)
 	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0o111 == 0 {
 		return ""

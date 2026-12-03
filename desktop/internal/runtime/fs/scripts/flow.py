@@ -60,6 +60,8 @@ FILES: dict[str, tuple[str, ...]] = {
         "flat/views.json",
         # A building's walls as drawn (stack_building.py): the views above are cut from them.
         "flat/walls/*",
+        # A Forma blockout the views were drawn from (blockout.py): its script, render and guide picture.
+        "blockout/*",
     ),
     # flat/view.json (which picture is centered) is a view setting, not part of any take.
     "flat": (

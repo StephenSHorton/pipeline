@@ -4,6 +4,8 @@ import { displayStem, startJob, useJobs } from "@/lib/jobs";
 import { askConfirm } from "@/lib/ui";
 import { enc } from "@/lib/api";
 import { clipFields, postSteps } from "./api";
+import type { NestedIntent } from "@/screens/home/make";
+import { DRAW_ASK, drawBody } from "./blockout";
 import {
   animateBlock,
   animateBody,
@@ -46,6 +48,18 @@ export async function redraw(stem: string, prompt: string): Promise<{ status: st
   // Not awaited: startJob follows the job until it ends, and the button says "Drawing…" meanwhile.
   void startJob(spec, { path: "/2d/draw", kind: "flat2d", title: `Redrawing ${displayStem(stem)}`, watch: false });
   return { status: "", started: true };
+}
+
+/**
+ * The Blockout panel's Draw from blockout: ask, then a redraw job guided by the blockout (POST /2d/draw
+ * {"guide": "blockout"}). A redraw spec like Picture's, so it finishes on this stage the same way.
+ */
+export async function drawFromBlockout(stem: string, words: string, intent: NestedIntent | null | undefined): Promise<{ started: boolean }> {
+  if (!(await askConfirm(DRAW_ASK, "Draw"))) return { started: false };
+  const spec = drawBody(stem, words, intent);
+  flatSpecs.add(spec);
+  void startJob(spec, { path: "/2d/draw", kind: "flat2d", title: `Drawing ${displayStem(stem)} from its blockout`, watch: false });
+  return { started: true };
 }
 
 /** Animate specs started here: their end is said on the 2D status line. */

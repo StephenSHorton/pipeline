@@ -42,12 +42,25 @@ func TestHandlerReportsStartErrorAsJSON(t *testing.T) {
 }
 
 func TestIsFactoryAPI(t *testing.T) {
-	for _, p := range []string{"/health", "/assets", "/generate", "/upload", "/clean", "/inspect/walker", "/paint/stack", "/2d/status", "/2d/unit/voices/gun.wav", "/flow/radio", "/flow/radio/pick", "/forma/radio", "/export/radio", "/cancel/ab12cd34", "/intent/radio", "/rig/radio", "/rig/plans", "/facing/detect", "/activity", "/projects", "/projects/rust-belt", "/projects/rust-belt/assets", "/projects/rust-belt/assets/radio"} {
+	for _, p := range []string{"/health", "/assets", "/generate", "/upload", "/clean", "/inspect/walker", "/paint/stack", "/2d/status", "/2d/unit/voices/gun.wav", "/flow/radio", "/flow/radio/pick", "/forma/radio", "/blockout/radio", "/export/radio", "/cancel/ab12cd34", "/intent/radio", "/rig/radio", "/rig/plans", "/facing/detect", "/activity", "/projects", "/projects/rust-belt", "/projects/rust-belt/assets", "/projects/rust-belt/assets/radio"} {
 		if !IsFactoryAPI(p) {
 			t.Fatalf("%s should be factory API", p)
 		}
 	}
 	if IsFactoryAPI("/stack-preview.js") {
 		t.Fatal("static file is not factory API")
+	}
+}
+
+func TestHandlerSaysSettingUp(t *testing.T) {
+	s := &Sidecar{settingUp: true, needsSetup: true, root: "/data"}
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
+	var payload map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusServiceUnavailable || payload["setting_up"] != true || payload["error"] != SettingUpText {
+		t.Fatalf("code=%d body=%s", rec.Code, rec.Body.String())
 	}
 }
