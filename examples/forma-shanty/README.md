@@ -80,3 +80,45 @@ What it does not fix:
   (`draw_reference.py`) baked the same way would keep them.
 - **What the front cannot see.** The sides, back and roof top keep paint's colours, blue cast included: the bake
   writes only the texels the front camera sees.
+
+## The front's colour carried to the sides, back and roof (horton#1159)
+
+![carried](carried.jpg)
+
+Top: paint only. Bottom: the front baked (as above), then `scripts/carry_colour.py` moves every texel the bake did not
+write by the bake's own average correction. The two atlases share one UV layout, so each of the 198,000 texels the
+bake wrote fully is a pair, paint's colour and the reference's; the mean move between them in a*, b* (+1.8, +3.6:
+warmer, less blue) is applied to the other 94% of the atlas, faded in across the bake's coverage ramp. Lightness is
+left alone (the bake was delit, so its brightness is not the paint's lighting). Only the texture changes.
+
+```bash
+cd out/tin-shanty/paint
+../../../.venv/bin/python ../../../scripts/carry_colour.py textured.glb retextured.glb -o carried.glb
+cd ../../..
+.venv/bin/python examples/forma-shanty/shape_check.py out/tin-shanty/paint/textured.glb out/tin-shanty/paint/carried.glb
+for t in textured retextured carried; do blender -b -P examples/forma-shanty/render_views.py -- out/tin-shanty/paint/$t.glb \
+  out/tin-shanty/paint/renders/$t 512 0:0,90:15,-90:15,180:15,0:70; done
+.venv/bin/python examples/forma-shanty/side_check.py out/tin-shanty/paint/renders textured retextured carried
+```
+
+Mean CIELAB b* of the renders (lower is bluer). "Tin": the light, near-neutral sheet metal only.
+
+| View | Paint only: all, tin | Baked: all, tin | Baked and carried: all, tin |
+|---|---|---|---|
+| Right side | 0.15, −0.51 | 0.16, −0.50 | 0.96, −0.05 |
+| Left side | 0.05, −0.83 | 0.05, −0.83 | 0.82, −0.24 |
+| Back | −0.28, −1.06 | −0.28, −1.06 | 0.62, −0.34 |
+| Roof, from above | 0.41, −0.95 | 0.53, −0.85 | 1.58, −0.19 |
+| **Front (the target)** | 0.70, −0.45 | 1.11, −0.17 | 1.38, −0.01 |
+
+The sides, back and roof now read as warm as the baked front (tin b* −0.05 to −0.34 against the front's −0.17); the
+bake alone left them where paint had them. At the middle of the back wall the median b* goes from −4.9 to −1.4. The
+front gets a little closer to the reference too (dE 14.4 against 14.6), from the texels at the edge of what the camera saw.
+The shape check reports 0.000000 m between the painted and the carried mesh.
+
+What it does not do:
+- **Make the tin grey.** The reference's own tin is blue-grey (b* −2.4 in `reference.jpg`), so the bake's correction
+  is small, and so is the carried one: the sides still read light blue-grey beside the rust. `--mode affine` fits a
+  colour-dependent map instead, which pulls the tin past neutral (tin b* +0.24) but halves every colour's saturation,
+  rust included: greyer than the reference, so not the default.
+- **Rust on the roof top.** The roof top stays pale tin with rust spots: the carry moves colours, it does not repaint.
