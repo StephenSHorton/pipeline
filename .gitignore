@@ -23,3 +23,6 @@ desktop/.task/
 # Workflow worktrees and local photos (photo sources: in/mlg/SOURCES.md). Tracked samples stay tracked.
 .claude/worktrees/
 in/
+
+# The forma crate's build output (cargo); bin/forma is copied from it by scripts/build_forma.sh.
+forma/target/

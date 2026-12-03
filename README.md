@@ -64,6 +64,7 @@ MCP: the agent workbench, where Claude makes, measures and fixes assets, lives i
 | `scripts/generate.sh` | image → GLB facade |
 | `scripts/shape_mv.sh` | multi-view Hunyuan-2mv when a vendor backend is present |
 | `bin/hy3d` | Hunyuan3D CLI (MLX-Swift, gitignored build) |
+| `bin/forma` | Pipeline's fork of Forma, a scripted solid modeler, built from `forma/` by `scripts/build_forma.sh` (bootstrap runs it when cargo is there). Crafted parts beside AI meshes: `load()` a take with its UVs and textures, loops, `object` blocks (`--objects DIR`: one GLB per prop), `--budget` and `--render` of every part. See [forma/README.md](forma/README.md) |
 | `weights/` | checkpoints, gitignored, `bootstrap.sh` downloads |
 | `in/` | source images |
 | `out/<stem>/` | per-asset products, gitignored |

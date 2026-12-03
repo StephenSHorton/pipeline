@@ -1,0 +1,24 @@
+[package]
+name = "forma"
+version = "0.4.1-pipeline.1"
+edition = "2021"
+license = "MIT"
+description = "Pipeline's fork of Forma (wrong-nebula/forma v0.4.1, MIT): forma-core + forma-lang + the forma CLI as one crate"
+publish = false
+
+[lib]
+name = "forma"
+path = "src/lib.rs"
+
+[[bin]]
+name = "forma"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive", "rc"] }
+serde_json = "1.0"
+thiserror = "2.0"
+smallvec = { version = "1.16", features = ["serde"] }
+
+[profile.release]
+opt-level = 3
