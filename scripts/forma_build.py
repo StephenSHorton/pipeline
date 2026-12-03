@@ -206,6 +206,86 @@ def build(root: Path, stem: str, script: str, note: str = "") -> dict[str, Any]:
     return {**flow.state(root, stem), "take": saved["take"], "created": saved["created"], "report": report}
 
 
+# The Build's model as one mesh for the rig (rig.py reads one mesh, one primitive): beside the asset's other models,
+# in no stage's files, made again whenever forma/model.glb is another file (build_rig.glb.src holds its size and
+# time, so picking an older Build version remakes it too). Every part keeps its look: the AI mesh its
+# texture, a crafted part its colour, stacked into one texture.
+RIG_MODEL = "build_rig.glb"
+
+
+def _srgb(linear: Any) -> Any:
+    """glTF's baseColorFactor is linear, a texture's texels are sRGB: the factor as texel values (0..255)."""
+    import numpy as np
+
+    c = np.clip(np.asarray(linear, dtype=float), 0, 1)
+    return np.where(c <= 0.0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - 0.055) * 255
+
+
+def rig_model(root: Path, stem: str) -> str:
+    """Write out/<stem>/build_rig.glb from the Build's model (forma/model.glb), every part joined into one mesh and
+    one material. Each textured part keeps its picture (times its colour factor, as glTF shows it), each crafted part
+    without one gets a tile of its colour; the pictures and tiles are stacked into one texture as wide as the widest
+    picture. Returns its path under out/<stem>/. Raises BuildError when there is no built model."""
+    import numpy as np
+    import trimesh
+    from PIL import Image
+
+    folder = stem_dir(Path(root), stem)
+    src = folder / FOLDER / GLB
+    dest = folder / RIG_MODEL
+    if not src.is_file():
+        raise BuildError("this asset has no built model; press Build first", 404)
+    # Made from exactly this file: the joined model carries its source's size and time (picking a Build version puts
+    # an older file back with its own older time, so "newer" would not do).
+    mark = folder / (RIG_MODEL + ".src")
+    src_mark = f"{src.stat().st_size} {src.stat().st_mtime_ns}"
+    if dest.is_file() and mark.is_file() and mark.read_text(encoding="utf-8").strip() == src_mark:
+        return RIG_MODEL
+    scene = trimesh.load(src, force="scene")
+    parts: list[tuple[trimesh.Trimesh, Any, Any]] = []  # mesh, its picture (H x W x 3 floats), its uv
+    for node in scene.graph.nodes_geometry:
+        transform, geom = scene.graph[node]
+        part = scene.geometry[geom].copy()
+        part.apply_transform(transform)
+        mat = getattr(part.visual, "material", None)
+        factor = getattr(mat, "baseColorFactor", None)
+        factor = np.asarray(factor if factor is not None else (255, 255, 255, 255), dtype=float)[:3] / 255.0
+        tex = getattr(mat, "baseColorTexture", None)
+        uv = getattr(part.visual, "uv", None)
+        if tex is not None and uv is not None and len(uv) == len(part.vertices):
+            pic = np.asarray(tex.convert("RGB"), dtype=float) * factor
+            uv = np.clip(np.asarray(uv, dtype=float), 0, 1)
+        else:
+            pic = np.broadcast_to(_srgb(factor), (4, 4, 3)).copy()
+            uv = np.full((len(part.vertices), 2), 0.5)
+        parts.append((part, pic, uv))
+    if not parts:
+        raise BuildError("the built model has no meshes", 422)
+    width = max(p.shape[1] for _, p, _ in parts)
+    rows, offsets, y = [], [], 0
+    for _, pic, _ in parts:
+        # a picture keeps its proportions; a colour tile is a 4-texel strip across the atlas
+        h = 4 if pic.shape[:2] == (4, 4) else max(1, round(pic.shape[0] * width / pic.shape[1]))
+        img = Image.fromarray(np.clip(pic, 0, 255).astype(np.uint8)).resize((width, h), Image.NEAREST if pic.shape[0] <= 4 else Image.LANCZOS)
+        rows.append(np.asarray(img))
+        offsets.append((y, h))
+        y += h
+    atlas = Image.fromarray(np.concatenate(rows, axis=0))
+    uvs = []
+    for (_, _, uv), (y0, h) in zip(parts, offsets):
+        # uv's v runs up from the bottom of its picture; the atlas stacks pictures down from its top
+        uvs.append(np.column_stack([uv[:, 0], 1 - (y0 + (1 - uv[:, 1]) * h) / y]))
+    one = trimesh.util.concatenate([trimesh.Trimesh(p.vertices, p.faces, process=False) for p, _, _ in parts])
+    one.visual = trimesh.visual.TextureVisuals(
+        uv=np.concatenate(uvs), material=trimesh.visual.material.PBRMaterial(baseColorTexture=atlas, metallicFactor=0.0,
+                                                                             roughnessFactor=1.0))
+    tmp = folder / ("." + RIG_MODEL)
+    one.export(tmp, file_type="glb")
+    tmp.replace(dest)
+    mark.write_text(src_mark + "\n", encoding="utf-8")
+    return RIG_MODEL
+
+
 def _json(payload: dict, status: int = 200) -> tuple[int, bytes, str]:
     return status, json.dumps(payload, indent=2).encode("utf-8") + b"\n", "application/json; charset=utf-8"
 

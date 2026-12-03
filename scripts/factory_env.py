@@ -222,6 +222,8 @@ def generate_argv(
     fill: str | None = None,
     mirror_ends: bool | None = None,
     delight: bool | float | None = None,
+    keep_shape: bool = False,
+    remesh: int | None = None,
 ) -> list[str]:
     cmd = [
         str(generate_script(root)),
@@ -250,6 +252,11 @@ def generate_argv(
     # A shape made elsewhere (the workbench's clay) instead of hy3d's; no paint: unwrap, then the photo bake.
     if mesh:
         cmd += ["--mesh", str(mesh)]
+        # Paint and remesh the supplied model beside the AI shape, which stays as it is (a Build's model, a repaint).
+        if keep_shape:
+            cmd += ["--keep-shape"]
+    if remesh:
+        cmd += ["--remesh", str(int(remesh))]
     if paint == "trellis":
         cmd += ["--paint", "trellis"]
     elif not paint:

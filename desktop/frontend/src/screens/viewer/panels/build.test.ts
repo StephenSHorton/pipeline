@@ -15,6 +15,7 @@ import {
   NO_FORMA,
   NO_REVISER,
   reviseBlock,
+  usesLine,
   versionWords,
   WAIT_FOR_JOB,
 } from "./build";
@@ -148,5 +149,30 @@ describe("Build", () => {
   it("throws forma's own words when the script fails", async () => {
     vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ ok: false, error: "line 2: nope(): unknown function 'nope'" }), { status: 422 }));
     await expect(postBuild("radio", "bad = nope(1)")).rejects.toThrow("unknown function 'nope'");
+  });
+});
+
+describe("which model paint and rig will use (flow uses)", () => {
+  const flow = (uses: FlowState["uses"]): FlowState => ({ ok: true, stem: "radio", stages: [entry()], uses });
+  const u = (over: Partial<NonNullable<FlowState["uses"]>>) =>
+    flow({ source: "build", paint: "forma/model.glb", build: "t2", painted: false, why: "", ...over });
+
+  it("names the picked Build version, and whether the rig has its parts yet", () => {
+    expect(usesLine(u({ painted: true }))).toBe("Build Version 2, crafted parts included. It is painted, so the rig has its parts too.");
+    expect(usesLine(u({ rig: "build" }))).toBe(
+      "Build Version 2, crafted parts included. Not painted yet: the rig takes it as built, unpainted, each crafted part in its own colour.",
+    );
+  });
+
+  it("says the AI shape when there is no Build, or the Build is out of date", () => {
+    expect(usesLine(u({ source: "mesh", paint: "mesh.glb", build: null, painted: true }))).toBe("the AI shape (no Build yet).");
+    expect(usesLine(u({ source: "mesh", paint: "mesh.glb", build: "t1", why: "stale" }))).toBe(
+      "the AI shape. Build Version 1 was made from another 3D version: build again to use its parts.",
+    );
+    expect(usesLine(u({ source: "none", paint: "", build: null }))).toBe("nothing yet: make the 3D model first.");
+  });
+
+  it("says nothing to an older factory", () => {
+    expect(usesLine(flow(undefined))).toBe("");
   });
 });

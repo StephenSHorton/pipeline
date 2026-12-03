@@ -80,10 +80,29 @@ export interface FlowEntry {
   summary?: FlowSummary;
 }
 
+/** Which model the 3D stage's paint and remesh take, and whether the painted model the rig takes came from it
+ * (scripts/flow.py uses()). */
+export interface FlowUses {
+  /** "build": the Build's model (forma/model.glb); "mesh": the AI shape; "none": no 3D model yet. */
+  source: "build" | "mesh" | "none";
+  /** The file paint and remesh take, under out/<stem>/. */
+  paint: string;
+  /** The picked Build version, when there is one. */
+  build: string | null;
+  /** The painted model on disk was painted from that same model, so the rig has it (crafted parts included). */
+  painted: boolean;
+  /** What the rig takes: "painted" (the painted model) or "build" (the Build's model as built, joined into one mesh). */
+  rig?: "painted" | "build";
+  /** Why a picked Build is not used: "stale" (made from another AI shape) or "missing"; "" otherwise. */
+  why: "" | "stale" | "missing";
+}
+
 export interface FlowState {
   ok: boolean;
   stem: string;
   stages: FlowEntry[];
+  /** Absent from an older factory. */
+  uses?: FlowUses;
 }
 
 export const flowEntry = (flow: FlowState | null | undefined, stage: FlowStage): FlowEntry | null =>
@@ -134,7 +153,7 @@ export function railTitle(entry: FlowEntry | null): string {
 /** "Made from an older <names joined with ' and '>." for the takes strip; "" when not stale. */
 export function staleNote(entry: FlowEntry | null): string {
   if (!entry?.stale.length) return "";
-  const names = entry.stale.map((s) => STAGE_VIEW[s as Stage]?.name ?? s);
+  const names = entry.stale.map((s) => STAGE_VIEW[s as Stage]?.name ?? (s === "build" ? "Build" : s));
   return `Made from an older ${names.join(" and ")}.`;
 }
 

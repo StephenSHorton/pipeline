@@ -1992,7 +1992,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"rig: couldn't check the rig ({e})", flush=True)
 
     fbx_note = "skipped"
-    name = original.stem if original.stem not in ("psx", "textured_photo", "textured") else args.stem.replace("-", "_")
+    name = original.stem if original.stem not in ("psx", "textured_photo", "textured", "build_rig") else args.stem.replace("-", "_")
     psx_meta = asset / "psx" / "psx.json"
     if psx_meta.is_file():
         name = json.loads(psx_meta.read_text()).get("name") or name
