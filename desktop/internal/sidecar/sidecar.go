@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/StephenSHorton/pipeline/desktop/internal/paths"
 	"github.com/StephenSHorton/pipeline/desktop/internal/runtime"
 )
 
@@ -112,6 +113,10 @@ func (s *Sidecar) Start(ctx context.Context) error {
 		"PYTHONUTF8=1",
 		"PYTHONUNBUFFERED=1",
 	)
+	// The 3D stage's Build step runs the forma the app ships (scripts/forma_build.py reads PIPELINE_FORMA).
+	if forma := paths.BundledForma(); forma != "" {
+		cmd.Env = append(cmd.Env, "PIPELINE_FORMA="+forma)
+	}
 	configureFactoryCmd(cmd)
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
