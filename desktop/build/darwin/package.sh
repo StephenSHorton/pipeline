@@ -15,6 +15,11 @@ DMG="bin/pipeline-${VERSION}-darwin-${ARCH}.dmg"
 npm --prefix frontend run build
 node frontend/scripts/copy-factory.mjs
 
+# The 3D stage's Build step runs forma (the repo's forma/ crate). It ships inside the app, beside the host, so an
+# installed app needs neither the checkout nor cargo; the host names it to the factory (PIPELINE_FORMA).
+command -v cargo >/dev/null 2>&1 || { echo "package: cargo not found; install Rust from https://rustup.rs (forma ships in the app)" >&2; exit 1; }
+cargo build --release --locked --manifest-path ../forma/Cargo.toml --bin forma
+
 mkdir -p bin
 CGO_ENABLED=1 MACOSX_DEPLOYMENT_TARGET=14.0 CGO_CFLAGS="-mmacosx-version-min=14.0" CGO_LDFLAGS="-mmacosx-version-min=14.0" \
   go build -tags production -trimpath -buildvcs=false -ldflags "-w -s -X main.version=${VERSION}" -o bin/pipeline
@@ -22,6 +27,7 @@ CGO_ENABLED=1 MACOSX_DEPLOYMENT_TARGET=14.0 CGO_CFLAGS="-mmacosx-version-min=14.
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp bin/pipeline "$APP/Contents/MacOS/pipeline"
+cp ../forma/target/release/forma "$APP/Contents/MacOS/forma"
 cp build/darwin/icons.icns "$APP/Contents/Resources/"
 [[ -f build/darwin/Assets.car ]] && cp build/darwin/Assets.car "$APP/Contents/Resources/"
 cp build/darwin/Info.plist "$APP/Contents/Info.plist"

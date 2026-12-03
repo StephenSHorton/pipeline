@@ -25,7 +25,7 @@ wails3 task darwin:package PACKAGE_MANAGER=npm VERSION=0.1.0
 
 ## Release
 
-Push a `v*.*.*` tag (`git tag v0.0.14 && git push origin v0.0.14`). `.github/workflows/pipeline-release.yml` runs the Go tests on an Apple Silicon runner, then `build/darwin/package.sh <version>`, and publishes `pipeline-<version>-darwin-arm64.dmg` plus `SHA256SUMS` as a GitHub Release. Run the same script locally from `desktop/` to get the DMG in `bin/`. The app is ad-hoc signed (no Developer ID), so macOS asks before the first open.
+Push a `v*.*.*` tag (`git tag v0.0.14 && git push origin v0.0.14`). `.github/workflows/pipeline-release.yml` runs the Go tests on an Apple Silicon runner, then `build/darwin/package.sh <version>`, and publishes `pipeline-<version>-darwin-arm64.dmg` plus `SHA256SUMS` as a GitHub Release. Run the same script locally from `desktop/` to get the DMG in `bin/`. It needs Rust's `cargo`: it builds `forma` (the 3D stage's Build step, from `../forma`) into `Pipeline.app/Contents/MacOS/forma`, and the host hands that path to the factory as `PIPELINE_FORMA`, so an installed app needs no `bin/forma`. The app is ad-hoc signed (no Developer ID), so macOS asks before the first open.
 
 The in-app updater finds that DMG on the latest release. Installing it from the app is not implemented yet: open the DMG and drag Pipeline into Applications.
 

@@ -63,6 +63,43 @@ class OrderTest(unittest.TestCase):
         self.assertIn("forma", factory_http.factory_features(ROOT))
 
 
+class ShippedFormaTest(unittest.TestCase):
+    """The installed app has no <root>/bin/forma: the host names the forma inside Pipeline.app in PIPELINE_FORMA."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name) / "data"
+        self.root.mkdir()
+        self.shipped = Path(self._tmp.name) / "Pipeline.app" / "Contents" / "MacOS" / "forma"
+        self.shipped.parent.mkdir(parents=True)
+        self.shipped.write_text("#!/bin/sh\n")
+        self.shipped.chmod(0o755)
+        self._env = os.environ.pop("PIPELINE_FORMA", None)
+
+    def tearDown(self) -> None:
+        os.environ.pop("PIPELINE_FORMA", None)
+        if self._env is not None:
+            os.environ["PIPELINE_FORMA"] = self._env
+        self._tmp.cleanup()
+
+    def test_without_it_only_bin_forma_counts(self) -> None:
+        self.assertFalse(forma_build.has_forma(self.root))
+        self.assertEqual(forma_build.forma_bin(self.root), self.root / "bin" / "forma")
+
+    def test_the_shipped_forma_is_used(self) -> None:
+        os.environ["PIPELINE_FORMA"] = str(self.shipped)
+        self.assertTrue(forma_build.has_forma(self.root))
+        self.assertEqual(forma_build.forma_bin(self.root), self.shipped)
+        self.assertTrue(factory_http.factory_features(self.root)["forma"])
+
+    def test_a_missing_or_plain_file_is_ignored(self) -> None:
+        os.environ["PIPELINE_FORMA"] = str(self.shipped.with_name("gone"))
+        self.assertFalse(forma_build.has_forma(self.root))
+        self.shipped.chmod(0o644)
+        os.environ["PIPELINE_FORMA"] = str(self.shipped)
+        self.assertFalse(forma_build.has_forma(self.root))
+
+
 @unittest.skipUnless(CAN_BUILD, "no bin/forma and no cargo (https://rustup.rs) to build it")
 class BuildTest(unittest.TestCase):
     @classmethod
