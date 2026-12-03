@@ -16,6 +16,9 @@ writes out/<stem>/blockout/:
     guide.png       the three-quarter pane alone, cropped to the blockout and squared: the draw's reference picture
     blockout.json   forma's report on each part and the guide's crop
 
+A draw from the blockout adds dressed.png: the blockout as one picture of the real subject, which the four views are
+then drawn from (the edit model copies a grey render as it is when asked for the views straight from it).
+
 and saves them as a take of the concept stage (scripts/flow.py): the blockout belongs to the concept, so the concept
 take drawn from it carries the blockout it was drawn from, and stepping back to an older concept brings its blockout
 back with it. A script that fails writes nothing and answers with forma's own words.
@@ -43,6 +46,7 @@ GLB = "blockout.glb"
 RENDER = "render.png"
 GUIDE = "guide.png"
 REPORT = "blockout.json"
+DRESSED = "dressed.png"  # written by the draw (flat2d.optional.dress_blockout), not here
 RENDER_SIZE = 1600  # forma's render is a 2x2 grid: 800 px a pane
 GUIDE_SIZE = 1024
 TIMEOUT_S = 120
@@ -134,6 +138,8 @@ def make(root: Path, stem: str, script_text: str, note: str = "") -> dict[str, A
         folder.mkdir(parents=True, exist_ok=True)
         for name in (SCRIPT, GLB, RENDER, GUIDE, REPORT):
             shutil.copy2(work / name, folder / name)
+        # The last blockout's dressed picture (flat2d.optional.dress_blockout) is not this one's.
+        (folder / DRESSED).unlink(missing_ok=True)
     saved = flow.snapshot(root, stem, "concept", note=note or "blockout")
     return {"ok": True, "stem": stem, "folder": f"out/{stem}/{FOLDER}", "guide": f"out/{stem}/{FOLDER}/{GUIDE}",
             "take": saved["take"]["id"], "created": saved["created"]}
