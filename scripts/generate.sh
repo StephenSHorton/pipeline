@@ -744,8 +744,17 @@ if [[ "$QUALITY" == "textured" || "$QUALITY" == "pbr" ]]; then
   LOD="$OUT/mesh_lookdev.glb"
   [[ -f "$LOD" ]] || LOD="$OUT/mesh_lod.glb"
   if [[ -n "$REMESH" ]]; then
-    if [[ -x "$BIN/autoremesher" ]]; then
-      echo "generate: quad remesh ($REMESH quads) before paint"
+    # remesh_check.py refuses a model AutoRemesher would shred (a Build's many pieces, or fewer triangles than the
+    # quads asked): it keeps its triangles and the job says why. Exit 1 (unreadable) lets the remesh try.
+    REMESH_WHY=""
+    REMESH_OK=1
+    if REMESH_WHY="$("$PYTHON" "$ROOT/scripts/remesh_check.py" "$LOD" "$REMESH")"; then :; else
+      [[ $? -eq 3 ]] && REMESH_OK=0
+    fi
+    if [[ $REMESH_OK -eq 0 ]]; then
+      degrade remesh skipped "quad remesh skipped: $REMESH_WHY; painted the triangle mesh"
+    elif [[ -x "$BIN/autoremesher" ]]; then
+      echo "generate: quad remesh ($REMESH quads) before paint${REMESH_WHY:+ ($REMESH_WHY)}"
       if "$ROOT/scripts/quad_remesh.sh" "$LOD" "$OUT/mesh_quad.glb" "$REMESH"; then
         LOD="$OUT/mesh_quad.glb"
       else
