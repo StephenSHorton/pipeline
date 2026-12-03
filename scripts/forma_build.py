@@ -198,7 +198,8 @@ def build(root: Path, stem: str, script: str, note: str = "") -> dict[str, Any]:
 
 
 # The Build's model as one mesh for the rig (rig.py reads one mesh, one primitive): beside the asset's other models,
-# in no stage's files, made again whenever forma/model.glb is newer. Every part keeps its look: the AI mesh its
+# in no stage's files, made again whenever forma/model.glb is another file (build_rig.glb.src holds its size and
+# time, so picking an older Build version remakes it too). Every part keeps its look: the AI mesh its
 # texture, a crafted part its colour, stacked into one texture.
 RIG_MODEL = "build_rig.glb"
 
@@ -225,7 +226,11 @@ def rig_model(root: Path, stem: str) -> str:
     dest = folder / RIG_MODEL
     if not src.is_file():
         raise BuildError("this asset has no built model; press Build first", 404)
-    if dest.is_file() and dest.stat().st_mtime_ns >= src.stat().st_mtime_ns:
+    # Made from exactly this file: the joined model carries its source's size and time (picking a Build version puts
+    # an older file back with its own older time, so "newer" would not do).
+    mark = folder / (RIG_MODEL + ".src")
+    src_mark = f"{src.stat().st_size} {src.stat().st_mtime_ns}"
+    if dest.is_file() and mark.is_file() and mark.read_text(encoding="utf-8").strip() == src_mark:
         return RIG_MODEL
     scene = trimesh.load(src, force="scene")
     parts: list[tuple[trimesh.Trimesh, Any, Any]] = []  # mesh, its picture (H x W x 3 floats), its uv
@@ -268,6 +273,7 @@ def rig_model(root: Path, stem: str) -> str:
     tmp = folder / ("." + RIG_MODEL)
     one.export(tmp, file_type="glb")
     tmp.replace(dest)
+    mark.write_text(src_mark + "\n", encoding="utf-8")
     return RIG_MODEL
 
 

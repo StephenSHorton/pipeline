@@ -228,6 +228,27 @@ class PaintTheBuildTest(unittest.TestCase):
         self.factory.start_rig("radio", {})
         self.assertNotIn("--source", started[-1][0])
 
+    def test_the_rig_takes_the_picked_build_version_after_switching(self) -> None:
+        started: list[tuple] = []
+        self.factory._start_rig_job = lambda stem, kind, argv, log, **extra: started.append((argv, extra)) or {"ok": True}
+        joined = self.asset / forma_build.RIG_MODEL
+        one = self.build()  # Build version 1: box and antenna
+        self.factory.start_rig("radio", {})
+        v1 = faces(joined)
+        self.assertEqual(v1, len(self.ai.faces) + one["report"]["parts"]["antenna"]["tris"])
+        two = self.build(RADIO + 'knob = sphere(0.08) | move(0.5, -0.4, 0.2) | mat("black", color=(0.05, 0.05, 0.05))\n')
+        self.factory.start_rig("radio", {})
+        v2 = faces(joined)
+        self.assertEqual(v2, v1 + two["report"]["parts"]["knob"]["tris"])
+        # Version 1 picked back: its model returns with its own, older file time; the rig must take it, not version 2.
+        flow.pick(self.root, "radio", "build", "t1")
+        self.factory.start_rig("radio", {})
+        self.assertEqual(faces(joined), v1)
+        self.assertEqual(started[-1][0][started[-1][0].index("--source") + 1], forma_build.RIG_MODEL)
+        flow.pick(self.root, "radio", "build", "t2")
+        self.factory.start_rig("radio", {})
+        self.assertEqual(faces(joined), v2)
+
     def test_repaint_is_refused_without_a_model_or_with_its_own_mesh(self) -> None:
         with self.assertRaises(ValueError):
             self.factory.start_generate(image="", stem="radio", repaint=True, mesh="out/radio/mesh.glb")
