@@ -510,6 +510,81 @@ class PhotoDrawTests(unittest.TestCase):
             reference_path(self.root, "in/notes.png")
 
 
+class BlockoutDrawTests(unittest.TestCase):
+    """A Forma blockout's render (scripts/blockout.py) guides the four views in two edits: the blockout dressed as the
+    real subject (optional.dress_blockout), then the sheet drawn from that picture as from a photo. views.json records
+    both as sheet.blockout, never sheet.reference (generate.sh bakes a reference photo onto the model)."""
+
+    setUp_views = GenerateViewsTests.setUp
+    tearDown_views = GenerateViewsTests.tearDown
+    setUp = PhotoDrawTests.setUp
+    tearDown = PhotoDrawTests.tearDown
+    flat = GenerateViewsTests.flat
+    codes = staticmethod(PhotoDrawTests.codes)
+
+    def blockout_draw(self, prompt="a farm pig", asks=("YES", "YES")):
+        guide = self.root / "out" / "pig" / "blockout" / "guide.png"
+        guide.parent.mkdir(parents=True)
+        Image.new("RGB", (512, 512), (200, 200, 200)).save(guide)
+        self.guide = guide
+        seq = list(asks)
+        questions: list[str] = []
+
+        def ask(_png, question, keep=False):
+            questions.append(question)
+            return seq.pop(0)
+
+        with mock.patch.object(facing, "ask", side_effect=ask), \
+                mock.patch.object(facing, "detect_image", return_value=det("right")):
+            saved = optional.draw(self.root, "pig", prompt, intent={"output": "model", "kind": "quadruped"},
+                                  reference=guide, guide="blockout")
+        self.assertEqual(seq, [])
+        return saved, questions
+
+    def test_the_blockout_is_dressed_then_the_views_are_drawn_from_the_dressed_picture(self) -> None:
+        from flat2d import photo
+
+        saved, questions = self.blockout_draw()
+        self.assertEqual(len(self.edits), 2)
+        dress, ref, w, h = self.edits[0]
+        self.assertEqual((ref, w, h), (str(self.guide), 1024, 1024))
+        self.assertEqual(dress, optional.DRESS_PROMPT.format(text="a farm pig"))
+        dressed = self.guide.parent / optional.DRESSED
+        self.assertTrue(dressed.is_file())
+        sheet, ref, _w, _h = self.edits[1]
+        self.assertEqual(ref, str(dressed))
+        self.assertTrue(sheet.startswith(optional.PHOTO_LEAD))
+        self.assertIn("a farm pig.", sheet)
+        self.assertEqual(questions, [photo.DRESS_Q, photo.LIKENESS_Q])
+        doc = json.loads((self.flat("pig") / "views.json").read_text())
+        self.assertNotIn("reference", doc["sheet"])
+        b = doc["sheet"]["blockout"]
+        self.assertEqual((b["file"], b["dressed"]), ("out/pig/blockout/guide.png", "out/pig/blockout/dressed.png"))
+        self.assertIs(b["dress_check"]["same"], True)
+        self.assertIs(b["likeness"]["same"], True)
+        self.assertEqual((saved["blockout"], saved["dressed"]), (b["file"], b["dressed"]))
+        self.assertNotIn("reference", saved)
+        self.assertEqual(self.codes(saved), [])
+
+    def test_a_dressing_that_drifts_is_said(self) -> None:
+        saved, _ = self.blockout_draw(asks=("NO", "YES"))
+        self.assertIn(("draw", "blockout_drift"), self.codes(saved))
+
+    def test_a_sheet_that_drifts_from_the_dressed_picture_is_redrawn(self) -> None:
+        saved, _ = self.blockout_draw(asks=("YES", "NO", "NO"))
+        self.assertEqual(len(self.edits), 3, "one dressing, two sheets")
+        self.assertIn(("views", "drift"), self.codes(saved))
+
+    def test_a_blockout_draw_needs_words(self) -> None:
+        with self.assertRaises(optional.FlatUnavailable):
+            self.blockout_draw(prompt="", asks=())
+
+    def test_no_photo_draw_model_fails_rather_than_keep_the_grey_render(self) -> None:
+        with mock.patch("flat2d.sheet.edit_backend", return_value=""), self.assertRaises(optional.FlatUnavailable):
+            self.blockout_draw(asks=())
+        self.assertFalse((self.flat("pig") / "source.png").exists())
+
+
 class PromptTests(unittest.TestCase):
     def test_sheet_prompt(self) -> None:
         p = pose.sheet_prompt("A PS1 style chicken", "avian")

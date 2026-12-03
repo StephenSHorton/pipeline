@@ -1,0 +1,13 @@
+# A farm pig, blocked out: a long barrel body, a big head low on the front, a flat snout disc,
+# four short legs, two floppy triangle ears and a curl of a tail. Z-up meters, facing +X.
+body  = sphere(0.5) | scale(1.25, 0.72, 0.66) | move(0, 0, 0.62) | mat("pink", color=(0.75,0.75,0.75))
+head  = sphere(0.3) | scale(1.0, 0.95, 0.9) | move(0.66, 0, 0.66) | mat("pink", color=(0.75,0.75,0.75))
+snout = cyl(0.13, 0.12, axis=x) | move(0.95, 0, 0.6) | mat("snout", color=(0.6,0.6,0.6))
+for i in range(2) {
+  ear_{i} = cone(0.11, 0.01, 0.2) | rot(0, 35, 0) | move(0.62, -0.16 + i * 0.32, 0.94) | mat("pink", color=(0.75,0.75,0.75))
+}
+for i in range(2) {
+  front_{i} = cyl(0.09, 0.4, at=(0.4, -0.2 + i * 0.4, 0), z0=0, segs=16) | mat("pink", color=(0.75,0.75,0.75))
+  back_{i}  = cyl(0.1, 0.4, at=(-0.42, -0.2 + i * 0.4, 0), z0=0, segs=16) | mat("pink", color=(0.75,0.75,0.75))
+}
+tail  = torus(0.07, 0.022) | rot(90, 0, 0) | move(-0.66, 0, 0.78) | mat("pink", color=(0.75,0.75,0.75))
