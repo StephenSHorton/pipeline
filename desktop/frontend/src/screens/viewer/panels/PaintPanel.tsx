@@ -3,17 +3,32 @@
 // brush in ./paint/brush.ts and ./paint/actions.ts. The brush stays armed while the panel is closed, as legacy
 // kept it with the cubby collapsed.
 import { useEffect, useMemo, useState } from "react";
+import { startJob, useJobs } from "@/lib/jobs";
 import { Mesh, MeshBasicMaterial, SphereGeometry, type Vector3 } from "three";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useViewerOverlay } from "@/viewer/ToolBridge";
 import { useViewerTools } from "@/viewer/tools";
-import { ACTION, COMMIT, TOGGLE } from "../classes";
+import { ACTION, COMMIT, LABEL, MUTE, TOGGLE } from "../classes";
 import type { ViewerPanelProps } from "../types";
 import { paintTool, saveDeps, savePaint, setBrushRadius, setPaintMode, toggleDrop, toggleErase, undoPaint, type BrushBall, type PaintEnv } from "./paint/actions";
 import { MeshBrush } from "./paint/brush";
 import { BALL, BRUSH, PAINT_COPY, PAINT_HINT, PAINTED_LOD } from "./paint/paint";
 import { usePaint } from "./paint/store";
+import { USES_LABEL } from "./build";
+import {
+  parseQuads,
+  QUADS_LABEL,
+  QUADS_PLACEHOLDER,
+  QUADS_TITLE,
+  REPAINT_LABEL,
+  REPAINT_SECTION,
+  REPAINT_TITLE,
+  repaintBlock,
+  repaintSpec,
+  repaintTitle,
+  repaintUses,
+} from "./repaint";
 import { ViewerPanel } from "./ViewerPanel";
 
 export function PaintPanel(p: ViewerPanelProps) {
@@ -120,7 +135,60 @@ export function PaintPanel(p: ViewerPanelProps) {
         <strong className="w-[3.2em] text-right font-semibold text-ink tabular-nums">{paint.radiusText}</strong>
       </label>
       </div>
+      {p.stage === "mesh" ? <Repaint stem={p.stem} flow={p.flow} id={p.id} /> : null}
     </ViewerPanel>
+  );
+}
+
+/** Paint again (./repaint.ts): a repaint job of the model the 3D stage is on, with an optional remesh. The job is the
+ * generate job: its chip shows the progress, and the viewer and the versions reload on a new 3D version when it ends. */
+function Repaint({ stem, flow, id }: { stem: string; flow: ViewerPanelProps["flow"]; id: string }) {
+  const [quads, setQuads] = useState("");
+  const jobOnAsset = useJobs((s) => !!s.job && s.job.state === "running" && s.job.stem === stem);
+  const factoryBusy = useJobs((s) => s.busy);
+  const uses = repaintUses(flow);
+  const block = repaintBlock(flow, quads, { jobOnAsset, factoryBusy });
+  const onRepaint = () => {
+    if (block) return;
+    const n = parseQuads(quads).quads;
+    // Not awaited: startJob follows the job until it ends; the chip shows it meanwhile.
+    void startJob(repaintSpec(stem, n), { title: repaintTitle(stem, n), watch: false });
+  };
+  return (
+    <section aria-label={REPAINT_SECTION} className="flex flex-col gap-1 border-t border-input pt-1.5">
+      <span className={LABEL}>{REPAINT_SECTION}</span>
+      {uses ? (
+        <p className={MUTE} role="status" aria-label={USES_LABEL}>
+          <span className="font-semibold text-ink">{USES_LABEL}: </span>
+          {uses}
+        </p>
+      ) : null}
+      <form
+        className="flex flex-wrap items-end gap-1.5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onRepaint();
+        }}
+      >
+        <label title={QUADS_TITLE} className="flex flex-col gap-0.5 text-[0.8rem] font-semibold text-ink-3">
+          <span>{QUADS_LABEL}</span>
+          <input
+            inputMode="numeric"
+            value={quads}
+            onChange={(e) => setQuads(e.target.value)}
+            placeholder={QUADS_PLACEHOLDER}
+            aria-describedby={`${id}-repaint-note`}
+            className="h-[29px] w-28 rounded-[8px] border border-input bg-white px-2 text-[length:calc(13px*var(--fs))] text-ink tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </label>
+        <Button type="submit" title={REPAINT_TITLE} aria-disabled={!!block} className={cn(COMMIT, block && "opacity-60")}>
+          {REPAINT_LABEL}
+        </Button>
+      </form>
+      <p id={`${id}-repaint-note`} className={MUTE}>
+        {block}
+      </p>
+    </section>
   );
 }
 
