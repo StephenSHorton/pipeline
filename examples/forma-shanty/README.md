@@ -40,3 +40,43 @@ The reference picture's white background is keyed to alpha before paint (flood f
 The surface is where it is weakest, and the cause is one front picture: whatever the front camera does not see is
 the paint model's guess. A photo bake of the reference (`scripts/retexture.py`) or more reference views would pull
 the colours back.
+
+## The reference baked over the paint (horton#1130)
+
+![baked](baked.jpg)
+
+Top: paint only. Bottom: `scripts/retexture.py` bakes the reference over the texels the front camera sees.
+Close-up of the front, reference | paint only | baked:
+
+![baked front](baked_front.jpg)
+
+```bash
+# ref.png: reference.jpg with its white background keyed to alpha (flood fill of near-white from the border)
+cd out/tin-shanty/paint
+../../../.venv/bin/python ../../../scripts/retexture.py textured.glb -o retextured.glb --view ref.png --front-az 0 --delight
+cd ../../..
+.venv/bin/python examples/forma-shanty/shape_check.py out/tin-shanty/paint/textured.glb out/tin-shanty/paint/retextured.glb
+blender -b -P examples/forma-shanty/render_views.py -- out/tin-shanty/paint/retextured.glb out/tin-shanty/paint/renders/retextured 512 0:0,35:20,-40:15,135:20
+.venv/bin/python examples/forma-shanty/colour_check.py out/tin-shanty/paint/ref.png \
+  out/tin-shanty/paint/renders/textured_az0_el0.png out/tin-shanty/paint/renders/retextured_az0_el0.png
+```
+
+The camera fit lands on the front exactly (silhouette IoU 0.95 at az 0, el 0); it covers 6% of the atlas. The shape check
+reports 0.000000 m between the painted and the baked mesh.
+
+| Front render vs the reference | Paint only | Baked |
+|---|---|---|
+| Mean colour difference (dE76, all pixels) | 17.7 | 14.6 |
+| Mean b* (lower is bluer; reference 6.0) | 3.1 | 4.8 |
+| Tin's a*, b* (reference −2.1, −2.4) | −3.9, −5.9 | −2.3, −2.6 |
+| Tin's colour error (a*b*, lighting left out) | 6.8 | 4.4 |
+
+`--delight` was picked over a plain bake: with the same tin colour, it brings the whole front closer (dE 14.6 against
+16.4), because the reference's own shading is lifted before the renderer shades it again.
+
+What it does not fix:
+- **Sharpness.** The only copy of the reference kept is `reference.jpg`, 512² JPEG, so the baked front is softer and
+  grainier than paint's: the door's plank lines and the window glass lose detail. A 1024² reference
+  (`draw_reference.py`) baked the same way would keep them.
+- **What the front cannot see.** The sides, back and roof top keep paint's colours, blue cast included: the bake
+  writes only the texels the front camera sees.
