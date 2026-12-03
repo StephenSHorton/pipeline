@@ -42,7 +42,7 @@ func TestHandlerReportsStartErrorAsJSON(t *testing.T) {
 }
 
 func TestIsFactoryAPI(t *testing.T) {
-	for _, p := range []string{"/health", "/assets", "/generate", "/upload", "/clean", "/inspect/walker", "/paint/stack", "/2d/status", "/2d/unit/voices/gun.wav", "/flow/radio", "/flow/radio/pick", "/forma/radio", "/export/radio", "/cancel/ab12cd34", "/intent/radio", "/rig/radio", "/rig/plans", "/facing/detect", "/activity", "/projects", "/projects/rust-belt", "/projects/rust-belt/assets", "/projects/rust-belt/assets/radio"} {
+	for _, p := range []string{"/health", "/assets", "/generate", "/upload", "/clean", "/inspect/walker", "/paint/stack", "/2d/status", "/2d/unit/voices/gun.wav", "/flow/radio", "/flow/radio/pick", "/forma/radio", "/blockout/radio", "/export/radio", "/cancel/ab12cd34", "/intent/radio", "/rig/radio", "/rig/plans", "/facing/detect", "/activity", "/projects", "/projects/rust-belt", "/projects/rust-belt/assets", "/projects/rust-belt/assets/radio"} {
 		if !IsFactoryAPI(p) {
 			t.Fatalf("%s should be factory API", p)
 		}

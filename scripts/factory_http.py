@@ -55,6 +55,7 @@ from flat2d.sheet import still_backend
 import flow
 from flow import FLAT_WRITES, autosave
 from flow import handle as handle_flow
+from blockout import handle as handle_blockout
 from forma_build import handle as handle_forma
 from forma_build import has_forma
 from export_asset import handle as handle_export
@@ -2011,6 +2012,11 @@ def _dispatch(
     if built is not None:
         return built
 
+    # The Concept stage's Blockout panel (scripts/blockout.py): a Forma blockout the concept is drawn from.
+    blocked = handle_blockout(factory.root, method, path, body, busy=factory.writing)
+    if blocked is not None:
+        return blocked
+
     grouped = projects.handle(factory.root, method, parts, body)
     if grouped is not None:
         return grouped
@@ -2083,6 +2089,8 @@ def _dispatch(
                     "POST /flow/<stem>/pick",
                     "GET /forma/<stem>",
                     "POST /forma/<stem>",
+                    "GET /blockout/<stem>",
+                    "POST /blockout/<stem>",
                     "GET /projects",
                     "POST /projects",
                     "GET /projects/<id>",
