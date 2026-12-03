@@ -14,6 +14,8 @@ paint -> rig -> stack; Forma's own remesh and decimate are not used (Pipeline's 
 
     GET  /forma/<stem>   {script, saved, glb, report, forma}: the script on disk, or a starter that loads the mesh
     POST /forma/<stem>   {script, note?}: write the script, run it, save a Build version; answers with the flow state
+    POST /forma/<stem>/revise   {words, script?}: a text model edits the script by the words, then as POST above
+                                (scripts/forma_revise.py)
 
 A script that fails is reported with forma's own words and leaves the last good version as it was: it is tried as
 dot-files in forma/ (flow.py skips dot-files), and only moved into place when forma wrote a model.
@@ -99,7 +101,14 @@ def read(root: Path, stem: str) -> dict[str, Any]:
         "glb": f"{FOLDER}/{GLB}" if (here / GLB).is_file() else "",
         "report": report,
         "forma": has_forma(root),
+        "reviser": _has_reviser(),
     }
+
+
+def _has_reviser() -> bool:
+    from forma_revise import has_reviser  # forma_revise builds through this module
+
+    return has_reviser()
 
 
 def _picked(root: Path, stem: str, stage: str) -> str | None:
@@ -199,11 +208,12 @@ def _json(payload: dict, status: int = 200) -> tuple[int, bytes, str]:
 def handle(
     root: Path, method: str, path: str, body: bytes, busy: Callable[[str], bool] = lambda stem: False
 ) -> tuple[int, bytes, str] | None:
-    """GET /forma/<stem> and POST /forma/<stem>. None when the path is not ours."""
+    """GET /forma/<stem>, POST /forma/<stem> and POST /forma/<stem>/revise. None when the path is not ours."""
     parts = [p for p in unquote(path).split("/") if p]
     if not parts or parts[0] != FOLDER:
         return None
-    if len(parts) != 2 or method not in ("GET", "POST"):
+    revise = len(parts) == 3 and parts[2] == "revise" and method == "POST"
+    if not (revise or (len(parts) == 2 and method in ("GET", "POST"))):
         return _json({"ok": False, "error": f"not found: {method} {path}"}, 404)
     try:
         stem = check_stem(parts[1])
@@ -217,6 +227,10 @@ def handle(
         payload = json.loads(body.decode("utf-8") or "{}") if body else {}
         if not isinstance(payload, dict):
             raise BuildError("the body must be a JSON object")
+        if revise:
+            import forma_revise
+
+            return _json(forma_revise.revise(root, stem, payload.get("words"), payload.get("script")))
         return _json(build(root, stem, payload.get("script"), str(payload.get("note") or "")))
     except json.JSONDecodeError as e:
         return _json({"ok": False, "error": f"invalid JSON: {e}"}, 400)

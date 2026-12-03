@@ -2066,6 +2066,7 @@ def _dispatch(
                     "POST /flow/<stem>/pick",
                     "GET /forma/<stem>",
                     "POST /forma/<stem>",
+                    "POST /forma/<stem>/revise",
                     "GET /projects",
                     "POST /projects",
                     "GET /projects/<id>",

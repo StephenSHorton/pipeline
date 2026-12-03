@@ -16,6 +16,18 @@ export const BUILD_HINT =
 export const SCRIPT_LABEL = "Script";
 export const SCRIPT_TITLE = "The Forma script (Z-up, metres, # comments). load(\"../mesh.glb\") is the picked 3D version.";
 
+/** The words box: say the change, and a text model edits the script and builds it. */
+export const WORDS_LABEL = "Change by words";
+export const WORDS_PLACEHOLDER = "taller antenna, two knobs on the front";
+export const WORDS_TITLE = "Say what to change. Claude edits the script below and builds it as a new version, noted with your words.";
+export const CHANGE_LABEL = "Change";
+export const CHANGING = "Changing…";
+/** A version's note is kept to 200 characters (scripts/flow.py), so the words are too. */
+export const MAX_WORDS = 200;
+export const NO_REVISER = "Changing by words needs Claude Code (the claude program) on this computer.";
+/** The note a version built by hand gets: no words to show beside it. */
+export const BY_HAND = "Built";
+
 export const BUILD_LABEL = "Build";
 export const BUILD_TITLE = "Run the script and keep the result as a new version. The versions before it stay.";
 export const BUILDING = "Building…";
@@ -35,6 +47,8 @@ export interface BuildVersion {
   label: string;
   pressed: boolean;
   title: string;
+  /** The words that made it, "" for a version built by hand. */
+  words: string;
 }
 
 /** The build stage's entry in the flow. */
@@ -52,8 +66,15 @@ export function buildVersions(entry: FlowEntry | null): BuildVersion[] {
       label: `Version ${i + 1}`,
       pressed: t.id === entry.pick && !entry.unsaved,
       title: [`Version ${i + 1}`, t.note, from, when].filter(Boolean).join(" · "),
+      words: versionWords(t.note),
     };
   });
+}
+
+/** The words a version was made from: its note, unless it was built by hand. */
+export function versionWords(note: string | undefined): string {
+  const n = (note ?? "").trim();
+  return n === BY_HAND ? "" : n;
 }
 
 /** Stale: the 3D version it was made from is no longer the picked one. "" when fresh. */
@@ -74,4 +95,20 @@ export function buildBlock(script: string, opts: { forma: boolean; jobOnAsset: b
 /** The toast after a build: a new version, or the same one when nothing changed. */
 export function builtToast(created: boolean, versions: number): string {
   return created ? `Built: Version ${versions}` : "Nothing changed: the picked version is this script.";
+}
+
+/** Why Change can't run now, or "". */
+export function reviseBlock(words: string, opts: { forma: boolean; reviser: boolean; jobOnAsset: boolean; busy: boolean }): string {
+  if (!opts.forma) return NO_FORMA;
+  if (!opts.reviser) return NO_REVISER;
+  if (opts.jobOnAsset) return WAIT_FOR_JOB;
+  if (opts.busy) return BUILDING;
+  if (!words.trim()) return "Say what to change first.";
+  if (words.trim().length > MAX_WORDS) return `Keep the change under ${MAX_WORDS} characters.`;
+  return "";
+}
+
+/** The toast after a change by words. */
+export function changedToast(created: boolean, versions: number): string {
+  return created ? `Changed: Version ${versions}` : "That change made a version you already have: it is picked.";
 }
