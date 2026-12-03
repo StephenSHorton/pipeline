@@ -13,7 +13,7 @@ const HOST = process.env.PIPELINE_DEV_HOST || "http://127.0.0.1:8777";
 // Matched as whole path segments, so a public file like /stack-preview.js is not mistaken for /stack/.
 const PROXIED = [
   "health", "assets", "status", "generate", "upload", "clean", "2d", "inspect", "glb", "stack",
-  "paint", "flow", "export", "cancel", "intent", "rig", "facing", "out", "control", "version",
+  "paint", "flow", "forma", "export", "cancel", "intent", "rig", "facing", "out", "control", "version",
   "paths", "open-data-dir", "open-export", "diagnostics", "viewer", "wails", "activity", "projects",
 ];
 const PROXY_RE = `^/(${PROXIED.join("|")})(/|\\?|$)`;

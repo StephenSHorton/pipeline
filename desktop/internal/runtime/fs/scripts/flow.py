@@ -4,7 +4,7 @@ The generators keep writing the out/<stem>/ contract. A take is a copy of one
 stage's contract files under out/<stem>/takes/<stage>/<id>/. Picking a take
 copies it back into place, so the viewer and generate.sh never know.
 
-Stages run ideas -> concept -> flat | mesh -> stack -> export. Each take records which
+Stages run ideas -> concept -> flat | mesh -> build -> rig -> stack -> export. Each take records which
 upstream takes were picked when it was saved; when an upstream pick changes,
 the downstream take reads as stale until it is rebuilt or re-picked.
 """
@@ -21,13 +21,17 @@ from urllib.parse import unquote
 
 from factory_env import check_stem, stem_dir
 
-STAGES = ("ideas", "concept", "flat", "mesh", "rig", "stack", "export")
+# build sits inside the 3D stage, after the AI shape and before rigging: shape -> Build -> remesh -> paint -> rig.
+STAGES = ("ideas", "concept", "flat", "mesh", "build", "rig", "stack", "export")
 
 UPSTREAM: dict[str, tuple[str, ...]] = {
     "ideas": (),
     "concept": ("ideas",),
     "flat": ("concept",),
     "mesh": ("concept",),
+    # Crafted parts on or beside the AI mesh (scripts/forma_build.py): a Forma script that can load() the picked mesh
+    # version, so it reads as stale when that version moves.
+    "build": ("mesh",),
     # A rig is the mesh's skeleton, weights and baked clips (scripts/rig.py).
     "rig": ("mesh",),
     # A stack is sliced from the mesh, or built straight from the concept still.
@@ -96,6 +100,9 @@ FILES: dict[str, tuple[str, ...]] = {
         "workbench/*",
         "workbench/**/*",
     ),
+    # The Build step: forma/model.forma (the script), the model.glb and preview.png it made, and build.json (Forma's
+    # report). A script being tried is written as a dot-file beside them, so a failed one never becomes a version.
+    "build": ("forma/*",),
     # rig/template/* is a template built for this model (rig.glb, clips.glb, its reports); rig/source/ the animated
     # model the clips came from (rig.py motion_source); of rig/preview/ only the contact sheet, its thumbnail and
     # frames.json (rig_render.py): the per-frame pictures (hundreds a rig) can be rendered again.

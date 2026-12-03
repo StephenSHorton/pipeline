@@ -21,6 +21,8 @@ export interface HealthFeatures {
   shape_mv_weights?: boolean;
   unirig?: boolean;
   remesh?: boolean;
+  /** bin/forma is installed: the 3D stage's Build step can run (scripts/forma_build.py). */
+  forma?: boolean;
   draw?: { backend?: string; licence?: string; model?: string; error?: string };
 }
 

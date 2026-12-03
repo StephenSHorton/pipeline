@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Idempotent factory bootstrap: hy3d CLI, Vision subject-lift, autoremesher link, shape (+ optional paint) weights.
+# Idempotent factory bootstrap: hy3d CLI, Vision subject-lift, forma (Build), autoremesher link, shape (+ optional paint) weights.
 # generate.sh never runs this mid-job; it fails with "run scripts/bootstrap.sh <quality>" instead.
 set -euo pipefail
 
@@ -100,6 +100,18 @@ if [[ ! -x "$BIN/preview-glb" || ( -f "$ROOT/scripts/preview-glb.swift" && "$ROO
     -framework ImageIO -framework UniformTypeIdentifiers
 fi
 echo "bootstrap: preview-glb -> $BIN/preview-glb"
+
+# Forma (the Build step's scripted modeler): Pipeline's own fork in forma/, built with cargo. Rebuilt when any of
+# its sources is newer than bin/forma. Without cargo the rest of the factory still works; only Build is missing.
+if command -v cargo >/dev/null 2>&1; then
+  if [[ ! -x "$BIN/forma" ]] || [[ -n "$(find "$ROOT/forma/src" "$ROOT/forma/Cargo.toml" "$ROOT/forma/Cargo.lock" "$ROOT/forma/grammar" -newer "$BIN/forma" -print -quit)" ]]; then
+    echo "bootstrap: building forma (Rust)"
+    "$ROOT/scripts/build_forma.sh"
+  fi
+  echo "bootstrap: forma -> $BIN/forma"
+else
+  echo "bootstrap: no cargo, so no bin/forma (install Rust from https://rustup.rs, then run scripts/build_forma.sh)" >&2
+fi
 
 # AutoRemesher (MIT) ships in-repo; remesh is opt-in (generate.sh --remesh N) but the link is always made.
 AR_APP="$ROOT/vendor/autoremesher.app/Contents/MacOS/autoremesher"

@@ -55,6 +55,8 @@ from flat2d.sheet import still_backend
 import flow
 from flow import FLAT_WRITES, autosave
 from flow import handle as handle_flow
+from forma_build import handle as handle_forma
+from forma_build import has_forma
 from export_asset import handle as handle_export
 import projects
 from factory_env import (
@@ -220,6 +222,8 @@ def factory_features(root: Path) -> dict[str, Any]:
         "shape_mv_weights": mv_weights,
         "unirig": False,
         "remesh": remesh,
+        # The Build step's crafted parts (bin/forma, scripts/build_forma.sh).
+        "forma": has_forma(root),
         "draw": draw_feature(),
     }
 
@@ -1985,6 +1989,11 @@ def _dispatch(
     if flow is not None:
         return flow
 
+    # The 3D stage's Build step (scripts/forma_build.py): a Forma script on or beside the picked mesh version.
+    built = handle_forma(factory.root, method, path, body, busy=factory.writing)
+    if built is not None:
+        return built
+
     grouped = projects.handle(factory.root, method, parts, body)
     if grouped is not None:
         return grouped
@@ -2055,6 +2064,8 @@ def _dispatch(
                     "GET /flow/<stem>",
                     "POST /flow/<stem>/snapshot",
                     "POST /flow/<stem>/pick",
+                    "GET /forma/<stem>",
+                    "POST /forma/<stem>",
                     "GET /projects",
                     "POST /projects",
                     "GET /projects/<id>",
