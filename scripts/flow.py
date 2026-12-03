@@ -314,9 +314,11 @@ def state(root: Path, stem: str) -> dict[str, Any]:
 def uses(root: Path, stem: str) -> dict[str, Any]:
     """Which model the 3D stage's paint and remesh take (generate.sh --mesh <paint> --keep-shape): the Build's model
     when a Build version is picked and made from the AI shape on disk, else the AI shape. source is "build", "mesh"
-    or "none"; paint is that file under out/<stem>/. The rig takes the painted model (rig.py's default), so painted
-    says whether the painted model on disk was painted from that same source: a Build painted, the rig has its
-    crafted parts. why says why a picked Build is not used: "stale" or "missing" ("" when it is, or there is none)."""
+    or "none"; paint is that file under out/<stem>/. painted says whether the painted model on disk was painted from
+    that same source. rig is what the rig takes: "painted" (rig.py's default, the painted model), or "build" (the
+    Build's model joined into one mesh, forma_build.rig_model()) when a Build is in use and not painted yet, so its
+    crafted parts are rigged either way. why says why a picked Build is not used: "stale" or "missing" ("" when it
+    is, or there is none)."""
     folder = stem_dir(root, stem)
     data = read_manifest(folder)
     build = data["stages"]["build"]
@@ -325,7 +327,7 @@ def uses(root: Path, stem: str) -> dict[str, Any]:
     painted_from = (picked_mesh or {}).get("from") or {}
     has_shape = (folder / SHAPE).is_file()
     out: dict[str, Any] = {"source": "mesh" if has_shape else "none", "paint": SHAPE if has_shape else "",
-                           "build": None, "painted": False, "why": ""}
+                           "build": None, "painted": False, "rig": "painted", "why": ""}
     take = _find(build, build["pick"])
     if take and (folder / BUILD_MODEL).is_file():
         stale = _stale(folder, data, "build", take)
@@ -333,8 +335,9 @@ def uses(root: Path, stem: str) -> dict[str, Any]:
             out["why"] = "stale"
             out["build"] = take["id"]
         else:
-            out.update(source="build", paint=BUILD_MODEL, build=take["id"],
-                       painted=painted_from.get("build") == take["id"])
+            painted = painted_from.get("build") == take["id"]
+            out.update(source="build", paint=BUILD_MODEL, build=take["id"], painted=painted,
+                       rig="painted" if painted else "build")
     elif take:
         out.update(why="missing", build=take["id"])
     if out["source"] == "mesh":
@@ -344,10 +347,9 @@ def uses(root: Path, stem: str) -> dict[str, Any]:
 
 
 def rig_from(root: Path, stem: str) -> tuple[str, ...]:
-    """The upstream stages a rig made now is made from: the mesh, and the Build when the painted model it rigs was
-    painted from the Build in use."""
-    use = uses(root, stem)
-    return ("mesh", "build") if use["source"] == "build" and use["painted"] else ("mesh",)
+    """The upstream stages a rig made now is made from: the mesh, and the Build when one is in use (the rig takes its
+    painted model, or the Build's model itself)."""
+    return ("mesh", "build") if uses(root, stem)["source"] == "build" else ("mesh",)
 
 
 def snapshot(

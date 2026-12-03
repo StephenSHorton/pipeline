@@ -79,7 +79,7 @@ export function usesLine(flow: FlowState | null | undefined): string {
   if (u.source === "build") {
     return u.painted
       ? `${v}, crafted parts included. It is painted, so the rig has its parts too.`
-      : `${v}, crafted parts included, for paint and remesh. The rig takes the painted model, which has no crafted parts until ${v} is painted.`;
+      : `${v}, crafted parts included. Not painted yet: the rig takes it as built, unpainted, each crafted part in its own colour.`;
   }
   if (u.why === "stale") return `the AI shape. ${v} was made from another 3D version: build again to use its parts.`;
   if (u.why === "missing") return `the AI shape. ${v} has no built model: build again to use its parts.`;

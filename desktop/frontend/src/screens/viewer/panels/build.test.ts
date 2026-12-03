@@ -109,8 +109,8 @@ describe("which model paint and rig will use (flow uses)", () => {
 
   it("names the picked Build version, and whether the rig has its parts yet", () => {
     expect(usesLine(u({ painted: true }))).toBe("Build Version 2, crafted parts included. It is painted, so the rig has its parts too.");
-    expect(usesLine(u({}))).toBe(
-      "Build Version 2, crafted parts included, for paint and remesh. The rig takes the painted model, which has no crafted parts until Build Version 2 is painted.",
+    expect(usesLine(u({ rig: "build" }))).toBe(
+      "Build Version 2, crafted parts included. Not painted yet: the rig takes it as built, unpainted, each crafted part in its own colour.",
     );
   });
 

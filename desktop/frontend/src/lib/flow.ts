@@ -91,6 +91,8 @@ export interface FlowUses {
   build: string | null;
   /** The painted model on disk was painted from that same model, so the rig has it (crafted parts included). */
   painted: boolean;
+  /** What the rig takes: "painted" (the painted model) or "build" (the Build's model as built, joined into one mesh). */
+  rig?: "painted" | "build";
   /** Why a picked Build is not used: "stale" (made from another AI shape) or "missing"; "" otherwise. */
   why: "" | "stale" | "missing";
 }

@@ -1516,8 +1516,12 @@ class Factory:
         if not stem_dir(self.root, stem).is_dir():
             raise FileNotFoundError(f"no asset {stem!r}")
         argv = rig_argv(self.python, self.root, stem, body)
-        # rig.py rigs the painted model: the Build's, crafted parts included, once a repaint painted the Build in use
-        # (flow.uses()); then the rig version records that Build and goes stale when it moves.
+        # A Build in use (flow.uses()): rig its painted model when it is painted (rig.py's default), else the Build's
+        # model itself, joined into the one mesh rig.py reads. Either way the rig version records the Build.
+        if flow.uses(self.root, stem)["rig"] == "build":
+            import forma_build
+
+            argv += ["--source", forma_build.rig_model(self.root, stem)]
         return self._start_rig_job(stem, "rig", argv, stem_dir(self.root, stem) / "rig" / "rig.log",
                                    made_from=list(flow.rig_from(self.root, stem)))
 

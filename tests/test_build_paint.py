@@ -192,6 +192,42 @@ class PaintTheBuildTest(unittest.TestCase):
         self.build(RADIO.replace("0.8", "1.2"))
         self.assertIn("build", self.stage("rig")["stale"])
 
+    def test_the_rig_takes_an_unpainted_build_as_built(self) -> None:
+        started: list[tuple] = []
+        self.factory._start_rig_job = lambda stem, kind, argv, log, **extra: started.append((argv, extra)) or {"ok": True}
+        built = self.build()
+        use = flow.uses(self.root, "radio")
+        self.assertEqual((use["source"], use["painted"], use["rig"]), ("build", False, "build"))
+        self.factory.start_rig("radio", {})
+        argv, extra = started[-1]
+        self.assertEqual(argv[argv.index("--source") + 1], forma_build.RIG_MODEL)
+        self.assertEqual(extra["made_from"], ["mesh", "build"])
+        joined = self.asset / forma_build.RIG_MODEL
+        # One mesh, one primitive (all rig.py reads), holding every part of the Build.
+        doc = json.loads(joined.read_bytes()[20 : 20 + int.from_bytes(joined.read_bytes()[12:16], "little")])
+        self.assertEqual([len(m["primitives"]) for m in doc["meshes"]], [1])
+        self.assertEqual(faces(joined), len(self.ai.faces) + built["report"]["parts"]["antenna"]["tris"])
+        # Each part keeps its look: the AI box its picture's red (times its material's 0.4 grey, as glTF shows it),
+        # the antenna its steel grey.
+        one = trimesh.load(joined, force="mesh")
+        img = one.visual.material.baseColorTexture.convert("RGB")
+        texel = lambda uv: img.getpixel((min(img.width - 1, int(uv[0] * img.width)), min(img.height - 1, int((1 - uv[1]) * img.height))))
+        lowest = one.vertices[:, 1].argmin()  # on the box
+        highest = one.vertices[:, 1].argmax()  # the antenna's top
+        self.assertEqual(texel(one.visual.uv[lowest]), (80, 12, 12))
+        r, g, b = texel(one.visual.uv[highest])
+        self.assertTrue(abs(r - g) < 12 and abs(g - b) < 20 and r > 120, (r, g, b))
+        # It is not part of any version, and is made again only when the Build's model changes.
+        self.assertNotIn(forma_build.RIG_MODEL, sum((s["files"] for s in flow.state(self.root, "radio")["stages"]), []))
+        before = joined.stat().st_mtime_ns
+        self.factory.start_rig("radio", {})
+        self.assertEqual(joined.stat().st_mtime_ns, before)
+        # Once the Build is painted, the rig takes the painted model again.
+        self.repaint()
+        self.assertEqual(flow.uses(self.root, "radio")["rig"], "painted")
+        self.factory.start_rig("radio", {})
+        self.assertNotIn("--source", started[-1][0])
+
     def test_repaint_is_refused_without_a_model_or_with_its_own_mesh(self) -> None:
         with self.assertRaises(ValueError):
             self.factory.start_generate(image="", stem="radio", repaint=True, mesh="out/radio/mesh.glb")
