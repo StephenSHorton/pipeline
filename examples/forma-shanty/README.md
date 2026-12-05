@@ -85,11 +85,14 @@ What it does not fix:
 
 ![carried](carried.jpg)
 
-Top: paint only. Bottom: the front baked (as above), then `scripts/carry_colour.py` moves every texel the bake did not
-write by the bake's own average correction. The two atlases share one UV layout, so each of the 198,000 texels the
-bake wrote fully is a pair, paint's colour and the reference's; the mean move between them in a*, b* (+1.8, +3.6:
-warmer, less blue) is applied to the other 94% of the atlas, faded in across the bake's coverage ramp. Lightness is
+Top: paint only. Bottom: the front baked with horton#1158's sharp 1024 reference (below), then `scripts/carry_colour.py`
+moves every texel the bake did not write by the bake's own average correction. The two atlases share one UV layout, so
+each of the 475,000 texels the bake wrote fully is a pair, paint's colour and the reference's; the mean move between
+them in a*, b* (+1.9, +3.9: warmer, less blue) is applied to the other 87% of the atlas, faded in across the bake's
+coverage ramp. Lightness is
 left alone (the bake was delit, so its brightness is not the paint's lighting). Only the texture changes.
+
+Picture and numbers: rerun on horton#1158's bake (horton#1161). `retextured.glb` is that section's bake.
 
 ```bash
 cd out/tin-shanty/paint
@@ -97,7 +100,7 @@ cd out/tin-shanty/paint
 cd ../../..
 .venv/bin/python examples/forma-shanty/shape_check.py out/tin-shanty/paint/textured.glb out/tin-shanty/paint/carried.glb
 for t in textured retextured carried; do blender -b -P examples/forma-shanty/render_views.py -- out/tin-shanty/paint/$t.glb \
-  out/tin-shanty/paint/renders/$t 512 0:0,90:15,-90:15,180:15,0:70; done
+  out/tin-shanty/paint/renders/$t 512 0:0,35:20,90:15,-90:15,180:15,0:70; done
 .venv/bin/python examples/forma-shanty/side_check.py out/tin-shanty/paint/renders textured retextured carried
 ```
 
@@ -105,22 +108,23 @@ Mean CIELAB b* of the renders (lower is bluer). "Tin": the light, near-neutral s
 
 | View | Paint only: all, tin | Baked: all, tin | Baked and carried: all, tin |
 |---|---|---|---|
-| Right side | 0.15, −0.51 | 0.16, −0.50 | 0.96, −0.05 |
-| Left side | 0.05, −0.83 | 0.05, −0.83 | 0.82, −0.24 |
-| Back | −0.28, −1.06 | −0.28, −1.06 | 0.62, −0.34 |
-| Roof, from above | 0.41, −0.95 | 0.53, −0.85 | 1.58, −0.19 |
-| **Front (the target)** | 0.70, −0.45 | 1.11, −0.17 | 1.38, −0.01 |
+| Right side | 0.14, −0.60 | 0.19, −0.56 | 1.02, −0.10 |
+| Left side | 0.05, −0.92 | 0.08, −0.90 | 0.88, −0.28 |
+| Back | −0.37, −1.31 | −0.37, −1.30 | 0.59, −0.52 |
+| Roof, from above | 0.47, −1.01 | 0.89, −0.67 | 1.90, −0.05 |
+| **Front (the target)** | 0.73, −0.47 | 1.26, −0.02 | 1.39, 0.06 |
 
-The sides, back and roof now read as warm as the baked front (tin b* −0.05 to −0.34 against the front's −0.17); the
-bake alone left them where paint had them. At the middle of the back wall the median b* goes from −4.9 to −1.4. The
-front gets a little closer to the reference too (dE 14.4 against 14.6), from the texels at the edge of what the camera saw.
+The sides, back and roof now read close to the baked front (tin b* −0.05 to −0.52 against the front's −0.02); the
+bake alone left them where paint had them. In a 128-pixel square at the middle of the back render the median b* goes
+from −4.0 to −0.2. The front gets a little closer to the reference too (dE 14.8 against 15.0, against the 512
+reference as in horton#1130), from the texels at the edge of what the camera saw.
 The shape check reports 0.000000 m between the painted and the carried mesh.
 
 What it does not do:
 - **Make the tin grey.** The reference's own tin is blue-grey (b* −2.4 in `reference.jpg`), so the bake's correction
   is small, and so is the carried one: the sides still read light blue-grey beside the rust. `--mode affine` fits a
-  colour-dependent map instead, which pulls the tin past neutral (tin b* +0.24) but halves every colour's saturation,
-  rust included: greyer than the reference, so not the default.
+  colour-dependent map instead, which pulled the tin past neutral (tin b* +0.24, measured on horton#1130's bake) but
+  halves every colour's saturation, rust included: greyer than the reference, so not the default.
 - **Rust on the roof top.** The roof top stays pale tin with rust spots: the carry moves colours, it does not repaint.
 
 ## A sharp 1024 reference baked over the paint (horton#1158)
@@ -174,6 +178,4 @@ against the reference's flat light is a mean lightness gap of 12 on every bake, 
 partly because the paint left between its dots is brighter. Colour alone (the tin's a*b*) is closer than before. Kept
 on purpose (horton#1158): the sharp bake, not the lower number.
 
-horton#1159's colour carry run on this bake (`carry_colour.py textured.glb retextured.glb -o carried.glb`) moves the
-unseen texels by a*, b* (+1.9, +3.9), close to its own (+1.8, +3.6): sides, back and roof tin b* −0.10 to −0.52, the
-front tin b* −0.02 to +0.06, and the front's dE 15.0 to 14.8.
+horton#1159's colour carry, run on this bake, is the picture and table in its section above (horton#1161).
