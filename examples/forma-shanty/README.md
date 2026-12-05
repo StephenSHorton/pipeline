@@ -80,3 +80,54 @@ What it does not fix:
   (`draw_reference.py`) baked the same way would keep them.
 - **What the front cannot see.** The sides, back and roof top keep paint's colours, blue cast included: the bake
   writes only the texels the front camera sees.
+
+## A sharp 1024 reference baked over the paint (horton#1158)
+
+![sharp front](sharp_front.jpg)
+
+Door close-up, reference | horton#1130's bake | this bake:
+
+![sharp door](sharp_door.jpg)
+
+Top: paint only. Bottom: this bake (front, front-right, front-left, back-left).
+
+![sharp baked](sharp_baked.jpg)
+
+`reference.png` is the seed-21 draw at its full 1024²: `reference.jpg` was the same picture saved at 512 (mean pixel
+difference 1.1 of 255, JPEG noise). `key_white.py` cuts it out of its white background.
+
+```bash
+# Build, join and front render as in horton#1121's steps 1-3, then
+.venv/bin/python examples/forma-shanty/key_white.py examples/forma-shanty/reference.png out/tin-shanty/paint/ref.png
+bin/hy3d paint out/tin-shanty/paint/build_mesh.glb out/tin-shanty/paint/ref.png -o out/tin-shanty/paint/textured.glb --weights weights/paint --model rgb
+cd out/tin-shanty/paint
+../../../.venv/bin/python ../../../scripts/retexture.py textured.glb -o retextured.glb --view ref.png --front-az 0 \
+  --first-angle 0:0 --delight 0.7 --samples 1000000
+cd ../../..
+.venv/bin/python examples/forma-shanty/shape_check.py out/tin-shanty/paint/textured.glb out/tin-shanty/paint/retextured.glb
+blender -b -P examples/forma-shanty/render_views.py -- out/tin-shanty/paint/retextured.glb out/tin-shanty/paint/renders/retextured 512 0:0,35:20,-40:15,135:20
+.venv/bin/python examples/forma-shanty/key_white.py examples/forma-shanty/reference.jpg out/tin-shanty/paint/ref512.png
+.venv/bin/python examples/forma-shanty/colour_check.py out/tin-shanty/paint/ref512.png \
+  out/tin-shanty/paint/renders/textured_az0_el0.png out/tin-shanty/paint/renders/retextured_az0_el0.png
+```
+
+Three changes from horton#1130's bake, each needed for the detail:
+- **The reference at 1024².** Twice the pixels across the door.
+- **`--samples 1000000`.** The default 280,000 surface samples leave the front as dots with paint between them: the
+  mottled look in horton#1130's close-up came from this, not from the JPEG. Past 1M the score does not move.
+- **`--first-angle 0:0`.** The reference is drawn over the az 0, el 0 render, so its camera is known. Searched, the
+  1024 cut-out's fit settled one grid step off (az −5.3, el −5) and the bake slid across the front.
+
+Shape check: 0.000000 m between the painted and the baked mesh. Paint is a new run (the old one was not kept), so
+horton#1130's bake was rerun on it for the comparison.
+
+| Front render vs the 512 reference (horton#1130's measure) | Paint only | horton#1130's bake | This bake |
+|---|---|---|---|
+| Mean colour difference (dE76, all pixels) | 18.1 | 14.7 | 15.0 |
+| Tin's colour error (a*b*, lighting left out) | 7.4 | 4.5 | 4.2 |
+| Against the 1024 reference, dE76 | 18.5 | 15.4 | 15.7 |
+
+The whole-front number is 0.3 worse while the door, window and rust read clearly. It is mostly lightness: Blender's sun
+against the reference's flat light is a mean lightness gap of 12 on every bake, and the dotted bake scored lower
+partly because the paint left between its dots is brighter. Colour alone (the tin's a*b*) is closer than before. Kept
+on purpose (horton#1158): the sharp bake, not the lower number.

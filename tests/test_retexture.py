@@ -64,6 +64,12 @@ class FirstWinsTests(unittest.TestCase):
         albedo = np.asarray(Image.open(out.with_suffix(".albedo.png")).convert("RGB")).astype(int)
         return albedo, json.loads(out.with_suffix(".fit.json").read_text())
 
+    def test_first_angle_pins_the_first_views_camera(self) -> None:
+        # horton#1158: the search settled a grid step off (az -5.3, el -5) on a reference drawn from az 0, el 0
+        _, fit = self.bake("--first-angle", "20:-5")
+        first = next(r for r in fit if r["view"].endswith("photo.png"))
+        self.assertEqual((first["az"], first["el"]), (20.0, -5.0))
+
     def test_the_first_view_wins_where_it_lands(self) -> None:
         # Both views see the same face. Averaged, the baked texels are purple; with the photo on top, its red.
         def shares(albedo: np.ndarray) -> tuple[float, float]:
