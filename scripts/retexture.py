@@ -139,12 +139,26 @@ def aspect(mask) -> float:
 
 
 def fit_camera(pts, center, radius, ref_sil, fovy=np.deg2rad(40.0), az_hint=None, el_range=None, ref_aspect=None,
-               spread=50):
-    """(score, az, el, radius). Silhouettes are compared cropped and stretched square, so a camera turned away
+               spread=50, pinned=None):
+    """(score, az, el, radius). pinned=(az, el): the angle is known (a reference drawn over a render from that camera),
+    so only the radius is fitted; a searched angle can land a grid step off where the silhouette scores tie. Silhouettes are compared cropped and stretched square, so a camera turned away
     from a side view (the body foreshortened) can score almost as well; ref_aspect (the photo silhouette's
     width / height) scales the score by how well the box shapes agree, which tells those apart."""
     sh = sw = 256
     best = (-1.0, 40.0, 15.0, radius)
+    if pinned is not None:
+        az0, el0 = float(pinned[0]), float(pinned[1])
+        for rad in (radius * 0.85, radius, radius * 1.2):
+            eye = eye_on_sphere(center, rad, az0, el0)
+            vp = perspective(fovy, 1.0, 0.05, 40.0) @ look_at(eye, center)
+            px, py, _, inb = project(pts, vp, sw, sh)
+            sil = np.zeros((sh, sw), dtype=np.uint8)
+            if inb.any():
+                sil[py[inb], px[inb]] = 1
+            score = iou(pack_sil(sil), ref_sil)
+            if score > best[0]:
+                best = (score, az0, el0, float(rad))
+        return best
     if az_hint is None:
         azs = list(range(0, 360, 20))
     else:
@@ -509,6 +523,9 @@ def main() -> int:
                     help="where the mesh's front faces (camera azimuth, degrees) when the shape step knows it "
                          "(mv_orient turned the multi-view shape so its canonical view looks from az 0): the anchor "
                          "is searched around it instead of all the way round")
+    ap.add_argument("--first-angle", default=None, metavar="AZ:EL",
+                    help="the first --view's camera angle when it is known (a reference drawn over the render from "
+                         "az:el): it is used as is and only the distance is fitted")
     ap.add_argument("--first-wins", action="store_true",
                     help="the first --view bakes over the others, which fill only where it did not land "
                          "(a real photo over drawn views); a weak camera fit for it is averaged in as usual")
@@ -536,6 +553,7 @@ def main() -> int:
     # A --first-wins photo of unknown angle is searched around the named view it looks most like (photo_offset):
     # fitted all the way round, a front photo of a left/right symmetric subject matches the back as well.
     offsets = [view_offset(Path(v).stem.lower()) for v in args.view]
+    pin = tuple(float(v) for v in args.first_angle.split(":")) if args.first_angle else None
     if args.first_facing is not None:
         offsets[0] = FACING_OFFSET[args.first_facing]
     side = next((i for i, o in enumerate(offsets) if o is not None and abs(o) == 90.0), 0)
@@ -623,7 +641,8 @@ def main() -> int:
         tight = args.select and args.front_az is not None and az_hint is not None
         score, az, el, rad = fit_camera(pts, center, radius0, ref_sil, az_hint=az_hint, el_range=el_range,
                                         ref_aspect=aspect(alpha_fit) if args.select else None,
-                                        spread=15 if tight else 50)
+                                        spread=15 if tight else 50,
+                                        pinned=pin if i == order.index(0) else None)
         print(f"retexture: {Path(view).name}  IoU={score:.3f}  az={az:.1f} el={el:.1f} r={rad:.3f}")
         reports.append({"view": view, "iou": score, "az": az, "el": el, "radius": rad})
         on_top = i == top
