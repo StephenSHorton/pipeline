@@ -123,6 +123,51 @@ fn outline_weight_keeps_notches() {
     assert!(on < off * 0.8, "outline error {off} without the weight, {on} with it");
 }
 
+/// A ball with a pit `wide` radians across and `deep` at the bottom, on the +Z side.
+fn pitted(wide: f64, deep: f64) -> PolyMesh {
+    ball(120, 240, Vec3::ZERO, |d| 1.0 - deep * (-(d.z.clamp(-1.0, 1.0).acos() / wide).powi(4)).exp())
+}
+
+#[test]
+fn narrow_dents_are_filled_and_wide_ones_stay() {
+    let cut = |m: &PolyMesh, dent: f64| reduce_mesh(m, &ReduceOptions { dent, ..opts(200) }, 1).unwrap();
+    let floor = |m: &PolyMesh| m.verts.iter().filter(|v| v.x.hypot(v.y) < 0.25 && v.z > 0.0).map(|v| v.z).fold(1.0, f64::min);
+    let narrow = pitted(0.04, 0.4);
+    let (off, on) = (cut(&narrow, 0.0), cut(&narrow, 0.03));
+    assert!(off.1.dent_vertices == 0 && on.1.dent_vertices > 50);
+    assert!(floor(&off.0) < 0.8 && floor(&on.0) > 0.93, "{} {}", floor(&off.0), floor(&on.0));
+    let wide = pitted(0.5, 0.3);
+    let (off, on) = (cut(&wide, 0.0), cut(&wide, 0.03));
+    assert_eq!(on.1.dent_vertices, 0);
+    assert_eq!(off.0.verts, on.0.verts);
+}
+
+#[test]
+fn slits_cost_something_unless_turned_off() {
+    // A ball with a sharp groove from pole to pole.
+    let dense = ball(80, 320, Vec3::ZERO, |d| 1.0 - 0.3 * (-(d.y.atan2(d.x) / 0.06).powi(2)).exp() * (d.x * d.x + d.y * d.y));
+    let inward = |slit: f64| {
+        let (m, rep) = reduce_mesh(&dense, &ReduceOptions { slit, dent: 0.0, ..opts(160) }, 1).unwrap();
+        assert_eq!((rep.open_edges, rep.crossing_triangles, rep.folded_edges), (0, 0, 0));
+        let tri = |f: usize| [0, 1, 2].map(|k| m.verts[m.faces[f].verts[k]]);
+        let normal = |t: [Vec3; 3]| (t[1] - t[0]).cross(t[2] - t[0]).normalized();
+        let mut length = 0.0;
+        for f in 0..m.faces.len() {
+            for g in f + 1..m.faces.len() {
+                let shared: Vec<usize> = m.faces[f].verts.iter().copied().filter(|v| m.faces[g].verts.contains(v)).collect();
+                let Some(&far) = m.faces[g].verts.iter().find(|v| !shared.contains(v)) else { continue };
+                let (n, o) = (normal(tri(f)), normal(tri(g)));
+                if shared.len() == 2 && n.dot(o) < 0.0 && n.dot(m.verts[far] - m.verts[shared[0]]) > 0.0 {
+                    length += (m.verts[shared[0]] - m.verts[shared[1]]).len();
+                }
+            }
+        }
+        length
+    };
+    let (off, on) = (inward(0.0), inward(0.03));
+    assert!(off > 0.5 && on < off * 0.5, "{off} without the cost, {on} with it");
+}
+
 #[test]
 fn small_tunnels_close_and_large_ones_stay() {
     let ring = torus(96, 48, 0.5, 0.44);
@@ -244,5 +289,8 @@ fn bad_settings_are_refused() {
     assert!(reduce_mesh(&m, &opts(3), 1).is_err());
     assert!(reduce_mesh(&m, &ReduceOptions { silhouette: f64::NAN, ..opts(20) }, 1).is_err());
     assert!(reduce_mesh(&m, &ReduceOptions { thin_cap: 0.5, ..opts(20) }, 1).is_err());
+    assert!(reduce_mesh(&m, &ReduceOptions { dent: -0.1, ..opts(20) }, 1).is_err());
+    assert!(reduce_mesh(&m, &ReduceOptions { dent_sky: 1.5, ..opts(20) }, 1).is_err());
+    assert!(reduce_mesh(&m, &ReduceOptions { slit: f64::NAN, ..opts(20) }, 1).is_err());
     assert!(reduce_mesh(&PolyMesh::new(), &opts(20), 1).is_err());
 }

@@ -13,7 +13,9 @@
 //!    and self-crossings. A refused edge is tried again when something near it changes. Tunnels that
 //!    have shrunk to a small ring are cut and capped.
 //! 4. **Refine** (after Hoppe 1993, "Mesh Optimization"): vertices are refitted to the dense surface,
-//!    edges flipped, and triangles moved from where they buy little to where they buy more.
+//!    edges flipped, and triangles moved from where they buy little to where they buy more. A slit, where
+//!    the surface folds inwards past a right angle, has a cost of its own: at this budget a small pit
+//!    of a generated mesh otherwise becomes a long black wedge.
 //!
 //! Nothing here knows what the model is. All lengths in [`ReduceOptions`] are shares of the bounding
 //! box diagonal.
@@ -41,6 +43,15 @@ pub struct ReduceOptions {
     pub thin_size: f64,
     /// Upper limit of the thin weight.
     pub thin_cap: f64,
+    /// Dents narrower than about this are filled before anything is measured: their inside is drawn out
+    /// to a skin over the rim. `0` turns it off.
+    pub dent: f64,
+    /// How much of the sky the inside of a dent sees at most, looking no further than `dent`. A groove
+    /// with walls at a right angle sees half.
+    pub dent_sky: f64,
+    /// What a slit costs during refinement: an inward fold past 90 degrees counts like a patch as long
+    /// and as wide as the fold that is this far off. `0` turns it off.
+    pub slit: f64,
     /// Loose pieces smaller than this are dropped as crumbs, if together they hold under 1% of the area.
     pub crumb: f64,
     /// Holes with a shorter rim than this are filled.
@@ -66,6 +77,9 @@ impl Default for ReduceOptions {
             thin: 0.5,
             thin_size: 0.03,
             thin_cap: 8.0,
+            dent: 0.03,
+            dent_sky: 0.35,
+            slit: 0.01,
             crumb: 0.01,
             hole: 0.1,
             tunnel: 0.1,
@@ -86,6 +100,9 @@ impl ReduceOptions {
             ("silhouette", self.silhouette, f64::MAX),
             ("thin", self.thin, 8.0),
             ("thin_size", self.thin_size, 1.0),
+            ("dent", self.dent, 1.0),
+            ("dent_sky", self.dent_sky, 1.0),
+            ("slit", self.slit, 1.0),
             ("crumb", self.crumb, 1.0),
             ("hole", self.hole, 100.0),
             ("tunnel", self.tunnel, 100.0),
@@ -124,6 +141,8 @@ pub struct ReduceReport {
     pub extra_sheet_triangles: usize,
     pub holes_filled: usize,
     pub tunnels_closed: usize,
+    /// Dense vertices inside dents that were drawn out to a skin over the rim.
+    pub dent_vertices: usize,
     pub pieces_dropped: usize,
     /// Share of the cleaned surface area that the dropped pieces held.
     pub dropped_area_share: f64,
@@ -808,6 +827,79 @@ fn thickness(w: &Work, tree: &Tree, diag: f64) -> Vec<f64> {
         .collect()
 }
 
+/// -1 when a closed mesh is inside out, else 1. An open one is taken as it is wound.
+fn facing(w: &Work) -> f64 {
+    let open = w.edges().iter().any(|&(a, b)| w.on_edge(a, b).len() == 1);
+    let volume: f64 = w.live_tris().map(|i| w.pts(i)[0].dot(tri_cross(w.pts(i)))).sum();
+    if volume < 0.0 && !open { -1.0 } else { 1.0 }
+}
+
+/// Share of the sky each vertex sees, when only what is nearer than `reach` can block it. Averaged over
+/// the neighbours.
+fn sky(w: &Work, tree: &Tree, diag: f64, reach: f64) -> Vec<f64> {
+    const RAYS: usize = 48;
+    let golden = std::f64::consts::PI * (3.0 - 5f64.sqrt());
+    let out = facing(w);
+    let mut normal = vec![Vec3::ZERO; w.v.len()];
+    for i in w.live_tris() {
+        let c = tri_cross(w.pts(i)) * out;
+        for a in w.t[i] {
+            normal[a] += c;
+        }
+    }
+    let all: Vec<usize> = (0..w.v.len()).collect();
+    let raw = spread(&all, |&a| {
+        let n = normal[a].normalized();
+        if w.vt[a].is_empty() || n.len() < 0.5 {
+            return 1.0;
+        }
+        let side = if n.x.abs() < 0.7 { Vec3::new(1.0, 0.0, 0.0) } else { Vec3::new(0.0, 1.0, 0.0) };
+        let x = n.cross(side).normalized();
+        let y = n.cross(x);
+        let from = w.v[a] + n * (diag * 1e-4);
+        let open = (0..RAYS)
+            .filter(|&k| {
+                let u = (k as f64 + 0.5) / RAYS as f64;
+                let (s, c) = (golden * k as f64).sin_cos();
+                let d = (x * c + y * s) * u.sqrt() + n * (1.0 - u).sqrt();
+                tree.ray(from, d, reach, true).is_none()
+            })
+            .count();
+        open as f64 / RAYS as f64
+    });
+    spread(&all, |&a| {
+        let ring = w.ring(a);
+        ring.iter().map(|&b| raw[b]).fold(raw[a], |s, x| s + x) / (ring.len() + 1) as f64
+    })
+}
+
+/// Draw the inside of narrow dents out to a skin over the rim: every vertex that sees too little sky
+/// goes to the middle of its neighbours, over and over, while the rest stay where they are. Returns how
+/// many vertices that was.
+fn fill_dents(w: &mut Work, diag: f64, opts: &ReduceOptions) -> usize {
+    if opts.dent <= 0.0 || opts.dent_sky <= 0.0 {
+        return 0;
+    }
+    let tree = Tree::new(w.live_tris().map(|i| w.pts(i)).collect());
+    let seen = sky(w, &tree, diag, opts.dent * diag);
+    // Rims of open sheets hold the outline.
+    let inside: Vec<(usize, Ring)> =
+        (0..w.v.len()).filter(|&a| seen[a] < opts.dent_sky && !w.vt[a].is_empty() && !w.is_open(a)).map(|a| (a, w.ring(a))).collect();
+    let still = (diag * 1e-6).powi(2);
+    for _ in 0..1000 {
+        let mut most = 0.0f64;
+        for (a, ring) in &inside {
+            let mid = ring.iter().fold(Vec3::ZERO, |s, &b| s + w.v[b]) * (1.0 / ring.len() as f64);
+            most = most.max((mid - w.v[*a]).len_sq());
+            w.v[*a] = mid;
+        }
+        if most < still {
+            break;
+        }
+    }
+    inside.len()
+}
+
 /// Error planes of the outline at each vertex, before weighting: for each viewing direction, each edge
 /// that lies on the outline against an empty background adds the plane that holds the edge and the
 /// direction. Also returns the mean outline length over the directions.
@@ -1387,12 +1479,17 @@ struct Refiner<'a> {
     err: Vec<f64>,
     /// Error of each cut triangle's own points against the dense surface.
     back: Vec<f64>,
+    /// Cost of a slit per unit of length squared.
+    slit: f64,
+    /// 1 when the triangles face outwards, -1 when the whole mesh is inside out.
+    out: f64,
 }
 
 impl<'a> Refiner<'a> {
     fn new(w: Work, dense: &'a Dense, diag: f64, opts: &'a ReduceOptions) -> Self {
         let grid = Grid::new(&w, diag / 100.0);
-        let mut r = Self { w, grid, dense, diag, opts, on: Vec::new(), err: Vec::new(), back: Vec::new() };
+        let (slit, out) = ((opts.slit * diag).powi(2), facing(&w));
+        let mut r = Self { w, grid, dense, diag, opts, on: Vec::new(), err: Vec::new(), back: Vec::new(), slit, out };
         r.assign();
         r
     }
@@ -1424,7 +1521,7 @@ impl<'a> Refiner<'a> {
     }
 
     fn total(&self) -> f64 {
-        self.w.live_tris().map(|i| self.back[i]).sum::<f64>() + self.err.iter().sum::<f64>()
+        self.cost_of(&self.w.live_tris().collect::<Vec<_>>())
     }
 
     /// Error of points spread over a cut triangle, each against the dense surface nearest to it. This
@@ -1480,10 +1577,56 @@ impl<'a> Refiner<'a> {
     }
 
     fn cost_of(&self, old: &[usize]) -> f64 {
-        old.iter().map(|&i| self.back[i] + self.on[i].iter().map(|&s| self.err[s]).sum::<f64>()).sum()
+        let slits = if self.slit > 0.0 {
+            self.slits(old, &old.iter().map(|&i| (self.w.t[i], self.w.pts(i))).collect())
+        } else {
+            0.0
+        };
+        slits + old.iter().map(|&i| self.back[i] + self.on[i].iter().map(|&s| self.err[s]).sum::<f64>()).sum::<f64>()
     }
 
-    fn try_patch(&self, new: &Patch, around: &[usize], samples: &[usize], mut pull: Option<(usize, &mut Pull)>) -> Trial {
+    /// Cost of the slits on the edges of `new`, which stands in for the triangles `old`. A slit is an
+    /// edge where the surface folds inwards past a right angle; it costs its length squared, times how
+    /// far past.
+    fn slits(&self, old: &[usize], new: &Patch) -> f64 {
+        if self.slit <= 0.0 {
+            return 0.0;
+        }
+        let normals: SmallVec<[Vec3; 16]> = new.iter().map(|(_, p)| tri_cross(*p).normalized()).collect();
+        let mut sum = 0.0;
+        for (k, (t, p)) in new.iter().enumerate() {
+            for e in 0..3 {
+                let (a, b) = (t[e], t[(e + 1) % 3]);
+                // The triangle across the edge: its normal and its far corner.
+                let mut other = None;
+                for (j, (t2, p2)) in new.iter().enumerate() {
+                    if j != k {
+                        if let Some(c) = (0..3).find(|&c| t2[(c + 1) % 3] == b && t2[(c + 2) % 3] == a) {
+                            // Seen from both sides; count it once.
+                            other = (j > k).then_some((normals[j], p2[c]));
+                            break;
+                        }
+                    }
+                }
+                let inside = new.iter().enumerate().any(|(j, (t2, _))| j != k && t2.contains(&a) && t2.contains(&b));
+                if !inside && a < self.w.v.len() && b < self.w.v.len() {
+                    if let Some(i) = self.w.on_edge(a, b).into_iter().find(|i| !old.contains(i)) {
+                        let c = self.w.t[i].iter().position(|x| *x != a && *x != b).unwrap_or(0);
+                        other = Some((tri_cross(self.w.pts(i)).normalized(), self.w.pts(i)[c]));
+                    }
+                }
+                let Some((n, c)) = other else { continue };
+                let turn = normals[k].dot(n);
+                if turn < 0.0 && normals[k].dot(c - p[e]) * self.out > 0.0 {
+                    let past = turn.max(-1.0).acos() / std::f64::consts::FRAC_PI_2 - 1.0;
+                    sum += (p[(e + 1) % 3] - p[e]).len_sq() * past;
+                }
+            }
+        }
+        sum * self.slit
+    }
+
+    fn try_patch(&self, old: &[usize], new: &Patch, around: &[usize], samples: &[usize], mut pull: Option<(usize, &mut Pull)>) -> Trial {
         let mut back = SmallVec::new();
         for (t, p) in new {
             back.push(self.back_error(*t, *p, pull.as_mut().map(|(u, h)| (*u, &mut **h))));
@@ -1496,7 +1639,7 @@ impl<'a> Refiner<'a> {
             .map(|(k, t, p)| (k, t, p, tri_cross(p).normalized()))
             .collect();
         let mut home = Vec::with_capacity(samples.len());
-        let mut cost: f64 = back.iter().sum();
+        let mut cost: f64 = back.iter().sum::<f64>() + self.slits(old, new);
         for &s in samples {
             let (p, n) = (self.dense.p[s], self.dense.n[s]);
             let mut best = (f64::MAX, 0, [0.0; 3]);
@@ -1531,12 +1674,12 @@ impl<'a> Refiner<'a> {
     }
 
     /// Move vertex `u` of the patch to where the error is least, in a few steps.
-    fn settle(&self, new: &mut Patch, u: usize, around: &[usize], samples: &[usize], steps: usize) -> Trial {
+    fn settle(&self, old: &[usize], new: &mut Patch, u: usize, around: &[usize], samples: &[usize], steps: usize) -> Trial {
         let place = |new: &Patch, p: Vec3| -> Patch {
             new.iter().map(|(t, v)| (*t, std::array::from_fn(|k| if t[k] == u { p } else { v[k] }))).collect()
         };
         let mut pull = Pull::default();
-        let mut best = self.try_patch(new, around, samples, Some((u, &mut pull)));
+        let mut best = self.try_patch(old, new, around, samples, Some((u, &mut pull)));
         for _ in 0..steps {
             let Some(at) = new.iter().find_map(|(t, v)| t.iter().position(|&a| a == u).map(|k| v[k])) else { break };
             let l = (pull.h[0] + pull.h[3] + pull.h[5]) * 1e-3;
@@ -1551,7 +1694,7 @@ impl<'a> Refiner<'a> {
                     continue;
                 }
                 let mut h = Pull::default();
-                let t = self.try_patch(&trial, around, samples, Some((u, &mut h)));
+                let t = self.try_patch(old, &trial, around, samples, Some((u, &mut h)));
                 if t.cost < best.cost * (1.0 - 1e-4) {
                     next = Some((trial, t, h));
                     break;
@@ -1559,6 +1702,33 @@ impl<'a> Refiner<'a> {
             }
             let Some((p, t, h)) = next else { break };
             (*new, best, pull) = (p, t, h);
+        }
+        // The steps above follow the surface error only. Where a slit remains, also try to lift its
+        // floor towards the middle of the rim.
+        if self.slits(old, new) > 0.0 {
+            let at = new.iter().find_map(|(t, v)| t.iter().position(|&a| a == u).map(|k| v[k]));
+            let (mut rim, mut n) = (Vec3::ZERO, 0.0);
+            for (t, v) in new.iter() {
+                for k in 0..3 {
+                    if t[k] != u {
+                        rim += v[k];
+                        n += 1.0;
+                    }
+                }
+            }
+            if let (Some(at), true) = (at, n > 0.0) {
+                for f in [1.0, 0.6, 0.3] {
+                    let trial = place(new, at + (rim * (1.0 / n) - at) * f);
+                    if trial.iter().zip(new.iter()).any(|(a, b)| turned(b.1, a.1)) {
+                        continue;
+                    }
+                    let t = self.try_patch(old, &trial, around, samples, None);
+                    if t.cost < best.cost * (1.0 - 1e-4) {
+                        (*new, best) = (trial, t);
+                        break;
+                    }
+                }
+            }
         }
         best
     }
@@ -1607,7 +1777,7 @@ impl<'a> Refiner<'a> {
             }
             let (around, samples) = (self.around(&old), self.samples(&old));
             let mut new: Patch = old.iter().map(|&i| (self.w.t[i], self.w.pts(i))).collect();
-            let trial = self.settle(&mut new, u, &around, &samples, 3);
+            let trial = self.settle(&old, &mut new, u, &around, &samples, 3);
             if trial.cost < self.cost_of(&old) * (1.0 - 1e-3) && self.fits(&old, &new) {
                 self.commit(&old, &new, &samples, &trial);
                 moved += 1;
@@ -1627,7 +1797,7 @@ impl<'a> Refiner<'a> {
             let v = |t: [usize; 3]| (t, t.map(|x| self.w.v[x]));
             let new: Patch = [v([a, d, c]), v([d, b, c])].into_iter().collect();
             let (around, samples) = (self.around(&old), self.samples(&old));
-            let trial = self.try_patch(&new, &around, &samples, None);
+            let trial = self.try_patch(&old, &new, &around, &samples, None);
             if trial.cost < self.cost_of(&old) * 0.99 && self.fits(&old, &new) {
                 self.commit(&old, &new, &samples, &trial);
                 flips += 1;
@@ -1655,13 +1825,13 @@ impl<'a> Refiner<'a> {
                     (t.map(|x| if x == v { u } else { x }), t.map(|x| if x == u || x == v { p } else { self.w.v[x] }))
                 })
                 .collect();
-            let trial = self.try_patch(&new, &around, &samples, None);
+            let trial = self.try_patch(&old, &new, &around, &samples, None);
             if best.as_ref().is_none_or(|(_, b)| trial.cost < b.cost) {
                 best = Some((new, trial));
             }
         }
         let (mut new, _) = best?;
-        let trial = self.settle(&mut new, u, &around, &samples, 2);
+        let trial = self.settle(&old, &mut new, u, &around, &samples, 2);
         let bad = old.iter().filter(|&&i| !(self.w.t[i].contains(&u) && self.w.t[i].contains(&v)));
         if bad.zip(&new).any(|(&i, n)| turned(self.w.pts(i), n.1)) {
             return None;
@@ -1677,7 +1847,7 @@ impl<'a> Refiner<'a> {
         let v = |t: [usize; 3]| (t, t.map(|x| if x == m { mid } else { self.w.v[x] }));
         let mut new: Patch = [v([a, m, c]), v([m, b, c]), v([b, m, d]), v([m, a, d])].into_iter().collect();
         let (around, samples) = (self.around(&old), self.samples(&old));
-        let trial = self.settle(&mut new, m, &around, &samples, 3);
+        let trial = self.settle(&old, &mut new, m, &around, &samples, 3);
         Some((self.cost_of(&old) - trial.cost, old, new, samples, trial))
     }
 
@@ -1840,6 +2010,7 @@ pub fn reduce_mesh(mesh: &PolyMesh, opts: &ReduceOptions, op_id: u32) -> Result<
         }
     }
 
+    rep.dent_vertices = fill_dents(&mut w, diag, opts);
     let tree = Tree::new(w.live_tris().map(|i| w.pts(i)).collect());
     let thick = if opts.thin > 0.0 { thickness(&w, &tree, diag) } else { Vec::new() };
     let boost = |a: usize| match thick.get(a) {
