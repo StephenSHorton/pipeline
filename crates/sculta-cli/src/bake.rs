@@ -4,7 +4,7 @@ use sculta_core::bake::{bake, BakeOptions, BakeReport, ColorPick, ColorSource, E
 use std::path::{Path, PathBuf};
 use std::process;
 
-pub const USAGE: &str = "--low CUT.glb --high DENSE.glb --out|-o MODEL.glb [--maps DIR] [--size 256] [--ray 0.015] [--relief 0.5] [--ao-rays 64] [--ao-radius M] [--ao-bias M] [--colour-bits 5] [--colour-from high|low] [--colour-pick average|middle] [--edge share|own] [--layer closest|outermost] [--samples 4] [--far M] [--padding PX] [--roughness R] [--metallic M] [--json]\n\n  \
+pub const USAGE: &str = "--low CUT.glb --high DENSE.glb --out|-o MODEL.glb [--maps DIR] [--size 256] [--ray 0.015] [--relief 0.5] [--ao-rays 64] [--ao-radius M] [--ao-bias M] [--colour-bits 5] [--colour-from high|low] [--colour-pick typical|average|middle] [--edge share|own] [--layer closest|outermost] [--samples 4] [--far M] [--padding PX] [--roughness R] [--metallic M] [--json]\n\n  \
 Both files must sit in the same place. Lengths are metres.\n  \
 --ray          How far in front of and behind the cut to look for the dense surface\n  \
 --relief       0 keeps the cut's own shading, 1 is the dense mesh's full normal\n  \
@@ -12,7 +12,7 @@ Both files must sit in the same place. Lengths are metres.\n  \
 --ao-bias      How far above the surface occlusion rays start (default: 0.4% of it)\n  \
 --colour-bits  Bits kept per colour channel, 1 to 8\n  \
 --colour-from  low keeps the cut's own texture as it is\n  \
---colour-pick  average: the mean of a texel's samples. middle: the one in its middle, crisper but speckled\n  \
+--colour-pick  average: the mean of a texel's samples. middle: the one in its middle, crisper but speckled.\n                 typical: the middle one unless it is a stray fleck\n  \
 --edge         own: a texel holds what the triangle under its centre wants. share: the average of all that read it\n  \
 --layer        Of the dense surfaces on a texel's ray that face the same way, use the one closest to the cut, or the outermost\n  \
 --samples      Points per texel side, 1 to 8; what they find is averaged. 1 reads the texel's middle only\n  \
@@ -76,7 +76,8 @@ pub fn run(args: &[String]) {
                 opts.color_pick = match text() {
                     "average" => ColorPick::Average,
                     "middle" => ColorPick::Middle,
-                    other => fail(2, &format!("{flag} is average or middle, not '{other}'")),
+                    "typical" => ColorPick::Typical,
+                    other => fail(2, &format!("{flag} is average, middle or typical, not '{other}'")),
                 }
             }
             "--edge" => {

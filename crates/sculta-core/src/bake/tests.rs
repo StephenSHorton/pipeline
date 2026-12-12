@@ -260,6 +260,7 @@ fn a_stray_fleck_cannot_fill_a_texel() {
     };
     assert_eq!(run(ColorPick::Middle), [248, 0, 248]);
     assert!(run(ColorPick::Average)[1] > 240);
+    assert_eq!(run(ColorPick::Typical), [248; 3]);
     assert!(bake(&low.glb(), &dense.glb(), &BakeOptions { samples: 9, ..quick() }).is_err());
 }
 

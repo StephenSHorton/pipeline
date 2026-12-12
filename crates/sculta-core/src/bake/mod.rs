@@ -61,11 +61,14 @@ pub enum Layer {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ColorPick {
-    /// All of them, averaged as light.
-    #[default]
+    /// All of them, averaged as light. Smooth, but small marks such as an eye wash out.
     Average,
     /// The one in the middle. Speckled paint stays crisp, but a stray fleck can fill a texel.
     Middle,
+    /// The one in the middle, unless few of the others look like it: then the one most like the rest.
+    /// Always a colour the paint really has, so edges stay crisp, and a stray fleck cannot fill a texel.
+    #[default]
+    Typical,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -125,7 +128,7 @@ impl Default for BakeOptions {
             edge: EdgeTexels::Share,
             layer: Layer::Closest,
             samples: 4,
-            color_pick: ColorPick::Average,
+            color_pick: ColorPick::Typical,
             color_from: ColorSource::High,
             roughness: None,
             metallic: None,
@@ -428,6 +431,7 @@ pub fn bake(low: &[u8], high: &[u8], opts: &BakeOptions) -> Result<BakeOutput, S
                 _ if !use_dense_color => [0; 3],
                 ColorPick::Average => dense.mean_color(&s.used, opts.color_bits),
                 ColorPick::Middle => dense.color(s.centre.spot, opts.color_bits),
+                ColorPick::Typical => dense.typical_color(s.centre.spot, &s.used, opts.color_bits),
             },
             ao: ao.open_share(&surface, &s.used, at % size, at / size),
             pbr: pbr.mean(&dense, &s.used),
@@ -741,6 +745,27 @@ impl Dense {
             (0..3).for_each(|k| sum[k] += to_linear(f64::from(c[k]) / 255.0));
         }
         sum.map(|x| keep_bits((to_srgb(x / samples.len() as f64) * 255.0).round() as u8, bits))
+    }
+
+    /// The middle's colour, or the samples' most central one where the middle is a fleck.
+    fn typical_color(&self, middle: Spot, samples: &[Match], bits: u32) -> [u8; 3] {
+        /// Colours this near to each other (of 255, straight-line distance) count as alike.
+        const ALIKE: f64 = 72.0;
+        /// The middle is a fleck when fewer than one in this many samples are like it.
+        const FLECK: usize = 4;
+        let apart = |a: [u8; 3], b: [u8; 3]| {
+            (0..3).map(|k| (f64::from(a[k]) - f64::from(b[k])).powi(2)).sum::<f64>().sqrt()
+        };
+        let mid = self.color(middle, 8);
+        let all: SmallVec<[[u8; 3]; 16]> = samples.iter().map(|m| self.color(m.spot, 8)).collect();
+        let like = all.iter().filter(|&&c| apart(c, mid) < ALIKE).count();
+        let pick = if like * FLECK >= all.len() {
+            mid
+        } else {
+            let far = |c: [u8; 3]| all.iter().map(|&o| apart(c, o)).sum::<f64>();
+            all.iter().copied().min_by(|&a, &b| far(a).total_cmp(&far(b))).unwrap_or(mid)
+        };
+        pick.map(|x| keep_bits(x, bits))
     }
 
     fn uv(&self, s: Spot) -> [f64; 2] {
