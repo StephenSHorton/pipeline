@@ -1,0 +1,190 @@
+# Decisions
+
+The decision log for Pipeline. Newest entries go at the bottom of each dated section. To change a decision,
+add a new dated entry that names the one it replaces; don't edit old entries.
+
+Where any other doc, report or code comment disagrees with this file, this file wins.
+
+Terms used below:
+
+- **Pipeline**: this product and repo, [github.com/StephenSHorton/pipeline](https://github.com/StephenSHorton/pipeline).
+- **pipeline-legacy**: the previous implementation, [github.com/StephenSHorton/pipeline-legacy](https://github.com/StephenSHorton/pipeline-legacy)
+  (archived, read-only). Its files are cited as `pipeline-legacy:<path>`.
+- **sculta**: a headless polygon-mesh modelling engine in Rust, [github.com/wrong-nebula/sculta](https://github.com/wrong-nebula/sculta).
+  It is Forma renamed.
+- **The hen**: pipeline-legacy's best result so far, output folder `out/a-ps1-style-graphics-of-a-chicken-2`.
+- **bencho**: a library of React UI blocks reached through the bencho MCP. **UI SDK**: the `@ui-sdk/react`
+  component package that supplies UI behaviour.
+
+## 2026-12-12 (Stephen)
+
+### D1. Fresh repo; the product keeps the name Pipeline
+
+- **Decision:** Pipeline is rebuilt from scratch in a new public repo, github.com/StephenSHorton/pipeline.
+  The old repo is renamed github.com/StephenSHorton/pipeline-legacy and archived read-only.
+- **Reason:** Stephen chose a fresh repo over reworking the old one.
+- **Rules out:** continuing in the old repo; carrying its architecture over wholesale. Parts are ported by
+  reading and re-writing only what [carry-over.md](carry-over.md) lists.
+
+### D2. Licence: GPL-3.0-or-later from the first commit
+
+- **Decision:** the repo's code is GPL-3.0-or-later. Assets that Pipeline outputs are not GPL. Model weights
+  keep their own licences.
+- **Reason:** so upstream sculta, which is GPL-3.0-or-later since v0.4.2 (its v0.4.1 tag is still MIT), can be
+  used and merged freely.
+- **Rules out:** a permissive (MIT/Apache) licence for this repo; any code under a GPL-incompatible licence;
+  any non-commercial (for example CC BY-NC) code in the build.
+
+### D3. The core bet: PSX assets that read as high fidelity
+
+- **Decision:** make PSX-looking assets (low-poly, pixel textures) under modern lighting that read as high
+  fidelity. Generate a dense source, reduce it to a PSX budget that keeps the silhouette, bake lean PBR maps,
+  and judge in the PSX look. Faceting, dither and colour depth are look settings to tune, not fixed PS1 rules.
+- **Reason:** the detail lives in the dense mesh and the bake carries it onto the low-poly cut; the hen shows
+  that silhouette plus pixel albedo already carry an asset (rebuild design page).
+- **Rules out:** chasing generator fidelity; shipping the dense mesh; strict PS1 emulation as the only output
+  (as `pipeline-legacy:scripts/psx_lowpoly.py` does today; its rebake-from-finished-model idea is kept).
+
+### D4. Lean PBR
+
+- **Decision:** the map set is albedo with lighting removed, roughness, a small normal map and AO. Metallic only
+  on metal. No IOR or specular.
+- **Reason:** not recorded beyond the bet itself. The hen's defects that this targets: highlights baked into
+  the albedo, one sheen everywhere, no relief.
+- **Rules out:** IOR and specular maps; the hard-coded metallic 0 / roughness 1 in
+  `pipeline-legacy:scripts/reduce_mesh.py`, `scripts/psx_lowpoly.py`, `scripts/stylize_pixel.py`,
+  `scripts/workbench/mesher.py` and `scripts/forma_build.py` (each sets `metallicFactor` 0.0 and
+  `roughnessFactor` 1.0; checked against pipeline-legacy main).
+
+### D5. Mac-first
+
+- **Decision:** every stage runs on the M5 Max (128 GB unified memory). The Windows PC (Nvidia) may become an
+  optional worker later.
+- **Reason:** not recorded in the decisions; the build moves to the Mac (see D11).
+- **Rules out:** any dependency on CUDA-only code; any stage that needs the PC.
+
+### D6. sculta is the 3D core, forked
+
+- **Decision:** sculta is the headless 3D core. Fork it and add what it lacks, the bake first. Blender's source
+  (GPL-2.0-or-later) is a usable reference.
+- **Reason:** pipeline-legacy already ships an MIT fork of it (`pipeline-legacy:forma/`, Forma v0.4.1 at commit
+  53bfeb4, version `0.4.1-pipeline.1` in `pipeline-legacy:forma/Cargo.toml`); D2 now allows taking upstream
+  again.
+- **Rules out:** building the core on headless Blender. (A user-installed Blender may still be called for single
+  steps, see correction C1 and the open FBX question.)
+
+### D7. Export: one master GLB, then one exporter per engine
+
+- **Decision:** one engine-neutral master GLB, then an exporter each for s&box, Unreal and Roblox.
+- **Reason:** not recorded beyond "any engine" (rebuild design page).
+- **Rules out:** an engine-specific master format; a single engine target.
+
+### D8. UI look: "Dither", not shared with Hearth
+
+- **Decision:** the UI look is "Dither" (see [design-ui.md](design-ui.md)): graphite, one acid-yellow accent,
+  ordered-dither fills instead of gradients, mono numbers. It is deliberately not shared with Hearth's redesign
+  (ember on obsidian). Only the foundation is shared: UI SDK, bencho and interaction patterns.
+- **Reason:** Stephen chose it; Pipeline has its own look on purpose.
+- **Rules out:** reusing Hearth's tokens or look.
+
+### D9. UI hard rules: bencho first, UI SDK always
+
+- **Decision:** every component starts from the bencho MCP (`search_blocks`, then `get_block`, before
+  building). Everything is converted to the UI SDK (`@ui-sdk/react`): behaviour from the UI SDK, look from the
+  bencho source restyled to the Dither tokens. Display-only pieces may skip the UI SDK, each named in
+  [kit.md](kit.md).
+- **Reason:** not recorded beyond the design doc, which says the two rules are hard, for every agent and every
+  screen.
+- **Rules out:** shadcn, Base UI and Astryx (pipeline-legacy's app used shadcn + Base UI); hand-rolled parts
+  where bencho has a block; bencho blocks landing with their own hand-made behaviour.
+
+### D10. First proof asset: the hen, in two separate proofs
+
+- **Decision:** the first proof is the hen (pipeline-legacy `out/a-ps1-style-graphics-of-a-chicken-2`, on the
+  Mac; not in git, and not verified when these docs were written on 2026-12-12 from the PC).
+  - **Proof A:** today's Hunyuan dense mesh through only the new reduce and bake.
+  - **Proof B** (separate step): a TRELLIS.2 source.
+- **Reason:** it is today's best result and has four named defects (highlights baked into the albedo, one sheen
+  everywhere, no relief, magenta key-colour bleed at the tail). Splitting A and B lets each change be judged on
+  its own.
+- **Rules out:** changing the generator and the reduce/bake in the same step; judging on a new asset first.
+
+### D11. The build moves to the Mac through Hearth cards
+
+- **Decision:** once the repo is set up, work moves to the Mac (Macbook Lead) through Hearth cards in the
+  Horton Software org.
+- **Reason:** not recorded. It follows the Mac-first decision (D5).
+- **Rules out:** nothing stated. (The PC may still become an optional worker later, per D5.)
+
+### From the rebuild design page (same date)
+
+These follow from the decisions above and the corrections below.
+
+- **D12. Hunyuan is opt-in, not the default generator.** Reason: its licence terms (C5). Rules out Hunyuan as
+  the default; it may stay as an explicit opt-in documented in [NOTICE](../NOTICE).
+- **D13. No non-commercial code in the build.** Example: trellis-mac's RMBG-2.0 (CC BY-NC) is swapped for
+  BiRefNet (MIT). Reason: D2 and C6.
+- **D14. Delighting moves to 3D.** `pipeline-legacy:scripts/delight.py` is 2D-only and can't tell shade from
+  dark material (the cow, the melon). The replacement renders views, splits light from colour and fuses them
+  with the view selection from `pipeline-legacy:scripts/seam_bake.py`. Rules out 2D-only delighting.
+
+## Open (not decided)
+
+- **DINOv3 vs the default generator.** The planned stage-2 generator, TRELLIS.2 through trellis.cpp or
+  trellis2mlx, uses the DINOv3 encoder, whose weights are gated under Meta's own licence (C6). The licence rule
+  puts weights like that behind an explicit opt-in. So, as things stand, the planned default generator would
+  itself sit behind the opt-in. Resolve before wiring TRELLIS.2 in as the default: check Meta's terms for
+  commercial use, or pick a default without that encoder.
+- **FBX for rigs.** sculta has no FBX export and BoneDry has none either. Keep a user-installed Blender for the
+  s&box FBX step, or build FBX export into the fork?
+- **PSX texture size per asset class**, for example 128 px for props and 256 px for heroes, the same across a
+  set.
+- **Bake: write our own, or adopt Hullyeah.** Decide after a measured trial on the hen.
+- **Judge renderer:** Jolteon, or extend pipeline-legacy's viewer.
+- **Nearest filtering per engine** (C10).
+- **App shell.** What the desktop app is built on is not decided. pipeline-legacy used Go + Wails v3 (alpha) +
+  React 19 (`pipeline-legacy:desktop/go.mod`); that does not carry over by default. Stephen decides (roadmap M13).
+- **skin-tokens.cpp licence.** `pipeline-legacy:NOTICE` says only "see their repos" for SkinTokens. Check it
+  before rigging is ported.
+
+## Corrections
+
+Verified corrections to the raw research reports. Later docs rely on these; where a report says otherwise,
+these win.
+
+- **C1. Blender is not the rigger in pipeline-legacy.** `pipeline-legacy:scripts/rig.py` skins with
+  skin-tokens.cpp on Metal. A user-installed Blender is used only for the s&box FBX export, the optional heat
+  bind and facing-cue renders.
+- **C2. Map loss on glTF import is upstream sculta's problem.** `pipeline-legacy:forma/` already keeps base
+  colour, metallic-roughness, normal and emissive maps through glTF import; only occlusion is dropped.
+  Upstream sculta drops several maps.
+- **C3. sculta/Forma's preview renderer draws material and vertex colours, never image textures.** It is not
+  "grey only".
+- **C4. Hullyeah does a CPU high-to-low bake.** Hullyeah (wrong-nebula/hullyeah, MIT/Apache) has
+  `bake_pbr_maps(low, high, ...)` running on the CPU; Metal is opt-in (`--features gpu`) and only speeds up
+  raytraced AO. Only its READMEs and that file were read: **trial before relying on it.** Jolteon (renderer)
+  and BoneDry (skinned glTF, no FBX), from the same author, are likewise **untested**.
+- **C5. Tencent Hunyuan licence terms.** It excludes the EU, UK and South Korea; above 1M monthly active users
+  a separate Tencent licence is needed (not a hard cap); outputs must not be used to improve other AI models
+  (other than Hunyuan derivatives). Source:
+  https://raw.githubusercontent.com/Tencent-Hunyuan/Hunyuan3D-2.1/main/LICENSE
+- **C6. TRELLIS.2 ports and their licences.** The ports ([trellis.cpp](https://github.com/pwilkin/trellis.cpp),
+  [trellis2mlx](https://github.com/lyonsno/trellis2mlx)) and the TRELLIS.2 weights are MIT, but the DINOv3
+  encoder weights are gated under Meta's own licence: check before commercial use.
+  [trellis-mac](https://github.com/shivampkumar/trellis-mac)'s default background remover RMBG-2.0 is
+  CC BY-NC: swap in BiRefNet (MIT).
+- **C7. On hard-surface props, every image-to-3D model tried (Hunyuan, TRELLIS.2, GLB-Coder) lost to a code-built route** in pipeline-legacy (issue #351); Stephen later removed that code-built route as not useful (pipeline-legacy:docs/where-we-are.md). Trial TRELLIS.2 on
+  organic subjects first.
+- **C8. Mac speeds are other people's measurements.** On M4 Pro/Max and a base M5: about 3 to 9.5 minutes per
+  textured asset at 512 on a cool machine; several times slower under long hot batches. **Not measured on our
+  M5 Max.**
+- **C9. No open model conditions generation on neighbouring assets.** Scene context comes from the workflow
+  (Sensei's method): reference crop to clean product shot, a shared appearance brief, side-by-side set review,
+  and judging in place under the scene light.
+- **C10. Nearest filtering may not carry through every engine.** Check Roblox SurfaceAppearance especially; an
+  exporter may need to write a nearest-upscaled texture. **Untested.**
+
+Supporting fact (from the sculta research, not a correction): upstream sculta is GPL-3.0-or-later since
+v0.4.2; the v0.4.1 tag is MIT. Issue [#362](https://github.com/wrong-nebula/sculta/issues/362) proposes
+MIT OR Apache-2.0 but is not agreed. Scripts can't yet assign image textures to materials
+([#471](https://github.com/wrong-nebula/sculta/issues/471), open).

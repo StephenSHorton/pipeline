@@ -1,0 +1,439 @@
+# Pipeline roadmap
+
+This roadmap lists the work in order, as milestones. Each milestone is sized to become one Hearth card in the Horton
+Software org. Each one has a goal, what to build or verify, a "done when" that someone can observe (on the hen where
+possible), and its dependencies.
+
+There are no time estimates here. Each milestone names the work instead. See `docs/architecture.md` for what each
+stage is, and `docs/decisions.md` for what is decided.
+
+**Terms used below:**
+
+- **The hen** is the first proof asset: pipeline-legacy `out/a-ps1-style-graphics-of-a-chicken-2/`. It exists only on
+  Stephen's Mac.
+- **"Today's hen"** is the version made by pipeline-legacy.
+- **The three-light check** means the asset is rendered in the PSX look under three different lights plus a slow
+  turntable, old and new side by side, with nearest filtering.
+
+## Map of the work
+
+```
+M0 bootstrap (done)
+ │
+ ├─ M1 hen baseline ───┬─ M2 Hullyeah trial ─┐
+ │                     ├─ M3 Jolteon trial   ├─ M4 Proof A1: reduce + normal/AO bake ─┐
+ │                     │                     │      │                                  │
+ │                     │                     └─ M5 sculta fork bake (if M2 picks it)   │
+ │                     │                            │                                  │
+ │                     └─ M6 3D delighting + roughness ── M7 Proof A2: delit albedo ───┤
+ │                                                                                     │
+ ├─ M8 Proof B: TRELLIS.2 runner on the Mac (parallel with M1-M7) ─────────────────────┤
+ │                                                                                     │
+ │                         M9 master GLB map set fixed ── M10 exporters ── M11 Proof A3: three engines
+ │
+ ├─ M12 UI kit (parallel, independent of the 3D core)
+ ├─ M13 app shell decision (parallel; needs Stephen)
+ └─ M14 set consistency (parallel, concept side)
+```
+
+## Running work in parallel
+
+These lanes can run at the same time:
+
+| Lane | Milestones | Waits on |
+|---|---|---|
+| 3D core | M1 → M2 + M3 (side by side) → M4 → M5 → M6 → M7 | each other, in order shown |
+| Generator | M8 | M0 only; runs alongside Proof A |
+| Export | M9 → M10 (three exporters in parallel) → M11 | M9 waits on M4 and M7 fixing the map set |
+| UI | M12 | M0 only |
+| App shell | M13 | Stephen's decision |
+| Set consistency | M14 | M0 only |
+
+## The Proof A pass criteria, and which milestone unlocks each
+
+Proof A is the hen's existing Hunyuan dense mesh, run through only the new reduce and bake. It is split into three
+checkpoints (A1, A2, A3), because the six pass criteria from the design page need different work:
+
+| Pass criterion (design page) | Unlocked by |
+|---|---|
+| Triangle count is no higher than today's hen | M4 (reduce) |
+| Feather clumps catch moving light without adding triangles | M4 (normal + AO bake) |
+| No highlight stays put when the light moves | M6 + M7 (3D delighting) |
+| The tail and belly lose the magenta key-colour bleed | M6 + M7 (delighting, plus the spill fix) |
+| Comb, feathers, beak and legs visibly differ in sheen | M6 + M7 (roughness source) |
+| It reads the same in all three engines | M10 + M11 (exporters) |
+
+---
+
+## M0: Repo bootstrap — DONE
+
+**Goal.** A new public repo that agents on the Mac can build from without needing chat history.
+
+**Built** (by the setup pass on the PC):
+
+- [x] `LICENSE`: GPL-3.0-or-later text
+- [x] `NOTICE`: third-party notices, including pipeline-legacy's MIT `forma/` origin
+- [x] `README.md`
+- [x] `CLAUDE.md` and `AGENTS.md`: agent rules
+- [x] `docs/decisions.md`
+- [x] `docs/architecture.md`
+- [x] `docs/roadmap.md` (this file)
+- [x] `docs/design-ui.md`
+- [x] `docs/kit.md`
+- [x] `docs/carry-over.md`
+- [x] `docs/research/sculta.md`, `docs/research/local-models.md`, `docs/research/marso-and-sensei.md`
+
+**Done when.** Every file above is in `main` at github.com/StephenSHorton/pipeline, and the repo is public. After pulling on the Mac,
+confirm each ticked file is present.
+
+**Dependencies.** None.
+
+## M1: Hen baseline on the Mac
+
+**Goal.** Fix the "before" that every later milestone is measured against.
+
+**Verify:**
+
+1. Pull pipeline-legacy's `main` on the Mac. Confirm the hen's folder `out/a-ps1-style-graphics-of-a-chicken-2/` is
+   still there.
+2. List its files. Identify:
+   - the **Hunyuan dense mesh**: likely `mesh_hero.glb` or `mesh_lookdev.glb`, according to
+     pipeline-legacy:scripts/generate.sh. Confirm which one the paint and bake used.
+   - the shipped PSX model (`psx.glb` and `psx/`)
+   - `psx.json`
+3. Read **today's hen triangle count and atlas size** from its `psx.json`. Don't assume the 1,200-face default of
+   pipeline-legacy:scripts/psx_lowpoly.py.
+4. Copy the dense mesh, the shipped PSX model and the reference sheet into this repo's test-asset location, or into
+   a documented path outside git if they are too big.
+5. Render today's hen under the three-light check using the legacy viewer. These renders are the baseline.
+
+**Done when.** The card carries:
+
+- the dense-mesh file name and its face count
+- today's hen triangle count and atlas size, quoted from `psx.json`
+- the baseline three-light renders
+
+**Dependencies.** M0.
+
+## M2: Measured trial of Hullyeah (bake) on the hen
+
+**Goal.** Decide whether the bake is Hullyeah as-is, Hullyeah ported into our sculta fork, or our own bake with
+Hullyeah as the reference.
+
+**Verify:**
+
+- Build Hullyeah (github.com/wrong-nebula/hullyeah, MIT/Apache) on the Mac, both without and with `--features gpu`.
+  The GPU feature uses Metal, and only for raytraced AO.
+- Run `bake_pbr_maps(low, high, ...)` with:
+  - the high mesh: the hen's dense mesh
+  - the low mesh: a reduced cut at today's triangle count (from M1), decimated with whatever works today
+- Bake normal, AO and albedo at 128 and 256 px.
+- Record:
+  - run time and peak memory, measured on the M5 Max
+  - whether the maps are correct: no inverted normals, no cage misses, sensible seams
+  - whether it handles faceted (flat-shaded) low-poly normals
+  - whether its tangents are MikkTSpace
+- Check its licence files and its dependency licences for GPL-3.0 compatibility.
+
+**Done when.** The card shows:
+
+- the baked maps
+- the hen under the three-light check with those maps applied
+- the numbers above
+- a written pick: adopt, port, or reference only
+
+This is the **first Proof A bake candidate**.
+
+**Dependencies.** M1. Runs in parallel with M3.
+
+## M3: Measured trial of Jolteon (judge renders) on the hen
+
+**Goal.** Decide the judge renderer: Jolteon, or an extended legacy viewer.
+
+**Verify:**
+
+- Build Jolteon (MIT; CPU, Metal and Vulkan; no releases) on the Mac.
+- Render the hen with these settings:
+  - its image textures
+  - nearest filtering
+  - three lights
+  - a slow turntable
+- Also render the QA views:
+  - normals only
+  - no albedo
+  - wireframe
+  - normal map on/off
+- Check that it can be driven headless from a script.
+- Record render time per frame on the Metal backend.
+
+**Done when.** The card shows the hen's three-light renders and turntable from Jolteon, beside the same views from
+the legacy viewer, plus a written pick.
+
+**Dependencies.** M1. Runs in parallel with M2.
+
+## M4: Proof A1 — new reduce plus normal/AO bake
+
+**Goal.** Show that silhouette-kept reduction plus a normal map makes the hen read richer at the same triangle count.
+
+**Build:**
+
+- Fork sculta (github.com/wrong-nebula/sculta) into this repo's chosen layout, pinned to a known upstream commit.
+- Reduce:
+  - **silhouette-weighted decimation**
+  - the **many-piece decimation fix** (today it stalls at 5,179 faces when 1,200 are asked)
+  - UV unwrap at a fixed texel density, with a texel-density report
+- Bake: use the M2 pick to bake **normal + AO** onto the cut. Keep today's albedo transfer for now.
+- Judge: use the M3 pick.
+
+**Done when.** On the hen, under the three-light check, beside today's hen:
+
+- The triangle count is no higher than today's hen (number from M1).
+- Feather clumps visibly catch moving light, without adding triangles.
+- The GLB has `normalTexture`, `occlusionTexture` and tangents, checked by an inspect step. The model for that step
+  is pipeline-legacy:scripts/inspect_glb.py's map checks.
+
+**Dependencies.** M2, M3.
+
+## M5: sculta fork bake
+
+**Goal.** Make the bake a first-class `bake` command in our sculta fork. The route depends on the M2 pick: port
+Hullyeah's bake in, or write our own with Hullyeah as the reference.
+
+**Build** (the fork's to-do list, from `docs/architecture.md`):
+
+1. `bake`:
+   - ray cast with a cage onto the shipped cut's own normals (faceted or smooth)
+   - MikkTSpace tangents (zlib licence)
+   - normal, AO and colour channels, plus roughness and metallic transfer from the dense mesh's maps
+2. Decide what to take from upstream: compare pipeline-legacy:forma/src with upstream's crates (UV, decimate,
+   remesh, import).
+3. Keep every map on glTF import: base colour, metallic-roughness, normal, emissive **and occlusion**.
+4. Let scripts assign image textures to materials (upstream #471).
+5. A textured preview render, or a hand-off to the M3 renderer.
+
+**Done when.**
+
+- `bake` reproduces the M4 hen maps with no visible difference under the three-light check.
+- A glTF round trip keeps all five map types. This is covered by a test.
+- A script can assign an image texture to a material. This is covered by a test.
+
+If M2 picked "adopt Hullyeah as-is", this milestone shrinks to items 2-5. Record that on the card.
+
+**Dependencies.** M2 (route), M4 (reference maps).
+
+## M6: 3D delighting and a roughness source
+
+**Goal.** Albedo with the lighting removed, and real per-part roughness and metallic, made from the geometry rather
+than from 2D guesses.
+
+**Build:**
+
+- Render the baked low-poly hen from N views.
+- Run per-view intrinsic decomposition:
+  - Marigold-IID-Lighting (albedo, shading, residual) or Marigold-IID-Appearance v1.1 (albedo, roughness, metallic).
+    Weights are CreativeML OpenRAIL++-M and the code is Apache-2.0. **Running it on MPS is untested.**
+  - Benchmark at least one other licence-clean estimator, or the generator's own PBR, on the same hen.
+  - RGB↔X is non-commercial and excluded.
+- Fuse the views back into the UVs by porting pipeline-legacy:scripts/seam_bake.py's view selection, gain solve and
+  seam levelling, with its tests (pipeline-legacy:tests/test_seam_bake.py).
+- Use the known normals plus a spherical-harmonics light fit to separate shading from colour.
+- Metallic only where the part is metal: clamp by material class. Never hard-code metallic 0 / roughness 1.
+- Spill fix: port pipeline-legacy:scripts/key_spill.py for the magenta key bleed.
+
+**Done when.**
+
+- The delit hen albedo shows no baked highlight.
+- A comparison against pipeline-legacy:scripts/delight.py on the same hen shows the difference.
+- Estimator run time and peak memory on the Mac are recorded.
+
+**Dependencies.** M4 (a baked low-poly to render), M3 (renderer).
+
+## M7: Proof A2 — delit albedo and roughness on the hen
+
+**Goal.** The lighting half of Proof A passes.
+
+**Build.** Bake the M6 albedo, roughness and metallic onto the M4 or M5 cut, together with the normal and AO.
+
+**Done when.** On the hen, under the three-light check, beside today's hen:
+
+- No highlight stays put when the light moves.
+- Comb, feathers, beak and legs visibly differ in sheen.
+- The tail and belly lose the magenta key-colour bleed.
+- The M4 criteria still hold: same triangle count, and feather clumps catch light.
+
+**Dependencies.** M5 (or M4 if M2 adopted Hullyeah as-is), M6.
+
+## M8: Proof B — TRELLIS.2 source on the Mac
+
+**Goal.** A licence-clean default generator running locally, judged separately from Proof A so that each change is
+judged on its own.
+
+**Build:**
+
+- A TRELLIS.2-4B runner on the Mac through **trellis.cpp** (github.com/pwilkin/trellis.cpp: GGML/Metal, up to 12
+  views) or **trellis2mlx** (github.com/lyonsno/trellis2mlx: MLX). Try both and pick one by measurement.
+- Feed it the four-view sheet. Keep the multi-view input that pipeline-legacy:scripts/shape_mv.sh gave Hunyuan3D-2mv.
+- Use **BiRefNet** (MIT) for background removal. Never use RMBG-2.0 (CC BY-NC).
+- Licence check: the port code and TRELLIS.2 weights are MIT. The **DINOv3 encoder weights are gated under Meta's
+  licence**: record what that licence allows before this becomes the default. See `docs/decisions.md`.
+- Order of subjects: **organic first**, then the hen. On hard-surface props, every image-to-3D model tried (Hunyuan, TRELLIS.2, GLB-Coder) lost to a code-built route
+  (#351, pipeline-legacy:docs/where-we-are.md).
+- Add a retry ladder: on a failed review, retry the same views on a second generator before redrawing.
+
+**Done when.**
+
+- A TRELLIS.2 dense hen is generated from the same drawing sheet on the M5 Max, with run time and peak memory
+  recorded. The figures measured by others were about 3 to 9.5 minutes at 512 on smaller Macs.
+- The hen is then put through the M4/M7 reduce and bake and compared with Proof A's hen under the three-light check.
+- The card says whether TRELLIS.2 or Hunyuan (opt-in) gives the better source for the hen.
+
+**Dependencies.** M0 for the runner. The comparison step needs M7. The runner work runs in parallel with M1-M7.
+
+## M9: Fix the master GLB map set
+
+**Goal.** One engine-neutral master GLB format that the exporters can depend on.
+
+**Build.** Write down and enforce the master GLB contents in an inspect step with tests:
+
+- low-poly mesh with MikkTSpace tangents
+- delit `baseColorTexture`
+- `metallicRoughnessTexture`
+- OpenGL `normalTexture`
+- `occlusionTexture`
+- nearest samplers
+- metres, glTF axes
+- skin and clips when rigged
+
+Also decide the **PSX texture size per asset class**, for example 128 px for props and 256 px for heroes, the same
+across a set. That decision is Stephen's; put it to him on the card.
+
+**Done when.** The hen's M7 GLB passes the inspect step, and a deliberately broken GLB fails it.
+
+**Dependencies.** M4, M7.
+
+## M10: Exporters (s&box, Unreal, Roblox)
+
+**Goal.** One small exporter per engine, all reading the master GLB. The three can run in parallel as three cards.
+
+**Build:**
+
+| Engine | Exporter |
+|---|---|
+| **s&box** | Material and textures; `.obj`/GLB for static props, keeping the Y-up/+Z-front rule from pipeline-legacy:scripts/psx_lowpoly.py. Rigs: FBX, today through a Blender the user installed (pipeline-legacy:scripts/rig_fbx.py → `scripts/blender/fbx_check.py`), until the FBX open question is decided. |
+| **Unreal** | Normal map with the green channel flipped; ORM packed (R occlusion, G roughness, B metallic). |
+| **Roblox** | `SurfaceAppearance` maps. |
+
+For each engine, check whether nearest filtering survives. Where it doesn't (check Roblox `SurfaceAppearance`
+first), write a nearest-upscaled texture instead. Keep the one-folder-per-asset layout with `asset.json`
+(pipeline-legacy:scripts/export_asset.py).
+
+**Done when.** Each exporter turns the hen's master GLB into a folder that its engine imports with no manual fix-up,
+and the nearest-filter result for that engine is recorded on the card.
+
+**Dependencies.** M9.
+
+## M11: Proof A3 — the hen in three engines
+
+**Goal.** The last Proof A criterion.
+
+**Verify.** Open the hen's exports in s&box, Unreal and Roblox under comparable lighting, and capture each one.
+
+**Done when.**
+
+- It reads the same in all three engines: pixels stay crisp, sheen differences hold, and the normal detail shows.
+- Screenshots from each engine are on the card.
+
+**Dependencies.** M10.
+
+## M12: UI kit
+
+**Goal.** The parts library for the app, in the Dither look, following the two hard rules in `docs/design-ui.md`.
+
+**Build:**
+
+1. For each part, search bencho first (`search_blocks`, then `get_block`).
+2. Convert the block to the UI SDK (`@ui-sdk/react`): behaviour comes from the UI SDK, the look from the bencho
+   source restyled to the Dither tokens.
+3. Do not use shadcn, Base UI or Astryx.
+4. Give each part a **lab page** showing all its states.
+5. Name any display-only piece that skips the UI SDK in `docs/kit.md`, with the reason.
+
+**The six proven blocks come first:**
+
+| Job | Bencho block |
+|---|---|
+| Six-stage picker | `jelly-tabs` |
+| Triangle budget against the target | `budget-slider` |
+| Reference vs render | `image-compare` |
+| Bake map toggles | `filter-chips` |
+| Generating state | `pixel-loader` (or `image-gen`) |
+| Floating viewport tools | `toolbar` |
+
+Next candidates: `drip-slider`, `scrubber`, `collapsing-sidebar`, `progress-tracker`, `thinking-loader`,
+`dot-loader`, `file-wheel`.
+
+**Done when.** The six blocks each have a lab page that shows every state in Dither tokens, with keyboard and focus
+behaviour coming from the UI SDK. `docs/kit.md` lists them.
+
+**Dependencies.** M0. It does not depend on the shell choice (M13) if the lab pages run in a plain web dev server.
+Runs in parallel with everything else.
+
+## M13: App shell decision
+
+**Goal.** Decide what the desktop app is built on. This is **open**: pipeline-legacy used Go + Wails v3 (alpha) +
+React 19, and that choice does not carry over by default.
+
+**Do:**
+
+1. Write the options and what each needs:
+   - how it runs and monitors the pipeline's processes on the Mac
+   - macOS packaging and signing
+   - UI SDK fit
+   - whether a Windows PC worker matters
+2. Put the options to Stephen on the card.
+3. Record his pick as a dated entry in `docs/decisions.md`.
+
+**Done when.** `docs/decisions.md` has the dated decision, and `docs/architecture.md` "The app" is updated to match.
+
+**Dependencies.** M0, and Stephen. Runs in parallel. App screens beyond lab pages wait on it.
+
+## M14: Set consistency
+
+**Goal.** Assets in a set look like they belong together, even though no open model conditions on neighbours.
+
+**Build:**
+
+- A shared **appearance brief** per set (palette, era, wear, material roles), injected into every concept prompt.
+  Port and wire up `styled_prompt()` from pipeline-legacy:scripts/projects.py:449, which is defined but never called.
+- Port the four-view sheet and its checks (pipeline-legacy:scripts/flat2d/sheet.py, `views.py`, `photo.py`).
+- Add a **fill-ratio gate**: at least 50% of the frame, aiming for 70%.
+- Add the light neutral-grey background rule.
+- Add a **side-by-side set review** of all concept sheets before anything goes to 3D.
+- Add **judge in place**: render the asset beside approved neighbours under the set's fixed key light, with a
+  material-family tone check (within about 5%).
+- Later, an optional route: reference crop → clean product shot (detect, then SAM 2 mask, then crop, then
+  Qwen-Image-Edit), following Sensei and Marso's `scene_reference`.
+
+**Done when.**
+
+- A set of three related props, the hen plus two farm props, goes through concept with the brief applied.
+- They are reviewed side by side, and the card shows the set sheet.
+- The judge-in-place render of all three under one key light is on the card.
+
+**Dependencies.** M0 for the concept side. The judge-in-place part needs M3 and M7. The concept side runs in parallel
+with the 3D core.
+
+---
+
+## Open questions tracked by these milestones
+
+| Question | Settled in |
+|---|---|
+| Bake: our own, or adopt Hullyeah? | M2 |
+| Judge renderer: Jolteon, or the extended legacy viewer? | M3 |
+| PSX texture size per asset class | M9 (Stephen) |
+| Nearest filtering per engine | M10 |
+| FBX for rigs: keep Blender for that one step, or build FBX export into the fork? The skin-tokens.cpp licence also needs checking before rigging is ported. | Its own card, after M10 |
+| DINOv3 licence for the default generator | M8 |
+| App shell | M13 (Stephen) |
+| skin-tokens.cpp licence (rigging port) | The FBX-for-rigs card, before rigging is ported |

@@ -1,0 +1,24 @@
+Pipeline
+Copyright (C) 2026 Stephen Horton
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
+version. See LICENSE.
+
+Assets you make with Pipeline are yours. The GPL covers the program, not what it outputs.
+
+Third-party code and models
+---------------------------
+This repository holds documentation only so far. As code and models are added, each one is listed here with its
+licence. Rules (see CLAUDE.md):
+
+- Code in the build must be GPL-3.0-compatible (for example MIT, BSD, Apache-2.0, zlib, GPL-2.0-or-later).
+  Non-commercial code (for example CC BY-NC) is never bundled.
+- Model weights download at run time and keep their own licences. Weights with restrictive terms (for example the
+  Tencent Hunyuan community licence, or Meta's gated DINOv3 licence used by TRELLIS.2 ports) are opt-in only and are
+  named here, with their terms, when added.
+
+The previous implementation (MIT) is archived at https://github.com/StephenSHorton/pipeline-legacy.
+Its forma/ folder is an MIT fork of Forma v0.4.1 (commit 53bfeb4; Forma is now sculta,
+https://github.com/wrong-nebula/sculta, GPL-3.0-or-later since v0.4.2). Any forma/ code re-applied here keeps
+its MIT notice (pipeline-legacy:forma/LICENSE), and is listed here when it lands.
