@@ -282,6 +282,27 @@ fn sharing_edge_texels_shrinks_the_worst_dots() {
 }
 
 #[test]
+fn a_smooth_cut_decodes_right_in_a_mikktspace_shader() {
+    let mut low = square();
+    low.n = vec![[-0.6, -0.6, 0.5], [0.6, -0.6, 0.5], [0.6, 0.6, 0.5], [-0.6, 0.6, 0.5]];
+    low.n.iter_mut().for_each(|n| *n = Vec3::from_array(n.map(f64::from)).normalized().to_array().map(|x| x as f32));
+    let out = bake(&low.glb(), &slope([0.2, -0.3]).glb(), &BakeOptions { relief: 1.0, ..quick() }).unwrap();
+    let cut = LowCut::read(&low.glb()).unwrap();
+    let mut seen = 0;
+    for (at, readers) in Coverage::build(&cut, 32).texels.iter().enumerate() {
+        let Some((tri, w)) = readers.iter().find_map(|r| Some((r.tri as usize * 3, r.centre?))) else { continue };
+        let mix = |g: &dyn Fn(&glb::Corner) -> f32| -> f64 { (0..3).map(|i| f64::from(g(&cut.corners[tri + i])) * w[i]).sum() };
+        let n = Vec3::new(mix(&|c| c.n[0]), mix(&|c| c.n[1]), mix(&|c| c.n[2]));
+        let t = Vec3::new(mix(&|c| c.t[0]), mix(&|c| c.t[1]), mix(&|c| c.t[2]));
+        let m = decode(pixel(&out.normal_png, at % 32, at / 32));
+        let b = n.cross(t) * f64::from(cut.corners[tri].t[3]);
+        near((t * m[0] + b * m[1] + n * m[2]).to_array(), [-0.2, 0.3, 1.0], 1.5);
+        seen += 1;
+    }
+    assert!(seen > 500);
+}
+
+#[test]
 fn unusable_inputs_are_refused_not_guessed() {
     let dense = slope([0.0, 0.0]).glb();
     let why = |m: Maker, o: BakeOptions| bake(&m.glb(), &dense, &o).err().unwrap();

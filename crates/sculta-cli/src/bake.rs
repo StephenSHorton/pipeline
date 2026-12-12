@@ -4,7 +4,7 @@ use sculta_core::bake::{bake, BakeOptions, BakeReport, ColorSource, EdgeTexels, 
 use std::path::{Path, PathBuf};
 use std::process;
 
-pub const USAGE: &str = "--low CUT.glb --high DENSE.glb --out|-o MODEL.glb [--maps DIR] [--size 256] [--ray 0.015] [--relief 0.5] [--ao-rays 64] [--ao-radius M] [--ao-bias M] [--colour-bits 5] [--colour-from high|low] [--edge share|own] [--far M] [--padding PX] [--roughness R] [--metallic M] [--json]\n\n  \
+pub const USAGE: &str = "--low CUT.glb --high DENSE.glb --out|-o MODEL.glb [--maps DIR] [--size 256] [--ray 0.015] [--relief 0.5] [--ao-rays 64] [--ao-radius M] [--ao-bias M] [--colour-bits 5] [--colour-from high|low] [--edge own|share] [--far M] [--padding PX] [--roughness R] [--metallic M] [--json]\n\n  \
 Both files must sit in the same place. Lengths are metres.\n  \
 --ray          How far in front of and behind the cut to look for the dense surface\n  \
 --relief       0 keeps the cut's own shading, 1 is the dense mesh's full normal\n  \
@@ -12,7 +12,7 @@ Both files must sit in the same place. Lengths are metres.\n  \
 --ao-bias      How far above the surface occlusion rays start (default: 0.4% of it)\n  \
 --colour-bits  Bits kept per colour channel, 1 to 8\n  \
 --colour-from  low keeps the cut's own texture as it is\n  \
---edge         share: a texel read by several triangles holds their average. own: only the one under its centre\n  \
+--edge         own: a texel holds what the triangle under its centre wants. share: the average of all that read it\n  \
 --far          Report ray hits this much further than the nearest surface (default: half of --ray)\n  \
 --padding      Texels to grow past the charts (default: fill the image)\n  \
 --roughness, --metallic  Use these instead of the source material's\n  \
@@ -73,7 +73,7 @@ pub fn run(args: &[String]) {
                 opts.edge = match text() {
                     "share" => EdgeTexels::Share,
                     "own" => EdgeTexels::Own,
-                    other => fail(2, &format!("--edge is share or own, not '{other}'")),
+                    other => fail(2, &format!("--edge is own or share, not '{other}'")),
                 }
             }
             "--far" => opts.far = Some(number()),

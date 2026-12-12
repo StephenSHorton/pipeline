@@ -36,11 +36,12 @@ pub use glb::StatedPbr;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum EdgeTexels {
-    /// The average of what each triangle wants there, weighted by how much of its surface reads it.
+    /// What the triangle under the texel's centre wants, exactly.
     #[default]
-    Share,
-    /// Only what the triangle under the texel's centre wants.
     Own,
+    /// The average of what each triangle wants there, weighted by how much of its surface reads it.
+    /// The worst dots get weaker, but more of the edge is slightly off.
+    Share,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -92,7 +93,7 @@ impl Default for BakeOptions {
             color_bits: 5,
             far: None,
             padding: None,
-            edge: EdgeTexels::Share,
+            edge: EdgeTexels::Own,
             color_from: ColorSource::High,
             roughness: None,
             metallic: None,
@@ -209,9 +210,12 @@ type Want = ([f64; 3], [f64; 3], f64);
 
 struct Frame {
     p: Vec3,
+    /// The cut's shading normal, unit length.
     n: Vec3,
-    t: Vec3,
-    b: Vec3,
+    /// Rows that take a direction into the tangent frame a viewer decodes with.
+    into: [Vec3; 3],
+    /// The cut's own normal in that frame is `(0, 0, up)`.
+    up: f64,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -296,8 +300,8 @@ pub fn bake(low: &[u8], high: &[u8], opts: &BakeOptions) -> Result<BakeOutput, S
                 let f = frame(&low, r.tri as usize, r.point());
                 matches.push(find(&surface, &f, opts.ray, far));
                 let m = &matches[matches.len() - 1];
-                let full = [m.n.dot(f.t), m.n.dot(f.b), m.n.dot(f.n)];
-                (full, blend(full, opts.relief), f64::from(r.samples) * cover.density[r.tri as usize])
+                let dense = f.into.map(|row| row.dot(m.n));
+                (blend(dense, 1.0, f.up), blend(dense, opts.relief, f.up), f64::from(r.samples) * cover.density[r.tri as usize])
             })
             .collect();
         let store = |pick: &dyn Fn(usize) -> [f64; 3]| -> [u8; 3] {
@@ -465,9 +469,9 @@ fn normalized(v: [f64; 3]) -> Option<[f64; 3]> {
     unit(Vec3::from_array(v)).map(Vec3::to_array)
 }
 
-/// `unit(s * n + (1 - s) * (0, 0, 1))`: the dense normal eased towards the cut's own.
-fn blend(n: [f64; 3], s: f64) -> [f64; 3] {
-    normalized([n[0] * s, n[1] * s, n[2] * s + (1.0 - s)]).unwrap_or([0.0, 0.0, 1.0])
+/// `unit(s * n + (1 - s) * (0, 0, up))`: the dense normal eased towards the cut's own.
+fn blend(n: [f64; 3], s: f64, up: f64) -> [f64; 3] {
+    normalized([n[0] * s, n[1] * s, n[2] * s + (1.0 - s) * up]).unwrap_or([0.0, 0.0, 1.0])
 }
 
 fn decode(c: [u8; 3]) -> [f64; 3] {
@@ -486,24 +490,31 @@ fn owner(readers: &Readers) -> Option<usize> {
         .or_else(|| (0..readers.len()).max_by_key(|&i| (readers[i].samples, std::cmp::Reverse(i))))
 }
 
-/// The shading frame a glTF viewer builds at a point of the cut, made orthonormal.
+/// The frame a MikkTSpace shader decodes with: normal and tangent interpolated and left as they come,
+/// bitangent `w * cross(n, t)`. On a flat-shaded cut it is square and unit length. On a smooth one it is
+/// skewed, so the way in is its inverse, not three dot products.
 fn frame(low: &LowCut, tri: usize, w: [f64; 3]) -> Frame {
     let c = &low.corners[tri * 3..tri * 3 + 3];
     let mix = |g: &dyn Fn(usize) -> [f32; 3]| {
         (0..3).fold(Vec3::ZERO, |s, k| s + Vec3::from_array(g(k).map(f64::from)) * w[k])
     };
-    let flat = || {
-        let p = [0, 1, 2].map(|k| Vec3::from_array(c[k].p.map(f64::from)));
-        unit((p[1] - p[0]).cross(p[2] - p[0])).unwrap_or(Vec3::Z)
-    };
-    let n = unit(mix(&|k| c[k].n)).unwrap_or_else(flat);
-    let t = mix(&|k| [c[k].t[0], c[k].t[1], c[k].t[2]]);
-    let t = unit(t - n * n.dot(t)).unwrap_or_else(|| {
-        let axis = if n.x.abs() < 0.9 { Vec3::X } else { Vec3::Y };
-        (axis - n * n.dot(axis)).normalized()
+    let p = mix(&|k| c[k].p);
+    let mut raw_n = mix(&|k| c[k].n);
+    let n = unit(raw_n).unwrap_or_else(|| {
+        let q = [0, 1, 2].map(|k| Vec3::from_array(c[k].p.map(f64::from)));
+        raw_n = unit((q[1] - q[0]).cross(q[2] - q[0])).unwrap_or(Vec3::Z);
+        raw_n
     });
+    let mut t = mix(&|k| [c[k].t[0], c[k].t[1], c[k].t[2]]);
+    if unit(t).is_none_or(|u| u.cross(n).len() < 1e-3) {
+        // The corners' tangents cancel out here, so there is no right answer. Keep it finite.
+        let axis = if n.x.abs() < 0.9 { Vec3::X } else { Vec3::Y };
+        t = (axis - n * n.dot(axis)).normalized();
+    }
     let sign = if (0..3).map(|k| f64::from(c[k].t[3]) * w[k]).sum::<f64>() < 0.0 { -1.0 } else { 1.0 };
-    Frame { p: mix(&|k| c[k].p), n, t, b: n.cross(t) * sign }
+    let b = raw_n.cross(t) * sign;
+    let k = 1.0 / t.dot(b.cross(raw_n));
+    Frame { p, n, into: [b.cross(raw_n) * k, raw_n.cross(t) * k, t.cross(b) * k], up: 1.0 / raw_n.len() }
 }
 
 /// Shoot from `ray` outside the cut to `ray` inside it and take the first surface that faces the same

@@ -10,7 +10,7 @@ fn bake_rejects_bad_usage_before_reading_files() {
         (&["bake"][..], "requires --low, --high and --out"),
         (&["bake", "--low", "a.glb", "--relief"], "--relief requires a value"),
         (&["bake", "--size", "big"], "--size requires a whole number"),
-        (&["bake", "--edge", "soft"], "--edge is share or own"),
+        (&["bake", "--edge", "soft"], "--edge is own or share"),
         (&["bake", "--cage", "1"], "unknown flag '--cage'"),
     ] {
         let o = sculta(args);
