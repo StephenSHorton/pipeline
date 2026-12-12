@@ -77,10 +77,10 @@ pub fn run(args: &[String]) -> Result<String, (i32, String)> {
         return Ok(full.to_string());
     }
     let mut text = format!(
-        "OK [{ms:.0}ms] {} -> {} triangles ({} asked), {} piece(s); closed {} tunnels, filled {} holes, dropped {} crumbs; \
+        "OK [{ms:.0}ms] {} -> {} triangles ({} asked), {} piece(s); closed {} tunnels, filled {} holes, dropped {} crumbs, cut {} bumps; \
          open edges {}, crowded edges {}, crossing triangles {}, folds {}, slivers {}",
         rep.input_triangles, rep.triangles, opts.faces, rep.pieces, rep.tunnels_closed, rep.holes_filled,
-        rep.crumbs_dropped, rep.open_edges, rep.crowded_edges, rep.crossing_triangles, rep.folded_edges, rep.slivers
+        rep.crumbs_dropped, rep.bumps_cut, rep.open_edges, rep.crowded_edges, rep.crossing_triangles, rep.folded_edges, rep.slivers
     );
     if rep.pieces_dropped > 0 {
         text += &format!("\nWARN: dropped {} whole pieces to reach the count ({:.2}% of the area)", rep.pieces_dropped, rep.dropped_area_share * 100.0);

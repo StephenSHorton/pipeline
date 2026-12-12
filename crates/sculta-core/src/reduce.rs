@@ -119,6 +119,8 @@ pub struct ReduceReport {
     pub pieces: usize,
     pub crumbs_dropped: usize,
     pub crumb_triangles: usize,
+    /// Bumps smaller than a crumb that a cut took off during the collapse.
+    pub bumps_cut: usize,
     pub extra_sheet_triangles: usize,
     pub holes_filled: usize,
     pub tunnels_closed: usize,
@@ -1134,8 +1136,8 @@ impl<'a> Collapser<'a> {
         }
     }
 
-    /// Cut along the ring `u`, `v`, `x` and cap both sides. Kept only when it closes a tunnel: a cut
-    /// that would take off a limb is undone.
+    /// Cut along the ring `u`, `v`, `x` and cap both sides. Kept when it closes a tunnel, or when the
+    /// part it takes off is no larger than a crumb. A cut that would take off a limb is undone.
     fn cut_ring(&mut self, u: usize, v: usize, x: usize, rep: &mut ReduceReport) -> bool {
         let p = [u, v, x].map(|a| self.w.v[a]);
         let long = (p[0] - p[1]).len() + (p[1] - p[2]).len() + (p[2] - p[0]).len();
@@ -1178,7 +1180,7 @@ impl<'a> Collapser<'a> {
         if let Some(side) = self.smaller_side(u, base) {
             let crumb = self.opts.crumb * self.diag;
             if self.w.piece_size(&side) < crumb {
-                rep.crumbs_dropped += 1;
+                rep.bumps_cut += 1;
                 for i in side {
                     self.w.kill(i);
                 }
