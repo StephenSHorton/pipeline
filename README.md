@@ -106,6 +106,7 @@ Or invoke directly from any shell-capable agent:
 sculta spec                                                # ~485-token language reference
 sculta eval --strict --critique --out out.glb script.sculta # transactional eval + 0-tok clean critique
 sculta inspect part.stl                                    # invariants + compiled CAD facts (planes, bores, wall thickness)
+sculta reduce --in dense.glb --faces 1200 --out low.glb   # low-poly cut that keeps the outline (`sculta help reduce`)
 sculta lint --json script.sculta                            # Layer A geometric lint + contact graph
 sculta render --out preview.png script.sculta               # 4-view studio PNG (~2.8 ms, zero GPU)
 sculta draw --out blueprint.svg script.sculta               # dimensioned vector engineering blueprint

@@ -61,18 +61,18 @@ impl Default for ReduceOptions {
     fn default() -> Self {
         Self {
             faces: 1200,
-            silhouette: 1.0,
+            silhouette: 4.0,
             views: 128,
-            thin: 1.0,
+            thin: 0.5,
             thin_size: 0.03,
             thin_cap: 8.0,
             crumb: 0.01,
             hole: 0.1,
-            tunnel: 0.05,
+            tunnel: 0.1,
             max_fold: 165.0,
-            min_shape: 0.1,
+            min_shape: 0.2,
             drop_pieces: true,
-            refine: 0,
+            refine: 8,
         }
     }
 }
@@ -126,6 +126,8 @@ pub struct ReduceReport {
     /// Share of the cleaned surface area that the dropped pieces held.
     pub dropped_area_share: f64,
     pub open_edges: usize,
+    /// Edges with more than two triangles.
+    pub crowded_edges: usize,
     pub crossing_triangles: usize,
     pub folded_edges: usize,
     pub slivers: usize,
@@ -170,12 +172,20 @@ fn segment_crosses(p: Vec3, q: Vec3, t: [Vec3; 3]) -> bool {
     (a > 0.0 && b > 0.0 && c > 0.0) || (a < 0.0 && b < 0.0 && c < 0.0)
 }
 
-/// Two triangles pass through each other. Pairs that share an edge can only fold, and are left to
+/// Two triangles pass through each other, or touch corner to corner without sharing it. Pairs that share an edge can only fold, and are left to
 /// the fold check.
 fn triangles_cross(ia: [usize; 3], a: [Vec3; 3], ib: [usize; 3], b: [Vec3; 3]) -> bool {
     let shared = ia.iter().filter(|i| ib.contains(i)).count();
     if shared >= 2 {
         return false;
+    }
+    let near = (a[1] - a[0]).len_sq().max((b[1] - b[0]).len_sq()) * 1e-6;
+    for k in 0..3 {
+        for j in 0..3 {
+            if ia[k] != ib[j] && (a[k] - b[j]).len_sq() < near {
+                return true;
+            }
+        }
     }
     let edges = |i: [usize; 3], p: [Vec3; 3], o: [usize; 3]| {
         (0..3)
@@ -198,6 +208,24 @@ fn half_sphere(count: usize) -> Vec<Vec3> {
             Vec3::new(r * a.cos(), r * a.sin(), z)
         })
         .collect()
+}
+
+/// `f` over all items, spread over the processor cores. The order of the results does not depend on
+/// how many there are.
+fn spread<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get()).min(16);
+        if cores > 1 && items.len() > 256 {
+            let size = items.len().div_ceil(cores);
+            return std::thread::scope(|s| {
+                let runs: Vec<_> =
+                    items.chunks(size).map(|part| s.spawn(|| part.iter().map(&f).collect::<Vec<R>>())).collect();
+                runs.into_iter().flat_map(|r| r.join().unwrap_or_else(|e| std::panic::resume_unwind(e))).collect()
+            });
+        }
+    }
+    items.iter().map(f).collect()
 }
 
 // ------------------------------------------------------------------ ray and nearest-point tree
@@ -367,7 +395,7 @@ impl Quadric {
         for i in 0..6 {
             self.a[i] += o.a[i];
         }
-        self.b = self.b + o.b;
+        self.b += o.b;
         self.c += o.c;
     }
 
@@ -740,7 +768,7 @@ fn thickness(w: &Work, tree: &Tree, diag: f64) -> Vec<f64> {
     for i in w.live_tris() {
         let c = tri_cross(w.pts(i));
         for a in w.t[i] {
-            normal[a] = normal[a] + c;
+            normal[a] += c;
         }
     }
     let raw: Vec<f64> = (0..w.v.len())
@@ -1285,16 +1313,16 @@ impl Dense {
             let c = tri_cross(w.pts(i));
             for a in w.t[i] {
                 area[a] += c.len() / 6.0;
-                n[a] = n[a] + c;
+                n[a] += c;
             }
         }
         // Normals averaged over the neighbours: the ripples of a voxel surface should not decide sides.
         let raw = n.clone();
-        for a in 0..n.len() {
+        for (a, n) in n.iter_mut().enumerate() {
             for b in w.ring(a) {
-                n[a] = n[a] + raw[b];
+                *n += raw[b];
             }
-            n[a] = n[a].normalized();
+            *n = n.normalized();
         }
         let (mut full, mut unit) = (q.to_vec(), q.to_vec());
         for a in 0..q.len() {
@@ -1330,7 +1358,7 @@ impl Pull {
         for k in 0..6 {
             self.h[k] += q.a[k] * share * share * w;
         }
-        self.g.0 = self.g.0 + (q.mul(at) + q.b) * (share * w);
+        self.g.0 += (q.mul(at) + q.b) * (share * w);
     }
 }
 
@@ -1341,6 +1369,10 @@ struct Trial {
     back: SmallVec<[f64; 16]>,
     home: Vec<(usize, f64)>,
 }
+
+/// A change worth trying: what it adds (collapse) or saves (split), the triangles it replaces, their
+/// replacement, the samples they held, and the trial that measured it.
+type Plan = (f64, Vec<usize>, Patch, Vec<usize>, Trial);
 
 struct Refiner<'a> {
     w: Work,
@@ -1370,17 +1402,22 @@ impl<'a> Refiner<'a> {
         let normal: Vec<Vec3> = live.iter().map(|&i| tri_cross(self.w.pts(i)).normalized()).collect();
         self.on = vec![Vec::new(); self.w.t.len()];
         self.err = vec![0.0; self.dense.p.len()];
-        for (s, &p) in self.dense.p.iter().enumerate() {
-            let facing = tree.closest(p, |i| normal[i].dot(self.dense.n[s]) > 0.0);
-            if let Some((_, i, b)) = facing.or_else(|| tree.closest(p, |_| true)) {
+        let all: Vec<usize> = (0..self.dense.p.len()).collect();
+        let near = spread(&all, |&s| {
+            let p = self.dense.p[s];
+            tree.closest(p, |i| normal[i].dot(self.dense.n[s]) > 0.0).or_else(|| tree.closest(p, |_| true))
+        });
+        for (s, near) in near.into_iter().enumerate() {
+            if let Some((_, i, b)) = near {
                 let t = tree.tris[i];
                 self.err[s] = self.dense.q[s].eval(t[0] * b[0] + t[1] * b[1] + t[2] * b[2]);
                 self.on[live[i]].push(s);
             }
         }
         self.back = vec![0.0; self.w.t.len()];
-        for i in live {
-            self.back[i] = self.back_error(self.w.t[i], self.w.pts(i), None);
+        let back = spread(&live, |&i| self.back_error(self.w.t[i], self.w.pts(i), None));
+        for (i, e) in live.into_iter().zip(back) {
+            self.back[i] = e;
         }
     }
 
@@ -1401,8 +1438,8 @@ impl<'a> Refiner<'a> {
             let hit = self.dense.tree.closest(x, |i| self.dense.tn[i].dot(n) > 0.0);
             let Some((_, i, d)) = hit else { return };
             let mut q = Quadric::default();
-            for e in 0..3 {
-                q.add(&self.dense.unit[self.dense.t[i][e]].scaled(d[e]));
+            for (a, share) in self.dense.t[i].iter().zip(d) {
+                q.add(&self.dense.unit[*a].scaled(share));
             }
             sum += q.eval(x) * w;
             if let Some((u, pull)) = &mut pull {
@@ -1597,7 +1634,7 @@ impl<'a> Refiner<'a> {
         flips
     }
 
-    fn plan_collapse(&self, u: usize, v: usize) -> Option<(f64, Vec<usize>, Patch, Vec<usize>, Trial)> {
+    fn plan_collapse(&self, u: usize, v: usize) -> Option<Plan> {
         if !matches!(self.w.link(u, v), Link::Fine) {
             return None;
         }
@@ -1630,7 +1667,7 @@ impl<'a> Refiner<'a> {
         Some((trial.cost - self.cost_of(&old), old, new, samples, trial))
     }
 
-    fn plan_split(&self, a: usize, b: usize) -> Option<(f64, Vec<usize>, Patch, Vec<usize>, Trial)> {
+    fn plan_split(&self, a: usize, b: usize) -> Option<Plan> {
         let (Some((i, c)), Some((j, d))) = (self.w.left_of(a, b), self.w.left_of(b, a)) else { return None };
         let old = vec![i, j];
         let m = self.w.v.len();
@@ -1646,10 +1683,12 @@ impl<'a> Refiner<'a> {
     /// made on the mesh as it stands, so each change claims its neighbourhood for the round.
     fn swap_triangles(&mut self) -> usize {
         let edges = self.w.edges();
-        let mut take: Vec<(f64, usize, usize)> =
-            edges.iter().filter_map(|&(a, b)| self.plan_collapse(a, b).map(|p| (p.0, a, b))).collect();
-        let mut give: Vec<(f64, usize, usize)> =
-            edges.iter().filter_map(|&(a, b)| self.plan_split(a, b).map(|p| (p.0, a, b))).collect();
+        let this = &*self;
+        let plans = spread(&edges, |&(a, b)| {
+            (this.plan_collapse(a, b).map(|p| (p.0, a, b)), this.plan_split(a, b).map(|p| (p.0, a, b)))
+        });
+        let mut take: Vec<(f64, usize, usize)> = plans.iter().filter_map(|p| p.0).collect();
+        let mut give: Vec<(f64, usize, usize)> = plans.iter().filter_map(|p| p.1).collect();
         take.sort_by(|a, b| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
         give.sort_by(|a, b| b.0.total_cmp(&a.0).then((a.1, a.2).cmp(&(b.1, b.2))));
         let mut busy = vec![false; self.w.v.len()];
@@ -1662,8 +1701,10 @@ impl<'a> Refiner<'a> {
             if busy[a] || busy[b] {
                 continue;
             }
-            // A split needs room: two triangles that a cheaper collapse gives back.
+            // A split needs room for two triangles, which cheaper collapses give back: one collapse
+            // frees two, or one on an open rim.
             let mut freed = self.w.count + 2 <= self.opts.faces;
+            let mut spent = 0.0;
             let mut stop = false;
             let near = hood(&self.w, a, b);
             let mut k = at;
@@ -1672,7 +1713,7 @@ impl<'a> Refiner<'a> {
                     stop = true;
                     break;
                 };
-                if cost * 1.1 >= gain {
+                if (spent + cost) * 1.1 >= gain {
                     stop = true;
                     break;
                 }
@@ -1682,7 +1723,7 @@ impl<'a> Refiner<'a> {
                     continue;
                 }
                 let Some((c, old, new, samples, trial)) = self.plan_collapse(u, v) else { continue };
-                if c * 1.1 >= gain || !self.fits(&old, &new) {
+                if (spent + c) * 1.1 >= gain || !self.fits(&old, &new) {
                     continue;
                 }
                 self.commit(&old, &new, &samples, &trial);
@@ -1690,7 +1731,8 @@ impl<'a> Refiner<'a> {
                     busy[x] = true;
                 }
                 at = k;
-                freed = true;
+                spent += c.max(0.0);
+                freed = self.w.count + 2 <= self.opts.faces;
             }
             if stop {
                 break;
@@ -1723,6 +1765,31 @@ impl<'a> Refiner<'a> {
             }
         }
         rep.error_after_refine = self.total();
+    }
+}
+
+/// Separate vertices can end up in one place, such as the two sides of a closed tunnel. A reader that
+/// joins equal positions would fuse them, so move such vertices slightly into the body.
+fn part_touching(w: &mut Work, diag: f64) {
+    let cell = diag * 2e-5;
+    for _ in 0..4 {
+        let mut at: HashMap<[i64; 3], usize> = HashMap::new();
+        let mut again = false;
+        for a in 0..w.v.len() {
+            if w.vt[a].is_empty() {
+                continue;
+            }
+            let p = w.v[a];
+            let key = [p.x, p.y, p.z].map(|x| (x / cell).round() as i64);
+            if at.insert(key, a).is_some() {
+                let n = w.vt[a].iter().fold(Vec3::ZERO, |s, &i| s + tri_cross(w.pts(i)).normalized()).normalized();
+                w.v[a] = p - n * (cell * 4.0);
+                again = true;
+            }
+        }
+        if !again {
+            break;
+        }
     }
 }
 
@@ -1815,6 +1882,7 @@ pub fn reduce_mesh(mesh: &PolyMesh, opts: &ReduceOptions, op_id: u32) -> Result<
         w = r.w;
     }
 
+    part_touching(&mut w, diag);
     pieces = w.pieces();
     rep.pieces = pieces.len();
     rep.floor = pieces.iter().map(|p| w.piece_floor(p)).sum();
@@ -1829,7 +1897,8 @@ pub fn reduce_mesh(mesh: &PolyMesh, opts: &ReduceOptions, op_id: u32) -> Result<
         match w.on_edge(a, b)[..] {
             [_] => rep.open_edges += 1,
             [i, j] if tri_cross(w.pts(i)).normalized().dot(tri_cross(w.pts(j)).normalized()) < fold => rep.folded_edges += 1,
-            _ => {}
+            [_, _] => {}
+            _ => rep.crowded_edges += 1,
         }
     }
 
