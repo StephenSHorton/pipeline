@@ -157,7 +157,8 @@ pub struct TexelUvReport {
     /// Longest over shortest scale of a triangle (1 = no shape change).
     pub stretch_mean: f64,
     pub stretch_max: f64,
-    /// Edges shared by two triangles where the texture is cut, and their length in model units.
+    /// Edges where the texture is cut, and their length in model units. An edge used by four
+    /// triangles counts as two, one for each pair it joins; open borders are not counted.
     pub seam_edges: usize,
     pub seam_length: f64,
     /// Triangles with no area in 3D; they cannot own a texel.

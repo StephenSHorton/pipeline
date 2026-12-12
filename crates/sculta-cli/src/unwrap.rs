@@ -30,7 +30,8 @@ struct Job {
 
 fn parse(args: &[String]) -> Job {
     let (mut input, mut output, mut report) = (None, None, None);
-    let (mut soft, mut soft_angle) = (false, 180.0f64);
+    // Above 90 degrees, corners on thin folded parts get normals that face away from their triangle.
+    let (mut soft, mut soft_angle) = (false, 90.0f64);
     let mut options = TexelUvOptions::default();
     let mut i = 1;
     while i < args.len() {
