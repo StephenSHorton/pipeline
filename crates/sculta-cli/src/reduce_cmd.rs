@@ -1,0 +1,95 @@
+//! `sculta reduce`: cut a dense mesh down to a small triangle budget while keeping its outline.
+
+use sculta_core::reduce::{reduce_mesh, ReduceOptions};
+use std::path::Path;
+
+pub const USAGE: &str = "--in DENSE.(glb|obj|stl) --faces N --out CUT.(glb|obj|stl) [--report JSON] \
+[--silhouette W] [--views N] [--thin P] [--thin-size S] [--thin-cap X] [--crumb S] [--hole S] \
+[--tunnel S] [--max-fold DEG] [--min-shape Q] [--refine N] [--keep-pieces] [--json]\n\n  \
+Sizes (S) are shares of the bounding box diagonal.\n  \
+--silhouette  weight of the outline over all viewing directions; 1 = as much as the whole surface, 0 = off\n  \
+--thin        extra weight for thin parts, (thin-size / thickness)^P, at most --thin-cap; 0 = off\n  \
+--crumb --hole --tunnel  drop loose bits, fill holes and close tunnels smaller than this\n  \
+--refine      rounds of refitting, edge flips and triangle moves after the collapse\n  \
+--keep-pieces never drop a whole piece, even when the pieces alone need more than --faces";
+
+fn number<T: std::str::FromStr>(flag: &str, value: &str) -> Result<T, String> {
+    value.parse().map_err(|_| format!("{flag} got '{value}', which is not a valid number"))
+}
+
+/// Run the command. An error carries the process exit code: 2 for bad usage, 1 for a failed run.
+pub fn run(args: &[String]) -> Result<String, (i32, String)> {
+    let usage = |e: String| (2, e);
+    let mut opts = ReduceOptions::default();
+    let (mut input, mut out, mut report, mut faces, mut json) = (None, None, None, None, false);
+    let mut i = 0;
+    while i < args.len() {
+        let flag = args[i].as_str();
+        match flag {
+            "--keep-pieces" => opts.drop_pieces = false,
+            "--json" => json = true,
+            _ => {
+                let known = [
+                    "--in", "--out", "-o", "--report", "--faces", "--silhouette", "--views", "--thin", "--thin-size",
+                    "--thin-cap", "--crumb", "--hole", "--tunnel", "--max-fold", "--min-shape", "--refine",
+                ];
+                if !known.contains(&flag) {
+                    return Err(usage(format!("unknown argument '{flag}' for `sculta reduce`. Run `sculta help reduce`.")));
+                }
+                i += 1;
+                let value = args.get(i).ok_or_else(|| usage(format!("{flag} requires a value")))?;
+                match flag {
+                    "--in" => input = Some(value.clone()),
+                    "--out" | "-o" => out = Some(value.clone()),
+                    "--report" => report = Some(value.clone()),
+                    "--faces" => faces = Some(number(flag, value).map_err(usage)?),
+                    "--silhouette" => opts.silhouette = number(flag, value).map_err(usage)?,
+                    "--views" => opts.views = number(flag, value).map_err(usage)?,
+                    "--thin" => opts.thin = number(flag, value).map_err(usage)?,
+                    "--thin-size" => opts.thin_size = number(flag, value).map_err(usage)?,
+                    "--thin-cap" => opts.thin_cap = number(flag, value).map_err(usage)?,
+                    "--crumb" => opts.crumb = number(flag, value).map_err(usage)?,
+                    "--hole" => opts.hole = number(flag, value).map_err(usage)?,
+                    "--tunnel" => opts.tunnel = number(flag, value).map_err(usage)?,
+                    "--max-fold" => opts.max_fold = number(flag, value).map_err(usage)?,
+                    "--min-shape" => opts.min_shape = number(flag, value).map_err(usage)?,
+                    _ => opts.refine = number(flag, value).map_err(usage)?,
+                }
+            }
+        }
+        i += 1;
+    }
+    let need = |v: Option<String>, flag: &str| v.ok_or_else(|| usage(format!("`sculta reduce` requires {flag}")));
+    let (input, out) = (need(input, "--in")?, need(out, "--out")?);
+    opts.faces = faces.ok_or_else(|| usage("`sculta reduce` requires --faces".into()))?;
+
+    let fail = |e: String| (1, e);
+    let mesh = sculta_core::import::import_mesh(Path::new(&input)).map_err(fail)?;
+    let start = std::time::Instant::now();
+    let (cut, rep) = reduce_mesh(&mesh, &opts, 1).map_err(fail)?;
+    let ms = start.elapsed().as_secs_f64() * 1000.0;
+    sculta_core::export::export_mesh(&cut, Path::new(&out)).map_err(fail)?;
+    let full = serde_json::json!({ "ok": true, "elapsed_ms": ms, "in": input, "out": out, "options": opts, "result": rep });
+    if let Some(path) = report {
+        std::fs::write(&path, format!("{full:#}\n")).map_err(|e| fail(format!("cannot write {path}: {e}")))?;
+    }
+    if json {
+        return Ok(full.to_string());
+    }
+    let mut text = format!(
+        "OK [{ms:.0}ms] {} -> {} triangles ({} asked), {} piece(s); closed {} tunnels, filled {} holes, dropped {} crumbs; \
+         open edges {}, crossing triangles {}, folds {}, slivers {}",
+        rep.input_triangles, rep.triangles, opts.faces, rep.pieces, rep.tunnels_closed, rep.holes_filled,
+        rep.crumbs_dropped, rep.open_edges, rep.crossing_triangles, rep.folded_edges, rep.slivers
+    );
+    if rep.pieces_dropped > 0 {
+        text += &format!("\nWARN: dropped {} whole pieces to reach the count ({:.2}% of the area)", rep.pieces_dropped, rep.dropped_area_share * 100.0);
+    }
+    if rep.guards_loosened > 0 {
+        text += &format!("\nWARN: guards loosened to level {} to reach the count", rep.guards_loosened);
+    }
+    if !rep.reached {
+        text += &format!("\nWARN: stopped above the count; the {} pieces need at least {} triangles", rep.pieces, rep.floor);
+    }
+    Ok(text)
+}

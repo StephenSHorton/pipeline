@@ -1,5 +1,7 @@
 //! sculta: Unix-composable headless 3D modeling CLI for AI agents.
 
+mod reduce_cmd;
+
 use sculta_core::{LintOptions, LintProfile, MeshInvariants, Scene, Unit};
 use sculta_lang::{
     eval_script_typed, spec_topic, Dialect, SPEC_COMPACT, SPEC_PIPE, SPEC_PIPE_GBNF,
@@ -40,6 +42,7 @@ fn command_usage(cmd: &str) -> Option<String> {
             "{SCRIPT_OPTIONS} (--out|-o|--draw) SVG [--render PNG] {PREVIEW_OPTIONS} [file|-]"
         ),
         "inspect" => "[--unit|-u m|cm|mm|um|in|ft] [--yup|--no-yup] [--json] <file.(glb|obj|stl)>".into(),
+        "reduce" => reduce_cmd::USAGE.into(),
         "spec" => "[--dialect|-d pipe|compact] [--topic|-t TOPIC | TOPIC] [--gbnf]".into(),
         "version" => return Some("sculta version | sculta --version | sculta -V".into()),
         _ => return None,
@@ -50,9 +53,9 @@ fn command_usage(cmd: &str) -> Option<String> {
 fn print_help() {
     let general_gap = LintOptions::for_profile(LintProfile::General).grazing_ratio;
     let mechanical_gap = LintOptions::for_profile(LintProfile::Mechanical).grazing_ratio;
-    let usage = ["eval", "lint", "render", "draw", "inspect", "spec", "version"]
+    let usage = ["eval", "lint", "render", "draw", "inspect", "reduce", "spec", "version"]
         .iter()
-        .filter_map(|cmd| command_usage(cmd))
+        .filter_map(|cmd| command_usage(cmd)?.lines().next().map(str::to_string))
         .collect::<Vec<_>>()
         .join("\n  ");
     write_stdout_line(&format!(
@@ -206,6 +209,18 @@ fn main() {
                     Dialect::Pipe => SPEC_PIPE,
                     Dialect::Compact => SPEC_COMPACT,
                 });
+            }
+            return;
+        }
+        "reduce" => {
+            match reduce_cmd::run(&args[1..]) {
+                Ok(text) => {
+                    write_stdout_line(&text);
+                }
+                Err((code, e)) => {
+                    eprintln!("ERR: {e}");
+                    process::exit(code);
+                }
             }
             return;
         }
