@@ -73,18 +73,18 @@ impl UvMeshPrep {
 }
 
 #[derive(Clone)]
-struct Chart {
+pub(crate) struct Chart {
     /// Original face indices belonging to this chart
     faces: Vec<usize>,
     /// Per-face local corner vertex ids (parallel to `faces`)
-    face_local_verts: Vec<Vec<usize>>,
+    pub(crate) face_local_verts: Vec<Vec<usize>>,
     /// Solved 2D UVs per local vertex
-    uvs: Vec<[f64; 2]>,
+    pub(crate) uvs: Vec<[f64; 2]>,
     /// Bounding box width/height in normalized texel-density units
     w: f64,
     h: f64,
     /// Number of non-degenerate 3D triangles that inverted or collapsed in UV space
-    bad_tris: usize,
+    pub(crate) bad_tris: usize,
 }
 
 /// Split a face list into face-edge-connected components so no UV chart ever has disconnected islands.
@@ -358,7 +358,7 @@ fn count_bad_uv_tris(
 
 /// Project a single chart via planar orthonormal basis (exact 0-distortion for flat charts)
 /// OR Least Squares Conformal Maps (LSCM) via pure-Rust sparse Conjugate Gradient for curved charts!
-fn solve_chart_lscm(mesh: &PolyMesh, faces: &[usize]) -> Chart {
+pub(crate) fn solve_chart_lscm(mesh: &PolyMesh, faces: &[usize]) -> Chart {
     let mut g2l: HashMap<usize, usize> = HashMap::new();
     let mut local_to_global: Vec<usize> = Vec::new();
     let mut face_local_verts: Vec<Vec<usize>> = Vec::with_capacity(faces.len());
@@ -832,7 +832,7 @@ fn chart_uv_distortion(
 /// Fold-safe local-global 2D ARAP (As-Rigid-As-Possible) isometric relaxation for curved charts.
 /// Pre-normalizes UVs to 3D metric scale, fits optimal 2D rigid rotations `R(theta)` per triangle,
 /// applies damped vertex averaging, and rejects any step that flips a triangle's signed area.
-fn relax_chart_arap(
+pub(crate) fn relax_chart_arap(
     mesh: &PolyMesh,
     local_to_global: &[usize],
     tris: &[[usize; 3]],
