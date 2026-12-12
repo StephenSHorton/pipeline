@@ -227,18 +227,40 @@ fn rays_that_miss_fall_back_and_are_counted() {
     dense.p.iter_mut().for_each(|p| p[2] = -0.2);
     let short = bake(&square().glb(), &dense.glb(), &BakeOptions { ray: 0.1, ..quick() }).unwrap().report;
     assert_eq!((short.centre.hit, short.centre.fell_back_no_hit), (0, short.centre.texels));
-    // A second layer 0.4 above: the outermost hit is far past the nearest surface.
+    // A second layer 0.4 above: the outermost hit is far past the nearest surface, the closest is not.
     let n = dense.p.len() as u16;
     dense.p.extend(dense.p.clone().iter().map(|p| [p[0], p[1], 0.4]));
     dense.faces.extend(dense.faces.clone().iter().map(|f| f.map(|i| i + n)));
-    let long = bake(&square().glb(), &dense.glb(), &BakeOptions { far: Some(0.1), ..quick() }).unwrap().report;
-    assert_eq!((long.centre.hit, long.centre.far), (long.centre.texels, long.centre.texels));
+    let both = |layer| bake(&square().glb(), &dense.glb(), &BakeOptions { far: Some(0.1), layer, ..quick() }).unwrap().report.centre;
+    let outer = both(Layer::Outermost);
+    assert_eq!((outer.hit, outer.far, outer.all_samples_guessed), (outer.texels, outer.texels, outer.texels));
+    let closest = both(Layer::Closest);
+    assert_eq!((closest.hit, closest.far, closest.all_samples_guessed), (closest.texels, 0, 0));
     // Turned over, the same sheets face away and leave the cut's own normal.
     dense.faces.iter_mut().for_each(|f| f.swap(0, 1));
     let back = bake(&square().glb(), &dense.glb(), &quick()).unwrap();
     assert_eq!(back.report.centre.fell_back_facing_away, back.report.centre.texels);
     assert_eq!(back.report.centre.no_relief, back.report.centre.texels);
     assert_eq!(pixel(&back.normal_full_png, 16, 16), [128, 128, 255]);
+}
+
+#[test]
+fn a_stray_fleck_cannot_fill_a_texel() {
+    // 8 source pixels per texel side, all white but one in the middle of a texel.
+    let mut low = square();
+    low.uv = vec![[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
+    let mut dense = square();
+    dense.uv = low.uv.clone();
+    let mut paint = vec![248u8; 128 * 128 * 3];
+    paint[(68 * 128 + 68) * 3 + 1] = 0;
+    dense.png = Some(encode_png_rgb(128, 128, &paint));
+    let run = |color_pick| {
+        let o = BakeOptions { size: 16, samples: 8, color_pick, color_bits: 8, ..quick() };
+        pixel(&bake(&low.glb(), &dense.glb(), &o).unwrap().base_color_png.unwrap(), 8, 8)
+    };
+    assert_eq!(run(ColorPick::Middle), [248, 0, 248]);
+    assert!(run(ColorPick::Average)[1] > 240);
+    assert!(bake(&low.glb(), &dense.glb(), &BakeOptions { samples: 9, ..quick() }).is_err());
 }
 
 #[test]

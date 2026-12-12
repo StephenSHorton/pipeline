@@ -1,10 +1,10 @@
 //! `sculta bake`: a dense mesh's normals, occlusion and colour onto a low-poly cut.
 
-use sculta_core::bake::{bake, BakeOptions, BakeReport, ColorSource, EdgeTexels, HitCounts};
+use sculta_core::bake::{bake, BakeOptions, BakeReport, ColorPick, ColorSource, EdgeTexels, HitCounts, Layer};
 use std::path::{Path, PathBuf};
 use std::process;
 
-pub const USAGE: &str = "--low CUT.glb --high DENSE.glb --out|-o MODEL.glb [--maps DIR] [--size 256] [--ray 0.015] [--relief 0.5] [--ao-rays 64] [--ao-radius M] [--ao-bias M] [--colour-bits 5] [--colour-from high|low] [--edge own|share] [--far M] [--padding PX] [--roughness R] [--metallic M] [--json]\n\n  \
+pub const USAGE: &str = "--low CUT.glb --high DENSE.glb --out|-o MODEL.glb [--maps DIR] [--size 256] [--ray 0.015] [--relief 0.5] [--ao-rays 64] [--ao-radius M] [--ao-bias M] [--colour-bits 5] [--colour-from high|low] [--colour-pick average|middle] [--edge share|own] [--layer closest|outermost] [--samples 4] [--far M] [--padding PX] [--roughness R] [--metallic M] [--json]\n\n  \
 Both files must sit in the same place. Lengths are metres.\n  \
 --ray          How far in front of and behind the cut to look for the dense surface\n  \
 --relief       0 keeps the cut's own shading, 1 is the dense mesh's full normal\n  \
@@ -12,7 +12,10 @@ Both files must sit in the same place. Lengths are metres.\n  \
 --ao-bias      How far above the surface occlusion rays start (default: 0.4% of it)\n  \
 --colour-bits  Bits kept per colour channel, 1 to 8\n  \
 --colour-from  low keeps the cut's own texture as it is\n  \
+--colour-pick  average: the mean of a texel's samples. middle: the one in its middle, crisper but speckled\n  \
 --edge         own: a texel holds what the triangle under its centre wants. share: the average of all that read it\n  \
+--layer        Of the dense surfaces on a texel's ray that face the same way, use the one closest to the cut, or the outermost\n  \
+--samples      Points per texel side, 1 to 8; what they find is averaged. 1 reads the texel's middle only\n  \
 --far          Report ray hits this much further than the nearest surface (default: half of --ray)\n  \
 --padding      Texels to grow past the charts (default: fill the image)\n  \
 --roughness, --metallic  Use these instead of the source material's\n  \
@@ -69,6 +72,13 @@ pub fn run(args: &[String]) {
                     other => fail(2, &format!("{flag} is high or low, not '{other}'")),
                 }
             }
+            "--colour-pick" | "--color-pick" => {
+                opts.color_pick = match text() {
+                    "average" => ColorPick::Average,
+                    "middle" => ColorPick::Middle,
+                    other => fail(2, &format!("{flag} is average or middle, not '{other}'")),
+                }
+            }
             "--edge" => {
                 opts.edge = match text() {
                     "share" => EdgeTexels::Share,
@@ -76,6 +86,14 @@ pub fn run(args: &[String]) {
                     other => fail(2, &format!("--edge is own or share, not '{other}'")),
                 }
             }
+            "--layer" => {
+                opts.layer = match text() {
+                    "closest" => Layer::Closest,
+                    "outermost" => Layer::Outermost,
+                    other => fail(2, &format!("--layer is closest or outermost, not '{other}'")),
+                }
+            }
+            "--samples" => opts.samples = whole(),
             "--far" => opts.far = Some(number()),
             "--padding" => opts.padding = Some(whole()),
             "--roughness" => opts.roughness = Some(number()),
@@ -119,7 +137,7 @@ fn summary(r: &BakeReport) -> String {
         let pc = |n: usize| 100.0 * n as f64 / h.texels.max(1) as f64;
         format!(
             "{name}: {} texels; hit {} ({:.2}%); fell back to the nearest surface {} (facing away {}, no hit {}), {} of them kept the cut's normal; \
-             hit over {:.1} mm past the nearest surface {} ({:.2}%); hit over 45 deg from its normal {} ({:.2}%)",
+             hit over {:.1} mm past the nearest surface {} ({:.2}%); hit over 45 deg from its normal {} ({:.2}%); no sure sample at all {}",
             h.texels,
             h.hit,
             pc(h.hit),
@@ -132,13 +150,14 @@ fn summary(r: &BakeReport) -> String {
             pc(h.far),
             h.over_45_from_nearest,
             pc(h.over_45_from_nearest),
+            h.all_samples_guessed,
         )
     };
     let e = &r.edges;
     let mut lines = vec![
         format!(
-            "{} triangles, {} px, ray {:.1} mm, relief {}, {} occlusion rays, {} bits per colour channel",
-            r.low_triangles, r.size, r.ray * 1000.0, r.relief, r.ao_rays, r.color_bits
+            "{} triangles, {} px, ray {:.1} mm, relief {}, {} samples per texel, {} occlusion rays, {} bits per colour channel",
+            r.low_triangles, r.size, r.ray * 1000.0, r.relief, r.samples * r.samples, r.ao_rays, r.color_bits
         ),
         format!(
             "dense mesh: {} triangles, {} vertices welded to {}",

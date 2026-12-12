@@ -36,12 +36,36 @@ pub use glb::StatedPbr;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum EdgeTexels {
-    /// What the triangle under the texel's centre wants, exactly.
-    #[default]
+    /// What the triangle under the texel's centre wants, exactly. Edges show as dashed lines.
     Own,
     /// The average of what each triangle wants there, weighted by how much of its surface reads it.
     /// The worst dots get weaker, but more of the edge is slightly off.
+    #[default]
     Share,
+}
+
+/// Which of the dense surfaces on a texel's ray counts, among those that face the same way as the cut.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Layer {
+    /// The one closest to the cut. The right one where thin layers lie over each other, because the cut
+    /// follows one of them and the ray starts beyond the next.
+    #[default]
+    Closest,
+    /// The first one met from outside, whatever it faces, as Hullyeah does. One that faces away ends
+    /// the search.
+    Outermost,
+}
+
+/// Which of a texel's samples make its colour.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ColorPick {
+    /// All of them, averaged as light.
+    #[default]
+    Average,
+    /// The one in the middle. Speckled paint stays crisp, but a stray fleck can fill a texel.
+    Middle,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -75,6 +99,11 @@ pub struct BakeOptions {
     /// How many texels to grow the maps past the charts. Default: the whole image.
     pub padding: Option<u32>,
     pub edge: EdgeTexels,
+    pub layer: Layer,
+    /// Points per texel side to look from, 1 to 8. The normals, colours and occlusion found are averaged,
+    /// so a fleck or a pit smaller than a texel cannot fill it. 1 reads the texel's middle only.
+    pub samples: u32,
+    pub color_pick: ColorPick,
     pub color_from: ColorSource,
     /// Use these instead of what the materials state.
     pub roughness: Option<f64>,
@@ -93,7 +122,10 @@ impl Default for BakeOptions {
             color_bits: 5,
             far: None,
             padding: None,
-            edge: EdgeTexels::Own,
+            edge: EdgeTexels::Share,
+            layer: Layer::Closest,
+            samples: 4,
+            color_pick: ColorPick::Average,
             color_from: ColorSource::High,
             roughness: None,
             metallic: None,
@@ -101,7 +133,7 @@ impl Default for BakeOptions {
     }
 }
 
-/// Where the texels found their point on the dense mesh.
+/// Where the texels found their point on the dense mesh, judged at the middle of each texel.
 #[derive(Clone, Copy, Debug, Default, Serialize)]
 pub struct HitCounts {
     pub texels: usize,
@@ -117,6 +149,8 @@ pub struct HitCounts {
     pub far: usize,
     /// Hits whose normal is more than 45 degrees from the nearest surface's.
     pub over_45_from_nearest: usize,
+    /// Texels where not one sample was a hit within `far` of the nearest surface, so all of them were guesses.
+    pub all_samples_guessed: usize,
 }
 
 /// What nearest filtering does at triangle edges, weighted by surface area.
@@ -145,6 +179,9 @@ pub struct BakeReport {
     pub color_bits: u32,
     pub far_distance: f64,
     pub edge: EdgeTexels,
+    pub layer: Layer,
+    pub samples: u32,
+    pub color_pick: ColorPick,
     pub low_triangles: usize,
     pub dense_triangles: usize,
     pub dense_vertices_read: usize,
@@ -225,6 +262,7 @@ enum Found {
     NoHit,
 }
 
+#[derive(Clone, Copy)]
 struct Match {
     p: Vec3,
     n: Vec3,
@@ -233,6 +271,53 @@ struct Match {
     no_relief: bool,
     far: bool,
     over_45: bool,
+}
+
+impl Match {
+    /// Not a guess: the ray hit, and what it hit is not another layer.
+    fn sure(&self) -> bool {
+        self.found == Found::Hit && !self.far
+    }
+}
+
+/// What one triangle finds in one texel.
+struct Seen {
+    /// At the middle.
+    centre: Match,
+    /// The samples that count: the sure ones, or all of them when none is sure.
+    used: SmallVec<[Match; 16]>,
+    /// Their mean normal.
+    n: Vec3,
+}
+
+impl Seen {
+    fn look(surface: &Surface, low: &LowCut, cover: &Coverage, r: &Reader, at: [usize; 2], o: &BakeOptions, far: f64) -> Self {
+        let tri = r.tri as usize;
+        let look = |w: [f64; 3]| find(surface, &frame(low, tri, w), o.ray, far, o.layer);
+        let centre = look(r.point());
+        let mut used: SmallVec<[Match; 16]> = SmallVec::new();
+        if o.samples > 1 {
+            let k = o.samples as usize;
+            let step = |i: usize| (i as f64 + 0.5) / k as f64;
+            for i in 0..k * k {
+                let w = cover.bary(low, tri, at[0] as f64 + step(i % k), at[1] as f64 + step(i / k));
+                if w.iter().all(|&x| x >= -1e-9) {
+                    used.push(look(w));
+                }
+            }
+        }
+        if used.is_empty() {
+            used.push(centre);
+        }
+        if used.iter().any(Match::sure) {
+            used.retain(|m| m.sure());
+        }
+        let n = match used[..] {
+            [one] => one.n,
+            _ => unit(used.iter().fold(Vec3::ZERO, |s, m| s + m.n)).unwrap_or(centre.n),
+        };
+        Self { centre, used, n }
+    }
 }
 
 /// The finished values of one texel.
@@ -245,6 +330,7 @@ struct Texel {
     pbr: [f64; 2],
     centre: bool,
     stats: Match,
+    guessed: bool,
     /// Surface area that reads the texel, and of that: through another triangle, then off by
     /// angle, then the squared angles.
     area: [f64; 8],
@@ -293,14 +379,14 @@ pub fn bake(low: &[u8], high: &[u8], opts: &BakeOptions) -> Result<BakeOutput, S
         let readers = &cover.texels[at];
         let own = owner(readers)?;
         // What each triangle that reads this texel wants stored in it, in its own tangent frame.
-        let mut matches: SmallVec<[Match; 2]> = SmallVec::new();
+        let mut seen: SmallVec<[Seen; 2]> = SmallVec::new();
         let wants: SmallVec<[Want; 2]> = readers
             .iter()
             .map(|r| {
                 let f = frame(&low, r.tri as usize, r.point());
-                matches.push(find(&surface, &f, opts.ray, far));
-                let m = &matches[matches.len() - 1];
-                let dense = f.into.map(|row| row.dot(m.n));
+                let s = Seen::look(&surface, &low, &cover, r, [at % size, at / size], opts, far);
+                let dense = f.into.map(|row| row.dot(s.n));
+                seen.push(s);
                 (blend(dense, 1.0, f.up), blend(dense, opts.relief, f.up), f64::from(r.samples) * cover.density[r.tri as usize])
             })
             .collect();
@@ -333,16 +419,21 @@ pub fn bake(low: &[u8], high: &[u8], opts: &BakeOptions) -> Result<BakeOutput, S
                 }
             }
         }
-        let m = matches.swap_remove(own);
+        let s = seen.swap_remove(own);
         Some(Texel {
             at,
             relief,
             full,
-            color: if use_dense_color { dense.color(m.spot, opts.color_bits) } else { [0; 3] },
-            ao: ao.open_share(&surface, m.p, m.n, at % size, at / size),
-            pbr: pbr.at(&dense, m.spot),
+            color: match opts.color_pick {
+                _ if !use_dense_color => [0; 3],
+                ColorPick::Average => dense.mean_color(&s.used, opts.color_bits),
+                ColorPick::Middle => dense.color(s.centre.spot, opts.color_bits),
+            },
+            ao: ao.open_share(&surface, &s.used, at % size, at / size),
+            pbr: pbr.mean(&dense, &s.used),
             centre: readers[own].centre.is_some(),
-            stats: m,
+            guessed: !s.used[0].sure(),
+            stats: s.centre,
             area,
         })
     };
@@ -364,7 +455,7 @@ pub fn bake(low: &[u8], high: &[u8], opts: &BakeOptions) -> Result<BakeOutput, S
         mr[o + 1] = byte(t.pbr[0]);
         mr[o + 2] = byte(t.pbr[1]);
         filled[t.at] = true;
-        if t.centre { &mut centre } else { &mut border }.add(&t.stats);
+        if t.centre { &mut centre } else { &mut border }.add(&t.stats, t.guessed);
         ao_sum += t.ao;
         (0..8).for_each(|k| area[k] += t.area[k]);
     }
@@ -398,6 +489,9 @@ pub fn bake(low: &[u8], high: &[u8], opts: &BakeOptions) -> Result<BakeOutput, S
         color_bits: opts.color_bits,
         far_distance: far,
         edge: opts.edge,
+        layer: opts.layer,
+        samples: opts.samples,
+        color_pick: opts.color_pick,
         low_triangles: low.corners.len() / 3,
         dense_triangles: dense.tris.len(),
         dense_vertices_read: dense.vertices_read,
@@ -430,6 +524,7 @@ pub fn bake(low: &[u8], high: &[u8], opts: &BakeOptions) -> Result<BakeOutput, S
         "normal_map": "tangent space, +Y (green) up, MikkTSpace",
         "relief": opts.relief, "ray": opts.ray, "ao_rays": opts.ao_rays, "ao_radius": ao.radius,
         "color_bits": opts.color_bits, "edge": opts.edge,
+        "layer": opts.layer, "samples": opts.samples, "color_pick": opts.color_pick,
     });
     let maps = OutputMaps {
         base_color: base_color_png.as_deref(),
@@ -458,6 +553,9 @@ fn check(o: &BakeOptions) -> Result<(), String> {
     }
     if !(1..=4096).contains(&o.ao_rays) {
         return Err("--ao-rays must be 1 to 4096".into());
+    }
+    if !(1..=8).contains(&o.samples) {
+        return Err("--samples must be 1 to 8".into());
     }
     if !(1..=8).contains(&o.color_bits) {
         return Err("--colour-bits must be 1 to 8".into());
@@ -517,9 +615,9 @@ fn frame(low: &LowCut, tri: usize, w: [f64; 3]) -> Frame {
     Frame { p, n, into: [b.cross(raw_n) * k, raw_n.cross(t) * k, t.cross(b) * k], up: 1.0 / raw_n.len() }
 }
 
-/// Shoot from `ray` outside the cut to `ray` inside it and take the first surface that faces the same
-/// way; otherwise take the nearest point.
-fn find(surface: &Surface, f: &Frame, ray: f64, far: f64) -> Match {
+/// Shoot from `ray` outside the cut to `ray` inside it and take the surface that `layer` picks among
+/// those that face the same way; otherwise take the nearest point.
+fn find(surface: &Surface, f: &Frame, ray: f64, far: f64, layer: Layer) -> Match {
     let from = f.p + f.n * ray;
     let Some((near_p, near_d, near_spot)) = surface.nearest(f.p) else {
         let spot = Spot { tri: 0, bary: [1.0, 0.0, 0.0] };
@@ -527,7 +625,13 @@ fn find(surface: &Surface, f: &Frame, ray: f64, far: f64) -> Match {
     };
     let near_n = surface.normal(near_spot);
     let mut found = Found::NoHit;
-    if let Some((t, spot)) = surface.first_hit(from, f.n * -1.0, ray * 2.0) {
+    let first = || surface.first_hit(from, f.n * -1.0, ray * 2.0);
+    let hit = match layer {
+        // When nothing on the ray faces the same way, the first hit tells which kind of miss it is.
+        Layer::Closest => surface.hit_nearest_to(from, f.n * -1.0, ray * 2.0, ray, |n| n.dot(f.n) > 0.05).or_else(first),
+        Layer::Outermost => first(),
+    };
+    if let Some((t, spot)) = hit {
         match surface.normal(spot) {
             Some(n) if n.dot(f.n) > 0.05 => {
                 let over_45 = near_n.is_some_and(|m| m.dot(n) < std::f64::consts::FRAC_1_SQRT_2);
@@ -550,7 +654,8 @@ fn find(surface: &Surface, f: &Frame, ray: f64, far: f64) -> Match {
 }
 
 impl HitCounts {
-    fn add(&mut self, m: &Match) {
+    fn add(&mut self, m: &Match, guessed: bool) {
+        self.all_samples_guessed += usize::from(guessed);
         self.texels += 1;
         match m.found {
             Found::Hit => self.hit += 1,
@@ -583,18 +688,25 @@ impl AoRays {
         Self { dirs, radius, bias }
     }
 
-    /// Share of the sky a point sees. Each texel turns the pattern so neighbours do not band.
-    fn open_share(&self, surface: &Surface, p: Vec3, n: Vec3, x: usize, y: usize) -> f64 {
-        let up = if n.z.abs() < 0.9 { Vec3::Z } else { Vec3::X };
-        let t = up.cross(n).normalized();
-        let b = n.cross(t);
+    /// Share of the sky a texel sees. The rays are dealt out over its samples, and each texel turns the
+    /// pattern so neighbours do not band.
+    fn open_share(&self, surface: &Surface, samples: &[Match], x: usize, y: usize) -> f64 {
+        let starts: SmallVec<[[Vec3; 4]; 16]> = samples
+            .iter()
+            .map(|m| {
+                let up = if m.n.z.abs() < 0.9 { Vec3::Z } else { Vec3::X };
+                let t = up.cross(m.n).normalized();
+                [m.p + m.n * self.bias, t, m.n.cross(t), m.n]
+            })
+            .collect();
         let hash = x.wrapping_mul(73_856_093) ^ y.wrapping_mul(19_349_663);
         let (ss, cs) = ((hash & 0xFFFF) as f64 * (TAU / 65536.0)).sin_cos();
-        let from = p + n * self.bias;
         let blocked = self
             .dirs
             .iter()
-            .filter(|d| {
+            .enumerate()
+            .filter(|(i, d)| {
+                let [from, t, b, n] = starts[i % starts.len()];
                 let (rx, ry) = (d.x * cs - d.y * ss, d.x * ss + d.y * cs);
                 surface.blocked(from, (t * rx + b * ry + n * d.z).normalized(), self.bias * 0.5, self.radius)
             })
@@ -618,6 +730,19 @@ fn keep_bits(c: u8, bits: u32) -> u8 {
 }
 
 impl Dense {
+    /// The samples' colours averaged as light, then cut to `bits`.
+    fn mean_color(&self, samples: &[Match], bits: u32) -> [u8; 3] {
+        if let [one] = samples {
+            return self.color(one.spot, bits);
+        }
+        let mut sum = [0.0; 3];
+        for m in samples {
+            let c = self.color(m.spot, 8);
+            (0..3).for_each(|k| sum[k] += to_linear(f64::from(c[k]) / 255.0));
+        }
+        sum.map(|x| keep_bits((to_srgb(x / samples.len() as f64) * 255.0).round() as u8, bits))
+    }
+
     fn uv(&self, s: Spot) -> [f64; 2] {
         let uv = self.uvs[s.tri];
         [0, 1].map(|k| (0..3).map(|i| uv[i][k] * s.bary[i]).sum())
@@ -672,6 +797,11 @@ impl Pbr {
         Self { value, from, given, mapped }
     }
 
+    fn mean(&self, dense: &Dense, samples: &[Match]) -> [f64; 2] {
+        let all: SmallVec<[[f64; 2]; 16]> = samples.iter().map(|m| self.at(dense, m.spot)).collect();
+        [0, 1].map(|k| all.iter().map(|x| x[k]).sum::<f64>() / all.len() as f64)
+    }
+
     fn at(&self, dense: &Dense, s: Spot) -> [f64; 2] {
         if !self.mapped {
             return self.value;
@@ -685,6 +815,7 @@ impl Pbr {
 
 /// Which triangles read which texels.
 struct Coverage {
+    size: f64,
     texels: Vec<Readers>,
     /// Surface area behind one texel sample, per triangle.
     density: Vec<f64>,
@@ -694,8 +825,17 @@ struct Coverage {
 }
 
 impl Coverage {
+    /// Weights of a triangle's corners at a place in the image, in texels.
+    fn bary(&self, low: &LowCut, tri: usize, x: f64, y: f64) -> [f64; 3] {
+        let q = [0, 1, 2].map(|k| low.corners[tri * 3 + k].uv.map(|c| f64::from(c) * self.size));
+        let det = (q[1][1] - q[2][1]) * (q[0][0] - q[2][0]) + (q[2][0] - q[1][0]) * (q[0][1] - q[2][1]);
+        let a = ((q[1][1] - q[2][1]) * (x - q[2][0]) + (q[2][0] - q[1][0]) * (y - q[2][1])) / det;
+        let b = ((q[2][1] - q[0][1]) * (x - q[2][0]) + (q[0][0] - q[2][0]) * (y - q[2][1])) / det;
+        [a, b, 1.0 - a - b]
+    }
+
     fn build(low: &LowCut, size: usize) -> Self {
-        let mut c = Self { texels: vec![Readers::new(); size * size], density: Vec::new(), overlapping: 0, no_area: 0, no_centre: 0 };
+        let mut c = Self { size: size as f64, texels: vec![Readers::new(); size * size], density: Vec::new(), overlapping: 0, no_area: 0, no_centre: 0 };
         let s = size as f64;
         for (tri, corner) in low.corners.chunks_exact(3).enumerate() {
             let q = [0, 1, 2].map(|k| corner[k].uv.map(|x| f64::from(x) * s));
@@ -708,11 +848,6 @@ impl Coverage {
                 continue;
             }
             c.density.push(area / det.abs());
-            let bary = |x: f64, y: f64| {
-                let a = ((q[1][1] - q[2][1]) * (x - q[2][0]) + (q[2][0] - q[1][0]) * (y - q[2][1])) / det;
-                let b = ((q[2][1] - q[0][1]) * (x - q[2][0]) + (q[0][0] - q[2][0]) * (y - q[2][1])) / det;
-                [a, b, 1.0 - a - b]
-            };
             let inside = |w: [f64; 3]| w.iter().all(|&x| x >= -1e-9);
             let range = |k: usize| {
                 let (lo, hi) = (q[0][k].min(q[1][k]).min(q[2][k]), q[0][k].max(q[1][k]).max(q[2][k]));
@@ -724,13 +859,13 @@ impl Coverage {
                     let mut r = Reader { tri: tri as u32, samples: 0, sum: [0.0; 3], centre: None };
                     for k in 0..SUB * SUB {
                         let at = |i: usize| (i as f64 + 0.5) / SUB as f64;
-                        let w = bary(x as f64 + at(k % SUB), y as f64 + at(k / SUB));
+                        let w = c.bary(low, tri, x as f64 + at(k % SUB), y as f64 + at(k / SUB));
                         if inside(w) {
                             r.samples += 1;
                             (0..3).for_each(|j| r.sum[j] += w[j]);
                         }
                     }
-                    let w = bary(x as f64 + 0.5, y as f64 + 0.5);
+                    let w = c.bary(low, tri, x as f64 + 0.5, y as f64 + 0.5);
                     let list = &mut c.texels[y * size + x];
                     if inside(w) {
                         any_centre = true;

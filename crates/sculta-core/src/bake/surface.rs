@@ -71,6 +71,24 @@ impl Surface {
         found
     }
 
+    /// Of all hits with `0 <= t <= t_max` whose smooth normal `fits`, the one whose `t` is nearest to `goal`.
+    pub fn hit_nearest_to(&self, origin: Vec3, dir: Vec3, t_max: f64, goal: f64, fits: impl Fn(Vec3) -> bool) -> Option<(f64, Spot)> {
+        // Hits past the goal can be cut off as better ones turn up. Those before it are few.
+        let (mut best, mut found, mut gap) = (t_max, None, f64::INFINITY);
+        self.bvh.traverse_ray_ordered(origin, dir, self.pad, &mut best, |leaf, best| {
+            for &i in leaf {
+                let Some((t, bary)) = ray_triangle(origin, dir, &self.corners[i as usize]) else { continue };
+                let spot = Spot { tri: i as usize, bary };
+                if t >= 0.0 && t <= t_max && (t - goal).abs() < gap && self.normal(spot).is_some_and(&fits) {
+                    gap = (t - goal).abs();
+                    found = Some((t, spot));
+                    *best = best.min(goal + gap);
+                }
+            }
+        });
+        found
+    }
+
     /// Whether anything lies between `t_min` and `t_max` along `dir`.
     pub fn blocked(&self, origin: Vec3, dir: Vec3, t_min: f64, t_max: f64) -> bool {
         let (mut best, mut hit) = (t_max, false);
