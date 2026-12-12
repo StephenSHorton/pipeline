@@ -23,6 +23,7 @@ fn help_is_focused_and_precedes_input_validation() {
         (&["render", "--help"], "render", "--camera FILE"),
         (&["draw", "--help"], "draw", "--out"),
         (&["inspect", "missing.glb", "--help"], "inspect", "--no-yup"),
+        (&["unwrap", "--help"], "unwrap", "--padding TEXELS"),
         (&["spec", "--help"], "spec", "--gbnf"),
         (&["version", "--help"], "version", "-V"),
         (&["help", "eval"], "eval", "--no-fs"),

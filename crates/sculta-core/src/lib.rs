@@ -37,6 +37,7 @@ pub(crate) mod simd;
 pub mod spatial;
 pub mod step_brep;
 pub mod units;
+pub mod texel_uv;
 pub mod uv;
 pub mod uv_policy;
 
