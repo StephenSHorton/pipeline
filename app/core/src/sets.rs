@@ -31,6 +31,11 @@ pub struct Piece {
     /// While this piece is being made: the step running now ("bake"), else null.
     pub making_step: Option<String>,
     pub making: bool,
+    /// Every version waiting for an agent to read its note, oldest first (not only the newest).
+    pub waiting: Vec<u32>,
+    /// The newest finished version that is newer than the accepted one and not accepted, if any: the one to judge,
+    /// even under newer failed or stopped versions.
+    pub to_judge: Option<u32>,
 }
 
 /// `read_set`: the set's name, folder and brief.
@@ -105,16 +110,30 @@ pub fn list_set(
                 .map(|e| format!("{}/{stem}.glb", e.dir))
                 .filter(|m| p.join(m).is_file());
             let mk = making.filter(|(a, _)| *a == p.as_path());
+            let accepted = acc.map(|e| e.version.n);
+            let waiting = all
+                .iter()
+                .filter(|e| e.version.state == VersionState::WaitingForAgent)
+                .map(|e| e.version.n)
+                .collect();
+            let to_judge = all
+                .iter()
+                .rev()
+                .find(|e| e.version.state == VersionState::Done && !e.version.accepted)
+                .map(|e| e.version.n)
+                .filter(|&n| accepted.is_none_or(|a| n > a));
             Piece {
                 asset: p.display().to_string(),
                 name: folder_name(p),
-                accepted: acc.map(|e| e.version.n),
+                accepted,
                 accepted_model: model,
                 latest: all.last().map(|e| e.version.n),
                 state: all.last().map(|e| e.version.state),
                 making_step: mk.and_then(|(_, s)| s.map(str::to_string)),
                 making: mk.is_some(),
                 stem,
+                waiting,
+                to_judge,
             }
         })
         .collect())
@@ -187,5 +206,29 @@ mod tests {
         assert_eq!(h.state, Some(VersionState::Running));
         assert!(h.making && h.making_step.as_deref() == Some("bake"));
         assert_eq!((pieces[0].accepted, pieces[0].making), (None, false));
+        assert_eq!((h.waiting.clone(), h.to_judge), (vec![], None));
+    }
+
+    #[test]
+    fn needs_reach_past_the_newest_version() {
+        let d = tempfile::tempdir().unwrap();
+        let set = d.path().join("s");
+        let hen = set.join("hen");
+        std::fs::create_dir_all(&hen).unwrap();
+        std::fs::write(hen.join("settings.json"), br#"{"stem":"hen"}"#).unwrap();
+        version(&hen, 1, true, VersionState::Done);
+        version(&hen, 2, false, VersionState::Done);
+        version(&hen, 3, false, VersionState::Done);
+        version(&hen, 4, false, VersionState::WaitingForAgent);
+        version(&hen, 5, false, VersionState::WaitingForAgent);
+        version(&hen, 6, false, VersionState::Failed);
+        let h = &list_set(&set, None, None).unwrap()[0];
+        assert_eq!(h.state, Some(VersionState::Failed));
+        assert_eq!(h.waiting, vec![4, 5]);
+        assert_eq!(h.to_judge, Some(3));
+        // Nothing newer than the accepted version is finished: nothing to judge.
+        version(&hen, 7, true, VersionState::Done);
+        let h = &list_set(&set, None, None).unwrap()[0];
+        assert_eq!(h.to_judge, None);
     }
 }

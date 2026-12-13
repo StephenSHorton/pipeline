@@ -145,12 +145,15 @@ export function needsList(pieces: SetPiece[], shows: PendingShow[]): NeedItem[] 
   const out: NeedItem[] = [];
   for (const s of shows)
     out.push({ id: `show:${s.id}`, text: `${s.by} wants to show you ${s.name}`, sub: s.before != null ? `Version ${s.before} against ${s.now}` : `Version ${s.now}`, asset: s.asset, before: s.before, now: s.now });
+  // Every version that waits, not only each piece's newest: an older version left waiting for an agent, or a
+  // finished Version 3 under a newer failed one, still waits on Stephen. The version being made is not listed.
   for (const p of pieces) {
-    if (p.latest == null || p.making) continue;
-    if (p.state === "done" && p.latest !== p.accepted)
-      out.push({ id: `judge:${p.asset}:${p.latest}`, text: `${p.name} Version ${p.latest} is finished`, sub: "judge it", asset: p.asset, before: p.accepted, now: p.latest });
-    else if (p.state === "waiting_for_agent")
-      out.push({ id: `agent:${p.asset}:${p.latest}`, text: `${p.name} Version ${p.latest} waits for an agent`, sub: "no agent read the note", asset: p.asset, before: null, now: p.latest });
+    const busy = p.making ? p.latest : null;
+    if (p.to_judge != null && p.to_judge !== busy)
+      out.push({ id: `judge:${p.asset}:${p.to_judge}`, text: `${p.name} Version ${p.to_judge} is finished`, sub: "judge it", asset: p.asset, before: p.accepted, now: p.to_judge });
+    for (const n of p.waiting ?? [])
+      if (n !== busy)
+        out.push({ id: `agent:${p.asset}:${n}`, text: `${p.name} Version ${n} waits for an agent`, sub: "no agent read the note", asset: p.asset, before: null, now: n });
   }
   return out;
 }

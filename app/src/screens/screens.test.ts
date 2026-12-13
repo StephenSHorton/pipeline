@@ -54,14 +54,23 @@ describe("step line", () => {
 });
 
 describe("Needs you", () => {
-  const p = (o: Partial<SetPiece>): SetPiece => ({ asset: "/s/x", name: "x", stem: "x", accepted: null, accepted_model: null, latest: 1, state: "done", making: false, making_step: null, ...o });
+  const p = (o: Partial<SetPiece>): SetPiece => ({ asset: "/s/x", name: "x", stem: "x", accepted: null, accepted_model: null, latest: 1, state: "done", making: false, making_step: null, waiting: [], to_judge: null, ...o });
   test("finished and unaccepted, waiting for an agent, an agent's show; not while making", () => {
     const l = needsList(
-      [p({ asset: "/s/hen", name: "hen", latest: 2, accepted: 1 }), p({ name: "lamp", state: "waiting_for_agent" }), p({ accepted: 1 }), p({ making: true })],
+      [p({ asset: "/s/hen", name: "hen", latest: 2, accepted: 1, to_judge: 2 }), p({ name: "lamp", state: "waiting_for_agent", waiting: [1] }), p({ accepted: 1 }), p({ making: true, to_judge: 1 })],
       [{ id: "7", asset: "/s/hen", name: "hen", before: 1, now: 2, by: "Pipeline Lead" }],
     );
     expect(l.map((x) => x.text)).toEqual(["Pipeline Lead wants to show you hen", "hen Version 2 is finished", "lamp Version 1 waits for an agent"]);
     expect(l[1]).toMatchObject({ asset: "/s/hen", before: 1, now: 2 });
+  });
+  test("older versions still wait: an unaccepted Version 3 under a failed one, and every version left for an agent", () => {
+    const l = needsList([p({ name: "hen", latest: 11, state: "failed", accepted: 1, to_judge: 3, waiting: [9, 10] })], []);
+    expect(l.map((x) => x.text)).toEqual(["hen Version 3 is finished", "hen Version 9 waits for an agent", "hen Version 10 waits for an agent"]);
+    expect(l[0]).toMatchObject({ before: 1, now: 3 });
+  });
+  test("while a make runs, its own version is not listed but older waits are", () => {
+    const l = needsList([p({ name: "hen", latest: 4, state: "waiting_for_agent", making: true, waiting: [2, 4], to_judge: 3 })], []);
+    expect(l.map((x) => x.text)).toEqual(["hen Version 3 is finished", "hen Version 2 waits for an agent"]);
   });
 });
 

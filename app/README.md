@@ -131,7 +131,7 @@ Stephen's own app: test it through the dev bridge (`POST /api/show`) and the uni
 | `making` | none | null, or `{asset, name, n, phase: agent|run, run, step, started}` for the status line |
 | `accept_version` | `asset`, `n` | the version (only a `done` one can be accepted; accepting is not undone) |
 | `set_brief` | `set` (folder), `text` | `{name, brief}` |
-| `list_set` | `set` (folder) | the pieces: `[{asset, name, stem, accepted, accepted_model, latest, state, making, making_step}]`; `state` is the newest version's, `accepted_model` is relative to the piece's folder |
+| `list_set` | `set` (folder) | the pieces: `[{asset, name, stem, accepted, accepted_model, latest, state, making, making_step, waiting, to_judge}]`; `state` is the newest version's, `accepted_model` is relative to the piece's folder; `waiting` lists every version waiting for an agent, `to_judge` the newest finished version newer than the accepted one (Needs you lists both, not only the newest version) |
 | `read_set` | `set` (folder) | `{name, path, brief}` |
 | `start_make_from_file` | `path` (a file path, or the words typed), `set` (optional; default the open asset's set) | `{ok, message, asset, n}`: a `.glb` becomes `<set>/<name>/` (copied in as source.glb, shape = paint = it, no photo, unspill off) and its Version 1 starts; a picture or words: `{ok: false, message: "No generator is set up yet"}`; any other file: `{ok: false}` with what to drop instead |
 | `pending_show` | none | `ShowRequest[]`: `{id (string), asset, name, before, now, by, at, held}` |

@@ -66,6 +66,10 @@ export type SetPiece = {
   /** True while this piece is being made; `making_step` is the step running. */
   making: boolean;
   making_step: string | null;
+  /** Every version waiting for an agent to read its note, oldest first (not only the newest). */
+  waiting: number[];
+  /** The newest finished version newer than the accepted one and not accepted (even under newer failed ones). */
+  to_judge: number | null;
 };
 
 /** read_set: the set folder's set.json name (default: the folder's name), its path and brief. */
