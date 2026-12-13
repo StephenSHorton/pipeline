@@ -69,7 +69,7 @@ describe("the panel's one action", () => {
     expect(panelAction(byId("dinov3"), DIR)).toEqual({ kind: "agree", label: "Agree and download (607 MB)" });
     expect(panelAction(byId("birefnet"), DIR)).toEqual({ kind: "agree", label: "Agree and check the files on this Mac" });
     expect(panelAction(byId("trellis2"), DIR).kind).toBe("busy");
-    expect(panelAction({ ...byId("trellis2"), state: "cancelled" }, DIR).label).toBe("Resume download (9.8 GB left)");
+    expect(panelAction({ ...byId("trellis2"), state: "cancelled" }, DIR).label).toBe("Resume (9.8 GB left)");
     expect(panelAction({ ...byId("trellis2"), state: "missing", done_bytes: 0 }, DIR).label).toBe("Download (15.0 GB)");
     expect(panelAction(byId("qwen-image-2512"), DIR).kind).toBe("retry");
     expect(panelAction(byId("marigold-iid"), DIR)).toEqual({ kind: "agree", label: "Agree to the new text" });

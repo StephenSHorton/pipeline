@@ -90,7 +90,8 @@ export function panelAction(m: ModelView, modelsDir?: string | null): PanelActio
     return { kind: "agree", label: onMac ? "Agree and check the files on this Mac" : `Agree and download (${bytes(m.size_bytes)})` };
   }
   if (m.state === "failed") return { kind: "retry", label: "Try again", message: m.message ?? "The install stopped" };
-  if (m.state === "cancelled") return { kind: "install", label: `Resume download (${bytes(Math.max(0, m.size_bytes - m.done_bytes))} left)` };
+  // a stopped check and a stopped download look the same here: say neither
+  if (m.state === "cancelled") return { kind: "install", label: `Resume (${bytes(Math.max(0, m.size_bytes - m.done_bytes))} left)` };
   if (m.state === "missing") return { kind: "install", label: onMac ? "Check the files on this Mac" : `Download (${bytes(m.size_bytes)})` };
   return { kind: "none", label: "Ready" };
 }

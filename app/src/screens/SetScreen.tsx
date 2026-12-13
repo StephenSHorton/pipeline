@@ -39,7 +39,11 @@ export function SetScreen({ set }: { set: string }) {
     };
   }, [a, set, rev]);
 
-  useEffect(() => shell.listen((e) => (e.channel === "version-event" || (e.channel === "run-event" && e.event.kind !== "log")) && setRev((r) => r + 1)), [shell]);
+  // a step's own progress (detail) comes many times a second and changes nothing here
+  useEffect(
+    () => shell.listen((e) => (e.channel === "version-event" || (e.channel === "run-event" && e.event.kind !== "log" && e.event.kind !== "detail")) && setRev((r) => r + 1)),
+    [shell],
+  );
 
   // each accepted model once; a new accepted version is a new key
   const want = (pieces ?? []).filter((p) => p.accepted_model).map((p) => `${p.asset}\n${p.accepted_model}`);
@@ -58,37 +62,47 @@ export function SetScreen({ set }: { set: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [a, want.join("|")]);
 
-  // Sheets: each piece's newest version's drawing, if it has one (concept/sheet.png and its concept.json)
-  const [sheets, setSheets] = useState<Record<string, LineupSheet | null>>({});
+  // Sheets: each piece's newest drawing (concept/sheet.png and its concept.json), from the newest version that has
+  // one (a newer version may be waiting for an agent, or made from a model file). Only drawings found are kept; a
+  // piece without one yet is tried again when the set changes.
+  const [sheets, setSheets] = useState<Record<string, LineupSheet>>({});
   const sheetWant = (pieces ?? []).filter((p) => p.latest != null).map((p) => `${p.asset}\n${p.latest}`);
   useEffect(() => {
     let gone = false;
-    const urls: string[] = [];
+    const readSheet = async (asset: string, n: number) => {
+      const dir = `takes/${n}/concept`;
+      const png = await a.read_file(`${dir}/sheet.png`, asset);
+      const json = await a.read_file(`${dir}/concept.json`, asset).catch(() => null);
+      let c: ConceptJson | null = null;
+      try {
+        c = json ? (JSON.parse(new TextDecoder().decode(json)) as ConceptJson) : null;
+      } catch {
+        c = null;
+      }
+      return { png, c };
+    };
     for (const k of sheetWant) {
       if (k in sheets) continue;
-      const [asset, n] = k.split("\n") as [string, string];
+      const [asset, last] = k.split("\n") as [string, string];
       const piece = (pieces ?? []).find((p) => p.asset === asset);
-      const dir = `takes/${n}/concept`;
-      Promise.all([a.read_file(`${dir}/sheet.png`, asset), a.read_file(`${dir}/concept.json`, asset).catch(() => null)])
-        .then(([png, json]) => {
+      void (async () => {
+        // newest first, a few versions back at most
+        for (let n = Number(last); n >= Math.max(1, Number(last) - 9); n--) {
           if (gone) return;
-          let c: ConceptJson | null = null;
-          try {
-            c = json ? (JSON.parse(new TextDecoder().decode(json)) as ConceptJson) : null;
-          } catch {
-            c = null;
-          }
-          const src = URL.createObjectURL(new Blob([png], { type: "image/png" }));
-          urls.push(src);
-          setSheets((m) => ({ ...m, [k]: { key: asset, name: piece?.name ?? baseName(asset), version: Number(n), src, lines: sheetLines(c) } }));
-        })
-        .catch(() => !gone && setSheets((m) => ({ ...m, [k]: null })));
+          const got = await readSheet(asset, n).catch(() => null);
+          if (!got) continue;
+          if (gone) return;
+          const src = URL.createObjectURL(new Blob([got.png], { type: "image/png" }));
+          setSheets((m) => ({ ...m, [k]: { key: asset, name: piece?.name ?? baseName(asset), version: n, src, lines: sheetLines(got.c) } }));
+          return;
+        }
+      })();
     }
     return () => {
       gone = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [a, sheetWant.join("|")]);
+  }, [a, sheetWant.join("|"), rev]);
 
   if (error) {
     return (

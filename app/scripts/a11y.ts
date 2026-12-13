@@ -442,7 +442,7 @@ try {
   const cancel = await page.$(`${firstLive} .lcp-foot button`);
   await cancel!.click();
   await wait(200);
-  check((await page.evaluate((f) => document.querySelector(`${f} .lcp-foot button`)?.textContent ?? "", firstLive)).startsWith("Resume download"), "licence: Cancel keeps the part and offers Resume");
+  check((await page.evaluate((f) => document.querySelector(`${f} .lcp-foot button`)?.textContent ?? "", firstLive)).startsWith("Resume ("), "licence: Cancel keeps the part and offers Resume");
 
   // Generating with the drawing: Redraw is reachable and waits for a note
   await open("sheet-tile");

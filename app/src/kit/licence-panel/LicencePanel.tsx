@@ -134,7 +134,7 @@ export function LicencePanel({ model: m, licence, licenceError, modelsDir, onAgr
         {act.kind === "install" && (
           <>
             <p className="lcp-say">
-              {m.state === "cancelled" ? `Stopped at ${progressBytes(m.done_bytes, m.size_bytes)}; the part kept is used.` : "You agreed to this licence; the files are not here yet."}
+              {m.state === "cancelled" ? `Stopped at ${progressBytes(m.done_bytes, m.size_bytes)}; Resume goes on from there.` : "You agreed to this licence; the files are not here yet."}
             </p>
             <Button variant="primary" onClick={() => onInstall()}>
               {act.label}

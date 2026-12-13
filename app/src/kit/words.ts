@@ -43,8 +43,8 @@ export function whyText(v: Version): string {
   const c = v.settings_change[0];
   if (c) return `Settings: ${changeText(c)}`;
   if (v.why.kind === "first") return v.why.text;
-  if (v.why.kind === "note") return `${saidBy(v.why.by)} said: ${v.why.text}`;
-  return `${v.why.by === "you" ? "You" : v.why.by}: ${v.why.text}`;
+  if (v.why.kind === "note" || v.why.by === "you") return `${saidBy(v.why.by)} said: ${v.why.text}`;
+  return `${v.why.by}: ${v.why.text}`;
 }
 
 /** Who wrote a note: "You" for Stephen's own, else the agent's name ("Pipeline Lead"). */
