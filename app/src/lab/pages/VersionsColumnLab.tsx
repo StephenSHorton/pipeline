@@ -2,11 +2,14 @@ import { useState } from "react";
 import { SAMPLE_CHECK_ITEMS, SAMPLE_VERSIONS, SAMPLE_VERSIONS_RUNNING } from "../../api/samples";
 import { VersionsColumn } from "../../kit/versions-column/VersionsColumn";
 import { Page, State } from "../State";
+import { useSamplePicture } from "../useSampleModels";
 
 const noop = () => undefined;
 
 function Live() {
   const [before, setBefore] = useState(4);
+  // the open asset's reference photo, read through the dev bridge (none without a bridge)
+  const photo = useSamplePicture("photo.png");
   return (
     <div className="lab-column">
       <VersionsColumn
@@ -14,6 +17,7 @@ function Live() {
         before={before}
         now={5}
         onBeforeChange={setBefore}
+        reference={photo ? { src: photo, alt: "Reference picture" } : null}
         checks={SAMPLE_VERSIONS[3]!.checks}
         checkItems={[SAMPLE_CHECK_ITEMS[1]!]}
       />
@@ -30,7 +34,7 @@ export function VersionsColumnLab() {
       title="Versions column"
       intro="A nav labelled Versions: checks for the shown version in one line, then one row per version, newest first, saying why it exists. Arrow keys move, Enter makes a row the before; the now carries a Now tag. All versions, times and notes here are samples."
     >
-      <State name="Live: Version 5 waiting for an agent" note="Checks warn, so the line opens a list. Try the arrow keys and Enter.">
+      <State name="Live: Version 5 waiting for an agent" note="The reference picture is the open asset's photo.png (through the dev bridge). Checks warn, so the line opens a list. Try the arrow keys and Enter.">
         <Live />
       </State>
       <State name="Running, checks failed (open)" note="Version 5 running after its agent wrote the change; the shown version's checks failed and are open.">

@@ -146,7 +146,7 @@
   display: grid;
   gap: 6px;
   width: 260px;
-  height: 640px;
+  height: 760px;
 }
 .lab-column > nav {
   min-height: 0;

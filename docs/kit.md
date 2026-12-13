@@ -159,8 +159,15 @@ Small pieces of behaviour that the UI SDK does not provide, added on top of a UI
   0.4 ms of script time. A real GPU frame rate on the Mac is **untested**.
 - **One yellow button.** Colour / Grey, the Accepted tag and the Wire / Normals ticks use the ink selected style; only
   Accept is accent. `bun test` and `bun run a11y` (`#/light-table`) check it.
-- **Lineup floor.** The lineup has no 3D grid (seen low and wide it aliased into stripes); the view's 16px grid is the
-  floor. The twin view keeps a faint 3D grid under the models.
+- **Lineup floor.** The pieces stand on one solid disc (a 3D grid seen low and wide aliased into stripes). The twin
+  view keeps a faint 3D grid under the models.
+- **Camera kept.** The twin view frames once both models are in, and again only when asked (`frameKey`). Picking
+  another before, or a make step swapping the now model, keeps the angle and zoom; only the zoom limits follow.
+- **Typing (D19).** The decision bar reports typing while focus is anywhere in the bar and the note holds words, and
+  reports not typing when it goes away. The core takes it through `set_typing`.
+- **Make field.** A dropped or picked file waits in the field as a chip until Make is pressed. In the browser a
+  `File` has no path; the screen that places the top bar has to turn it into one (in the Tauri window, from the
+  webview's drag-drop event or the dialog plugin) before calling `start_make_from_file`.
 
 ## Licences of the bencho blocks
 

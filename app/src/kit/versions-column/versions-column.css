@@ -195,3 +195,14 @@
   font-size: 11px;
   color: var(--ink-2);
 }
+.vcol-more {
+  -webkit-line-clamp: 2;
+}
+.vcol-msg {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--warn);
+}
+.vcol-row[data-state="failed"] .vcol-msg {
+  color: var(--bad);
+}

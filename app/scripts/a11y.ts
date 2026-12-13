@@ -1,5 +1,8 @@
 // Keyboard pass over the lab, in headless Chrome: every part is reachable with Tab, and its keys change its
 // ARIA state. Run with the dev server up: bun scripts/a11y.ts [base-url]
+import { mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import puppeteer, { type Page } from "puppeteer-core";
 
 const BASE = process.argv[2] ?? "http://localhost:5287";
@@ -249,7 +252,7 @@ try {
   await page.keyboard.press("Enter");
   await wait(50);
   check((await text(".dcb .dcb-pin")).startsWith("Light 72° · turn 105°"), "decision bar: Pin adds the view chip");
-  check((await page.$("[data-testid=dcb-readout][data-typing]")) === null, "decision bar: leaving the field ends typing");
+  check((await page.$("[data-testid=dcb-readout][data-typing]")) !== null, "decision bar: still typing while focus is on Pin");
   await page.keyboard.press("Tab");
   check((await page.evaluate(() => document.activeElement?.textContent)) === "Make Version 6 from this note", "decision bar: Tab reaches Make");
   await page.keyboard.press("Enter");
@@ -260,6 +263,10 @@ try {
   await page.keyboard.press("Enter");
   await wait(50);
   check((await text("[data-testid=dcb-readout]")).includes("accepted Version 4"), "decision bar: Enter accepts");
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.focus("body");
+  await wait(50);
+  check((await page.$("[data-testid=dcb-readout][data-typing]")) === null, "decision bar: focus leaving the bar ends typing");
 
   // Top bar
   await open("top-bar");
@@ -267,7 +274,7 @@ try {
   await page.keyboard.type("a rusty lantern");
   await page.keyboard.press("Enter");
   await wait(50);
-  check((await text(".tpb .tpb-msg")) === "No generator is set up yet", "top bar: words get 'No generator is set up yet'");
+  check((await text(".lab-state:first-child .tpb-msg")) === "No generator is set up yet", "top bar: words get 'No generator is set up yet'");
   check(await tabTo(page, ".tpb-needs", 10), "top bar: Tab reaches Needs you");
   await page.keyboard.press("Enter");
   await wait(150);
@@ -314,6 +321,61 @@ try {
     const zoomed = [await shot(0), await shot(1)];
     check(zoomed[0] !== after[0] && zoomed[1] !== after[1], "twin view: the wheel over the right tile zooms both");
   } else check(false, "twin view: two tiles");
+
+  // Top bar: a picked file waits in the field until Make, then gets its answer
+  {
+    const dir = join(tmpdir(), "pipeline-a11y");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "crate_source.glb"), "glTF");
+    writeFileSync(join(dir, "crate.png"), "png");
+    await open("top-bar");
+    const input = (await page.$(".lab-state:first-child .tpb input[type=file]")) as import("puppeteer-core").ElementHandle<HTMLInputElement> | null;
+    if (input) {
+      await input.uploadFile(join(dir, "crate_source.glb"));
+      await wait(100);
+      check((await text(".lab-state:first-child .tpb-file")).startsWith("crate_source.glb"), "top bar: a picked model file waits in the field");
+      check((await text(".lab-state:first-child .tpb-msg")) === "", "top bar: nothing is made before Make");
+      await (await page.$(".lab-state:first-child .tpb-go"))!.click();
+      await wait(50);
+      check((await text(".lab-state:first-child .tpb-msg")) === "One make at a time: hen Version 5 is running", `top bar: Make with a model file gets the one-at-a-time refusal here (${await text(".lab-state:first-child .tpb-msg")})`);
+      await input.uploadFile(join(dir, "crate.png"));
+      await wait(100);
+      await (await page.$(".lab-state:first-child .tpb-go"))!.click();
+      await wait(50);
+      check((await text(".lab-state:first-child .tpb-msg")) === "No generator is set up yet", "top bar: a picture gets 'No generator is set up yet'");
+    } else check(false, "top bar: file input present");
+    check(await tabTo(page, ".tpb-needs", 15), "top bar: Tab reaches Needs you (again)");
+    await page.keyboard.press("Enter");
+    await wait(150);
+    await page.keyboard.press("Enter");
+    await wait(150);
+    check((await page.evaluate(() => document.querySelector(".lab-state .lab-readout")?.textContent)) === "last: need: judge", "top bar: Enter on a Needs you item opens it");
+  }
+
+  // Twin view: picking another before keeps the camera (the now tile does not move)
+  {
+    await open("twin-view");
+    await page.waitForSelector(".twv[data-ready]", { timeout: 30000 }).catch(() => null);
+    const tiles2 = await page.$$(".lab-twin .twv-view");
+    const boxes2 = await Promise.all(tiles2.map((t) => t.boundingBox()));
+    const shot2 = async (i: number) => Buffer.from(await page.screenshot({ clip: boxes2[i]!, encoding: "binary" })).toString("base64");
+    const b0 = boxes2[0]!;
+    await page.mouse.move(b0.x + b0.width * 0.5, b0.y + b0.height * 0.5);
+    await page.mouse.down();
+    await page.mouse.move(b0.x + b0.width * 0.65, b0.y + b0.height * 0.4, { steps: 6 });
+    await page.mouse.up();
+    await page.mouse.move(b0.x + b0.width * 0.5, b0.y + b0.height * 0.5);
+    await page.mouse.wheel({ deltaY: -300 });
+    await wait(300);
+    const right0 = await shot2(1);
+    const left0 = await shot2(0);
+    await (await page.$(".lab-swap"))!.click();
+    await page.waitForFunction(() => document.querySelector(".lab-twin .twv-label")?.textContent === "Version 3");
+    await page.waitForSelector(".lab-twin .twv[data-ready]");
+    await wait(400);
+    check((await shot2(0)) !== left0, "twin view: picking Version 3 as before changes the left tile");
+    check((await shot2(1)) === right0, "twin view: ... and keeps the camera (the right tile does not move)");
+  }
 
   // Every part together: one yellow button
   await open("light-table");

@@ -26,3 +26,25 @@ export function useSampleModels(rels: string[]): SampleModels {
   }, [key]);
   return state;
 }
+
+/** A picture of the open asset (its reference photo) as an object URL, or null without a bridge. */
+export function useSamplePicture(rel: string): string | null {
+  const [url, set] = useState<string | null>(null);
+  useEffect(() => {
+    let gone = false;
+    let made: string | null = null;
+    backend()
+      .readFile(rel)
+      .then((b) => {
+        if (gone) return;
+        made = URL.createObjectURL(new Blob([b]));
+        set(made);
+      })
+      .catch(() => undefined);
+    return () => {
+      gone = true;
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [rel]);
+  return url;
+}

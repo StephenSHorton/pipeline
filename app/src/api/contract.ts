@@ -51,22 +51,25 @@ export type VersionView = VersionEntry & { outputs: import("../app/types").Asset
 /** <set>/set.json. The set is an asset's parent folder; its style brief is plain text (D18). */
 export type SetInfo = { name: string; brief: string };
 
-/** A piece of a set as list_set returns it: its accepted version (if any) and its state now. */
+/** A piece of a set as list_set returns it (app/core/src/sets.rs): its accepted version and where it stands now. */
 export type SetPiece = {
-  asset: string;
   name: string;
+  /** The asset folder. */
+  path: string;
+  stem: string;
   accepted: number | null;
-  state: VersionState | null;
-  /** The newest version's number, if any. */
-  latest: number | null;
-  // Extras from the core (app/core/src/sets.rs), optional here.
-  stem?: string;
   /** Asset-relative path of the accepted version's model, for the lineup. */
-  accepted_model?: string | null;
-  /** The step running now, when this piece is being made. */
-  making_step?: string | null;
-  making?: boolean;
+  accepted_model: string | null;
+  /** The newest version's number and state, if any. */
+  latest: number | null;
+  latest_state: VersionState | null;
+  /** True while this piece is being made; `making_step` is the step running. */
+  making: boolean;
+  making_step: string | null;
 };
+
+/** list_set: the set (its folder, set.json name and brief) and its pieces. */
+export type SetLineup = { name: string; path: string; brief: string; pieces: SetPiece[] };
 
 /** What an agent asked to show (`pipeline show <asset> [--before N] [--now M]`), queued while Stephen types (D19). */
 export type PendingShow = {
@@ -89,11 +92,13 @@ export interface VersionsApi {
   list_versions(asset: string): Promise<VersionEntry[]>;
   read_version(asset: string, n: number): Promise<VersionView>;
   /** Refuses with a plain message when a make is running anywhere: one make at a time. */
-  make_version(asset: string, note: string | null, pins: Pin[]): Promise<number>;
+  make_version(asset: string, note: string | null, pins: Pin[], from?: number | null): Promise<number>;
+  /** The one running make, or null. */
+  making(): Promise<unknown | null>;
   stop_make(): Promise<void>;
   accept_version(asset: string, n: number): Promise<void>;
-  set_brief(set: string, text: string): Promise<void>;
-  list_set(set: string): Promise<SetPiece[]>;
+  set_brief(set: string, text: string): Promise<SetInfo>;
+  list_set(set: string): Promise<SetLineup>;
   pending_show(): Promise<PendingShow[]>;
   dismiss_show(id: string): Promise<void>;
   /**

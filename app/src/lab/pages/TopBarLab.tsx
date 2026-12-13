@@ -44,14 +44,14 @@ export function TopBarLab() {
       title="Top bar"
       intro="44px on every screen: logo, set / asset, the Make field (drop a picture or model file, or type words; no kind picker), the running make's status line, Needs you (a menu), Settings, and an agent's queued show. Every asset, version and step here is a sample; in the lab a model file is answered with the one-at-a-time refusal because a sample make is running."
     >
-      <State name="Live, a make running" note="Type words and press Make or Enter: no generator yet. The status line opens the running asset." wide>
+      <State name="Live, a make running" note="Type words and press Make or Enter: no generator yet. Drop or pick a file: it waits in the field until Make. The status line opens the running asset." wide>
         <Live />
       </State>
       <State name="Refused: one make at a time" wide>
         <TopBar setName="farm" assetName="crate" onMakeWords={noop} onMakeFile={noop} makeMessage={{ kind: "refused", text: oneAtATime("hen", 5) }} status={{ line: RUNNING, onOpen: noop }} needs={NEEDS} onNeed={noop} onSettings={noop} />
       </State>
-      <State name="A show waits while you type" note="An agent asked to show a model while the note had focus; nothing moved." wide>
-        <TopBar setName="farm" assetName="hen" onMakeWords={noop} onMakeFile={noop} show={SAMPLE_SHOW} onShowMe={noop} onDismissShow={noop} needs={NEEDS.slice(0, 1)} onNeed={noop} onSettings={noop} />
+      <State name="A show waits while you type" note="An agent asked to show a model while the note had focus; nothing moved. The running line gives way first." wide>
+        <TopBar setName="farm" assetName="hen" onMakeWords={noop} onMakeFile={noop} status={{ line: RUNNING, onOpen: noop }} show={SAMPLE_SHOW} onShowMe={noop} onDismissShow={noop} needs={NEEDS.slice(0, 1)} onNeed={noop} onSettings={noop} />
       </State>
       <State name="A file over the Make field, field focused" wide>
         <TopBar setName="farm" assetName="hen" onMakeWords={noop} onMakeFile={noop} needs={[]} onNeed={noop} onSettings={noop} force={{ drop: "dragging" }} />

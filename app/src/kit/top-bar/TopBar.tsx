@@ -46,10 +46,17 @@ type Props = {
 
 export function TopBar(p: Props) {
   const [words, setWords] = useState("");
+  // a dropped or picked file waits in the field as a chip until Make is pressed
+  const [file, setFile] = useState<File | null>(null);
+  const ready = !!file || !!words.trim();
   const send = () => {
+    if (file) {
+      p.onMakeFile(file);
+      setFile(null);
+      return;
+    }
     const t = words.trim();
-    if (!t) return;
-    p.onMakeWords(t);
+    if (t) p.onMakeWords(t);
   };
   return (
     <header className="tpb">
@@ -72,15 +79,23 @@ export function TopBar(p: Props) {
         value={[]}
         onValueChange={(v, d) => {
           d.cancel();
-          if (v[0]) p.onMakeFile(v[0]);
+          if (v[0]) setFile(v[0]);
         }}
       >
         <FileInputDropzone className="tpb-drop" data-force={p.force?.drop}>
           <div className="tpb-field" data-force={p.force?.field}>
+            {file && (
+              <span className="tpb-file mono">
+                {file.name}
+                <SdkButton className="tpb-file-x" aria-label={`Remove ${file.name}`} onClick={() => setFile(null)}>
+                  <X size={12} strokeWidth={2} aria-hidden="true" />
+                </SdkButton>
+              </span>
+            )}
             <Input
               className="tpb-words"
               aria-label="Make: type words, or drop a picture or a model file"
-              placeholder="Drop a picture or model, or type words"
+              placeholder={file ? "" : "Drop a picture or model, or type words"}
               value={words}
               onValueChange={setWords}
               onKeyDown={(e) => {
@@ -98,7 +113,7 @@ export function TopBar(p: Props) {
             Drop to make
           </span>
         </FileInputDropzone>
-        <Button className="tpb-go" disabled={!words.trim()} onClick={send}>
+        <Button className="tpb-go" disabled={!ready} onClick={send}>
           Make
         </Button>
       </FileInput>
@@ -108,7 +123,7 @@ export function TopBar(p: Props) {
         </p>
       )}
       <div className="tpb-mid">
-        {p.show ? (
+        {p.show && (
           <p className="tpb-show" role="status">
             <span className="tpb-show-text">{showLine(p.show)}</span>
             <Button className="tpb-show-go" onClick={() => p.onShowMe?.(p.show!)}>
@@ -118,12 +133,13 @@ export function TopBar(p: Props) {
               <X size={14} strokeWidth={2} aria-hidden="true" />
             </Button>
           </p>
-        ) : p.status ? (
+        )}
+        {p.status && (
           <SdkButton className="tpb-status mono" onClick={p.status.onOpen} aria-label={`Running: ${p.status.line}. Open it`}>
             <i className="tpb-dot" aria-hidden="true" />
             {p.status.line}
           </SdkButton>
-        ) : null}
+        )}
       </div>
       <Menu open={p.needsOpen} modal={false}>
         <MenuTrigger render={<SdkButton />} className="tpb-needs" data-some={p.needs.length > 0 || undefined}>

@@ -24,7 +24,10 @@ export const SAMPLE_VERSIONS: Version[] = [
     why: { kind: "note", text: "tail tip missing", by: "you" },
     note: "tail tip missing",
     pins: [{ light_deg: 72, turn_deg: 105, label: "Light 72° · turn 105°" }],
-    settings_change: [{ path: "reduce.budget", from: 900, to: 1200, reason: "for the tail" }],
+    settings_change: [
+      { path: "reduce.budget", from: 900, to: 1200, reason: "for the tail" },
+      { path: "bake.cage", from: 0.02, to: 0.03, reason: "so the tail tip is inside the cage" },
+    ],
     accepted: true,
     checks: { ok: 46, warn: 0, fail: 0 },
     engine_files_at: at(13, 41),
@@ -61,6 +64,7 @@ export const SAMPLE_VERSIONS: Version[] = [
     note: "eye reads too dark at noon",
     pins: [{ light_deg: 30, turn_deg: 340, label: "Light 30° · turn 340°" }],
     settings_change: [],
+    message: "No agent is set up: set note_agent in Settings",
     accepted: false,
     checks: null,
     engine_files_at: null,
@@ -70,7 +74,7 @@ export const SAMPLE_VERSIONS: Version[] = [
 /** The same five with Version 5 running after its agent wrote the change. */
 export const SAMPLE_VERSIONS_RUNNING: Version[] = SAMPLE_VERSIONS.map((v) =>
   v.n === 5
-    ? { ...v, state: "running", settings_change: [{ path: "bake.ao_strength", from: 1, to: 0.7, reason: "so the eye is not lost in shadow" }] }
+    ? { ...v, state: "running", message: null, settings_change: [{ path: "bake.ao_strength", from: 1, to: 0.7, reason: "so the eye is not lost in shadow" }] }
     : v,
 );
 
@@ -80,9 +84,9 @@ export const SAMPLE_CHECK_ITEMS = [
 ];
 
 export const SAMPLE_PIECES: SetPiece[] = [
-  { asset: "sample/hen", name: "hen", accepted: 3, state: "done", latest: 3 },
-  { asset: "sample/crate", name: "crate", accepted: 1, state: "running", latest: 2 },
-  { asset: "sample/lamp", name: "lamp", accepted: null, state: "done", latest: 1 },
+  { name: "hen", path: "sample/hen", stem: "hen", accepted: 3, accepted_model: "takes/3/hen.glb", latest: 3, latest_state: "done", making: false, making_step: null },
+  { name: "crate", path: "sample/crate", stem: "crate", accepted: 1, accepted_model: "takes/1/crate.glb", latest: 2, latest_state: "running", making: true, making_step: "Bake maps" },
+  { name: "lamp", path: "sample/lamp", stem: "lamp", accepted: null, accepted_model: null, latest: 1, latest_state: "done", making: false, making_step: null },
 ];
 
 export const SAMPLE_SHOW: PendingShow = { id: "show-1", asset: "sample/hen", name: "hen", before: 4, now: 5, by: "Pipeline Lead" };

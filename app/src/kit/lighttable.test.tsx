@@ -14,7 +14,7 @@ import { TwinView } from "./twin-view/TwinView";
 import { VersionsColumn } from "./versions-column/VersionsColumn";
 import { shadedLabel, tickKind } from "./view-controls/ticks";
 import { ViewControls } from "./view-controls/ViewControls";
-import { checksLine, checksOpenable, deg, dropKind, makePin, newestFirst, noteLine, pieceWords, pinLabel, rowTime, time12, whyText } from "./words";
+import { checksLine, checksOpenable, deg, dropKind, makePin, messageLine, moreChanges, newestFirst, noteLine, pieceWords, pinLabel, rowTime, time12, whyText } from "./words";
 
 const noop = () => undefined;
 const cam: CameraState = { az: 30, el: 15, dist: 3, target: [0, 0.5, 0] };
@@ -101,6 +101,9 @@ describe("words", () => {
     expect(whyText(v4)).toBe("You said: comb looks flat under the lantern");
     expect(whyText(v5)).toBe("Waiting for an agent to read your note");
     expect(rowTime(v5)).toBe("waiting");
+    expect(moreChanges(v2)).toEqual(["bake.cage 0.02 to 0.03, so the tail tip is inside the cage"]);
+    expect(messageLine(v5)).toBe("No agent is set up: set note_agent in Settings");
+    expect(messageLine(v1)).toBeNull();
     expect(rowTime(SAMPLE_VERSIONS_RUNNING[4]!)).toBe("making");
   });
   test("checks open only on warn or fail", () => {
@@ -122,7 +125,7 @@ describe("words", () => {
   });
   test("lineup words", () => {
     expect(pieceWords(SAMPLE_PIECES[0]!)).toBe("Version 3 · accepted");
-    expect(pieceWords(SAMPLE_PIECES[1]!, "Bake maps")).toBe("making · bake maps");
+    expect(pieceWords(SAMPLE_PIECES[1]!)).toBe("making · bake maps");
     expect(pieceWords(SAMPLE_PIECES[2]!)).toBe("waiting for you");
     expect(labelsChanged([10, 20], [10.2, 20])).toBe(false);
     expect(labelsChanged([10, 20], [11, 20])).toBe(true);

@@ -16,7 +16,7 @@ type Slot = {
   hemi: THREE.HemisphereLight;
   /** Turns with the turn slider. */
   pivot: THREE.Group;
-  floor: THREE.GridHelper;
+  floor: THREE.Object3D;
   items: { p: Prepared; holder: THREE.Group; x: number }[];
   layout: "single" | "row";
   el: HTMLElement | null;
@@ -47,7 +47,8 @@ export class PsxStage {
   constructor(
     private host: HTMLElement,
     count: number,
-    private showFloor = true,
+    /** "grid": a faint 3D grid (twin view). "plane": a solid floor that reads at a low, wide angle (lineup). */
+    private floorKind: "grid" | "plane" | "none" = "grid",
   ) {
     this.renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -65,7 +66,10 @@ export class PsxStage {
     const key = new THREE.DirectionalLight(0xffffff, 1);
     const hemi = new THREE.HemisphereLight(0xffffff, 0x4a4540, 1);
     const pivot = new THREE.Group();
-    const floor = new THREE.GridHelper(1, 16, 0x37383d, 0x2b2c30);
+    const floor: THREE.Object3D =
+      this.floorKind === "plane"
+        ? new THREE.Mesh(new THREE.CircleGeometry(0.5, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x3a3b40, roughness: 1, metalness: 0 }))
+        : new THREE.GridHelper(1, 16, 0x37383d, 0x2b2c30);
     floor.visible = false;
     scene.add(key, key.target, hemi, pivot, floor);
     return { scene, key, hemi, pivot, floor, items: [], layout: "single", el: null };
@@ -119,7 +123,7 @@ export class PsxStage {
    * Frame everything in every slot. "single" slots share one offset: the union of all their models is centred on
    * the origin and stood on the floor, so two versions of one asset line up exactly.
    */
-  frameAll() {
+  frameAll(opts: { keep?: boolean } = {}) {
     // every "single" model is measured where its file puts it, then all are moved by one shared offset
     const box = new THREE.Box3();
     for (const s of this.slots)
@@ -147,15 +151,21 @@ export class PsxStage {
       f.cam.target = [sphere.center.x, sphere.center.y, sphere.center.z];
       f.limits = { min: Math.max(size.y, size.z) * 0.6, max: f.cam.dist * 4 };
     }
-    this.cam = f.cam;
-    this.limits = f.limits;
+    if (opts.keep) {
+      // keep where Stephen was looking; only the zoom limits follow the new models
+      this.limits = f.limits;
+      this.cam = { ...this.cam, dist: Math.min(f.limits.max, Math.max(f.limits.min, this.cam.dist)) };
+    } else {
+      this.cam = f.cam;
+      this.limits = f.limits;
+    }
     this.camera.near = f.cam.dist / 100;
     this.camera.far = f.cam.dist * 10;
     const size = Math.max(box2.max.x - box2.min.x, box2.max.z - box2.min.z) * 1.4 + sphere.radius * (this.slots.some((x) => x.layout === "row") ? 0.6 : 3);
     for (const s of this.slots) {
       s.floor.scale.setScalar(size);
       s.floor.position.y = 0;
-      s.floor.visible = this.showFloor && s.items.length > 0;
+      s.floor.visible = this.floorKind !== "none" && s.items.length > 0;
     }
     this.applyLight();
     this.requestRender();

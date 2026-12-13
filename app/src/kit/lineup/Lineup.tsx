@@ -10,7 +10,7 @@
 import { Button } from "@ui-sdk/react/button";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Textarea } from "@ui-sdk/react/textarea";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { parseGlb, type Prepared, prepareModel } from "../psx-viewport/prepare";
 import { PsxStage } from "../twin-view/stage";
 import { DegreeSlider } from "../view-controls/ViewControls";
@@ -37,16 +37,17 @@ export function Lineup(p: Props) {
   const [tab, setTab] = useState<"lineup" | "sheets">(p.tab ?? "lineup");
   const cur = p.tab ?? tab;
   const [brief, setBrief] = useState(p.brief);
+  const briefId = useId();
   useEffect(() => setBrief(p.brief), [p.brief]);
 
   return (
     <section className="lnp" aria-label={`Set ${p.setName}`}>
       <div className="lnp-brief">
-        <label className="section-label" htmlFor="lnp-brief">
+        <label className="section-label" htmlFor={briefId}>
           Style brief
         </label>
         <Textarea
-          id="lnp-brief"
+          id={briefId}
           className="lnp-brief-text"
           value={brief}
           rows={2}
@@ -96,8 +97,8 @@ function Floor({ pieces, light, onOpen }: { pieces: LineupPiece[]; light: number
   const placed = useRef<string[]>([]);
 
   useEffect(() => {
-    // the 3D grid aliases into stripes when seen this low and wide; the 16px grid of the view is the floor here
-    const st = new PsxStage(host.current!, 1, false);
+    // a grid aliases into stripes when seen this low and wide: the pieces stand on one solid floor instead
+    const st = new PsxStage(host.current!, 1, "plane");
     st.startView = { az: 0, el: 16 };
     st.setSlotElement(0, view.current);
     stage.current = st;

@@ -9,8 +9,9 @@
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { Listbox, ListboxItem } from "@ui-sdk/react/listbox";
 import { ChevronDown } from "lucide-react";
+import { useId } from "react";
 import type { CheckCounts, Version } from "../../api/contract";
-import { checksLine, checksOpenable, newestFirst, noteLine, rowTime, whyText } from "../words";
+import { checksLine, checksOpenable, messageLine, moreChanges, newestFirst, noteLine, rowTime, whyText } from "../words";
 import "./versions-column.css";
 
 export type CheckItem = { level: "warn" | "fail"; text: string };
@@ -34,6 +35,7 @@ type Props = {
 
 export function VersionsColumn({ versions, before, now, onBeforeChange, reference, checks, checkItems = [], checksOpen, force }: Props) {
   const rows = newestFirst(versions);
+  const id = useId();
   return (
     <nav className="vcol" aria-label="Versions">
       {reference && (
@@ -60,19 +62,21 @@ export function VersionsColumn({ versions, before, now, onBeforeChange, referenc
       ) : (
         <p className="vcol-checks-line vcol-checks-plain mono">{checksLine(checks)}</p>
       )}
-      <p className="section-label vcol-head" id="vcol-head">
+      <p className="section-label vcol-head" id={`${id}-head`}>
         Versions · {versions.length}
       </p>
       <Listbox
         className="vcol-list"
-        aria-labelledby="vcol-head"
-        aria-describedby="vcol-hint"
+        aria-labelledby={`${id}-head`}
+        aria-describedby={`${id}-hint`}
         activation="manual"
         value={before == null ? null : String(before)}
         onValueChange={(v) => v != null && onBeforeChange(Number(v))}
       >
         {rows.map((v) => {
           const note = noteLine(v);
+          const more = moreChanges(v);
+          const msg = messageLine(v);
           const t = rowTime(v);
           return (
             <ListboxItem
@@ -88,6 +92,12 @@ export function VersionsColumn({ versions, before, now, onBeforeChange, referenc
                 <span className="vcol-time mono">{t}</span>
               </span>
               <span className="vcol-why">{whyText(v)}</span>
+              {more.map((m) => (
+                <span key={m} className="vcol-why vcol-more">
+                  {m}
+                </span>
+              ))}
+              {msg && <span className="vcol-msg">{msg}</span>}
               {note && <span className="vcol-note">{note}</span>}
               <span className="vcol-tags">
                 {v.n === now && <span className="vcol-tag mono" data-tag="now">Now</span>}
@@ -98,7 +108,7 @@ export function VersionsColumn({ versions, before, now, onBeforeChange, referenc
           );
         })}
       </Listbox>
-      <p className="vcol-hint" id="vcol-hint">
+      <p className="vcol-hint" id={`${id}-hint`}>
         Arrow keys move, Enter makes it the before.
       </p>
     </nav>

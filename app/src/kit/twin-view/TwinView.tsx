@@ -51,6 +51,9 @@ export function TwinView({ before, now, light, turn, shade, pixel = 2, frameKey 
     { tris: null, loading: false },
   ]);
   const drag = useRef<{ x: number; y: number; pan: boolean; id: number } | null>(null);
+  // frame once both models are in; after that a new model (another "before", a make step's output) keeps the view
+  const framedOnce = useRef(false);
+  const sides = useRef<[boolean, boolean]>([false, false]);
   const frameCb = useRef(onFrame);
   frameCb.current = onFrame;
 
@@ -73,10 +76,11 @@ export function TwinView({ before, now, light, turn, shade, pixel = 2, frameKey 
     let gone = false;
     const st = stage.current;
     if (!st) return () => undefined;
+    sides.current[i] = !!glb;
     if (!glb) {
       models.current[i] = null;
       st.setModels(i, []);
-      st.frameAll();
+      st.frameAll({ keep: framedOnce.current });
       setInfo((p) => p.map((x, k) => (k === i ? { tris: null, loading: false } : x)));
       return () => undefined;
     }
@@ -87,7 +91,8 @@ export function TwinView({ before, now, light, turn, shade, pixel = 2, frameKey 
         const p = prepareModel(g);
         models.current[i] = p;
         stage.current.setModels(i, [p]);
-        stage.current.frameAll();
+        stage.current.frameAll({ keep: framedOnce.current });
+        if (sides.current.every((want, k) => !want || models.current[k])) framedOnce.current = true;
         setInfo((q) => q.map((x, k) => (k === i ? { tris: p.triangles, loading: false } : x)));
       },
       (e) => {

@@ -33,14 +33,28 @@ function value(v: unknown): string {
   return typeof v === "number" ? v.toLocaleString("en-US") : typeof v === "string" ? v : JSON.stringify(v);
 }
 
+function changeText(c: Version["settings_change"][number]): string {
+  return `${c.path} ${value(c.from)} to ${value(c.to)}, ${c.reason}`;
+}
+
 /** Why a version exists, in Stephen's words or the agent's. */
 export function whyText(v: Version): string {
   if (v.state === "waiting_for_agent") return "Waiting for an agent to read your note";
   const c = v.settings_change[0];
-  if (c) return `Settings: ${c.path} ${value(c.from)} to ${value(c.to)}, ${c.reason}`;
+  if (c) return `Settings: ${changeText(c)}`;
   if (v.why.kind === "first") return v.why.text;
   if (v.why.by === "you") return `You said: ${v.why.text}`;
   return `${v.why.by}: ${v.why.text}`;
+}
+
+/** The second and later settings changes of a version, one line each. */
+export function moreChanges(v: Version): string[] {
+  return v.state === "waiting_for_agent" ? [] : v.settings_change.slice(1).map(changeText);
+}
+
+/** The core's plain message on a version ("No agent is set up", a failure), shown under the row. */
+export function messageLine(v: Version): string | null {
+  return v.message?.trim() ? v.message.trim() : null;
 }
 
 /** The note a "waiting" or "settings" row was made from, shown under the row's main line when it says something else. */
@@ -75,13 +89,13 @@ export function newestFirst(vs: Version[]): Version[] {
 }
 
 /** Under each piece of the lineup: "Version 3 · accepted", "making · bake maps", "waiting for you". */
-export function pieceWords(p: SetPiece, step?: string | null): string {
-  if (p.state === "running") return step ? `making · ${step.toLowerCase()}` : "making";
-  if (p.state === "waiting_for_agent") return "waiting for an agent";
-  if (p.state === "done" && p.latest != null && p.latest !== p.accepted) return "waiting for you";
+export function pieceWords(p: SetPiece): string {
+  if (p.making || p.latest_state === "running") return p.making_step ? `making · ${p.making_step.toLowerCase()}` : "making";
+  if (p.latest_state === "waiting_for_agent") return "waiting for an agent";
+  if (p.latest_state === "done" && p.latest != null && p.latest !== p.accepted) return "waiting for you";
   if (p.accepted != null) return `Version ${p.accepted} · accepted`;
-  if (p.state === "failed") return "failed";
-  if (p.state === "stopped") return "stopped";
+  if (p.latest_state === "failed") return "failed";
+  if (p.latest_state === "stopped") return "stopped";
   return "no versions yet";
 }
 

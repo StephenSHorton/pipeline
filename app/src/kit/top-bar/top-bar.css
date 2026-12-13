@@ -134,12 +134,16 @@ button.tpb-crumb:hover {
 }
 .tpb-mid {
   display: flex;
+  align-items: center;
+  gap: 8px;
   justify-content: flex-end;
   flex: 0 1 auto;
   min-width: 0;
   margin-left: auto;
 }
 .tpb-status {
+  /* gives way first when a queued show shares the bar */
+  flex: 0 100 auto;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -167,6 +171,7 @@ button.tpb-crumb:hover {
   background: var(--d75-accent);
 }
 .tpb-show {
+  flex: 0 1 auto;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -226,4 +231,36 @@ button.tpb-crumb:hover {
   flex: none;
   width: 30px;
   padding: 0;
+}
+.tpb-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  max-width: 60%;
+  height: 22px;
+  margin-right: 6px;
+  padding: 0 2px 0 6px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r);
+  background: var(--raised);
+  font-size: 11px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tpb-file-x {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r);
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.tpb-file-x:hover {
+  color: var(--ink);
 }

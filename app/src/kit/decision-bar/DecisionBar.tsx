@@ -45,12 +45,22 @@ export function DecisionBar(p: Props) {
   const report = useRef(p.onTypingChange);
   report.current = p.onTypingChange;
   useEffect(() => report.current?.(typing), [typing]);
+  // leaving the screen mid-note must not hold shows back for good
+  useEffect(() => () => report.current?.(false), []);
   const make = canMake(p.note, !!p.makeRunning);
   const accept = canAccept(p.nowState, p.nowAccepted);
   const send = () => make && p.onMake(p.note.trim(), p.pins);
 
   return (
-    <section className="dcb" aria-label="Decision" data-typing={typing || undefined}>
+    <section
+      className="dcb"
+      aria-label="Decision"
+      data-typing={typing || undefined}
+      onFocus={() => setFocused(true)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false);
+      }}
+    >
       <div className="dcb-row">
         <div className="dcb-field" data-force={p.force?.note}>
           {p.pins.map((pin, i) => (
@@ -72,8 +82,6 @@ export function DecisionBar(p: Props) {
             placeholder="What's still wrong?"
             value={p.note}
             onValueChange={(v) => p.onNoteChange(v)}
-            onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
