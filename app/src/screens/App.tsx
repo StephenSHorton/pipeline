@@ -175,7 +175,7 @@ export function App({ route }: { route: Route }) {
             if (s) open(s);
             else go(assetHash(n.asset, n.before, n.now));
           }}
-          onSettings={() => setMsg({ kind: "info", text: "Settings are not designed yet: edit the app's settings.json (app/README.md)" })}
+          onSettings={() => setMsg({ kind: "info", text: "Settings are not designed yet: edit the app's settings.json, then restart Pipeline (app/README.md)" })}
           show={held}
           onShowMe={open}
           onDismissShow={(s) => void a.dismiss_show(s.id).then(refreshShows)}

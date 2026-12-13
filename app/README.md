@@ -164,7 +164,7 @@ for the app, or the file given to the dev bridge. Every field is optional:
 }
 ```
 
-There is no Settings screen yet (design-ui.md: not designed); edit the file.
+There is no Settings screen yet (design-ui.md: not designed); edit the file, then restart the app (or the dev bridge): the settings are read once at start.
 
 ## Build the app (no window)
 
