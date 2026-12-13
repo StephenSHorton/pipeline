@@ -54,14 +54,18 @@ All on the M5 Max (128 GB), 2026-12-13, on a busy machine. Anything else here is
   alpha (alpha >= 128 becomes 255, else 0, colour zeroed under 0) fixed the shape but left a magenta speck on the
   comb. Output carries metallic about 0.51 everywhere (factor 1.0, blue up to 160). Output stood below the ground
   (lowest point y = -0.41).
-- Flatness of the trial outputs, measured for this spec (principal-axis box: thinnest side over longest side;
-  "slab share": share of surface area lying in one thin slab, faces turned square to an axis):
+- Flatness of the trial outputs, measured for this spec with the exact tests of section 7.6 (box ratio: thinnest
+  over longest side on the principal axes; slab share: the largest share of surface in one interior slab):
 
-  | Trial output | Triangles | Box ratio | Slab share | What it is |
-  |---|---|---|---|---|
-  | raw cut-out, seed 42 | 291,292 | 0.004 | 0.49 | flat card |
-  | raw cut-out, random seed | 277,664 | 0.37 | 0.06 | taken to be the sheet through the middle (confirm with a render) |
-  | hard alpha, seed 42, 190k | 183,510 | 0.49 | 0.003 | good hen |
+  | Trial output | Triangles | Box ratio | Slab share | Longest axis | What it is |
+  |---|---|---|---|---|---|
+  | raw cut-out, seed 42 | 291,292 | 0.004 | 0.0001 | X | flat card |
+  | raw cut-out, random seed | 277,664 | 0.37 | 0.061 | X | taken to be the sheet through the middle (not confirmed by a render) |
+  | hard alpha, seed 42, 190k | 183,510 | 0.49 | 0.004 | Z | good hen |
+
+  Three samples, all hens: the thresholds below are starting values, not proven limits.
+- Facing is not fixed: the good hen's long axis is Z, the raw ones' is X. trellis.cpp's own notes say it follows
+  the model's pose prior. Which way a generated asset faces is **unchecked** (section 7.6).
 
 - Multi-view input has **never been run here**: every trial was a single view. trellis.cpp's own test
   (`docs/spec/30-multiview.md` in its repo, a knight at res 512) found four views cut colour error by about 30%
@@ -117,7 +121,7 @@ Field rules: `id` is lower-case letters, digits and `-`. `steps` names the make-
 | `trellis2` | TRELLIS.2-4B flows and decoders (Generate) | MIT (Microsoft) | `licences/mit-trellis2.txt` (`d9a1b1e30d633d5732ea18e3cba9538d293ebc53e1a9e4e96ab739e0c5c4f1cb`) | yes |
 | `dinov3` | image encoder inside TRELLIS.2 (Generate) | DINOv3 License (Meta) | `licences/dinov3.txt` (`25d122eb8f5b880fd23c736fb6ea8018ee45c12237e00b8a86d14c653904999e`) | yes |
 | `birefnet` | cuts each drawn view off its background (Generate) | MIT (ZhengPeng) | `licences/mit-birefnet.txt` (`92a7089e0915fc32bc40067560b398f1e6a7a5958abd7d04eda393629a5acefb`) | yes |
-| `qwen-image-2512` | draws the sheet from words (Concept), with lightx2v's 8-step Lightning LoRA | Apache-2.0 (Qwen, lightx2v) | `licences/apache-2.0.txt` (`cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`) | yes |
+| `qwen-image-2512` | draws the sheet from words (Concept), with lightx2v's 8-step Lightning LoRA | Apache-2.0 (Qwen, lightx2v: both model cards say `license: apache-2.0`) | `licences/apache-2.0.txt` (`cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`) | yes |
 | `qwen-image-edit-2511` | draws the sheet from a picture (Concept), with lightx2v's 8-step Lightning LoRA | Apache-2.0 (Qwen, lightx2v) | `licences/apache-2.0.txt` (same) | yes |
 | `marigold-iid` | delight: lighting and appearance (opt-in step, D21) | CreativeML Open RAIL++-M, dated November 24, 2022 | `licences/openrail-plus-plus-m.txt` (`e514164be7f2ca2c0fb39e7283b01ab4a06d802837eaf171aa4645cfd7ee1157`) | yes |
 
@@ -249,6 +253,9 @@ or wipe an accept.
   (list of folders to look in for existing files; empty by default), `trellis_cli` (the binary), `concept_py`
   (Python with `requirements-concept.txt`), `model_lock` (optional lock file path, see 7.6). The old
   `marigold_models` field stays readable and is treated as one more `model_search` folder.
+- Defaults so a fresh checkout works: `trellis_cli` = `<checkout>/target/trellis-cpp/build/trellis-cli`,
+  `concept_py` = `<checkout>/target/concept-venv/bin/python` (the outputs of `bin/build-trellis` and
+  `bin/setup-concept`), as `sculta` defaults to `target/release/sculta`.
 
 ### 5.2 The gate: the core refuses, not the UI
 
@@ -291,9 +298,10 @@ Each needed model must have a valid accept record **and** a ready install. Other
    (copy when hard-linking fails across volumes) and records the new paths.
 5. For `dinov3`, write `LICENSE-dinov3.txt` beside `dinov3.gguf`'s root (a copy of the bundled text).
 
-On this Mac the 15 GB GGUF set is adopted from the trellis.cpp checkout's `models/` folder (put in
-`model_search`), Qwen from the Hugging Face cache, Marigold from the existing Marigold folder (the old
-`marigold_models` setting). Nothing large is downloaded.
+On this Mac the 15 GB GGUF set is adopted from the trellis.cpp checkout's `models/` folder, Qwen from the Hugging
+Face cache (found by default), Marigold from the existing Marigold folder (the old `marigold_models` setting,
+found by default). **`model_search` starts empty**, so the GGUF set is found only after its folder is added to
+`model_search` in the app settings; without that line the app downloads the 15 GB again.
 
 ### 5.4 Download
 
@@ -381,7 +389,7 @@ With `generator` set, the `shape` and `paint` settings are ignored and both beco
 | `QWEN_EDIT`, `QWEN_EDIT_LORA` | root of `qwen-image-edit-2511`, path of its LoRA file | install record |
 | `PIPELINE_Q8` | folder for 8-bit copies Concept saves (`models_dir/derived`) | setting `models_dir` |
 | `MARIGOLD_MODELS` | root of `marigold-iid` (now from the install record; replaces the setting) | install record |
-| `PIPELINE_MODEL_LOCK` | optional: wrap every model process in `/usr/bin/lockf -k $PIPELINE_MODEL_LOCK` | setting `model_lock` |
+| `PIPELINE_MODEL_LOCK` | optional: wrap every model process (the Concept drawer, the BiRefNet cut, the trellis build, delight) in `/usr/bin/lockf -k $PIPELINE_MODEL_LOCK` | setting `model_lock` |
 
 ### 7.3 New settings in `stages/flow.json`
 
@@ -402,15 +410,18 @@ default stays `null`; `metallic` stays `"source"`.
 | `gen_faces` | `190000` | trellis.cpp's face target; sculta imports at most 200,000 |
 | `gen_res` | `1024` | trellis.cpp `--res`; 1024 is the measured cascade |
 | `ground` | `false` | true: move the source so its lowest point is at y = 0 |
-| `flat_ratio` | `0.05` | fail a source whose thinnest side is under this share of its longest (null: off) |
-| `sheet_share` | `0.03` | fail a source with this share of its surface in one thin slab inside it (null: off) |
+| `flat_ratio` | `0.02` | flag a source whose thinnest side is under this share of its longest (null: off). The card measured 0.004, good hens 0.37 to 0.49; 0.02 leaves room for a sword or a door |
+| `sheet_share` | `0.03` | flag a source with this share of its surface in one thin interior slab (null: off). Sheet 0.061, good hen 0.004 |
 
 ### 7.4 Step `concept`
 
 ```
 $CONCEPT_PY stages/concept/run.py --out OUT/concept --key KEY --seed N --size 1152 --background '#C8C8C8'
-    --redraws 1 --prompt TEXT [--reference PATH] [--brief-file SET/set.json]
+    --redraws 1 [--prompt TEXT] [--reference PATH] [--brief-file SET/set.json]
 ```
+
+`--prompt` is left out when `prompt` is null. With a picture and no prompt the words are "the subject of the
+picture" (legacy's fallback). With neither, the step fails ("nothing to draw from").
 
 Run only when `generator` is set and `concept` is 1. Writes `OUT/concept/` (section 8). Flaws do not stop the
 make (D17): they print as `warn` check lines. It exits non-zero only on an error (no model, a crash) or when
@@ -448,7 +459,9 @@ Inside, in order:
        -o OUT/generate/source.glb
    ```
    `--bg-removal threshold` keeps each view's own alpha (trellis.cpp uses a pre-matted image as it is), so BiRefNet
-   never loads in this call. **View to azimuth**, from trellis.cpp's formula `d = (cos el sin az, sin el,
+   never loads in this call. **View to azimuth** (derived, never run: the first four-view run must check it, and
+   if the four-view model comes out slimmer or smeared, swapping 90 and 270 is the first thing to try), from
+   trellis.cpp's formula `d = (cos el sin az, sin el,
    cos el cos az)` with glTF axes (X right, Y up, Z toward the front camera): az 90 puts the camera at +X, which is
    the object's **left** side. So the sheet's `right` panel (camera on the subject's own right, its front toward
    the **right** edge of the picture) is **az 270**, and `left` is **az 90**. The escape hatch passes one
@@ -464,20 +477,27 @@ Progress: it forwards trellis.cpp's `[k/6]` lines as `@progress` lines (7.8).
 
 ```
 $PY stages/generate/source.py --shape SHAPE --paint PAINT --out OUT/source --report OUT/maps/source.json
-    --max-faces 200000 --flat-ratio 0.05 --sheet-share 0.03 [--ground]
+    --max-faces 200000 --flat-ratio 0.02 --sheet-share 0.03 [--generated] [--ground]
 ```
 
 Check lines (the run counts them, the app shows them):
 
 - `ok/FAIL [source] faces: 183,510 (sculta imports at most 200,000)`; a dropped model over the limit fails with
   "reduce it to 200,000 faces first".
-- `ok/FAIL [source] not flat: thinnest side 0.49 of the longest (limit 0.05)` (principal axes of the vertices).
-- `ok/FAIL [source] no sheet inside: 0.3% of the surface in one slab (limit 3%)`. Slab test: for each of the
+- `ok/FAIL [source] not flat: thinnest side 0.49 of the longest (limit 0.02; setting flat_ratio, null turns it
+  off)` (principal axes of the vertices).
+- `ok/FAIL [source] no sheet inside: 0.4% of the surface in one slab (limit 3%; setting sheet_share, null turns it
+  off)`. Slab test: for each of the
   three principal axes and the three world axes, faces whose normal is within 18 degrees of the axis are binned by
   centroid into 200 slabs across the model's extent; the largest bin's area share counts, **ignoring the outer
   5% of the extent at both ends** so a crate's outer faces are not a "sheet". Thresholds come from three hen
   outputs only (section 2); untested on hard-surface props, so both are settings.
-- A FAIL stops the make here: nothing is reduced or baked from a broken source.
+- The flat and sheet checks are `FAIL` only for a generated source (`--generated`, set when `generator` is set);
+  for a dropped model they print `warn` (a shelf or a floored building may trip them, and the user chose that
+  model). The face limit is always `FAIL`. A FAIL stops the make here: nothing is reduced or baked from a broken
+  source.
+- `note [source] facing not checked: longest axis Z` (which axis is longest, for the record). Nothing turns the
+  model; `front` stays `+z` as declared. Checking facing needs a vision model, which the registry does not have.
 - With `--ground` (setting `ground` true): translate both meshes by the same `-min y` (taken from the shape) by
   rewriting POSITION data (not a node transform), write `OUT/source/shape.glb` and `OUT/source/paint.glb`, print
   `ok [source] stood on the ground (moved up 0.408)`. Later steps read these. Without `--ground` nothing is
@@ -527,16 +547,16 @@ Port **by reading and re-writing** (CLAUDE.md section 7), citing each source as 
 
 - **Drawers:** words only: Qwen-Image-2512 + Lightning LoRA, 8 steps, CFG 1. A picture (with or without words):
   Qwen-Image-Edit-2511 + Lightning LoRA, 8 steps, CFG 1, the picture as the reference, `PHOTO_LEAD` in front.
-  Both through mflux, pinned `mflux==0.23.0` (MIT) in `requirements-concept.txt`; `bin/setup-concept DIR` makes a
+  Both through mflux, pinned `mflux==0.23.0` (MIT, Copyright 2026 Filip Strand, read from its installed
+  package) in `requirements-concept.txt`; `bin/setup-concept DIR` makes a
   venv there. Models load from `QWEN_IMAGE`/`QWEN_EDIT` (local folders, never a repo id) and the LoRA paths; the
   8-bit copy is saved once into `PIPELINE_Q8/<folder>-q8/` and loaded from there afterwards. One drawer per
   process; the process exits before Generate starts (one big model at a time).
 - **Prompt:** `Style: <brief>.` (when the set has one) + the words + the ported sheet prompt, with every "magenta
   #FF00FF" replaced by the `sheet_background` colour named in words ("plain flat light grey #C8C8C8"). Side panels
   are worded as legacy found works: "View 2 (top right): turned so its front points to the RIGHT edge of the
-  picture"; "View 4 (bottom right): ... to the LEFT edge". No words with a picture: use the picture's file name as
-  words when it has letters (`a-ps1-style-graphics-of-a-chicken-2` becomes "a ps1 style graphics of a chicken"),
-  which also picks the creature pose through `pose_for`.
+  picture"; "View 4 (bottom right): ... to the LEFT edge". The words also pick the creature pose through
+  `pose_for` (the core fills them from the picture's file name when none are typed, 9.1).
 - **Split and checks** (no model): ground key from the sheet's border median; split at the empty bands nearest
   the grid lines (else in quarters, a note); per panel mask = pixels farther than the ground tolerance from the
   key. Hard flaws, redrawn up to `--redraws` times: `empty:<view>` (under 2% of the cell), `pieces:<view>`,
@@ -581,8 +601,12 @@ Port **by reading and re-writing** (CLAUDE.md section 7), citing each source as 
 
 Picture or words: compute needs (5.2) for the first settings below. Any need missing: `{ok: false, message:
 "Pipeline needs your OK on 4 model licences before it can make from a picture", needs: [...]}`, nothing created.
-Else a new asset folder in `set` (name from the file stem, or the first six words, through `asset_name`), the
-picture copied in as `reference.<ext>` byte for byte, and first settings:
+Then the machine tools must exist: `trellis_cli` (default `<checkout>/target/trellis-cpp/build/trellis-cli`, what
+`bin/build-trellis` makes) and, with concept on, `concept_py` (default `<checkout>/target/concept-venv/bin/python`,
+what `bin/setup-concept` makes); with delight, `marigold_py`. Missing: `{ok: false, message: "Set up trellis.cpp
+first: run bin/build-trellis"}` (or the Concept equivalent), nothing created. `make_version` refuses the same
+way. Else a new asset folder in `set` (name from the file stem, or the first six words, through `asset_name`),
+the picture copied in as `reference.<ext>` byte for byte, and first settings:
 
 ```json
 {"_about": "Made by the Pipeline app from hen.png",
@@ -590,6 +614,8 @@ picture copied in as `reference.<ext>` byte for byte, and first settings:
  "seed": 1418210377, "metallic": 0, "ground": true, "photo": null, "unspill": 0, "delight": 1}
 ```
 
+`prompt`: the typed words; with none, the picture's original file stem with `-` and `_` turned into spaces when it
+has letters (`a-ps1-style-graphics-of-a-chicken-2` becomes "a ps1 style graphics of a chicken 2"), else null.
 `seed`: random, 1 to 2147483647. `metallic` 0 is written into **this asset's own** settings, the way D21 writes
 delight (TRELLIS.2 paints metal everywhere; `flow.json` keeps `"source"`). `unspill` 0 because `unspill.py` stops
 on a grey border; fringe is cleaned in 2D (7.5). `delight` follows D21's rule, now needing the `marigold-iid`
@@ -732,8 +758,10 @@ refuses without accept; first settings for a picture and for words (nonzero seed
 `--bg-removal threshold`; the cut call with `--bg-only --bg-removal birefnet`); clean on a synthetic blue square
 with a soft magenta fringe leaves no fringe colour and hard alpha; source check on synthetic meshes (a card fails
 flat, a box with an inner plane fails sheet, a closed box and a sphere pass, a crate's outer faces do not count);
-hen-gated (skips without `PIPELINE_ASSETS`): the flat-card output fails, the random-seed output fails the sheet
-check, the good 190k output passes, and grounding moves the good one up 0.408; reuse: same key links the folder,
+hen-gated (skips without `PIPELINE_ASSETS`): the flat-card output fails `flat`, the good 190k output passes both,
+and grounding moves the good one up 0.408; the random-seed output is **measured and reported** (expected about
+0.061 slab share, a FAIL), not required to fail: it is the unconfirmed sheet sample; a dropped model with a
+FAIL-level ratio prints `warn`, not `FAIL`; reuse: same key links the folder,
 a changed `seed` or brief does not, a changed `relief` does; the shared metal rule on the existing master test
 GLBs plus a TRELLIS-like 51%-metal GLB (inspect `warn`, check_master FAIL, same sentence); the existing suites
 (`tests/test_flow.py`, master, exporters) still pass, and the hen still reproduces byte for byte.
@@ -753,6 +781,8 @@ step groups and status words; `needsList` item for waiting licences; Settings mo
 with a long text and soft edges; one yellow button per screen; the pixel-loader in the now tile with a sheet
 image; screenshots of each in the PR.
 
+**generate-stage also:** `bin/test` gains the `stages/generate` and `stages/concept` test folders.
+
 **docs**: every `licences/` file hashes to section 3.5; NOTICE names trellis.cpp, ggml, the GGUF conversion,
 DINOv3's terms (section 4), BiRefNet, Qwen and the Lightning LoRAs, mflux, `ureq`, `sha2`, and the Open RAIL++-M
 restrictions; `CLAUDE.md` section 3, architecture.md Stages 1 and 2, roadmap M8 and the open-questions table,
@@ -768,7 +798,8 @@ bridge started with `--allow-accept` on the scratch settings, `model_search` lis
 2. `list_models` shows all six; accepting the needed ones in scratch and `install_models` **adopt** the 15 GB GGUF
    set and the Qwen cache by hash, with `model-event` progress, downloading nothing large.
 3. The hen picture makes Version 1: concept (picture route), generate (four views), source, the whole flow, every
-   check `ok` (no `metal` FAIL), the model standing on y = 0, beak toward +z. Recorded: time and peak memory of
+   check `ok` (no `metal` FAIL), the model standing on y = 0. Recorded: which way the beak points (facing is
+   unchecked by the flow, section 7.6), for this route and the next, time and peak memory of
    the Qwen step and the trellis step, the seed, the face count.
 4. The same picture with `"concept": 0` (escape hatch) as Version 2, for a four-view against one-view comparison
    on the PSX judge sheets under the same three lights (CLAUDE.md section 8).
@@ -779,5 +810,6 @@ bridge started with `--allow-accept` on the scratch settings, `model_search` lis
    Generating state with the sheet.
 
 What is still untested after the proof, and must say so: BiRefNet's speed on Metal (until step 2 of
-generate-stage's model run), multi-view on subjects other than the hen, the flat and sheet thresholds on
-hard-surface props, and Qwen download times.
+generate-stage's model run), the 90/270 view mapping until step 3 shows it, which way generated assets face,
+multi-view on subjects other than the hen, the flat and sheet thresholds on hard-surface props, and Qwen download
+times.
