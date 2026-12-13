@@ -27,7 +27,7 @@ M0 bootstrap (done)
  │                     │                            │                                  │
  │                     └─ M6 3D delighting + roughness ── M7 Proof A2: delit albedo ───┤
  │                                                                                     │
- ├─ M8 Proof B: TRELLIS.2 runner on the Mac (parallel with M1-M7) ─────────────────────┤
+ ├─ M8 Proof B: TRELLIS.2 via trellis.cpp, default (D22; parallel with M1-M7) ─────────┤
  │                                                                                     │
  │                         M9 master GLB map set fixed ── M10 exporters ── M11 Proof A3: three engines
  │
@@ -89,6 +89,26 @@ command, `bin/make-asset`. Ticked below only what was measured on the Mac:
   `a3/check/verify.py` on that export: 46 ok, 0 FAIL. Python suites 128 passed; cargo release 332 passed.
 - [ ] M4-M7 "done when" items that are judged by eye (feather clumps catch light, no highlight stays put, sheen
   differs per part) are Stephen's to judge on those sheets; they are not ticked here.
+
+## Status on 2026-12-13 (later): the default generator is decided
+
+Stephen decided D22: TRELLIS.2 through trellis.cpp is the default generator, behind a step in the app where the user
+accepts each model licence (DINOv3 under Meta's DINOv3 License; TRELLIS.2 and BiRefNet MIT); weights download only
+after the accept; Hunyuan stays a later opt-in. The build spec is `docs/generator.md`. What this changes in older
+lines, without rewriting them:
+
+- **D20's "Limit"** (drawing and generation are not in `make-asset` yet; a picture or words get "no generator is set
+  up yet") still holds until the generator spec lands. After that, `make-asset` runs `concept`, `generate` and
+  `source` before the existing steps, the Make field takes a picture or words, and a note can change what is drawn
+  and generated (`seed`, `prompt`, `views`, the brief) as well as the later steps. Concept and Generate are reused
+  when only later settings change (generator.md section 7.7).
+- **C8** ("not measured on our M5 Max") now has one measurement: trellis.cpp at commit `7c600c6`, one single-view
+  hen at the 1024 cascade, about 8.5 minutes and 4.98 GB peak memory on a busy machine. Four-view input, BiRefNet and
+  a quiet machine are not measured.
+- [x] trellis.cpp built and run on the M5 Max (single view, the hen): a cleaner, whiter hen than the accepted Hunyuan
+  hen at about 5 GB peak. trellis-mac on the same hen peaked at 22 GB and painted it yellow.
+- [ ] Concept, Generate, the `source` check, the licence step and the model installer, as specified in
+  `docs/generator.md`; then its proof run (section 12).
 
 ## The Proof A pass criteria, and which milestone unlocks each
 
@@ -309,24 +329,36 @@ than from 2D guesses.
 **Goal.** A licence-clean default generator running locally, judged separately from Proof A so that each change is
 judged on its own.
 
-**Build:**
+**Decided (D22, 2026-12-13):** TRELLIS.2-4B through **trellis.cpp** (github.com/pwilkin/trellis.cpp: MIT, GGML on
+Metal, up to 12 views) is the default. trellis2mlx was not taken further; trellis-mac is ruled out (22 GB peak on
+this Mac, RMBG-2.0 by default). The build spec is `docs/generator.md`.
 
-- A TRELLIS.2-4B runner on the Mac through **trellis.cpp** (github.com/pwilkin/trellis.cpp: GGML/Metal, up to 12
-  views) or **trellis2mlx** (github.com/lyonsno/trellis2mlx: MLX). Try both and pick one by measurement.
-- Feed it the four-view sheet. Keep the multi-view input that pipeline-legacy:scripts/shape_mv.sh gave Hunyuan3D-2mv.
-- Use **BiRefNet** (MIT) for background removal. Never use RMBG-2.0 (CC BY-NC).
-- Licence check: the port code and TRELLIS.2 weights are MIT. The **DINOv3 encoder weights are gated under Meta's
-  licence**: record what that licence allows before this becomes the default. See `docs/decisions.md`.
+**Build** (to `docs/generator.md`):
+
+- `bin/build-trellis` builds `trellis-cli` at the pinned commit. Steps `concept`, `generate` and `source` in
+  `bin/make-asset`.
+- Feed it the four-view sheet drawn by Concept (the photo is only a reference, never a view). Keep the multi-view
+  input that pipeline-legacy:scripts/shape_mv.sh gave Hunyuan3D-2mv. `"concept": 0` is an explicit escape hatch
+  that feeds one picture straight in.
+- Use **BiRefNet** (MIT) for background removal. Never use RMBG-2.0 (CC BY-NC), never nvdiffrast.
+- Licence: the port code and TRELLIS.2 weights are MIT. The **DINOv3 encoder weights are under Meta's DINOv3
+  License** (read in full, summarised in NOTICE: commercial use allowed; no military, weapons, nuclear or espionage
+  use; a copy of the licence kept with the weights). Settled by D22: the app shows each licence and downloads the
+  weights only after the user accepts. Agents never accept for anyone.
 - Order of subjects: **organic first**, then the hen. On hard-surface props, every image-to-3D model tried (Hunyuan, TRELLIS.2, GLB-Coder) lost to a code-built route
   (#351, pipeline-legacy:docs/where-we-are.md).
-- Add a retry ladder: on a failed review, retry the same views on a second generator before redrawing.
+- Later, once a second generator exists: a retry ladder (on a failed review, retry the same views on a second
+  generator before redrawing).
 
 **Done when.**
 
-- A TRELLIS.2 dense hen is generated from the same drawing sheet on the M5 Max, with run time and peak memory
-  recorded. The figures measured by others were about 3 to 9.5 minutes at 512 on smaller Macs.
-- The hen is then put through the M4/M7 reduce and bake and compared with Proof A's hen under the three-light check.
-- The card says whether TRELLIS.2 or Hunyuan (opt-in) gives the better source for the hen.
+- [x] A TRELLIS.2 dense hen was generated on the M5 Max (2026-12-13, single view, 1024 cascade): about 8.5 minutes,
+  4.98 GB peak, busy machine. It came out cleaner and whiter than the accepted Hunyuan hen (D22).
+- [ ] The same from the drawn four-view sheet, through the whole flow, every check ok, standing on the ground, with
+  time and peak memory of the Qwen step and the trellis step recorded (`docs/generator.md`, section 12, the proof
+  run), and compared with the one-view escape hatch on the judge sheets under the three lights.
+- [ ] The hen is then put through the M4/M7 reduce and bake and compared with Proof A's hen under the three-light
+  check.
 
 **Dependencies.** M0 for the runner. The comparison step needs M7. The runner work runs in parallel with M1-M7.
 
@@ -475,6 +507,6 @@ with the 3D core.
 | PSX texture size per asset class | M9 (Stephen) |
 | Nearest filtering per engine | M10 |
 | FBX for rigs: keep Blender for that one step, or build FBX export into the fork? The skin-tokens.cpp licence also needs checking before rigging is ported. | Its own card, after M10 |
-| DINOv3 licence for the default generator | M8 |
+| DINOv3 licence for the default generator | Decided 2026-12-13 (D22): the user accepts it in the app before any download |
 | App shell | M13: decided, Tauri 2 (D15) |
 | skin-tokens.cpp licence (rigging port) | The FBX-for-rigs card, before rigging is ported |

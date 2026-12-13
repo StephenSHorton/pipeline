@@ -168,8 +168,11 @@ pieces are expected on the main path. The budget slider and map chips may return
 
 - **Make field:** drop a picture or a model file, or type words, then "Make". No kind picker, no options.
   Starting a make while one runs is refused in words ("One make at a time: hen Version 5 is running").
-  Until a generator is wired (decisions.md D20), a picture or words answer "No generator is set up yet" and
-  only a dense model file starts a make.
+  A picture or words start a make that draws the four-view sheet and builds from it (decisions.md D22,
+  [generator.md](generator.md) section 9.1); a dense model file works as before. If a model the make needs is
+  not accepted and installed, nothing is made: the make message is one line with a link, "Pipeline needs your
+  OK on 4 model licences before it can make from a picture · Review", which opens Settings on the first one.
+  The Make field keeps the dropped file or typed words, so pressing Make again later just works.
 - **Status line** (mono) for the one make that is running: asset, version, current step, time so far.
   Clicking it opens that asset.
 - **"Needs you"** with a count, a menu of what waits on Stephen (a finished version to judge, a note waiting
@@ -204,7 +207,10 @@ One asset. Layout at 1440 x 900, 10px padding and gaps.
 (the reduced cut, then the baked model), the before tile stays. Above the tiles, one plain mono line of
 steps with ticks, only the steps that really run, for example
 "✓ Clean source · ✓ Cut to budget · Bake maps · Write engine files". Not boxes, not clickable. Stop sits at the
-end of that line. A drawing, once drawing is in the flow, shows in the "now" tile with "Redraw with this note".
+end of that line. With a generator the line starts "Draw views · Build source · Check source". While the step is
+drawing or building, the "now" tile shows the Generating state ("Drawing four views" or "Building the source
+mesh", its percentage and bar); the drawn sheet shows in the tile as soon as it exists, with the loader under it
+and "Redraw with this note" (D17). A drawing reused from the version before is ticked at once.
 
 **A note waiting for an agent** (D20): the new version's row reads "Waiting for an agent to read your note"
 until the agent writes its settings change; then the row shows the change and the run starts.
@@ -216,8 +222,8 @@ until the agent writes its settings change; then the row shows the change and th
 - Under each piece, its state in words: "Version 3 · accepted", "making · bake maps", "waiting for you".
   Clicking a piece opens its light table.
 - The set's style brief (text) at the top, editable in place (D18).
-- A second tab, **Sheets**: every drawing in the set side by side with its checks in words, before any 3D.
-  Until drawing is in the flow it says so in one line.
+- A second tab, **Sheets**: each piece's newest drawing (`concept/sheet.png`) side by side with its flaws in
+  words. Under D17 the make does not wait for this review.
 
 ### Agents showing Stephen a model (D19)
 
@@ -226,16 +232,29 @@ asset with those two versions; if not, it opens. If Stephen is typing in the dec
 request waits as one line in the top bar ("Pipeline Lead wants to show you hen, Version 4 against 5 · Show
 me"). Build agents testing the app never run this against Stephen's own app.
 
-### Settings (not designed yet)
+### Settings: the model licences
 
-There is no artboard for it. Put here only choices the design page already makes into settings:
+A screen at `#settings`, opened by the top bar's Settings button. One section now, **Models**; nothing else goes in
+it without a design pass. (The other choices the design page makes into settings, the PSX texture size per asset
+class and the engines to export to, wait for that pass. The generator is not a choice yet: TRELLIS.2 is the default
+and Hunyuan a later opt-in, D22.) Full spec: [generator.md](generator.md) section 9.2.
 
-- the generator (TRELLIS.2 planned as the default, pending the DINOv3 licence item open in
-  [decisions.md](decisions.md); Hunyuan only as an opt-in);
-- the PSX texture size per asset class (an open decision);
-- the engines to export to (s&box, Unreal, Roblox).
-
-Add nothing beyond these without a design pass.
+- **Reached from** the Make field's "Review" link and from one "Needs you" item while a model the last refused make
+  needed is not ready ("Model licences to review · 3 waiting"). It is never a second home screen.
+- **Layout** (the same 10px frame as the light table): a left column (about 240px, `nav` labelled "Models"), one row
+  per model: name, what it is for, and its state in mono ("Needs your OK", "Needs your OK again", "Checking 41%",
+  "Downloading 1.2 GB of 2.6 GB", "Ready · found on this Mac", "Ready", "Failed: ..."). Arrow keys move, Enter
+  selects.
+- **Right panel:** the model's name, licence name and link, size, where its files are, then the **full licence
+  text** in a scroll area with soft edges only where there is more. For DINOv3 one plain line above the text:
+  "Meta's licence. It allows commercial use. It forbids military, weapons, nuclear and espionage uses and needs a
+  copy kept with the weights. Read it below."
+- **Bottom bar of the panel**, docked like the decision bar: the only yellow button on the screen, **"Agree and
+  download (579 MB)"** (or "Agree and check the files on this Mac" when they are found there). Never "Accept"
+  alone: that word is "Accept Version N". While installing: the 8px dither bar, mono "1.2 GB of 2.6 GB", a plain
+  "Cancel". Failed: the one-line message and a plain "Try again".
+- No modal, no overlay on any 3D view, no checkbox wall. One model, one agreement.
+- When every needed model is ready, the top bar line reads "Models ready · Make again".
 
 ## Interaction details (from the reference)
 

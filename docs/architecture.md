@@ -66,7 +66,10 @@ one entry command runs them in order for an asset folder.
 | `stages/bake/` | Paint preparation before the sculta bake: `unspill.py` (key-colour spill), `delight/` (3D delighting with Marigold, opt-in), `parts.py` (per-part roughness map). |
 | `stages/judge/` | `inspect.py` (checks a finished GLB from the file alone), `check_uv.py` (an independent UV check sharing no code with `sculta unwrap`), `hens.py` (judge picture sheets through the patched Jolteon; camera and shots come from the asset's `judge.json`). |
 | `stages/export/` | `master/` (master GLB + `asset.json`, `check_master.py`, M9 contract), `sbox/`, `unreal/`, `roblox/` (one exporter each, its `settings.json`, its checker, its tests), `verify/` (an independent checker sharing no code with the exporters). |
-| `bin/` | `make-asset` (the entry command), `build-sculta`, `test`. |
+| `bin/` | `make-asset` (the entry command), `build-sculta`, `test`; being built (generator.md): `build-trellis` (builds trellis.cpp into `target/trellis-cpp`) and `setup-concept` (the drawing Python). |
+| `stages/models.json` | Being built (generator.md section 3): every model Pipeline can use, each file pinned by repository, revision, size and sha256, with its licence text and that text's sha256. |
+| `stages/concept/`, `stages/generate/` | Being built (generator.md sections 7 and 8): the drawing of the four-view sheet; the BiRefNet cut, edge clean, `trellis-cli` build and the `source` check. |
+| `licences/` | The model licence texts the app shows before a download, byte for byte from their sources (sha256 and sources in NOTICE). |
 | `app/` | The desktop app (D15): `src/` the React front end (the screens in `src/screens/`, the UI kit in `src/kit/`, its lab in `src/lab/`), `core/` the Rust crate with every app command (asset state, make-asset runs, files, settings) and the dev bridge, `src-tauri/` the Tauri 2 shell over it. See `app/README.md`. |
 | `tools/` | Build helpers for optional tools: `mikktspace/` (the MikkTSpace C library for the tangent comparison, and `golden.py`, which makes the bake tests' tangent goldens), `jolteon/` (the judge renderer: pinned upstream plus `nearest.patch`). |
 | `examples/<asset>/` | Per-asset settings only (`settings.json`, `parts.json`, `judge.json`); never images, meshes or outputs. |
@@ -79,7 +82,8 @@ runs, in this order: unspill, delight (opt-in), parts, `sculta reduce`, `sculta 
 inspect, master (+ check), the s&box, Unreal and Roblox exporters, and optionally the independent checker. Output goes
 to `ASSET_DIR/out/`, the export to `ASSET_DIR/out/export/<stem>/`. Tool paths are machine settings from the
 environment (`PY`, `SCULTA`, `MARIGOLD_PY`, `MARIGOLD_MODELS`, `PIPELINE_MIKK`, `PIPELINE_JOLTEON`), never asset
-settings. Assets and the hen's inputs are never in git (Hunyuan output is licence-restricted); tests that need the
+settings (with a generator, also `TRELLIS_CLI`, `TRELLIS_MODELS`, `CONCEPT_PY`, `QWEN_IMAGE`, `QWEN_EDIT` and their
+LoRA paths; generator.md section 7.2). Assets and the hen's inputs are never in git (Hunyuan output is licence-restricted); tests that need the
 hen read it from `PIPELINE_ASSETS` (default: a `pipeline-assets` folder beside the repo) and skip without it.
 
 ## The flow
@@ -100,44 +104,47 @@ The detail lives in the dense mesh, but only the low-poly cut ships. The bake ca
 
 ## Stage 1: Concept
 
-**What and why.** The concept stage makes a **four-view drawing sheet** (front, right, back, left) of one subject,
-drawn from one shared style brief:
+**What and why.** The concept stage draws a **four-view sheet** (front, right, back, left) of one subject, from
+words, a picture, or both, in the set's style. A user's photo is only a **reference**: every make from a picture or
+words draws this sheet first and builds 3D from the sheet; the photo is never one of the views. A good drawing is
+the cheapest place to fix shape and style, and the generator bakes the picture's light and background into its
+texture, so a clean, evenly lit sheet means less delighting later. The make does not wait for the drawing to be
+approved (D17); it shows as soon as it exists, with Stop and "Redraw with this note" beside it.
 
-- clean light-grey background
-- the subject fills at least half of the frame
-
-A good drawing is the cheapest place to fix shape and style. The generator also bakes the picture's light and
-background into its texture, so a clean, evenly lit sheet means less delighting work later.
+The build spec is [generator.md](generator.md), section 8. Summary:
 
 | | |
 |---|---|
-| Input | A prompt, a reference picture, or both; plus the set's shared style brief (see "Context and consistency") |
-| Output | PNG views (`front`, `right`, `back`, `left`), cut out on transparency, plus a check report (JSON) |
-| Tool | Qwen-Image-2512 (stills) and Qwen-Image-Edit-2511 (views and edits) |
-| Licence | Apache-2.0, including the lightx2v Lightning LoRAs. Qwen-Image 2.1 Turbo is research-only (Qwen Research License) and must stay off the default path. Source: pipeline-legacy:NOTICE |
-| Mac status | Works today in pipeline-legacy |
-| Alternatives | Z-Image as a fallback (pipeline-legacy:scripts/flat2d/sheet.py). MV-Adapter or Era3D as other drawers, not tested. An optional top view for flat or tall props. |
+| Input | Words (`prompt`), a picture (`reference`, copied into the asset folder), or both; plus the set's plain-text style brief (`set.json` "brief", D18) |
+| Output | `concept/`: `sheet.png` (a 2 x 2 grid, 1152 px), `views/<id>.png` (each panel as RGB on the grey ground, not cut out), `prompt.txt`, `concept.json` (seed, views, flaws, notes, what was not checked) |
+| Tool | Words only: Qwen-Image-2512. A picture: Qwen-Image-Edit-2511, the picture as the reference. Each with lightx2v's 8-step Lightning LoRA, CFG 1, through mflux 0.23.0 in its own Python (`bin/setup-concept`). One drawer per process; it exits before Generate loads (one big model at a time). |
+| Licence | Apache-2.0, including the Lightning LoRAs; accepted in the app's licence step like every model (generator.md section 3.2). Qwen-Image 2.1 Turbo is research-only and is never used. |
+| Mac status | Works in pipeline-legacy on this Mac; the new step is being built. The Qwen weights are already in this Mac's Hugging Face cache and are adopted by hash, not downloaded again. |
+| Background | Light neutral grey `#C8C8C8`; mid grey `#8C8C8C` for light subjects; never a colour, never dark (Sensei's rule). The old magenta key left casts on grey metal and the magenta bleed on the hen's tail. |
 
-**Carry over from pipeline-legacy:**
+**Checks, no model:** the sheet is split at the empty bands nearest the grid lines. Hard flaws (a view empty, in
+pieces, under 50% of the cell height, off in colour, or the right view not mirroring the left) are redrawn once
+with a new seed; a side view that still fails is left out of Generate with a warning; a failing front fails the
+step. **Not checked, and said so in the log:** facing, likeness to the photo and captions. Legacy checked these
+with a local vision model (`pipeline-legacy:scripts/facing.py`, `pipeline-legacy:scripts/flat2d/photo.py`);
+Pipeline has no vision model in its registry yet.
 
-- The four-view sheet, with its consistency, mirror, facing and likeness checks:
-  - pipeline-legacy:scripts/flat2d/sheet.py
-  - pipeline-legacy:scripts/flat2d/views.py
-  - pipeline-legacy:scripts/flat2d/photo.py
-- Subject cut-out: pipeline-legacy:scripts/lift-subject.swift, built to `bin/lift-subject`.
-- Spill fixing: pipeline-legacy:scripts/key_spill.py.
-- `styled_prompt()` at pipeline-legacy:scripts/projects.py:449. It is defined but nothing calls it. In particular,
-  `still_prompt` in pipeline-legacy:scripts/flat2d/optional.py does not.
+**Ported from pipeline-legacy** (read and re-written, cited in the code):
 
-**New work:**
+- `pipeline-legacy:scripts/flat2d/pose.py` (`sheet_prompt`, `sheet_views`, `pose_for`), with every "magenta
+  #FF00FF" replaced by the grey ground.
+- `pipeline-legacy:scripts/flat2d/views.py` (`split_sheet`, `check_panels` without its vision-model parts).
+- `pipeline-legacy:scripts/flat2d/optional.py` (the two Qwen drawers, the CFG-1 samplers, `PHOTO_LEAD`, the redraw
+  loop). `pipeline-legacy:scripts/flat2d/sheet.py` holds only model ids and licences.
+- `styled_prompt()` at `pipeline-legacy:scripts/projects.py:449` (defined but never called there), text only: the
+  brief goes in front of every drawing as `Style: <brief>.`, with no palette (D18).
 
-- Wire up `styled_prompt()` so the style brief reaches every still and edit prompt.
-- Add a shared **appearance brief** per set.
-- Add a **fill-ratio gate**: the subject must fill at least 50% of the frame, aiming for 70%.
-- Add a **side-by-side set review** before anything goes to 3D.
-- Adopt Sensei's background rule: light neutral grey, mid grey for light objects, never dark or coloured. Today's
-  magenta key leaves colour casts on grey metal (pipeline-legacy:scripts/workbench/playbook.md) and left the
-  magenta bleed on the hen's tail.
+**Not ported:** `pipeline-legacy:scripts/lift-subject.swift` (Apple Vision cut-out). The cut moves to Generate,
+where BiRefNet is the only background remover (D22).
+
+**Still to build after the spec:** the **fill-ratio gate** aims for 70% (the spec fails under 50%); a
+**side-by-side set review** of all a set's sheets (the Set screen's Sheets tab, design-ui.md). Under D17 the review
+does not hold a make.
 
 ## Stage 2: Generate source
 
@@ -152,34 +159,50 @@ surface detail for the bake, because it is never shipped. Generator fidelity is 
 | Moulded, soft or organic shapes, and clutter piles | Generate them |
 | Fine airy foliage (ferns, grasses) and readable text | Never generate them |
 
+**Default generator (D22): TRELLIS.2-4B** (Microsoft, github.com/microsoft/TRELLIS.2) through
+**[trellis.cpp](https://github.com/pwilkin/trellis.cpp)** (MIT, C++/GGML on Metal, no Python), built by
+`bin/build-trellis` at a pinned commit. The build spec is [generator.md](generator.md), sections 6 and 7.
+
 | | |
 |---|---|
-| Input | The four views (or one view) as PNG |
-| Output | Dense mesh as GLB, with UVs, base colour and, where the generator gives them, metallic/roughness/opacity |
+| Input | The drawn views from Concept (`front`, `right`, `back`, `left`), each passed to `trellis-cli` with its camera angle. Escape hatch, not the default: the asset setting `"concept": 0` feeds one picture straight in as a single front view. |
+| Output | `generate/source.glb`: a dense mesh with UVs, base colour, metallic and roughness, capped at 190,000 faces (sculta imports at most 200,000). There is **no normal map**; normals come from our bake. |
+| Inside | 1. **Cut**: BiRefNet (MIT) cuts each view off its ground, in one `trellis-cli --bg-only` call. Never RMBG-2.0 (CC BY-NC), never Apple Vision. 2. **Clean**: hard alpha, edge colour pulled from inside, key-colour lean removed (a port of `pipeline-legacy:scripts/key_spill.py`). 3. **Build**: `trellis-cli` with a fixed seed, `--res 1024`, `--faces 190000`, `--webp off`. |
+| Then | Step **`source`** checks every source, generated or dropped: the face limit, a flat card, a sheet through the middle; it can stand the model on the ground. A failed generated source stops the make before anything is baked. |
+| Licences | trellis.cpp and the TRELLIS.2 weights MIT; BiRefNet MIT; the **DINOv3 image encoder under Meta's DINOv3 License**. The weights download only after the user reads and accepts each licence in the app's Settings (generator.md sections 3 to 5; texts in `licences/`; summary in NOTICE). Agents never accept. |
+| Weights | Full-precision GGUF files from `ilintar/trellis2-gguf` (an ungated third-party conversion, pinned by revision and sha256; Meta's terms still apply to its `dinov3.gguf`), about 15 GB. |
 
-**Default generator: TRELLIS.2-4B** (Microsoft, github.com/microsoft/TRELLIS.2), run on the Mac through a port:
+**Measured on the M5 Max (2026-12-13, busy machine, one single-view hen at the 1024 cascade):** about 8.5 minutes
+and 4.98 GB peak memory; the make with delight took about 21 minutes more. Others measured 3 to 9.5 minutes at 512
+on smaller Macs, several times slower under long hot batches. That is acceptable because the source never ships.
 
-| Port | Licence | Mac status (measured by others) |
-|---|---|---|
-| **trellis.cpp** (github.com/pwilkin/trellis.cpp) | MIT | GGML; Metal turns on by itself on macOS. Up to 12 views, xatlas UVs, optional all-quad retopology. 9m21s at 512 on a base M5 with 24 GB; 5.6 GB RSS. |
-| **trellis2mlx** (github.com/lyonsno/trellis2mlx) | MIT | Native MLX. 3m07s at 512 on an M4 Max; 8m36s for a cascade; 63.8 GiB peak at 768. |
-| trellis-mac (github.com/shivampkumar/trellis-mac) | MIT | PyTorch MPS. Hole filling is off because cumesh is skipped. About 18 GB peak; 3m20s on an M4 Pro 24 GB. Its default background remover, RMBG-2.0, is CC BY-NC: swap in BiRefNet (MIT). |
+**Found in that trial, now in the spec:**
 
-- **Licence:** the port code and the TRELLIS.2 weights are MIT. The **DINOv3 encoder weights are gated under Meta's
-  own licence**: check that licence before any commercial use (see the open item in `docs/decisions.md`). nvdiffrast and nvdiffrec carry their own licences.
-- **Output:** base colour, metallic, roughness and opacity. There is **no normal map**; normals come from our bake.
-- **Speed:** about 3 to 9.5 minutes per textured asset at 512 on a cool machine. It runs several times slower under
-  long hot batches: one Mac went from 3.5 to 36 minutes. This is acceptable because the source is never shipped.
-- **Known weakness:** On hard-surface props, every image-to-3D model tried (Hunyuan, TRELLIS.2, GLB-Coder) lost to a code-built route in pipeline-legacy (#351;
-  pipeline-legacy:docs/where-we-are.md). Trial it on **organic subjects first**.
+- `--seed` defaults to random (although `--help` says 42): every make passes its own seed.
+- The raw hen cut-out (soft alpha, magenta key fringe) came out as a flat card or a sheet through the middle. Hard
+  alpha fixed the shape but left a magenta speck on the comb, hence the clean step.
+- TRELLIS.2 paints metallic about 0.51 everywhere: generated assets start with metallic 0 in their own settings.
+- The model stood below the ground (lowest point y = -0.41): generated assets start with `ground` on.
+- `inspect.py` said "nothing is metal" where `check_master.py` said "100% metal": one shared metal rule replaces
+  both (generator.md section 10).
+
+**Untested here, said plainly:** four-view input (every trial was one view; trellis.cpp's own test found four views
+cut colour error but slimmed the outline), the view-to-angle mapping for the side views, BiRefNet on this Mac
+(the trial input already had alpha), which way generated assets face, and anything other than the hen. On
+hard-surface props every image-to-3D model tried (Hunyuan, TRELLIS.2, GLB-Coder) lost to a code-built route in
+pipeline-legacy (#351; pipeline-legacy:docs/where-we-are.md).
+
+**Ruled out (D22):** trellis-mac (PyTorch MPS: 22 GB peak on this Mac, painted the hen yellow, RMBG-2.0 by default,
+stale), trellis2mlx (63.8 GiB peak at 768, measured by others; not taken further), any path that downloads RMBG-2.0
+or nvdiffrast, and Microsoft's own TRELLIS.2 (needs Nvidia).
 
 **Alternatives:**
 
 | Model | Licence | Mac status | Use |
 |---|---|---|---|
-| Pixal3D (TencentARC, github.com/TencentARC/Pixal3D) | MIT; bundled DINOv3 is gated (Meta) | Runs through `trellis.cpp --model pixal3d`. Single view only; needs `--fov` because MoGe-2 is not ported. | When the result must match the input picture closely |
-| Hunyuan3D-2mv (multi-view shape) | Tencent Hunyuan Community License | Runs on MPS in pipeline-legacy through the official repo (pipeline-legacy:scripts/shape_mv.sh, `vendor/hunyuan3d-2`) | **Opt-in only** |
-| Hunyuan3D 2.0/2.1 via Hunyuan3D-MLX (github.com/ZimengXiong/Hunyuan3D-MLX, port is MIT) | Tencent Hunyuan Community License | Works. Shape about 22 s / 7.3 GB; 2.1 PBR paint 344 s / about 39 GB (measured by others) | **Opt-in only** |
+| Hunyuan3D-2mv (multi-view shape) | Tencent Hunyuan Community License | Runs on MPS in pipeline-legacy through the official repo (pipeline-legacy:scripts/shape_mv.sh, `vendor/hunyuan3d-2`) | **A later opt-in; not built now** |
+| Hunyuan3D 2.0/2.1 via Hunyuan3D-MLX (github.com/ZimengXiong/Hunyuan3D-MLX, port is MIT) | Tencent Hunyuan Community License | Works. Shape about 22 s / 7.3 GB; 2.1 PBR paint 344 s / about 39 GB (measured by others) | **A later opt-in; not built now** |
+| Pixal3D (TencentARC, github.com/TencentARC/Pixal3D) | MIT; bundled DINOv3 under Meta's licence | Runs through `trellis.cpp --model pixal3d`. Single view only; needs `--fov` because MoGe-2 is not ported. | When the result must match one picture closely; untested here |
 | Hi3D V1.0 MLX (huggingface.co/devin-lai/Hi3Dv1.0-mlx) | Hi3D Open License plus the Hunyuan 2mini licence | Works on the M5 family (measured by others) | Optional geometry refiner; no textures |
 | BLIP-3D, PartPacker | Non-commercial | BLIP-3D is CUDA-only | **Excluded** |
 
@@ -189,23 +212,18 @@ surface detail for the bake, because it is never shipped. Generator fidelity is 
 - Above 1M monthly active users, a separate licence from Tencent is needed. This is not a hard cap.
 - Outputs must not be used to improve other AI models, other than Hunyuan derivatives.
 
-Source: https://raw.githubusercontent.com/Tencent-Hunyuan/Hunyuan3D-2.1/main/LICENSE. This is why Hunyuan is no
-longer the default.
+Source: https://raw.githubusercontent.com/Tencent-Hunyuan/Hunyuan3D-2.1/main/LICENSE. This is why Hunyuan is not
+the default.
 
-**Carry over from pipeline-legacy:**
+**Carried over from pipeline-legacy:**
 
-- **Four-view input to shape generation.** Marso charges extra for this. Today pipeline-legacy:scripts/shape_mv.sh
-  feeds the views to Hunyuan3D-2mv. Keep the views and feed them to the new default; trellis.cpp takes up to 12
-  views.
-- The legacy TRELLIS.2 texturing hook (`--paint trellis`, `vendor/trellis-mac/texture_runner.py`) in
-  pipeline-legacy:scripts/generate.sh, for reference.
+- **Four-view input to shape generation.** Marso charges extra for this. pipeline-legacy:scripts/shape_mv.sh fed
+  the views to Hunyuan3D-2mv; Generate feeds them to trellis.cpp (up to 12 views).
 - The hen's existing Hunyuan dense mesh is reused as-is for Proof A.
 
-**New work:**
-
-- A TRELLIS.2 runner on the Mac (trellis.cpp or trellis2mlx), with BiRefNet as the background remover.
-- A retry ladder: after a failed review, retry the same views on a second generator before redrawing. This is
-  Marso's advice: "re-run the same image through a different generator before changing the image."
+**Later:** a retry ladder (after a failed review, retry the same views on a second generator before redrawing;
+Marso's advice: "re-run the same image through a different generator before changing the image"). It needs a
+second generator, so it waits for the Hunyuan opt-in or another one.
 
 ## Stage 3: Reduce
 
@@ -454,10 +472,10 @@ The mechanisms map into Pipeline like this:
 
 | Sensei mechanism (source) | In Pipeline |
 |---|---|
-| **Shared appearance brief** (`appearance-brief.md`: palette, era, wear, material roles) | One brief per set, injected into every concept prompt through `styled_prompt()` (pipeline-legacy:scripts/projects.py:449, never called today). One approved asset can be passed as a style reference into Qwen-Image-Edit-2511. |
+| **Shared appearance brief** (`appearance-brief.md`: palette, era, wear, material roles) | One plain-text brief per set (`set.json` "brief", D18: text only, no palette), put in front of every concept prompt (a port of `styled_prompt()`, pipeline-legacy:scripts/projects.py:449, never called there). One approved asset can be passed as a style reference into Qwen-Image-Edit-2511. |
 | **Reference crop → clean product shot** (Marso `scene_reference(label, crop_path, prompt)`; sensei `PIPELINE.md` line 178; `lessons.md` line 1162) | When a scene picture exists: detect objects (Grounding DINO, Florence-2 or a local Qwen VL), mask with SAM 2, crop, then Qwen-Image-Edit "clean product shot, keep material, era and wear of @crop", then generate. The crop carries real material, era, wear and proportions. A scene picture never feeds 3D directly. |
 | **Proportions come from the crop, not the prompt** (`lessons.md` about line 125) | Check proportions before 3D. A crop that hides part of the object gives only the visible part's proportions. After 3D, fix with a one-axis scale rather than regenerating. |
-| **Side-by-side set review** (`PIPELINE.md` line 178) | All of a set's concept sheets are reviewed together for consistent era, wear and lighting before any goes to 3D. |
+| **Side-by-side set review** (`PIPELINE.md` line 178) | All of a set's concept sheets are reviewed together for consistent era, wear and lighting (the Set screen's Sheets tab). Under D17 a make does not wait for this review. |
 | **Judge in place under the scene light** (provisional key light, `PIPELINE.md` line 128; material families, `lessons.md` line 571) | The judge renders the asset beside approved neighbours under the set's fixed key light. A material-family tone check keeps members within about 5%. If lit and shaded samples can't both match, treat it as a lighting problem. |
 | **Isolated studio render of an existing object** (`PIPELINE.md` line 111) | To replace an asset that already exists, start from a studio render of it, never from text alone. |
 
@@ -562,6 +580,14 @@ default the local Claude Code CLI in print mode), whose JSON settings changes ar
 before they reach that version's settings copy. A set is an asset's parent folder, with a plain-text style brief in
 `set.json`. `pipeline show <asset> [--before N] [--now M]` reaches the running app through the Tauri single-instance
 plugin and either brings it forward or waits in the top bar while a note is being typed.
+
+The model licence step (decisions.md D22; being built to [generator.md](generator.md), sections 5 and 9): the Make
+field takes a picture or words as well as a dense model. Before a make that needs a model, the core checks that the
+user has accepted that model's licence (the exact text in `licences/`, matched by sha256) and that its files are
+installed and verified; otherwise it refuses before any folder is made, and the app's Settings screen shows each
+licence in full with one "Agree and download" button per model. Accept records live in `licences-accepted.json`
+beside the app settings, never inside them, and only the user's own click writes one. Files already on the Mac
+(the Hugging Face cache, a folder named in the settings) are adopted by hash instead of downloaded again.
 
 **The UI follows `docs/design-ui.md`** (the "Dither" look). Its two hard rules:
 

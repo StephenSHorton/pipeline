@@ -13,9 +13,12 @@ Rules (see CLAUDE.md):
 
 - Code in the build must be GPL-3.0-compatible (for example MIT, BSD, Apache-2.0, zlib, GPL-2.0-or-later).
   Non-commercial code (for example CC BY-NC) is never bundled.
-- Model weights download at run time and keep their own licences. Weights with restrictive terms (for example the
-  Tencent Hunyuan community licence, or Meta's gated DINOv3 licence used by TRELLIS.2 ports) are opt-in only and are
-  named here, with their terms, when added.
+- Model weights are never committed. They download at run time, only after the user accepts each model's licence
+  in the app (decisions.md D22, docs/generator.md sections 3 to 5), and keep their own licences. The exact licence
+  texts the app shows are bundled in licences/ (table below). Meta's DINOv3 licence is the one non-MIT,
+  non-Apache term in the default make; it is shown in full and accepted by the user, never by an agent.
+- Weights with terms that limit where or by whom they may be used (for example the Tencent Hunyuan community
+  licence) are opt-in only, off unless the user turns them on, and named here with their terms.
 
 The previous implementation (MIT) is archived at https://github.com/StephenSHorton/pipeline-legacy.
 Its forma/ folder is an MIT fork of Forma v0.4.1 (commit 53bfeb4; Forma is now sculta,
@@ -50,17 +53,122 @@ diffusers, transformers, accelerate, safetensors, huggingface_hub. Each keeps it
 notice: as commonly published, numpy/scipy/torch are BSD-3-Clause, Pillow MIT-CMU, opencv-python, diffusers,
 transformers, accelerate, safetensors and huggingface_hub Apache-2.0, pytest MIT; check before bundling any.
 
-Opt-in model weights
---------------------
-== Marigold IID v1.1 (lighting and appearance), prs-eth ==
+== trellis.cpp (the default generator, built, not vendored) ==
+https://github.com/pwilkin/trellis.cpp, MIT (Copyright (c) 2026 Piotr Wilkin), a C++/GGML port of Microsoft's
+TRELLIS.2 that runs on Metal. Pinned at commit 7c600c64b547fddb989c66df0b1cb045add788ed. bin/build-trellis clones it
+into target/trellis-cpp and builds trellis-cli with TRELLIS_WEBP, TRELLIS_RETOPO_MATCHING and
+TRELLIS_RETOPO_COLLISION off (docs/generator.md section 6); no trellis.cpp file is in this repository. Its own
+third-party code, read from its thirdparty/ folder at that commit, all GPL-3.0-compatible:
+  - ggml (git submodule from https://github.com/pwilkin/ggml, branch trellis, commit
+    f8697b33795db2ee6a2569b40853ca6aaa69f9b9), MIT, Copyright (c) 2023-2026 The ggml authors
+  - xatlas, MIT, Copyright (c) 2018-2020 Jonathan Young
+  - cgltf, MIT, Copyright (c) 2018-2021 Johannes Kuhlmann
+  - fqms (Fast Quadric Mesh Simplification), MIT, Copyright 2015-2019 Spacerat and contributors
+  - meshoptimizer (simplifier.cpp), MIT, Copyright (c) 2016-2025 Arseny Kapoulkine
+  - cpp-httplib 0.18.7, MIT, Copyright (c) 2025 Yuji Hirose
+  - stb_image 2.28, stb_image_write 1.16, stb_image_resize 0.90 (Sean Barrett), public domain or MIT (the
+    file's own choice of two)
+The parts left off by that build are not used: libwebp (TRELLIS_WEBP), and LEMON, CGAL and Boost, which the
+optional retopology build downloads.
+
+== mflux (the Concept step's drawer runner, installed by bin/setup-concept) ==
+https://github.com/filipstrand/mflux, pinned mflux==0.23.0 in requirements-concept.txt, MIT (Copyright 2026 Filip
+Strand, read from its installed package). Installed by the user into a separate Python, not bundled; its own
+dependencies keep their licences.
+
+Model weights (downloaded only after the user accepts in the app)
+-----------------------------------------------------------------
+The registry stages/models.json pins every file by repository, revision, size and sha256. The core refuses to show
+or record an accept for a licence text whose sha256 differs from the registry. Bundled licence texts, byte for
+byte from their source:
+
+  licences/dinov3.txt                 sha256 25d122eb8f5b880fd23c736fb6ea8018ee45c12237e00b8a86d14c653904999e
+      LICENSE.md of facebook/dinov3-vitl16-pretrain-lvd1689m at revision
+      ea8dc2863c51be0a264bab82070e3e8836b02d51 (https://huggingface.co/facebook/dinov3-vitl16-pretrain-lvd1689m,
+      gated; copied from a local download, never fetched by an agent). Meta's page:
+      https://ai.meta.com/resources/models-and-libraries/dinov3-license/
+  licences/mit-trellis2.txt           sha256 d9a1b1e30d633d5732ea18e3cba9538d293ebc53e1a9e4e96ab739e0c5c4f1cb
+      https://raw.githubusercontent.com/microsoft/TRELLIS.2/75fbf0183001ed9876c8dbb35de6b68552ee08bd/LICENSE
+  licences/mit-birefnet.txt           sha256 92a7089e0915fc32bc40067560b398f1e6a7a5958abd7d04eda393629a5acefb
+      https://raw.githubusercontent.com/ZhengPeng7/BiRefNet/7982911c8eaf343995f73bf7d73f48a9a0e4fef6/LICENSE
+  licences/apache-2.0.txt             sha256 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+      https://www.apache.org/licenses/LICENSE-2.0.txt
+  licences/openrail-plus-plus-m.txt   sha256 e514164be7f2ca2c0fb39e7283b01ab4a06d802837eaf171aa4645cfd7ee1157
+      stabilityai/stable-diffusion-2 LICENSE-MODEL (CreativeML Open RAIL++-M, dated November 24, 2022), from the
+      archived copy https://web.archive.org/web/20230621205444id_/https://huggingface.co/stabilityai/stable-diffusion-2/raw/main/LICENSE-MODEL
+      (Hugging Face no longer serves it without sign-in)
+
+== TRELLIS.2-4B weights, Microsoft (model id trellis2) ==
+MIT (licences/mit-trellis2.txt). Used by Generate as GGUF files (ss_flow, ss_dec, shape_flow_512/1024, shape_dec,
+tex_flow_512/1024, tex_dec).
+
+== The GGUF conversion: ilintar/trellis2-gguf ==
+https://huggingface.co/ilintar/trellis2-gguf at revision a57397bd3d351599d9729fc144b3f87c3f87d65b, an ungated
+third-party re-upload of TRELLIS.2, DINOv3 and BiRefNet converted to GGUF for trellis.cpp. Its README says
+"license: other, see the source model": each file keeps the licence of the model it was converted from, so
+**Meta's DINOv3 License still applies to its dinov3.gguf**. Pipeline trusts this conversion and pins every file by
+sha256; converting Meta's own gated weights instead would need gated access, which agents never request. The q4/
+set in that repository is not used.
+
+== DINOv3 ViT-L/16 image encoder, Meta (model id dinov3) ==
+facebook/dinov3-vitl16-pretrain-lvd1689m, as dinov3.gguf from the conversion above. TRELLIS.2 uses it to read each
+view. Licence: DINOv3 License (licences/dinov3.txt, last updated August 19, 2025). Plain summary; the full text is
+what the user accepts and what binds:
+  - Grant: non-exclusive, worldwide, non-transferable, royalty-free right to use, copy, distribute, modify and make
+    derivative works. No ban on commercial use, no user cap, no claim on outputs.
+  - Acceptance: clicking "I Accept", or using or distributing any part, binds you. The app's accept step is that
+    click.
+  - Passing it on (1.b.i): whoever distributes the materials or derivatives must do so under these terms and
+    provide a copy of the agreement. The text ships in licences/dinov3.txt, and the app writes a copy as
+    LICENSE-dinov3.txt beside the installed dinov3.gguf.
+  - Research papers (1.b.ii) must acknowledge the DINO Materials.
+  - Laws and trade controls (1.b.iii, v): not for anyone who is a target of sanctions; no use under ITAR or for
+    military or warfare purposes, nuclear industries or applications, espionage, or guns or illegal weapons.
+  - No reverse engineering (1.b.iv) of the underlying components.
+  - No warranty and no liability (3, 4), including for outputs.
+  - You own your derivatives (5.a). Suing Meta claiming the materials or outputs infringe your rights ends your
+    licence, and you indemnify Meta against third-party claims from your use or distribution (5.b).
+  - Meta may end it on breach; you must then delete the materials (6). California law and courts (7).
+  - Meta may change the terms (8). Pipeline pins the text by sha256, so a new text means a registry update and a
+    fresh accept.
+
+== BiRefNet, ZhengPeng7 (model id birefnet) ==
+https://github.com/ZhengPeng7/BiRefNet, MIT (licences/mit-birefnet.txt), as birefnet.gguf from the conversion above.
+Generate's only background remover. RMBG-2.0 (CC BY-NC) is never used or downloaded, and neither is nvdiffrast.
+
+== Qwen-Image-2512 and Qwen-Image-Edit-2511, Qwen; Lightning LoRAs, lightx2v (model ids qwen-image-2512,
+   qwen-image-edit-2511) ==
+https://huggingface.co/Qwen/Qwen-Image-2512 (revision 25468b98e3276ca6700de15c6628e51b7de54a26),
+https://huggingface.co/Qwen/Qwen-Image-Edit-2511 (revision 6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9),
+https://huggingface.co/lightx2v/Qwen-Image-2512-Lightning (revision 4609161e308ce82018a42c2a0c9b107e865bb751,
+Qwen-Image-2512-Lightning-8steps-V1.0-bf16.safetensors),
+https://huggingface.co/lightx2v/Qwen-Image-Edit-2511-Lightning (revision 107d238d68b8387e32843d0b4a2e24ceb0d3ad86,
+Qwen-Image-Edit-2511-Lightning-8steps-V1.0-bf16.safetensors).
+Apache-2.0 (licences/apache-2.0.txt): all four model cards say "license: apache-2.0". Used by Concept to draw the
+four-view sheet. Qwen-Image 2.1 Turbo is research-only (Qwen Research License) and is never used.
+
+== Marigold IID v1.1 (lighting and appearance), prs-eth (model id marigold-iid) ==
 https://huggingface.co/prs-eth/marigold-iid-lighting-v1-1 (revision 08c3930bb641abf786ba44ce92547507ebefbc16)
 https://huggingface.co/prs-eth/marigold-iid-appearance-v1-1 (revision e7280a0a0fc5a0df0b36050882b3d8b77da22fd9)
-Licence: CreativeML OpenRAIL++-M. Both model cards (README.md in each downloaded folder) say "license: openrail++"
-and link https://huggingface.co/stabilityai/stable-diffusion-2/blob/main/LICENSE-MODEL. The licence text itself was
-not re-read for this notice; read it before shipping anything that uses the weights. Used only by the delight step (stages/bake/delight/), which is off unless an asset's
-settings turn it on ("delight" above 0), and only from a folder you fetch yourself
-(stages/bake/delight/get_weights.py) and name in MARIGOLD_MODELS. Never committed, never downloaded by the flow.
-The pipeline code that calls it (diffusers' MarigoldIntrinsicsPipeline) is Apache-2.0.
+Licence: CreativeML Open RAIL++-M (licences/openrail-plus-plus-m.txt). Both model cards say "license: openrail++" and
+link stabilityai/stable-diffusion-2's LICENSE-MODEL, the 2022 text bundled here (not the SDXL text of July 26,
+2023). Paragraph 5 requires that everyone who uses the model complies with the use restrictions in its
+Attachment A: no unlawful use, no harm to minors, no harmful false information, no harassment, no fully
+automated decisions against a person's legal rights, no discrimination, no medical advice, no use in justice,
+policing or immigration decisions. The accept step is how Pipeline passes these on (docs/generator.md section 3.2;
+this extends D21's condition and is the spec's build choice, still to be confirmed by Stephen). Used only by the
+delight step (stages/bake/delight/). Run by hand, the flow uses only the folder named in MARIGOLD_MODELS
+(stages/bake/delight/get_weights.py fetches it). The pipeline code that calls it (diffusers'
+MarigoldIntrinsicsPipeline) is Apache-2.0.
+
+Opt-in model weights
+--------------------
+
+== Tencent Hunyuan3D (not built yet) ==
+A later opt-in, off unless the user turns it on (D12, D22). Tencent Hunyuan Community License: excludes the EU, UK
+and South Korea; above 1M monthly active users a separate Tencent licence is needed; outputs must not be used to
+improve other AI models (other than Hunyuan derivatives). Source:
+https://raw.githubusercontent.com/Tencent-Hunyuan/Hunyuan3D-2.1/main/LICENSE
 
 Hunyuan3D output: the hen's dense source meshes (used to prove the flow) were made by Tencent Hunyuan3D under the
 Tencent Hunyuan Community License (see CLAUDE.md for its terms). They are not in this repository.
@@ -84,7 +192,9 @@ The desktop shell (app/src-tauri, app/core) is Rust, built by cargo from crates.
 app/Cargo.lock): Tauri 2, tauri-plugin-dialog and tauri-plugin-single-instance 2.5.5 (each MIT or Apache-2.0,
 https://tauri.app, https://github.com/tauri-apps/plugins-workspace; the single-instance plugin hands `pipeline show`
 to the running app), serde and serde_json (MIT or Apache-2.0), tiny_http (MIT or Apache-2.0, dev bridge only), libc
-(MIT or Apache-2.0), and their own dependencies. Checked with `cargo tree -f '{l}'` on 2026-12-13 (again after adding
+(MIT or Apache-2.0), and their own dependencies. The model installer adds ureq 3 (HTTPS downloads, rustls TLS) and
+sha2 (hashing), each MIT or Apache-2.0 (docs/generator.md section 5.4); they are not covered by the cargo tree
+check below until it is run again after they land. Checked with `cargo tree -f '{l}'` on 2026-12-13 (again after adding
 the single-instance plugin and the tokio parts it pulls in): every crate is under MIT, Apache-2.0, BSD-3-Clause, 0BSD,
 Zlib, Unicode-3.0, Unlicense, CC0-1.0/MIT-0 or MPL-2.0 (cssparser, through Tauri), all GPL-3.0-compatible.
 

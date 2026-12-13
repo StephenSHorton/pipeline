@@ -39,8 +39,11 @@ If a decision needs changing, add a new dated entry to docs/decisions.md; don't 
     Tencent licence is needed; outputs must not be used to improve other AI models (other than Hunyuan
     derivatives). Source:
     https://raw.githubusercontent.com/Tencent-Hunyuan/Hunyuan3D-2.1/main/LICENSE
-  - Meta DINOv3 encoder weights (gated, Meta's own licence), which TRELLIS.2 and Pixal3D use. Note: this
-    touches the planned default generator; see the open item in docs/decisions.md before wiring it up.
+  - Meta DINOv3 encoder weights (Meta's DINOv3 License), which TRELLIS.2 uses. **The one exception to
+    "opt-in only" (decisions.md D22):** TRELLIS.2 through trellis.cpp is the default generator, but its weights
+    (DINOv3, TRELLIS.2, BiRefNet) download only after the user reads and accepts each licence in the app's
+    first-run step (docs/generator.md sections 3 to 5; texts in licences/, summary in NOTICE). Agents never
+    accept a licence or request gated access for anyone, and never write a real accept record.
 - Never commit model weights or checkpoints.
 - Generated assets are the user's and are not GPL.
 
