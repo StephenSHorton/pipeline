@@ -176,6 +176,11 @@ def main(argv=None) -> int:
 
     out = a.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
+    for f in out.rglob("*"):  # a folder reused from an older version is hard links: never write through them
+        if f.is_file() and not f.is_symlink() and f.stat().st_nlink > 1:
+            tmp = f.with_name(f.name + ".detach")
+            shutil.copy2(f, tmp)
+            os.replace(tmp, f)
     if a.concept:
         views, ground = views_from_concept(a.concept.resolve(), [v.strip() for v in a.views.split(",") if v.strip()])
         ground_from = "sheet background"

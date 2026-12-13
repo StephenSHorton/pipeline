@@ -115,6 +115,18 @@ def brief_of(asset: Path) -> tuple[Path | None, str | None]:
         return f, None
 
 
+def detach(folder: Path) -> None:
+    """Give every hard-linked file under folder its own copy, so a step that runs again here never writes through
+    a link into the version it was reused from."""
+    if not folder.is_dir():
+        return
+    for f in folder.rglob("*"):
+        if f.is_file() and not f.is_symlink() and f.stat().st_nlink > 1:
+            tmp = f.with_name(f.name + ".detach")
+            shutil.copy2(f, tmp)
+            os.replace(tmp, f)
+
+
 def reuse(step: str, key: str, base: Path | None, dest: Path) -> bool:
     """Hard-link base/<step> into dest when its record has the same key and every file it lists is there."""
     if base is None:
@@ -202,6 +214,7 @@ def main(argv=None) -> int:
                            "brief": brief, "seed": S["seed"], "sheet_size": S["sheet_size"], "sheet_background": S["sheet_background"],
                            "concept_redraws": S["concept_redraws"], "model": model, "files": registry_files([model]) or {}})
             if on("concept") and not reuse("concept", ckey, base, OUT / "concept"):
+                detach(OUT / "concept")
                 cpy = os.environ.get("CONCEPT_PY")
                 if not cpy or not Path(cpy).is_file():
                     raise SystemExit(f"no Concept Python at {cpy!r}: run bin/setup-concept and set CONCEPT_PY")
@@ -224,6 +237,7 @@ def main(argv=None) -> int:
                        "gen_faces": S["gen_faces"], "gen_res": S["gen_res"], "files": trellis_files(os.environ.get("TRELLIS_MODELS")),
                        "trellis_cli_sha256": sha256_file(cli) if cli else None})
         if on("generate") and not reuse("generate", gkey, base, OUT / "generate"):
+            detach(OUT / "generate")
             cmd = [py, "-B", ST / "generate/run.py", "--out", OUT / "generate", "--key", gkey, "--seed", num(S["seed"]),
                    "--faces", num(S["gen_faces"]), "--res", num(S["gen_res"])]
             if int(S["concept"] or 0):

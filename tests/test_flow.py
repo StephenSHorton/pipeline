@@ -318,3 +318,20 @@ def test_model_lock_wraps_model_steps(tmp_path, tools):
     assert plus[0].startswith(f"+ /usr/bin/lockf -k {lock} ") and "concept/run.py" in plus[0]
     assert any(l.startswith(f"+ /usr/bin/lockf -k {lock} sh ") and "delit.sh" in l for l in plus)
     assert not any("/usr/bin/lockf" in l for l in plus if "generate/run.py" in l), "run.py locks each trellis-cli call itself"
+
+
+def test_running_again_never_writes_into_the_base(tmp_path, tools):
+    """Version 2 reuses Version 1 by hard links; a later run into Version 2 with a new seed leaves Version 1 alone."""
+    a = gen_asset(tmp_path)
+    version(a, tools, 1)
+    version(a, tools, 2, base=1, relief=0.8)
+    one = a / "takes/1/generate/generate.json"
+    before = one.read_text()
+    v2 = a / "takes/2"
+    s = json.loads((v2 / "settings.json").read_text())
+    s["seed"] = 99
+    (v2 / "settings.json").write_text(json.dumps(s))
+    p, _ = gen_run(a, tools, "--out", str(v2), "--settings", str(v2 / "settings.json"), "--stop-after", "source")
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert one.read_text() == before and (v2 / "generate/generate.json").read_text() != before
+    assert one.stat().st_ino != (v2 / "generate/generate.json").stat().st_ino
