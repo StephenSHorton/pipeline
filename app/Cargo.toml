@@ -26,3 +26,12 @@ tauri = "2.12.5"
 tauri-build = "2.7.4"
 tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = "2.5"
+
+# sha256 runs over 15 to 75 GB of weights when models are checked; unoptimised it managed about 23 MB/s in the
+# debug bridge and `tauri dev`, so the hashing crates are optimised even in the dev profile
+[profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.digest]
+opt-level = 3
+[profile.dev.package.block-buffer]
+opt-level = 3
