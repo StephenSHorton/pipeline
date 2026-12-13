@@ -9,8 +9,7 @@ Assets you make with Pipeline are yours. The GPL covers the program, not what it
 
 Third-party code and models
 ---------------------------
-This repository holds documentation only so far. As code and models are added, each one is listed here with its
-licence. Rules (see CLAUDE.md):
+Rules (see CLAUDE.md):
 
 - Code in the build must be GPL-3.0-compatible (for example MIT, BSD, Apache-2.0, zlib, GPL-2.0-or-later).
   Non-commercial code (for example CC BY-NC) is never bundled.
@@ -21,4 +20,46 @@ licence. Rules (see CLAUDE.md):
 The previous implementation (MIT) is archived at https://github.com/StephenSHorton/pipeline-legacy.
 Its forma/ folder is an MIT fork of Forma v0.4.1 (commit 53bfeb4; Forma is now sculta,
 https://github.com/wrong-nebula/sculta, GPL-3.0-or-later since v0.4.2). Any forma/ code re-applied here keeps
-its MIT notice (pipeline-legacy:forma/LICENSE), and is listed here when it lands.
+its MIT notice (pipeline-legacy:forma/LICENSE), and is listed here when it lands. None has landed yet: the sculta/
+fork below is upstream sculta plus new code; no pipeline-legacy:forma/ code is in it.
+
+== sculta (sculta/) ==
+https://github.com/wrong-nebula/sculta, GPL-3.0-or-later (sculta/LICENSE). Brought in with its history (git
+subtree) at upstream main commit 95595b230ef6bb223917a02a04266bb3a67c9d21, plus the fork's own commits (bake,
+reduce, unwrap; fork head 3362128). Its own third-party notices are in sculta/NOTICE and apply here:
+  - Hullyeah (https://github.com/wrong-nebula/hullyeah, commit da43dee73d5c20b9f2c15b2b71158d02223973be),
+    MIT or Apache-2.0: parts of sculta/crates/sculta-core/src/bake/ (png.rs, surface.rs, mod.rs), changed.
+  - MikkTSpace (https://github.com/mmikk/MikkTSpace), zlib: sculta/crates/sculta-core/src/bake/mikktspace.rs is
+    an altered Rust translation.
+Other notices inside sculta/ (its crates' own licence files) stay as upstream wrote them.
+
+== MikkTSpace C library (tools/mikktspace/) ==
+mikktspace.c, mikktspace.h: Copyright (C) 2011 by Morten S. Mikkelsen, zlib licence (notice kept at the top of
+each file), unchanged. Built only for the optional tangent comparison in stages/export/master/check_master.py.
+
+== Jolteon (tools/jolteon/) ==
+https://github.com/wrong-nebula/jolteon, MIT (Copyright (c) 2026 Jolteon contributors), pinned at commit
+211fdc43be42782a6597f5432a77b14f6e5b5b29. Not vendored: tools/jolteon/build.sh downloads it and applies
+nearest.patch (ours). Used only for judge pictures. Its lockfile's other crates were read in the M3 trial as MIT,
+Apache-2.0 or ISC; ash (Windows/Linux only) was not downloaded and its licence not read.
+
+== Python packages (requirements.txt, requirements-marigold.txt) ==
+Installed by the user, not bundled: numpy, scipy (BSD-3-Clause), Pillow (MIT-CMU), opencv-python (Apache-2.0),
+pytest (MIT); for the opt-in delight step torch (BSD-3-Clause), diffusers, transformers, accelerate, safetensors,
+huggingface_hub (Apache-2.0).
+
+Opt-in model weights
+--------------------
+== Marigold IID v1.1 (lighting and appearance), prs-eth ==
+https://huggingface.co/prs-eth/marigold-iid-lighting-v1-1 (revision 08c3930bb641abf786ba44ce92547507ebefbc16)
+https://huggingface.co/prs-eth/marigold-iid-appearance-v1-1 (revision e7280a0a0fc5a0df0b36050882b3d8b77da22fd9)
+Licence: CreativeML OpenRAIL++-M (the model card's "license: openrail++", linking
+https://huggingface.co/stabilityai/stable-diffusion-2/blob/main/LICENSE-MODEL). It allows commercial use but
+carries use-based restrictions (its Attachment A) that pass on to anyone you share the weights or a derivative
+with; outputs are yours. Used only by the delight step (stages/bake/delight/), which is off unless an asset's
+settings turn it on ("delight" above 0), and only from a folder you fetch yourself
+(stages/bake/delight/get_weights.py) and name in MARIGOLD_MODELS. Never committed, never downloaded by the flow.
+The pipeline code that calls it (diffusers' MarigoldIntrinsicsPipeline) is Apache-2.0.
+
+Hunyuan3D output: the hen's dense source meshes (used to prove the flow) were made by Tencent Hunyuan3D under the
+Tencent Hunyuan Community License (see CLAUDE.md for its terms). They are not in this repository.

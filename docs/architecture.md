@@ -54,6 +54,33 @@ code. The Windows PC (Nvidia) may become an optional worker later, but it is not
 **Untested:** no source we found has run any of these models on an M5 Max with 128 GB. The memory headroom claims
 below are extrapolated from smaller Macs.
 
+## Repo layout (2026-12-13)
+
+One folder per kind of code. The 3D core is Rust; the stages around it are Python scripts run as separate processes;
+one entry command runs them in order for an asset folder.
+
+| Path | What it holds |
+|---|---|
+| `sculta/` | The sculta fork (Rust workspace), brought in with its upstream history at upstream main `95595b2`, plus the fork's `reduce`, `unwrap` and `bake` commands. Rebase on upstream on purpose (`git subtree pull --prefix=sculta`). Built by `bin/build-sculta` into `target/release/sculta`. |
+| `stages/flow.json` | Every flow setting with its default and a note. Nothing asset-specific. |
+| `stages/bake/` | Paint preparation before the sculta bake: `unspill.py` (key-colour spill), `delight/` (3D delighting with Marigold, opt-in), `parts.py` (per-part roughness map). |
+| `stages/judge/` | `inspect.py` (checks a finished GLB from the file alone), `hens.py` (judge picture sheets through the patched Jolteon; camera and shots come from the asset's `judge.json`). |
+| `stages/export/` | `master/` (master GLB + `asset.json`, `check_master.py`, M9 contract), `sbox/`, `unreal/`, `roblox/` (one exporter each, its `settings.json`, its checker, its tests), `verify/` (an independent checker sharing no code with the exporters). |
+| `bin/` | `make-asset` (the entry command), `build-sculta`, `test`. |
+| `tools/` | Build helpers for optional tools: `mikktspace/` (the MikkTSpace C library for the tangent comparison), `jolteon/` (the judge renderer: pinned upstream plus `nearest.patch`). |
+| `examples/<asset>/` | Per-asset settings only (`settings.json`, `parts.json`, `judge.json`); never images, meshes or outputs. |
+| `tests/` | Tests of the entry command (stand-in tools, no assets). Each exporter's own tests sit in its folder. |
+| `target/` | Build output and test scratch (git-ignored). |
+
+**An asset folder** holds the inputs (`shape.glb` dense unpainted, `paint.glb` dense painted, `photo.png`), the
+asset's `settings.json` (overrides of `stages/flow.json`) and any per-asset files it names. `bin/make-asset ASSET_DIR`
+runs, in this order: unspill, delight (opt-in), parts, `sculta reduce`, `sculta unwrap`, `sculta bake` (three reliefs),
+inspect, master (+ check), the s&box, Unreal and Roblox exporters, and optionally the independent checker. Output goes
+to `ASSET_DIR/out/`, the export to `ASSET_DIR/out/export/<stem>/`. Tool paths are machine settings from the
+environment (`PY`, `SCULTA`, `MARIGOLD_PY`, `MARIGOLD_MODELS`, `PIPELINE_MIKK`, `PIPELINE_JOLTEON`), never asset
+settings. Assets and the hen's inputs are never in git (Hunyuan output is licence-restricted); tests that need the
+hen read it from `PIPELINE_ASSETS` (default: a `pipeline-assets` folder beside the repo) and skip without it.
+
 ## The flow
 
 ```
@@ -235,9 +262,9 @@ adding triangles. Delit albedo stops highlights from staying put when the light 
 |---|---|
 | Input | Low-poly GLB (UVs), dense mesh GLB (with its texture and any generator PBR), a cage distance, a map size |
 | Output | Low-poly GLB with `baseColorTexture`, `metallicRoughnessTexture`, `normalTexture` (with MikkTSpace tangents) and `occlusionTexture`; the same maps as PNG |
-| Tool (planned) | A `bake` command in **our sculta fork** (D6: the bake is the first thing the fork adds). **Open:** write our own with Hullyeah as the reference, or adopt/port Hullyeah; decided after a measured trial on the hen (roadmap M2). |
+| Tool | `sculta bake` in **our sculta fork** (`sculta/crates/sculta-cli/src/bake.rs`, `sculta-core/src/bake/`): our own bake with parts taken from Hullyeah (listed in `sculta/NOTICE`). Normal (MikkTSpace frame), occlusion and colour, plus metallic-roughness passed through from the dense paint. Runs on the hen from `bin/make-asset`. |
 | Alternatives | Hullyeah as-is (github.com/wrong-nebula/hullyeah, MIT/Apache); Blender Cycles "Selected to Active" bake (works on Apple GPUs through Metal, but means keeping Blender in the core, which the plan avoids) |
-| Mac status | Our bake: not written yet. Hullyeah: bakes on the CPU (`bake_pbr_maps(low, high, ...)`); Metal is opt-in (`--features gpu`) and only speeds up raytraced AO. Only its READMEs and that file were read, so it is **untested**. |
+| Mac status | Our bake: runs on the M5 Max (the hen, 2026-12-12/13; see roadmap M4/M5 status). Hullyeah as-is: bakes on the CPU (`bake_pbr_maps(low, high, ...)`); Metal is opt-in (`--features gpu`) and only speeds up raytraced AO. Only its READMEs and that file were read, so it is **untested**. |
 | Licence | Our fork: GPL-3.0-or-later. Hullyeah: MIT/Apache. MikkTSpace: zlib. |
 
 **Where roughness and metallic come from** (pick by measurement on the hen):
@@ -478,8 +505,26 @@ Per engine:
 
 **Nearest-filter caveat.** Pixel textures need point sampling. Nearest filtering may not carry through every engine;
 check Roblox `SurfaceAppearance` especially. Where an engine can't point-sample, the exporter writes a
-**nearest-upscaled** texture instead, so bilinear filtering can't blur the pixels. This is **untested** in all three
-engines.
+**nearest-upscaled** texture instead, so bilinear filtering can't blur the pixels.
+
+**What each exporter does today** (`stages/export/<engine>/`, settings in each `settings.json`):
+
+| Engine | Nearest | Facing and units | Engine-checked? |
+|---|---|---|---|
+| s&box | `complex.shader` cannot ask for point sampling, so every map is nearest-upscaled 8x | OBJ in inches, turned to +z | **Not engine-checked** (Stephen skipped it for now). Normal green and roughness-vs-gloss are unconfirmed. |
+| Unreal | `import_unreal.py` sets Filter = Nearest, no mips; maps written 1x | GLB in metres, turned so the front lands on +X; glTF-to-Unreal axes assumed from a third-party guide | **Not engine-checked** (Stephen skipped it for now). |
+| Roblox | `ResampleMode = Pixelated` in the Luau snippet; maps 1x | GLB in studs (1 stud = 0.28 m), written facing +z | **Checked in Studio on 2026-12-13** (below). |
+
+**Roblox, checked in Studio on 2026-12-13** (Build to Survive place, the 3D Importer's default settings, World Forward
+= Front; recorded in `stages/export/roblox/settings.json`, `target_front` note):
+
+- The importer turns glTF +Z to Roblox's front (LookVector -Z). A file written facing -z came in facing backwards, so
+  the exporter writes +z.
+- The file is read in studs: the hen came in 2.12 x 4.36 x 4.40 studs.
+- The importer builds its own `SurfaceAppearance` from the maps embedded in the GLB (colour, normal, roughness from
+  green, metalness from blue), texel for texel equal to the exported PNGs, but with `ResampleMode` Default
+  (bilinear). Set `ResampleMode = Pixelated` after import. Whether Pixelated then holds on screen at every distance
+  was not recorded.
 
 ## The app
 

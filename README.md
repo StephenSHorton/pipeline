@@ -4,8 +4,10 @@ Pipeline is a local, Mac-first tool that makes game assets in a PSX look (low-po
 textures) that still read as high fidelity, because they carry a lean set of PBR maps and are lit by modern
 real-time light.
 
-> **Status: docs only.** There is no code in this repo yet. These docs are the handoff that the build works
-> from. The first proof is **the hen** (see [First proof](#first-proof-the-hen)).
+> **Status (2026-12-13): the 3D flow runs.** `bin/make-asset` takes an asset folder (dense mesh, its paint, the
+> picture) through reduce, bake, delighting, per-part roughness, the master GLB and the s&box, Unreal and Roblox
+> exporters. It reproduces the hen (see [First proof](#first-proof-the-hen)). Concept, Generate and the app are not
+> built yet. How it is laid out: [docs/architecture.md](docs/architecture.md), "Repo layout".
 
 This is a fresh rebuild. The previous implementation lives on, archived and read-only, at
 [github.com/StephenSHorton/pipeline-legacy](https://github.com/StephenSHorton/pipeline-legacy). These docs
@@ -48,7 +50,7 @@ Export       one engine-neutral master GLB, then one exporter each for
              s&box, Unreal and Roblox
 ```
 
-What runs where (planned; nothing here is built yet):
+What runs where (Reduce, Bake and Export run today through `bin/make-asset`; Concept and Generate are planned):
 
 | Stage | Planned tool | Notes |
 |---|---|---|
@@ -92,8 +94,25 @@ than today's hen, and it reads the same in s&box, Unreal and Roblox. Details: [d
 | [docs/kit.md](docs/kit.md) | The UI parts list, including every display-only piece that skips the UI SDK and why. |
 | [docs/carry-over.md](docs/carry-over.md) | What to re-write from pipeline-legacy and what to leave behind. |
 | [docs/research/](docs/research/) | Checked research the decisions draw on (for example Marso's and Sensei's workflow next to pipeline-legacy). |
+| [sculta/](sculta/) | The sculta fork: the Rust 3D core (reduce, unwrap, bake). |
+| [stages/](stages/) | The flow's stages (bake preparation, judge, export) and [stages/flow.json](stages/flow.json), every setting with its default. |
+| [bin/](bin/) | `make-asset` (runs the flow for an asset folder), `build-sculta`, `test`. |
+| [examples/](examples/) | Per-asset settings (the hen); no images or meshes. |
+| [tools/](tools/) | Build helpers for optional tools (MikkTSpace check library, the Jolteon judge renderer). |
 | [NOTICE](NOTICE) | Third-party code and model-weight licences, including opt-in weights. |
 | [LICENSE](LICENSE) | GPL-3.0 licence text. |
+
+## Running it
+
+```sh
+bin/build-sculta                                  # Rust: builds target/release/sculta
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+PY=.venv/bin/python .venv/bin/python bin/make-asset path/to/asset    # see examples/hen/ and stages/flow.json
+PY=.venv/bin/python bin/test --rust               # all test suites
+```
+
+Delighting (Marigold, opt-in weights) needs a second Python from `requirements-marigold.txt` (`MARIGOLD_PY`) and the
+weights fetched by you (`stages/bake/delight/get_weights.py`, `MARIGOLD_MODELS`); see [NOTICE](NOTICE).
 
 ## Licence
 

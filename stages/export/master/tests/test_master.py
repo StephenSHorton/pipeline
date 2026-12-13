@@ -35,6 +35,14 @@ GOOD = Path(os.environ.get("MASTER_TEST_GLB", A / "a1/out/hen.glb"))
 PARTS = Path(os.environ.get("MASTER_TEST_PARTS", A / "a1/out/maps/parts.json"))
 DELIT = Path(os.environ.get("MASTER_TEST_DELIT", A / "a1/out/maps/light.json"))
 PY = [sys.executable, "-B"]
+# The tangent comparison needs the MikkTSpace C library (tools/mikktspace). Build it into target/ when it is not given.
+if not os.environ.get("PIPELINE_MIKK"):
+    _lib = ROOT.parents[2] / "target" / "mikk.dylib"
+    if not _lib.is_file():
+        subprocess.run(["sh", str(ROOT.parents[2] / "tools/mikktspace/build.sh"), str(_lib)], capture_output=True)
+    if _lib.is_file():
+        os.environ["PIPELINE_MIKK"] = str(_lib)
+MIKK = bool(os.environ.get("PIPELINE_MIKK"))
 if not all(p.is_file() for p in (GOOD, PARTS, DELIT)):
     pytest.skip(f"hen inputs not found under {A} (set PIPELINE_ASSETS or MASTER_TEST_*)", allow_module_level=True)
 
@@ -69,8 +77,8 @@ def test_master_passes(made):
     code, rep = run_check(made / "master.glb")
     assert code == 0 and rep["passed"], failed(rep)
     ids = {r["id"] for r in rep["rows"] if r["status"] == "ok"}
-    for need in ("one_mesh", "triangles", "no_dense", "attributes", "tangents", "mikktspace", "nearest", "texture_size",
-                 "normal_green", "metallic_factor", "metal", "delit", "units", "transforms", "manifest"):
+    for need in ("one_mesh", "triangles", "no_dense", "attributes", "tangents", *(("mikktspace",) if MIKK else ()), "nearest",
+                 "texture_size", "normal_green", "metallic_factor", "metal", "delit", "units", "transforms", "manifest"):
         assert need in ids, need
 
 

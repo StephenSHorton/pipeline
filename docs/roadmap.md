@@ -49,6 +49,34 @@ These lanes can run at the same time:
 | App shell | M13 | Stephen's decision |
 | Set consistency | M14 | M0 only |
 
+## Status on 2026-12-13: the flow is in the repo
+
+The reduce, bake, delight, parts, master and exporter work done for the hen in private folders (pipeline-assets
+`a1`, `a2`, `a3` and the sculta fork) is now in this repo (layout: `docs/architecture.md`, "Repo layout"), run by one
+command, `bin/make-asset`. Ticked below only what was measured on the Mac:
+
+- [x] The sculta fork is in `sculta/`, pinned to upstream main `95595b2` with its history; `reduce`, `unwrap` and
+  `bake` build and run on the M5 Max. Its 262 cargo tests (sculta-core, sculta-cli) pass.
+- [x] `bin/make-asset` on the hen's inputs (the same files `a1/make.sh` used) reproduced every file of the private
+  run byte for byte: the cleaned, delit and parts paints, the cut, the UV cut, `hen.glb`, `hen_full.glb`,
+  `hen_flat.glb`, every map PNG and bake report, and the whole export folder (`master.glb`, `asset.json`, and every
+  s&box, Unreal and Roblox file). The only differing files are three reports that hold run times or the output
+  path (`light.json` seconds, `reduce.json` elapsed time and output path, `unwrap.json` input and output paths).
+  `asset.json` matched with its `made` time fixed through `SOURCE_DATE_EPOCH`. Whole run from delight to the end:
+  645 s on the M5 Max (the Marigold step included, weights already on disk).
+- [x] M9's inspect step: the hen's master passes `check_master.py` (tangents equal the MikkTSpace C library's, worst
+  0.000 degrees over 3,318 corners), and its 20 deliberately broken GLBs fail it (`stages/export/master/tests`).
+- [x] M10 exporters write their folders and pass their own checkers and the independent `verify.py` (46 ok, 0 FAIL on
+  the hen).
+- [x] Roblox, checked in Studio on 2026-12-13: facing (+z in the file), studs, and the importer's own
+  SurfaceAppearance from the embedded maps, which needs `ResampleMode = Pixelated` set after import (details in
+  `docs/architecture.md`, "Export targets"). Because of that one manual step, M10's "no manual fix-up" is not met for
+  Roblox yet.
+- [ ] s&box and Unreal: **not engine-checked** (Stephen skipped those checks for now). M10 and M11 stay open.
+- [ ] The three-light judge renders for M4/M7 are in pipeline-assets (`a1/out/render`, `a2`), not re-made from the
+  repo here; `stages/judge/hens.py` makes them from the repo given the patched Jolteon (`tools/jolteon/build.sh`,
+  not built in this pass). M4-M7 "done when" items that are judged by eye are not ticked here.
+
 ## The Proof A pass criteria, and which milestone unlocks each
 
 Proof A is the hen's existing Hunyuan dense mesh, run through only the new reduce and bake. It is split into three
