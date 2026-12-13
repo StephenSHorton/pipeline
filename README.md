@@ -57,7 +57,7 @@ What runs where (Reduce, Bake and Export run today through `bin/make-asset`; Con
 [docs/generator.md](docs/generator.md) and being built). A user's photo is only a **reference**: every make from a
 picture or words first draws the four-view sheet, then builds 3D from the sheet; the photo is never a view.
 
-| Stage | Planned tool | Notes |
+| Stage | Tool | Notes |
 |---|---|---|
 | 1 Concept | Qwen-Image-2512 (from words) or Qwen-Image-Edit-2511 (from a picture), each with lightx2v's 8-step Lightning LoRA, through mflux; ported from pipeline-legacy's drawing sheet (`pipeline-legacy:scripts/flat2d/`) | Four views on a light neutral grey, the set's style brief in every drawing (D18); the make does not wait for the drawing to be approved (D17). |
 | 2 Generate | TRELLIS.2 through [trellis.cpp](https://github.com/pwilkin/trellis.cpp) (MIT, GGML on Metal), the drawn views as input; BiRefNet (MIT) cuts each view, never RMBG-2.0 | **Default (D22).** Weights download only after the user accepts each licence: DINOv3 under Meta's DINOv3 License, TRELLIS.2 and BiRefNet MIT (texts in [licences/](licences/), summary in [NOTICE](NOTICE)). Measured once here: one single-view hen, about 8.5 minutes and 5 GB peak. Four-view input and BiRefNet have not run on this Mac yet. Hunyuan3D stays a later opt-in. |

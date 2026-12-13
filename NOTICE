@@ -66,8 +66,8 @@ third-party code, read from its thirdparty/ folder at that commit, all GPL-3.0-c
   - fqms (Fast Quadric Mesh Simplification), MIT, Copyright 2015-2019 Spacerat and contributors
   - meshoptimizer (simplifier.cpp), MIT, Copyright (c) 2016-2025 Arseny Kapoulkine
   - cpp-httplib 0.18.7, MIT, Copyright (c) 2025 Yuji Hirose
-  - stb_image 2.28, stb_image_write 1.16, stb_image_resize 0.90 (Sean Barrett), public domain or MIT (the
-    file's own choice of two)
+  - stb_image 2.28 and stb_image_write 1.16 (Sean Barrett): MIT (Copyright (c) 2017 Sean Barrett) or public
+    domain, the files' own choice of two; stb_image_resize 0.90: public domain (its header line)
 The parts left off by that build are not used: libwebp (TRELLIS_WEBP), and LEMON, CGAL and Boost, which the
 optional retopology build downloads.
 

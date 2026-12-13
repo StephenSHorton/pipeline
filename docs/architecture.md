@@ -193,8 +193,10 @@ hard-surface props every image-to-3D model tried (Hunyuan, TRELLIS.2, GLB-Coder)
 pipeline-legacy (#351; pipeline-legacy:docs/where-we-are.md).
 
 **Ruled out (D22):** trellis-mac (PyTorch MPS: 22 GB peak on this Mac, painted the hen yellow, RMBG-2.0 by default,
-stale), trellis2mlx (63.8 GiB peak at 768, measured by others; not taken further), any path that downloads RMBG-2.0
-or nvdiffrast, and Microsoft's own TRELLIS.2 (needs Nvidia).
+stale since April), and any path that downloads RMBG-2.0 or nvdiffrast.
+
+**Not taken further:** trellis2mlx (MLX; 63.8 GiB peak at 768, measured by others) and Microsoft's own TRELLIS.2
+(needs Nvidia; Pipeline is Mac-only).
 
 **Alternatives:**
 
