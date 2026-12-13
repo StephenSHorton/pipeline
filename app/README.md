@@ -8,6 +8,7 @@ shell (docs/decisions.md D15), plus the UI kit's lab pages. macOS first; nothing
 | Path | What it holds |
 |---|---|
 | `src/app/` | The Workbench: `Workbench.tsx` (state and layout), `ViewportPane.tsx`, `Inspector.tsx`, `stages.ts` (six stages onto the flow, the URL route), `facts.ts` (every inspector number, read from the asset's reports), `backend.ts` (Tauri or dev bridge), `types.ts`. |
+| `src/api/` | The versions contract with the core (D16 to D20): `contract.ts` (types mirrored from `core/src/versions.rs`, `sets.rs`, `show.rs`, `make.rs`), `client.ts` (the commands over Tauri or the dev bridge), `samples.ts` (made-up data for lab pages only). |
 | `src/kit/` | The parts. Each folder has the component, its CSS and a plain `.ts` file with the logic the tests cover. `tokens.css` holds the Dither tokens. |
 | `src/lab/` | The lab: one page per part, at `#/<part>`. |
 | `core/` | Rust crate `pipeline-app-core`: every command the app serves, with no Tauri types (settings, flow mapping and make-asset arguments, asset state, files, the runner, versions, the note agent, the make gate, sets, `pipeline show`). `src/bin/bridge.rs` is the dev bridge. |
@@ -169,7 +170,10 @@ bun scripts/shot.ts "http://localhost:5287/#/workbench?stage=bake&map=normal" sh
 
 Workbench URL: `#/workbench?stage=<concept|generate|reduce|bake|judge|export>&tool=<orbit|frame|wire|light|compare>&light=<noon|lantern|overcast>&map=<albedo|roughness|normal|ao|metallic>&asset=<folder>`.
 Lab pages: `#/dither`, `#/stage-picker`, `#/budget-slider`, `#/image-compare`, `#/map-chips`, `#/pixel-loader`,
-`#/viewport-toolbar`, `#/buttons`, `#/readouts`, `#/set-rail`, `#/run-log`, `#/light-rows`, `#/psx-viewport`.
+`#/viewport-toolbar`, `#/buttons`, `#/readouts`, `#/set-rail`, `#/run-log`, `#/light-rows`, `#/psx-viewport`, and the
+Light Table parts: `#/twin-view`, `#/view-controls`, `#/versions-column`, `#/decision-bar`, `#/top-bar`, `#/step-line`,
+`#/lineup`, `#/light-table` (all of them together). The 3D pages read `out/cut.glb`, `out/hen.glb` and `out/hen_flat.glb`
+of the bridge's open asset as sample stand-ins; without a bridge they say so.
 
 ## Checks
 

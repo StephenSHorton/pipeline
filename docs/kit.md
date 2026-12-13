@@ -58,11 +58,19 @@ Re-checked on 2026-12-13 against the installed 0.1.0-beta.25 (its bundled docs i
 | Generating state, alternative | `image-gen` | to choose (it has open-a-picture and upscale actions, so it is not display-only) | planned | not built |
 | Floating viewport tools | `toolbar` (canvas toolbar; Pro: rebuilt, no source copied) | `Toolbar` with a `Toggle` per tool and `ToolbarSeparator`; the lights flyout is `Menu` (`ToolbarButton render={<MenuTrigger />}`, `MenuContent side="top"`, `MenuRadioGroup` / `MenuRadioItem closeOnSelect`) | built: `app/src/kit/viewport-toolbar/` | `#/viewport-toolbar` |
 | Cage distance | `drip-slider` | `Slider` | planned | not built |
-| Light sweep | `scrubber` | to choose; `Slider` likely | planned | not built |
+| Light sweep | `scrubber` (Pro: reference only) | `Slider` | built as the light slider in the view controls | `#/view-controls` |
 | Set rail | `collapsing-sidebar` (Pro: rebuilt, no source copied; its fold-to-icons not built) | a UI SDK `Button` per asset row with `aria-current`; the rail is a `nav` | built: `app/src/kit/set-rail/` | `#/set-rail` |
 | Task progress | `progress-tracker` | to choose; `Checkbox` with `Progress` likely | planned | not built |
 | Run log (a make-asset run, a row per flow step) | `agent-run`, with the count and bar idea of `progress-tracker` (both Pro: rebuilt, no source copied) | `Collapsible` (`CollapsibleTrigger`, `CollapsiblePanel`) per step; the bar is `Progress` | built: `app/src/kit/run-log/` | `#/run-log` |
 | PSX viewport (three.js) | none: searched "3D model viewer viewport canvas" (flow-canvas, pillars, toolbar, image-gen; none draws a mesh) | none for the canvas (pointer = orbit or light drag, `role="img"`); its controls are the viewport toolbar | built: `app/src/kit/psx-viewport/` | `#/psx-viewport` |
+| Twin view (Light Table, two versions under one camera) | none: searched "two 3D views side by side synced camera compare" (image-compare, resizable-panels, pillars, orbit-cards; none draws 3D) | none for the canvas (one three.js renderer drawing both tiles with scissor, `role="img"` per tile); keyboard control is the view controls | built: `app/src/kit/twin-view/` | `#/twin-view` |
+| View controls (light, turn, Colour / Grey, Shaded) | `scrubber` (tick ruler) and `drip-slider` (value readout), both Bencho Pro: read as reference, written from design-ui.md. Searched "slider with degrees value scrub" | `Slider` per degree slider (`step` 1, `largeStep` 15, `format` "N degrees"); `SegmentedControl` for Colour / Grey; `Menu` + `MenuCheckboxItem` for Shaded | built: `app/src/kit/view-controls/` | `#/view-controls` |
+| Versions column | none close: searched "version history list timeline rows" (reply-versions is a pager, timeline is a Gantt, liq-arrange and roster are other lists) | `Listbox activation="manual"` (arrows move, Enter / Space sets the before); `Collapsible` for the checks list | built: `app/src/kit/versions-column/` | `#/versions-column` |
+| Decision bar | `ai-chat-input`, `feedback-bar` read (searched "bottom bar text input note with primary action button"); chat and feedback widgets, Bencho Pro: not used | `Input` for the note; kit `Button` (UI SDK `Button`) for Pin, Make, Accept, Show in Finder | built: `app/src/kit/decision-bar/` | `#/decision-bar` |
+| Top bar | `upload-dropzone`, `file-wheel` (drop a file) and `ai-chat-input` read (searched "drop file or type prompt field", "top bar app header breadcrumb notifications count menu"); all Bencho Pro gestures of their own: not used | `FileInput` + `FileInputDropzone` + `FileInputTrigger` for the drop and picker; `Input`; `Menu` for Needs you; `Button` | built: `app/src/kit/top-bar/` | `#/top-bar` |
+| Step line | `thinking`, `progress-tracker` read (searched "step progress line ticks running steps"); both draw lists or checkboxes, which design-ui.md rules out, and are Bencho Pro | the line is display-only (listed below); Stop is the kit `Button` | built: `app/src/kit/step-line/` | `#/step-line` |
+| Lineup (set screen) | none: searched "gallery lineup of items on a floor with labels" (card-fan, photo-flow, orbit-cards, nearby; none stands models on a floor) | the twin view's stage for the 3D; `Tabs` (Lineup / Sheets), `Textarea` for the brief, a `Button` per piece | built: `app/src/kit/lineup/` | `#/lineup` |
+| All Light Table parts together | (composition only) | as above | lab only | `#/light-table` |
 | Working state with steps | `thinking-loader` | to choose; `Collapsible` likely (pressing it shows the steps, so it has behaviour) | planned | not built |
 | Small loader | `dot-loader` | none (display-only candidate, not listed yet) | planned | not built |
 | Drop a picture to start an asset | `file-wheel` | to choose; `FileInput` (`FileInputDropzone`) likely for the drop, plus a menu base for the wheel's slices | planned | not built |
@@ -96,6 +104,7 @@ with why. A piece that is not listed here must have a UI SDK base.
 | Pixel grid of the generating state (`PixelGrid` in `app/src/kit/pixel-loader/`) | It only loops an animation: no focus, no input, no state. It carries a static `role="status"` and label. The percentage beside it is a UI SDK `Progress`. |
 | Dither swatches on the dither lab page (`app/src/lab/pages/DitherLab.tsx`) | Colour and pattern samples, nothing to press. |
 | Fact rows (`Facts` and `Section` in `app/src/kit/readouts/`) | A `dl` of labels and values: no focus, no input, no state. The bars beside them are a UI SDK `Meter`. |
+| Step line's steps (`StepLine` in `app/src/kit/step-line/`) | An ordered list with `aria-current="step"` on the running step: not focusable, not clickable (design-ui.md). Its Stop is a UI SDK `Button`. |
 
 ## Hand-rolled parts
 
@@ -117,6 +126,13 @@ still takes its behaviour from the UI SDK and still gets a lab page.
 | Judge light rows (`app/src/kit/light-rows/`) | Same searches; nothing is a row list with a value. | `RadioGroup`, `Radio` |
 | Readouts (`app/src/kit/readouts/`) | "key value stats readout rows meter score bar": context-meter, gauge, race-bars, stacked-bars are charts. | `Meter` (facts display-only) |
 | PSX viewport (`app/src/kit/psx-viewport/`) | Nothing in bencho draws a 3D mesh. three.js (MIT, NOTICE). | none (canvas; toolbar drives it) |
+| Twin view (`app/src/kit/twin-view/`) | Nothing in bencho draws 3D. One three.js renderer, one camera (`camera.ts`), scissor per tile (`stage.ts`); model prep shared with the PSX viewport (`psx-viewport/prepare.ts`). | none (canvas); the view controls drive it |
+| View controls (`app/src/kit/view-controls/`) | `scrubber` and `drip-slider` fit but are Bencho Pro: the tick ruler is our own geometry. | `Slider`, `SegmentedControl`, `Menu` |
+| Versions column (`app/src/kit/versions-column/`) | Nothing close (searches above). | `Listbox`, `Collapsible` |
+| Decision bar (`app/src/kit/decision-bar/`) | Nothing close; the input blocks are chat widgets. | `Input`, `Button` |
+| Top bar (`app/src/kit/top-bar/`) | The drop blocks are Bencho Pro and big gestures; design-ui.md asks for a plain field. | `FileInput`, `Input`, `Menu`, `Button` |
+| Step line (`app/src/kit/step-line/`) | design-ui.md asks for a plain line, not the list or checkboxes of the bencho matches. | `Button` (line display-only) |
+| Lineup (`app/src/kit/lineup/`) | Nothing in bencho stands models on a floor. | `Tabs`, `Textarea`, `Button` |
 
 These five follow design-ui.md, whose motion numbers (the jelly keyframes, the swell formula, the curves and
 timings) were themselves taken from the bencho blocks on the reference screen. No bencho Pro file or code is
@@ -134,6 +150,18 @@ Small pieces of behaviour that the UI SDK does not provide, added on top of a UI
 - **Viewport toolbar, one tool always on.** Each tool is a `Toggle`; pressing the active one again is refused with
   `details.cancel()`.
 
+### Light Table parts: notes (2026-12-13)
+
+- **Shared 3D.** The twin view and the lineup draw with one `PsxStage` (`app/src/kit/twin-view/stage.ts`): one
+  WebGLRenderer, one camera, one key light, drawn only when something changes (no frame loop). The PSX viewport, twin
+  view and lineup share the model prep (`psx-viewport/prepare.ts`: nearest, no mipmaps, bare geometry as grey clay).
+- **Frame rate.** Measured only in headless Chrome (SwiftShader): one draw of both hen-size tiles took about 0.3 to
+  0.4 ms of script time. A real GPU frame rate on the Mac is **untested**.
+- **One yellow button.** Colour / Grey, the Accepted tag and the Wire / Normals ticks use the ink selected style; only
+  Accept is accent. `bun test` and `bun run a11y` (`#/light-table`) check it.
+- **Lineup floor.** The lineup has no 3D grid (seen low and wide it aliased into stripes); the view's 16px grid is the
+  floor. The twin view keeps a faint 3D grid under the models.
+
 ## Licences of the bencho blocks
 
 Checked on 2026-12-13 at https://bencho.dev/licence. Free blocks are MIT. Pro blocks may be used in anything you
@@ -144,7 +172,7 @@ this folder is literally a UI kit, so Pro source is not committed here.
 | Block | Licence | What this repo does |
 |---|---|---|
 | `image-compare` | MIT | adapted, notice kept in NOTICE |
-| `jelly-tabs`, `budget-slider`, `filter-chips`, `pixel-loader`, `toolbar` | Bencho Pro | read as a reference; the part is written from design-ui.md, no code copied (listed under Hand-rolled parts) |
+| `jelly-tabs`, `budget-slider`, `filter-chips`, `pixel-loader`, `toolbar`, `scrubber`, `drip-slider`, `upload-dropzone`, `thinking` | Bencho Pro | read as a reference; the part is written from design-ui.md, no code copied (listed under Hand-rolled parts) |
 
 The harder point is CLAUDE.md section 3: a licence that forbids redistribution is not GPL-compatible, whatever
 "UI kit" means in Bencho's terms. So D9 ("look from the bencho source") and D2 (GPL-3.0-or-later) conflict for

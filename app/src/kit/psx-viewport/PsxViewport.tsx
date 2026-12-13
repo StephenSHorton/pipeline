@@ -8,10 +8,9 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { tokens } from "../dither";
 import type { Light } from "../viewport-toolbar/tools";
 import { dirVector, dragLight, frameDistance, type LightDir, MAP_SOURCE, RIGS, type ViewMode } from "./view";
+import { type Held, parseGlb, prepareModel } from "./prepare";
 import "./psx-viewport.css";
 
 export type ViewportInfo = { triangles: number; textureSize: number | null };
@@ -39,10 +38,6 @@ type Props = {
   onError?: (message: string) => void;
   label?: string;
 };
-
-type Held = { mesh: THREE.Mesh; lit: THREE.Material | THREE.Material[] };
-
-const TEX_KEYS = ["map", "normalMap", "roughnessMap", "metalnessMap", "aoMap", "emissiveMap"] as const;
 
 function mapMaterial(src: THREE.MeshStandardMaterial, mode: Exclude<ViewMode, "lit">): THREE.Material {
   const { texture, channel } = MAP_SOURCE[mode];
@@ -147,67 +142,24 @@ export const PsxViewport = forwardRef<ViewportHandle, Props>(function PsxViewpor
       return;
     }
     let gone = false;
-    new GLTFLoader().parse(
-      glb.slice(0),
-      "",
+    parseGlb(glb).then(
       (gltf) => {
         if (gone) return;
-        const model = gltf.scene;
-        let triangles = 0;
-        let size: number | null = null;
-        // A file with no materials (the reduce cut) gets GLTFLoader's default, which is fully metallic and so
-        // black wherever the key does not reach. Show bare geometry as plain grey clay instead.
-        const bare = !(gltf.parser.json as { materials?: unknown[] }).materials?.length;
-        model.traverse((o) => {
-          const mesh = o as THREE.Mesh;
-          if (!mesh.isMesh) return;
-          const g = mesh.geometry;
-          triangles += (g.index ? g.index.count : g.attributes.position!.count) / 3;
-          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-          for (const m of mats as THREE.MeshStandardMaterial[]) {
-            if (bare) {
-              m.metalness = 0;
-              m.roughness = 0.9;
-            }
-            // a file with no normals (the reduce cut) is drawn faceted, as the flow's flat shading means
-            if (!g.attributes.normal) {
-              m.flatShading = true;
-              m.needsUpdate = true;
-            }
-            for (const k of TEX_KEYS) {
-              const tex = m[k] as THREE.Texture | null | undefined;
-              if (!tex) continue;
-              // pixels stay pixels: nearest both ways, no mipmaps, whatever the file says
-              tex.magFilter = THREE.NearestFilter;
-              tex.minFilter = THREE.NearestFilter;
-              tex.generateMipmaps = false;
-              tex.anisotropy = 1;
-              tex.needsUpdate = true;
-              const img = tex.image as { width?: number } | undefined;
-              if (k === "map" && img?.width) size = img.width;
-            }
-          }
-          t.held.push({ mesh, lit: mesh.material });
-          const lines = new THREE.LineSegments(
-            new THREE.WireframeGeometry(g),
-            new THREE.LineBasicMaterial({ color: tokens.accent, transparent: true, opacity: 0.6 }),
-          );
-          lines.visible = false;
-          mesh.add(lines);
-          t.wires.push(lines);
-        });
-        t.scene.add(model);
-        t.model = model;
-        new THREE.Box3().setFromObject(model).getBoundingSphere(t.sphere);
+        const p = prepareModel(gltf);
+        t.held = p.held;
+        t.wires = p.wires;
+        t.scene.add(p.model);
+        t.model = p.model;
+        new THREE.Box3().setFromObject(p.model).getBoundingSphere(t.sphere);
         frame();
         applyMode();
         applyLight();
         applyWire();
         t.render();
         setReady(true);
-        onLoaded?.({ triangles: Math.round(triangles), textureSize: size });
+        onLoaded?.({ triangles: p.triangles, textureSize: p.textureSize });
       },
-      (err) => onError?.(String((err as unknown as Error)?.message ?? err)),
+      (err) => onError?.(String((err as Error)?.message ?? err)),
     );
     return () => {
       gone = true;

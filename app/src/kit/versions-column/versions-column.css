@@ -1,0 +1,197 @@
+.vcol {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 10px 8px;
+  background: var(--panel);
+  border-radius: var(--r-panel);
+}
+.vcol-ref {
+  display: grid;
+  place-items: center;
+  height: 96px;
+  margin: 0 4px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r);
+  background: var(--deep);
+  overflow: hidden;
+}
+.vcol-ref img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.vcol-checks-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  margin: 0;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--r);
+  background: transparent;
+  font-size: 11px;
+  text-align: left;
+  color: var(--ink-2);
+}
+.vcol-checks {
+  margin: 0;
+}
+.vcol-checks .vcol-checks-line {
+  cursor: pointer;
+  color: var(--ink);
+}
+.vcol-checks[data-level="fail"] .vcol-checks-line {
+  color: var(--bad);
+}
+.vcol-checks[data-level="warn"] .vcol-checks-line {
+  color: var(--warn);
+}
+.vcol-checks .vcol-checks-line:hover {
+  background: var(--raised);
+}
+.vcol-checks-line svg {
+  flex: none;
+  transition: rotate 160ms;
+}
+.vcol-checks-line[data-open] svg {
+  rotate: 180deg;
+}
+.vcol-checks-list ul {
+  display: grid;
+  gap: 4px;
+  margin: 2px 0 4px;
+  padding: 0 8px;
+  list-style: none;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.vcol-checks-list li span {
+  font-size: 10px;
+  text-transform: uppercase;
+  color: var(--warn);
+}
+.vcol-checks-list li[data-level="fail"] span {
+  color: var(--bad);
+}
+.vcol-head {
+  margin: 4px 8px 0;
+}
+.vcol-list {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  min-height: 0;
+  overflow: auto;
+  outline: none;
+}
+.vcol-row {
+  position: relative;
+  display: grid;
+  gap: 3px;
+  padding: 8px 8px 8px 14px;
+  border-radius: var(--r);
+  cursor: pointer;
+  outline: none;
+}
+.vcol-row:hover,
+.vcol-row[data-force~="hover"] {
+  background: #ffffff08;
+}
+.vcol-row:focus-visible,
+.vcol-row[data-force~="focus"] {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+/* the before: the kit's current row, raised with a dithered stripe on the left */
+.vcol-row[data-selected] {
+  background: var(--raised);
+}
+.vcol-row[data-selected]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 4px;
+  background: var(--d50-accent);
+}
+.vcol-row-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.vcol-name {
+  font-size: 12px;
+  font-weight: 500;
+}
+.vcol-time {
+  font-size: 11px;
+  color: var(--ink-2);
+}
+.vcol-why {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink);
+}
+.vcol-note {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ink-2);
+}
+.vcol-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.vcol-tags:empty {
+  display: none;
+}
+.vcol-tag {
+  padding: 1px 5px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r);
+  font-size: 10px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-2);
+}
+.vcol-tag[data-tag="now"] {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+.vcol-tag[data-tag="accepted"] {
+  border-color: transparent;
+  background: var(--sel-ink);
+  border: 1px solid transparent;
+  color: var(--on-accent);
+}
+/* a version still waiting or running reads quieter, with a dithered pulse on its time */
+.vcol-row[data-state="waiting_for_agent"] .vcol-why,
+.vcol-row[data-state="running"] .vcol-why {
+  color: var(--ink-2);
+}
+.vcol-row[data-state="running"] .vcol-time,
+.vcol-row[data-state="waiting_for_agent"] .vcol-time {
+  padding-left: 12px;
+  background: conic-gradient(from 90deg at 1px 1px, var(--accent) 75%, transparent 0) 0 50%/2px 2px no-repeat;
+  background-size: 8px 8px;
+}
+.vcol-row[data-state="failed"] .vcol-time {
+  color: var(--bad);
+}
+.vcol-hint {
+  margin: auto 8px 0;
+  font-size: 11px;
+  color: var(--ink-2);
+}

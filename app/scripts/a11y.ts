@@ -174,6 +174,160 @@ try {
   const anim1 = await page.evaluate(() => getComputedStyle(document.querySelector(".stp-tab[data-selected] .stp-face")!).animationName);
   check(anim1 === "stp-jelly", `stage picker: jelly plays on a pick (${anim1})`);
 
+  // ---- Light Table parts ----
+  const text = (sel: string) => page.evaluate((s) => document.querySelector(s)?.textContent ?? "", sel);
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const ringAround = (sel: string) =>
+    page.evaluate((s) => {
+      const c = document.activeElement?.closest(s);
+      const st = c ? getComputedStyle(c) : null;
+      return st ? `${st.outlineStyle} ${st.outlineWidth}` : "none";
+    }, sel);
+
+  // View controls: Slider, SegmentedControl, Menu
+  await open("view-controls");
+  check(await tabTo(page, ".dgs-thumb"), "view controls: Tab reaches the light slider");
+  check(ringOk(await ringAround(".dgs-control")), "view controls: real focus ring on the ruler");
+  await page.keyboard.press("ArrowRight");
+  check((await text("[data-testid=vcl-readout]")).startsWith("Light 73°"), `view controls: ArrowRight +1° (${await text("[data-testid=vcl-readout]")})`);
+  await page.keyboard.press("PageUp");
+  check((await text("[data-testid=vcl-readout]")).startsWith("Light 88°"), "view controls: PageUp +15°");
+  await page.keyboard.press("Home");
+  check((await text("[data-testid=vcl-readout]")).startsWith("Light 0°"), "view controls: Home goes to 0°");
+  check((await focused(page, "aria-valuetext")) === "0 degrees", "view controls: valuetext in degrees");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("ArrowRight");
+  check((await text("[data-testid=vcl-readout]")).includes("turn 106°"), "view controls: Tab then ArrowRight moves the turn slider");
+  check(await tabTo(page, ".vcl-look-item", 3), "view controls: Tab reaches Colour / Grey");
+  await page.keyboard.press("ArrowRight");
+  check((await text("[data-testid=vcl-readout]")).includes("grey"), "view controls: ArrowRight picks Grey");
+  check(await tabTo(page, ".vcl-shaded", 3), "view controls: Tab reaches Shaded");
+  await page.keyboard.press("Enter");
+  await wait(150);
+  check((await focused(page, "role")) === "menuitemcheckbox", "view controls: Enter opens Shaded with focus on Wire");
+  await page.keyboard.press("Space");
+  await wait(50);
+  check((await text("[data-testid=vcl-readout]")).includes("wire on"), "view controls: Space turns Wire on");
+  await page.keyboard.press("Escape");
+  await wait(200);
+  check((await page.evaluate(() => document.activeElement?.classList.contains("vcl-shaded"))) === true, "view controls: Escape closes and returns focus");
+
+  // Versions column: Listbox, manual activation
+  await open("versions-column");
+  check(await tabTo(page, ".vcol-row"), "versions: Tab reaches the rows");
+  check((await focused(page, "aria-selected")) === "true", "versions: focus lands on the before");
+  check(ringOk(await ringOn(page, ".vcol-row")), "versions: real focus ring on the row");
+  await page.keyboard.press("ArrowUp");
+  check((await page.evaluate(() => document.activeElement?.querySelector(".vcol-name")?.textContent)) === "Version 5", "versions: ArrowUp moves to the newer row");
+  check((await text("[data-testid=vcol-before]")) === "before: Version 4", "versions: moving does not change the before");
+  await page.keyboard.press("Enter");
+  await wait(50);
+  check((await text("[data-testid=vcol-before]")) === "before: Version 5", "versions: Enter makes it the before");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Space");
+  await wait(50);
+  check((await text("[data-testid=vcol-before]")) === "before: Version 3", "versions: Space also sets it");
+  const checksBtn = await page.$(".vcol .vcol-checks-line[aria-expanded]");
+  await checksBtn!.click();
+  await wait(100);
+  check((await page.evaluate(() => document.querySelector(".vcol .vcol-checks-line")?.getAttribute("aria-expanded"))) === "true", "versions: the warned checks line opens its list");
+
+  // Decision bar
+  await open("decision-bar");
+  check(await tabTo(page, ".dcb-note"), "decision bar: Tab reaches the note");
+  check(ringOk(await ringAround(".dcb-field")), "decision bar: focus ring on the field");
+  const makeOff = () => page.evaluate(() => (document.querySelector(".dcb .dcb-make") as HTMLButtonElement).disabled);
+  check(await makeOff(), "decision bar: Make is off with an empty note");
+  check((await page.$("[data-testid=dcb-readout][data-typing]")) === null, "decision bar: focused but empty is not typing");
+  await page.keyboard.type("tail tip missing");
+  await wait(50);
+  check(!(await makeOff()), "decision bar: Make turns on with words");
+  check((await page.$("[data-testid=dcb-readout][data-typing]")) !== null, "decision bar: typing is reported");
+  await page.keyboard.press("Tab");
+  check((await focused(page, "aria-label")) === "Pin this view to the note", "decision bar: Tab reaches Pin");
+  await page.keyboard.press("Enter");
+  await wait(50);
+  check((await text(".dcb .dcb-pin")).startsWith("Light 72° · turn 105°"), "decision bar: Pin adds the view chip");
+  check((await page.$("[data-testid=dcb-readout][data-typing]")) === null, "decision bar: leaving the field ends typing");
+  await page.keyboard.press("Tab");
+  check((await page.evaluate(() => document.activeElement?.textContent)) === "Make Version 6 from this note", "decision bar: Tab reaches Make");
+  await page.keyboard.press("Enter");
+  await wait(50);
+  check((await text("[data-testid=dcb-readout]")).includes('make: "tail tip missing" with 1 pin(s)'), "decision bar: Make sends the note and pins");
+  await page.keyboard.press("Tab");
+  check((await page.evaluate(() => document.activeElement?.getAttribute("data-variant"))) === "primary", "decision bar: Tab reaches Accept");
+  await page.keyboard.press("Enter");
+  await wait(50);
+  check((await text("[data-testid=dcb-readout]")).includes("accepted Version 4"), "decision bar: Enter accepts");
+
+  // Top bar
+  await open("top-bar");
+  check(await tabTo(page, ".tpb-words"), "top bar: Tab reaches the Make field");
+  await page.keyboard.type("a rusty lantern");
+  await page.keyboard.press("Enter");
+  await wait(50);
+  check((await text(".tpb .tpb-msg")) === "No generator is set up yet", "top bar: words get 'No generator is set up yet'");
+  check(await tabTo(page, ".tpb-needs", 10), "top bar: Tab reaches Needs you");
+  await page.keyboard.press("Enter");
+  await wait(150);
+  check((await focused(page, "role")) === "menuitem", "top bar: Needs you opens a menu with focus inside");
+  await page.keyboard.press("Escape");
+  await wait(150);
+
+  // Step line
+  await open("step-line");
+  check(await tabTo(page, ".stl-stop"), "step line: Tab reaches Stop");
+  check((await page.$$(".stl-steps li button, .stl-steps li a, .stl-steps li[tabindex]")).length === 0, "step line: steps are not clickable");
+
+  // Lineup
+  await open("lineup");
+  check(await tabTo(page, ".lnp-brief-text"), "lineup: Tab reaches the brief");
+  check(await tabTo(page, ".lnp-tab", 5), "lineup: Tab reaches the tabs");
+  check(await tabTo(page, ".lnp-piece", 10), "lineup: Tab reaches a piece");
+  await page.keyboard.press("Enter");
+  await wait(50);
+  check((await page.evaluate(() => document.querySelector(".lab-state .lab-note")?.textContent)) === "last: open sample/hen", "lineup: Enter on a piece opens it");
+
+  // Twin view: one camera. A drag on the left tile changes both tiles' pictures.
+  await open("twin-view");
+  await page.waitForSelector(".twv[data-ready]", { timeout: 30000 }).catch(() => null);
+  const tiles = await page.$$(".lab-twin .twv-view");
+  if (tiles.length === 2) {
+    const boxes = await Promise.all(tiles.map((t) => t.boundingBox()));
+    const shot = async (i: number) => Buffer.from(await page.screenshot({ clip: boxes[i]!, encoding: "binary" })).toString("base64");
+    await wait(300);
+    const before = [await shot(0), await shot(1)];
+    const b0 = boxes[0]!;
+    await page.mouse.move(b0.x + b0.width * 0.5, b0.y + b0.height * 0.5);
+    await page.mouse.down();
+    await page.mouse.move(b0.x + b0.width * 0.7, b0.y + b0.height * 0.45, { steps: 6 });
+    await page.mouse.up();
+    await wait(300);
+    const after = [await shot(0), await shot(1)];
+    check(before[0] !== after[0], "twin view: a drag on the left tile turns the left view");
+    check(before[1] !== after[1], "twin view: ... and the right view with it (one camera)");
+    const b1 = boxes[1]!;
+    await page.mouse.move(b1.x + b1.width * 0.5, b1.y + b1.height * 0.5);
+    await page.mouse.wheel({ deltaY: -400 });
+    await wait(300);
+    const zoomed = [await shot(0), await shot(1)];
+    check(zoomed[0] !== after[0] && zoomed[1] !== after[1], "twin view: the wheel over the right tile zooms both");
+  } else check(false, "twin view: two tiles");
+
+  // Every part together: one yellow button
+  await open("light-table");
+  const yellow = await page.evaluate(() =>
+    [...document.querySelectorAll("button")]
+      .filter((b) => {
+        const st = getComputedStyle(b);
+        const r = b.getBoundingClientRect();
+        return r.width > 0 && (st.backgroundImage + st.backgroundColor).includes("228, 240, 74");
+      })
+      .map((b) => b.textContent),
+  );
+  check(yellow.length === 1 && yellow[0] === "Accept Version 4", `light table: one yellow button (${JSON.stringify(yellow)})`);
+
   // Lab nav links reachable
   await open("dither");
   check(await tabTo(page, ".lab-nav a"), "lab nav: links reachable");

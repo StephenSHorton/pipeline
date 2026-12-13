@@ -14,6 +14,14 @@ import { PixelLoaderLab } from "./pages/PixelLoaderLab";
 import { PsxViewportLab } from "./pages/PsxViewportLab";
 import { StagePickerLab } from "./pages/StagePickerLab";
 import { ViewportToolbarLab } from "./pages/ViewportToolbarLab";
+import { TwinViewLab } from "./pages/TwinViewLab";
+import { ViewControlsLab } from "./pages/ViewControlsLab";
+import { VersionsColumnLab } from "./pages/VersionsColumnLab";
+import { DecisionBarLab } from "./pages/DecisionBarLab";
+import { TopBarLab } from "./pages/TopBarLab";
+import { StepLineLab } from "./pages/StepLineLab";
+import { LineupLab } from "./pages/LineupLab";
+import { LightTableLab } from "./pages/LightTableLab";
 import "./lab.css";
 
 export const PAGES: { id: string; name: string; block: string; Page: ComponentType }[] = [
@@ -30,6 +38,14 @@ export const PAGES: { id: string; name: string; block: string; Page: ComponentTy
   { id: "run-log", name: "Run log", block: "agent-run", Page: RunLogLab },
   { id: "light-rows", name: "Judge light rows", block: "hand-rolled", Page: LightRowsLab },
   { id: "psx-viewport", name: "PSX viewport", block: "hand-rolled (three.js)", Page: PsxViewportLab },
+  { id: "twin-view", name: "Twin view", block: "hand-rolled (three.js)", Page: TwinViewLab },
+  { id: "view-controls", name: "View controls", block: "scrubber (ref)", Page: ViewControlsLab },
+  { id: "versions-column", name: "Versions column", block: "hand-rolled", Page: VersionsColumnLab },
+  { id: "decision-bar", name: "Decision bar", block: "hand-rolled", Page: DecisionBarLab },
+  { id: "top-bar", name: "Top bar", block: "upload-dropzone (ref)", Page: TopBarLab },
+  { id: "step-line", name: "Step line", block: "hand-rolled", Page: StepLineLab },
+  { id: "lineup", name: "Lineup", block: "hand-rolled (three.js)", Page: LineupLab },
+  { id: "light-table", name: "Light table, together", block: "all of the above", Page: LightTableLab },
 ];
 
 const route = () => window.location.hash.replace(/^#\/?/, "") || PAGES[0]!.id;

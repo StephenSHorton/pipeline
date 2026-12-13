@@ -1,0 +1,213 @@
+// The Light Table parts: camera sync, words, the decision bar's rules, and the one-yellow-button rule.
+import { describe, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { SAMPLE_CHECK_ITEMS, SAMPLE_PIECES, SAMPLE_SHOW, SAMPLE_STEPS, SAMPLE_VERSIONS, SAMPLE_VERSIONS_RUNNING } from "../api/samples";
+import { canAccept, canMake, engineLine, isTyping } from "./decision-bar/decision";
+import { DecisionBar } from "./decision-bar/DecisionBar";
+import { labelsChanged } from "./lineup/layout";
+import { stepStates } from "./step-line/steps";
+import { StepLine } from "./step-line/StepLine";
+import { statusLine, showLine } from "./top-bar/top";
+import { TopBar } from "./top-bar/TopBar";
+import { applyGesture, cameraPosition, type CameraState, framed, keyDirection, orbitBy, panBy, scissorFor, zoomBy } from "./twin-view/camera";
+import { TwinView } from "./twin-view/TwinView";
+import { VersionsColumn } from "./versions-column/VersionsColumn";
+import { shadedLabel, tickKind } from "./view-controls/ticks";
+import { ViewControls } from "./view-controls/ViewControls";
+import { checksLine, checksOpenable, deg, dropKind, makePin, newestFirst, noteLine, pieceWords, pinLabel, rowTime, time12, whyText } from "./words";
+
+const noop = () => undefined;
+const cam: CameraState = { az: 30, el: 15, dist: 3, target: [0, 0.5, 0] };
+const limits = { min: 1, max: 10 };
+
+describe("shared camera", () => {
+  test("a gesture moves the one camera the same whichever tile it came from", () => {
+    // both tiles are the same size; the stage hands each tile's gesture to one state
+    const fromLeft = applyGesture(cam, { kind: "orbit", dx: 40, dy: -10 }, 400, limits);
+    const fromRight = applyGesture(cam, { kind: "orbit", dx: 40, dy: -10 }, 400, limits);
+    expect(fromLeft).toEqual(fromRight);
+    expect(fromLeft.az).not.toBe(cam.az);
+    // then a pan from the other tile continues from the shared state
+    const panned = applyGesture(fromLeft, { kind: "pan", dx: 10, dy: 0 }, 400, limits);
+    expect(panned.az).toBe(fromLeft.az);
+    expect(panned.target).not.toEqual(fromLeft.target);
+  });
+  test("orbit: half a turn per tile height, elevation kept off the poles", () => {
+    expect(orbitBy(cam, 400, 0, 400).az).toBeCloseTo(-150);
+    expect(orbitBy(cam, 0, 10000, 400).el).toBe(85);
+    expect(orbitBy(cam, 0, -10000, 400).el).toBe(-60);
+  });
+  test("zoom stays inside the PSX viewport's limits", () => {
+    expect(zoomBy(cam, -100000, limits).dist).toBe(1);
+    expect(zoomBy(cam, 100000, limits).dist).toBe(10);
+    expect(zoomBy(cam, -100, limits).dist).toBeLessThan(3);
+  });
+  test("framing: never inside the bounding sphere, out to four framings", () => {
+    const f = framed([0, 1, 0], 2, 1.2);
+    expect(f.limits.min).toBe(2);
+    expect(f.limits.max).toBeCloseTo(f.cam.dist * 4);
+    expect(f.cam.dist).toBeGreaterThan(2);
+  });
+  test("pan moves the target sideways in screen space, camera keeps its distance", () => {
+    const front: CameraState = { az: 0, el: 0, dist: 5, target: [0, 0, 0] };
+    const p = panBy(front, 100, 0, 400);
+    expect(p.target[0]).toBeLessThan(0);
+    expect(p.target[1]).toBeCloseTo(0);
+    expect(p.target[2]).toBeCloseTo(0);
+    const pos = cameraPosition(front);
+    expect(pos[2]).toBeCloseTo(5);
+  });
+  test("key light sweeps round at a fixed height", () => {
+    const a = keyDirection(0);
+    const b = keyDirection(90);
+    expect(a[1]).toBeCloseTo(b[1]);
+    expect(a[2]).toBeGreaterThan(0.5);
+    expect(b[0]).toBeGreaterThan(0.5);
+  });
+  test("scissor counts from the canvas's bottom edge", () => {
+    const canvas = { left: 100, top: 50, height: 500 };
+    expect(scissorFor({ left: 110, top: 80, width: 300, height: 400 }, canvas)).toEqual({ x: 10, y: 70, w: 300, h: 400 });
+  });
+  test("the twin view draws two labelled tiles with the count under each", () => {
+    const h = renderToStaticMarkup(
+      <TwinView before={{ role: "before", label: "Version 4", glb: null }} now={{ role: "now", label: "Version 5", glb: null, empty: "Making · cut to budget" }} light={72} turn={0} shade={{ look: "colour", wire: false, normals: false }} />,
+    );
+    expect(h.match(/class="twv-label mono"/g)?.length).toBe(2);
+    expect(h).toContain(">Version 4<");
+    expect(h).toContain("Making · cut to budget");
+    expect(h.match(/class="twv-tris mono"/g)?.length).toBe(2);
+  });
+});
+
+describe("words", () => {
+  test("12-hour time from a local date", () => {
+    expect(time12(new Date(2026, 11, 13, 16, 18))).toBe("4:18 PM");
+    expect(time12(new Date(2026, 11, 13, 0, 5))).toBe("12:05 AM");
+    expect(time12(new Date(2026, 11, 13, 12, 0))).toBe("12:00 PM");
+    expect(time12(new Date(2026, 11, 13, 9, 7).toISOString())).toBe("9:07 AM");
+  });
+  test("pins and the sliders share one label", () => {
+    expect(pinLabel(72, 105)).toBe("Light 72° · turn 105°");
+    expect(pinLabel(-10, 360)).toBe("Light 350° · turn 0°");
+    expect(makePin(72.4, 105)).toEqual({ light_deg: 72, turn_deg: 105, label: "Light 72° · turn 105°" });
+    expect(deg(400)).toBe("40°");
+  });
+  test("why a version exists", () => {
+    const [v1, v2, v3, v4, v5] = SAMPLE_VERSIONS as [any, any, any, any, any];
+    expect(whyText(v1)).toBe("First make, from hen_source.glb");
+    expect(whyText(v2)).toBe("Settings: reduce.budget 900 to 1,200, for the tail");
+    expect(noteLine(v2)).toBe("You said: tail tip missing");
+    expect(whyText(v3)).toBe("Pipeline Lead: Bake ran out of rays on the comb");
+    expect(whyText(v4)).toBe("You said: comb looks flat under the lantern");
+    expect(whyText(v5)).toBe("Waiting for an agent to read your note");
+    expect(rowTime(v5)).toBe("waiting");
+    expect(rowTime(SAMPLE_VERSIONS_RUNNING[4]!)).toBe("making");
+  });
+  test("checks open only on warn or fail", () => {
+    expect(checksLine({ ok: 46, warn: 0, fail: 0 })).toBe("46 ok · 0 failed");
+    expect(checksLine({ ok: 45, warn: 1, fail: 0 })).toBe("45 ok · 1 warned · 0 failed");
+    expect(checksOpenable({ ok: 46, warn: 0, fail: 0 })).toBe(false);
+    expect(checksOpenable({ ok: 45, warn: 0, fail: 1 })).toBe(true);
+    expect(checksOpenable(null)).toBe(false);
+  });
+  test("newest first, the app never says take", () => {
+    expect(newestFirst(SAMPLE_VERSIONS).map((v) => v.n)).toEqual([5, 4, 3, 2, 1]);
+    const h = renderToStaticMarkup(<VersionsColumn versions={SAMPLE_VERSIONS} before={4} now={5} onBeforeChange={noop} checks={null} />);
+    expect(h.toLowerCase()).not.toMatch(/\btakes?\b/);
+  });
+  test("what was dropped on Make", () => {
+    expect(dropKind("hen_source.GLB")).toBe("model");
+    expect(dropKind("photo.jpeg")).toBe("picture");
+    expect(dropKind("notes.txt")).toBe("other");
+  });
+  test("lineup words", () => {
+    expect(pieceWords(SAMPLE_PIECES[0]!)).toBe("Version 3 · accepted");
+    expect(pieceWords(SAMPLE_PIECES[1]!, "Bake maps")).toBe("making · bake maps");
+    expect(pieceWords(SAMPLE_PIECES[2]!)).toBe("waiting for you");
+    expect(labelsChanged([10, 20], [10.2, 20])).toBe(false);
+    expect(labelsChanged([10, 20], [11, 20])).toBe(true);
+  });
+  test("top bar lines", () => {
+    expect(showLine(SAMPLE_SHOW)).toBe("Pipeline Lead wants to show you hen, Version 4 against 5");
+    expect(statusLine("hen", 5, "Bake maps", 134)).toBe("hen · Version 5 · bake maps · 2:14");
+  });
+  test("step line and ticks", () => {
+    expect(stepStates(4, 2, "running")).toEqual(["done", "done", "now", "todo"]);
+    expect(stepStates(4, 2, "failed")).toEqual(["done", "done", "failed", "todo"]);
+    expect(stepStates(4, 1, "done")).toEqual(["done", "done", "done", "done"]);
+    expect(tickKind(0, 0)).toBe("major on");
+    expect(tickKind(1, 0)).toBe("minor off");
+    expect(shadedLabel(true, true)).toBe("Shaded · Wire, Normals");
+  });
+});
+
+describe("versions column", () => {
+  test("a listbox inside a nav called Versions; the before is the selected, focusable option", () => {
+    const h = renderToStaticMarkup(<VersionsColumn versions={SAMPLE_VERSIONS} before={2} now={5} onBeforeChange={noop} checks={SAMPLE_VERSIONS[0]!.checks} checkItems={SAMPLE_CHECK_ITEMS} />);
+    expect(h).toContain('<nav class="vcol" aria-label="Versions"');
+    expect(h).toContain('role="listbox"');
+    const selected = h.match(/<div[^>]*role="option"[^>]*aria-selected="true"[^>]*>/g) ?? [];
+    expect(selected.length).toBe(1);
+    expect(selected[0]).toContain('tabindex="0"');
+    expect(selected[0]).toContain("option-2");
+    // checks with a failure are a disclosure button
+    expect(h).toMatch(/aria-expanded="false"[^>]*>.*44 ok · 1 warned · 1 failed/);
+  });
+  test("checks with nothing wrong are a plain line", () => {
+    const h = renderToStaticMarkup(<VersionsColumn versions={SAMPLE_VERSIONS} before={2} now={5} onBeforeChange={noop} checks={{ ok: 46, warn: 0, fail: 0 }} />);
+    expect(h).toContain('<p class="vcol-checks-line vcol-checks-plain mono">46 ok · 0 failed</p>');
+    expect(h).not.toContain("aria-expanded");
+  });
+});
+
+const bar = (note: string, extra: Partial<Parameters<typeof DecisionBar>[0]> = {}) =>
+  renderToStaticMarkup(
+    <DecisionBar now={4} nowState="done" nowAccepted={false} next={6} note={note} onNoteChange={noop} pins={[]} onPinsChange={noop} pinNow={() => makePin(72, 105)} onMake={noop} onAccept={noop} engineFilesAt={null} {...extra} />,
+  );
+const makeButton = (h: string) => h.match(/<button[^>]*class="btn dcb-make"[^>]*>/)?.[0] ?? "";
+
+describe("decision bar", () => {
+  test("Make is off while the note is empty, on once it has words", () => {
+    expect(makeButton(bar(""))).toContain("disabled");
+    expect(makeButton(bar("   "))).toContain("disabled");
+    expect(makeButton(bar("tail tip missing"))).not.toContain("disabled");
+    expect(bar("x")).toContain("Make Version 6 from this note");
+  });
+  test("Make waits while a make runs anywhere", () => {
+    expect(makeButton(bar("tail", { makeRunning: true }))).toContain("disabled");
+    expect(canMake("tail", true)).toBe(false);
+  });
+  test("Accept is for a finished version not yet accepted", () => {
+    expect(canAccept("done", false)).toBe(true);
+    expect(canAccept("running", false)).toBe(false);
+    expect(canAccept("done", true)).toBe(false);
+    expect(bar("")).toContain("Accept Version 4");
+  });
+  test("typing: the focused field holds words", () => {
+    expect(isTyping(true, "tail")).toBe(true);
+    expect(isTyping(true, " ")).toBe(false);
+    expect(isTyping(false, "tail")).toBe(false);
+  });
+  test("engine line", () => {
+    expect(engineLine(new Date(2026, 11, 13, 16, 18).toISOString())).toBe("Engine files written 4:18 PM");
+    expect(engineLine(null)).toBe("Engine files are written when the version finishes");
+  });
+});
+
+describe("one yellow button", () => {
+  test("the whole light table shows exactly one accent button, and it is Accept", () => {
+    const h = renderToStaticMarkup(
+      <div>
+        <TopBar setName="farm" assetName="hen" onMakeWords={noop} onMakeFile={noop} status={{ line: "hen · Version 5", onOpen: noop }} show={SAMPLE_SHOW} onShowMe={noop} onDismissShow={noop} needs={[{ id: "a", text: "x" }]} onNeed={noop} onSettings={noop} />
+        <VersionsColumn versions={SAMPLE_VERSIONS_RUNNING} before={2} now={4} onBeforeChange={noop} checks={SAMPLE_VERSIONS[0]!.checks} checkItems={SAMPLE_CHECK_ITEMS} />
+        <StepLine n={5} steps={SAMPLE_STEPS} done={2} state="running" onStop={noop} />
+        <TwinView before={{ role: "before", label: "Version 2", glb: null }} now={{ role: "now", label: "Version 4", glb: null }} light={72} turn={0} shade={{ look: "colour", wire: false, normals: false }} />
+        <ViewControls light={72} turn={0} onLightChange={noop} onTurnChange={noop} look="colour" onLookChange={noop} wire={false} normals={false} onWireChange={noop} onNormalsChange={noop} />
+      </div>,
+    );
+    const full = h + bar("tail tip missing");
+    const primaries = full.match(/<button[^>]*data-variant="primary"[^>]*>[^<]*/g) ?? [];
+    expect(primaries.length).toBe(1);
+    expect(primaries[0]).toContain("Accept Version 4");
+  });
+});

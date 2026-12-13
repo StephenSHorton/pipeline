@@ -7,10 +7,15 @@ CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 OUT="$(cd "$(dirname "$0")/.." && pwd)/shots"
 mkdir -p "$OUT"
 PROFILE="$(mktemp -d)"
-for page in dither stage-picker budget-slider image-compare map-chips pixel-loader viewport-toolbar buttons readouts set-rail run-log light-rows psx-viewport; do
+for page in dither stage-picker budget-slider image-compare map-chips pixel-loader viewport-toolbar buttons readouts set-rail run-log light-rows psx-viewport view-controls versions-column decision-bar top-bar step-line; do
   "$CHROME" --headless=new --disable-gpu --hide-scrollbars --user-data-dir="$PROFILE" \
     --force-prefers-reduced-motion --virtual-time-budget=4000 \
     --window-size=1440,1400 --screenshot="$OUT/$page.png" "$BASE/#/$page" >/dev/null 2>&1
   echo "$OUT/$page.png"
 done
 rm -rf "$PROFILE"
+# 3D pages draw after their models load: shoot them once they say they are ready
+cd "$(dirname "$0")/.."
+bun scripts/shot.ts "$BASE/#/twin-view" "$OUT/twin-view.png" --wait ".twv[data-ready]" --count 3 --size 1440x1400
+bun scripts/shot.ts "$BASE/#/lineup" "$OUT/lineup.png" --wait ".lnp-floor[data-ready]" --size 1440x1100
+bun scripts/shot.ts "$BASE/#/light-table" "$OUT/light-table.png" --wait ".twv[data-ready]" --size 1440x1100

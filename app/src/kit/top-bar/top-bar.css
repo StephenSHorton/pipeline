@@ -1,0 +1,229 @@
+.tpb {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 44px;
+  padding: 0 8px 0 12px;
+  background: var(--panel);
+  border-radius: var(--r-panel);
+  width: 100%;
+  min-width: 0;
+}
+.tpb-logo {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  background: var(--d75-accent);
+}
+.tpb-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.tpb-crumb {
+  padding: 3px 4px;
+  border: 0;
+  border-radius: var(--r);
+  background: transparent;
+  font: inherit;
+  color: var(--ink-2);
+}
+button.tpb-crumb {
+  cursor: pointer;
+}
+button.tpb-crumb:hover {
+  color: var(--ink);
+  background: var(--raised);
+}
+.tpb-crumb[aria-current] {
+  color: var(--ink);
+  font-weight: 500;
+}
+.tpb-make {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 200px;
+  min-width: 180px;
+  max-width: 460px;
+}
+.tpb-drop {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  border-radius: var(--r);
+}
+.tpb-field {
+  display: flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 2px 0 8px;
+  border: 1px solid var(--hairline-em);
+  border-radius: var(--r);
+  background: var(--body);
+}
+.tpb-field:focus-within,
+.tpb-field[data-force~="focus"] {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.tpb-words {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: 400 13px/1 var(--font-ui);
+  outline: none;
+}
+.tpb-words::placeholder {
+  color: var(--ink-2);
+}
+.tpb-pick {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--r);
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.tpb-pick:hover {
+  background: var(--raised);
+  color: var(--ink);
+}
+/* a file over the field: a dithered ink rim and the words "Drop to make" */
+.tpb-drop-say {
+  position: absolute;
+  inset: 0;
+  display: none;
+  place-items: center;
+  border: 2px solid transparent;
+  border-radius: var(--r);
+  background: linear-gradient(var(--raised), var(--raised)) padding-box, repeating-conic-gradient(var(--ink) 0 25%, transparent 0 50%) 0 0/2px 2px border-box;
+  font-size: 12px;
+  color: var(--ink);
+  pointer-events: none;
+}
+.tpb-drop[data-dragging] .tpb-drop-say,
+.tpb-drop[data-force~="dragging"] .tpb-drop-say {
+  display: grid;
+}
+.tpb-go {
+  flex: none;
+}
+.tpb-msg {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ink-2);
+}
+.tpb-msg[data-kind="refused"] {
+  color: var(--warn);
+}
+.tpb-mid {
+  display: flex;
+  justify-content: flex-end;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: auto;
+}
+.tpb-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r);
+  background: transparent;
+  overflow: hidden;
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ink);
+  cursor: pointer;
+}
+.tpb-status:hover {
+  background: var(--raised);
+}
+.tpb-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  background: var(--d75-accent);
+}
+.tpb-show {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  font-size: 12px;
+}
+.tpb-show-text {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.btn.tpb-show-go {
+  flex: none;
+  height: 26px;
+}
+.btn.tpb-x {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+}
+.tpb-needs {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--hairline-em);
+  border-radius: var(--r);
+  background: var(--raised);
+  font-size: 13px;
+  color: var(--ink);
+  cursor: pointer;
+}
+.tpb-needs:hover {
+  background: #34353a;
+}
+.tpb-count {
+  min-width: 18px;
+  padding: 1px 4px;
+  border-radius: var(--r);
+  background: var(--body);
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  color: var(--ink-2);
+}
+.tpb-needs[data-some] .tpb-count {
+  background: var(--ink);
+  color: var(--on-accent);
+}
+.tpb-needs-menu {
+  min-width: 300px;
+}
+.btn.tpb-settings {
+  flex: none;
+  width: 30px;
+  padding: 0;
+}

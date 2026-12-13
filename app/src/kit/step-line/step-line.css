@@ -1,0 +1,52 @@
+.stl {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 28px;
+  min-width: 0;
+}
+.stl-steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.stl-steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.stl-steps li + li::before {
+  content: "·";
+  margin: 0 8px;
+  color: var(--ink-2);
+}
+.stl-steps li[data-step="done"] {
+  color: var(--ink);
+}
+.stl-steps li[data-step="now"] {
+  color: var(--ink);
+  font-weight: 700;
+}
+.stl-steps li[data-step="failed"] {
+  color: var(--bad);
+}
+.stl-x {
+  font-weight: 700;
+}
+.btn.stl-stop {
+  height: 24px;
+  padding: 0 8px;
+  font: 500 12px/1 var(--font-mono);
+  color: var(--ink);
+  border: 1px solid var(--hairline-strong);
+}
+.stl-end {
+  font-size: 12px;
+  color: var(--warn);
+}
