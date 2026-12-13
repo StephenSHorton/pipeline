@@ -128,3 +128,14 @@ def test_missing_tools_are_named(tmp_path, fake_cli, monkeypatch):
     monkeypatch.setenv("TRELLIS_CLI", str(tmp_path / "nope"))
     p = run("--out", tmp_path / "gen", "--key", "k", "--seed", 3, "--concept", cj)
     assert p.returncode != 0 and "bin/build-trellis" in p.stderr
+
+
+def test_trellis_writes_to_a_terminal(tmp_path, fake_cli, monkeypatch):
+    """trellis-cli's printf lines are block-buffered into a pipe; a pseudo-terminal makes them arrive as they happen."""
+    monkeypatch.setenv("TRELLIS_TTY", str(tmp_path / "tty"))
+    cj = write_concept(tmp_path / "concept")
+    p = run("--out", tmp_path / "gen", "--key", "k", "--seed", 3, "--concept", cj)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert (tmp_path / "tty").read_text() == "True"
+    log = (tmp_path / "gen" / "trellis.log").read_text()
+    assert "[7/7] stage 7" in log and "\r" not in log

@@ -17,6 +17,8 @@ import meshes  # noqa: E402
 def main(argv: list[str]) -> int:
     with open(os.environ["TRELLIS_LOG"], "a") as f:
         f.write(json.dumps(argv) + "\n")
+    if os.environ.get("TRELLIS_TTY"):
+        Path(os.environ["TRELLIS_TTY"]).write_text(str(os.isatty(1)))
     if os.environ.get("FAKE_FAIL"):
         print("[1/6] preprocess\nboom", flush=True)
         return 3

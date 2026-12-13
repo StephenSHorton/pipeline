@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import pty
 import re
 import shutil
 import subprocess
@@ -69,16 +70,40 @@ def wrapped(cmd: list[str]) -> list[str]:
     return (["/usr/bin/lockf", "-k", lock] if lock else []) + timed
 
 
+def pty_lines(fd: int):
+    """Lines read from a pseudo-terminal until the child closes it (\\r and \\n both end a line)."""
+    buf = b""
+    while True:
+        try:
+            chunk = os.read(fd, 65536)
+        except OSError:  # EIO: the child side is closed
+            chunk = b""
+        if not chunk:
+            break
+        buf += chunk
+        *done, buf = re.split(rb"\r\n|\r|\n", buf)
+        for l in done:
+            if l.strip():
+                yield l.decode("utf-8", "replace")
+    os.close(fd)
+    if buf.strip():
+        yield buf.decode("utf-8", "replace")
+
+
 def run_tool(cmd: list[str], log, lo: float, hi: float, what: str) -> dict:
     """Run one trellis-cli call, every line into the log, its [k/n] stage lines forwarded as @progress."""
     full = wrapped(cmd)
     print("+ " + " ".join(full), flush=True)
     log.write("+ " + " ".join(full) + "\n")
     t0 = time.monotonic()
-    p = subprocess.Popen(full, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    # trellis-cli's printf output is block-buffered into a pipe (measured: nothing arrived until it exited), so it
+    # writes to a pseudo-terminal and its stage lines arrive as they happen.
+    master, slave = pty.openpty()
+    p = subprocess.Popen(full, stdin=subprocess.DEVNULL, stdout=slave, stderr=slave, close_fds=True)
+    os.close(slave)
     peak = rss = None
-    for line in p.stdout:
-        log.write(line)
+    for line in pty_lines(master):
+        log.write(line + "\n")
         m = re.match(r"^\[(\d+)/(\d+)\]\s*(.*)", line)
         if m:
             k, n = int(m.group(1)), int(m.group(2))

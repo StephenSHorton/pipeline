@@ -182,7 +182,7 @@ def main(argv=None) -> int:
             raise SystemExit(f"no {what}: {f}")
     if PARTS and not PARTS.is_file():
         raise SystemExit(f"no parts file: {PARTS}")
-    if not Path(sculta).is_file() and first <= STEPS.index("bake"):
+    if not Path(sculta).is_file() and any(on(x) for x in ("reduce", "unwrap", "bake")):
         raise SystemExit(f"no sculta at {sculta}: run bin/build-sculta or set SCULTA")
     maps = OUT / "maps"
     maps.mkdir(parents=True, exist_ok=True)
