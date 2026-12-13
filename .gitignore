@@ -6,3 +6,10 @@ __pycache__/
 /out/
 .venv/
 .tmp*
+node_modules/
+dist/
+# lab screenshots and other local output
+shots/
+app/shots/
+*.log
+.DS_Store

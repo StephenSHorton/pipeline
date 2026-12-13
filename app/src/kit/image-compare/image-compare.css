@@ -1,0 +1,145 @@
+/* Judge: reference against render (design-ui.md, "Image compare in Judge"). */
+.cmp {
+  --glide: 420ms cubic-bezier(0.2, 0.9, 0.3, 1);
+  position: relative;
+  display: block;
+  user-select: none;
+  -webkit-user-select: none;
+  background: var(--deep);
+}
+
+.cmp-off {
+  cursor: grab;
+}
+
+.cmp-control {
+  position: absolute;
+  inset: 0;
+}
+/* The UI SDK sets the track to position: relative inline; fill the control. */
+.cmp-track {
+  width: 100%;
+  height: 100%;
+}
+.cmp-control,
+.cmp-track {
+  display: block;
+  cursor: ew-resize;
+  touch-action: none;
+  overflow: hidden;
+}
+
+.cmp:has(:focus-visible),
+.cmp[data-force~="focus"] {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.cmp-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  -webkit-user-drag: none;
+}
+.cmp-img[data-pixelated] {
+  image-rendering: pixelated;
+}
+
+/* The reference on top, clipped to the left of the line. */
+.cmp-ref {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(0 calc(100% - var(--p)) 0 0);
+  transition: clip-path var(--glide);
+}
+
+.cmp-line {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  bottom: 0;
+  left: var(--p);
+  width: 2px;
+  translate: -50% 0;
+  background: var(--ink);
+  pointer-events: none;
+  transition: left var(--glide);
+}
+
+.cmp-grip {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 30px;
+  height: 30px;
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+  background: var(--ink);
+  color: var(--on-accent);
+  border-radius: var(--r);
+  box-shadow: 3px 3px 0 #00000066;
+  transition: scale 160ms cubic-bezier(0.24, 1.34, 0.38, 1);
+}
+.cmp-control:hover .cmp-grip,
+.cmp[data-force~="hover"] .cmp-grip {
+  scale: 1.08;
+}
+.cmp[data-dragging] .cmp-grip,
+.cmp[data-force~="held"] .cmp-grip {
+  scale: 0.92;
+}
+
+/* While dragging the line follows with no transition. */
+.cmp[data-dragging] .cmp-ref,
+.cmp[data-dragging] .cmp-line {
+  transition: none;
+}
+
+/* The focusable thumb is invisible; the line and grip draw it. */
+.cmp-thumb {
+  width: 30px;
+  height: 100%;
+  background: transparent;
+}
+
+.cmp-tag {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 3px 8px;
+  border-radius: var(--r);
+  background: #161719d9;
+  border: 1px solid var(--hairline-em);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 500;
+  pointer-events: none;
+  z-index: 1;
+  transition: opacity 120ms ease;
+}
+.cmp-tag-r {
+  left: auto;
+  right: 10px;
+}
+.cmp-tag[data-off] {
+  opacity: 0;
+}
+
+.cmp[data-disabled] .cmp-control,
+.cmp[data-disabled] .cmp-track {
+  cursor: not-allowed;
+}
+.cmp[data-disabled] .cmp-grip {
+  background: var(--ink-2);
+  box-shadow: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cmp {
+    --glide: 0ms linear;
+  }
+}

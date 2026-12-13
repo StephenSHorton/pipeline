@@ -45,18 +45,18 @@ About the UI SDK column:
 - "likely" means the component exists, but nobody has yet checked that it fits this block's behaviour.
 - "to choose" means no fit has been picked.
 
-Re-check the names against the version actually installed when the app is set up (npm already listed
-0.1.0-beta.25 on 2026-12-12).
+Re-checked on 2026-12-13 against the installed 0.1.0-beta.25 (its bundled docs in
+`app/node_modules/@ui-sdk/react/docs`). The six built parts below use the bases named in their rows.
 
 | Part | Bencho block | UI SDK base | Status | Lab page |
 |---|---|---|---|---|
-| Six-stage picker | `jelly-tabs` | `Tabs` (`TabsList`, `TabsTab`, `TabsPanel`), from `@ui-sdk/react/tabs`; the reference uses `tablist` / `tab` with `aria-selected` | planned | not built |
-| Triangle budget slider | `budget-slider` | `Slider` (`SliderControl`, `SliderTrack`, `SliderIndicator`, `SliderThumb`, `SliderValue`) | planned | not built |
-| Judge: reference vs render | `image-compare` | to choose; `Slider` likely (the reference gives the compare `role="slider"` with 0 to 100 and arrow / Home / End keys). The flick-to-edge glide is the block's own and still needs a home. | planned | not built |
-| Bake map toggles | `filter-chips` | `ToggleGroup` with `Toggle` (several pressed at once), from `@ui-sdk/react/toggle` | planned | not built |
-| Generating state | `pixel-loader` | none if it shows no value (display-only candidate, not listed yet); `Progress` likely if it carries the percentage | planned | not built |
+| Six-stage picker | `jelly-tabs` (Pro: rebuilt from design-ui.md, no source copied) | `Tabs` (`TabsList`, `TabsTab`, `TabsPanel`) from `@ui-sdk/react/tabs`; the panel holds the stage blurb | built: `app/src/kit/stage-picker/` | `#/stage-picker` |
+| Triangle budget slider | `budget-slider` (Pro: rebuilt, no source copied) | `Slider` (`SliderControl`, `SliderTrack`, `SliderThumb`); `step` 50, `largeStep` 500, `format` gives the aria-valuetext | built: `app/src/kit/budget-slider/` | `#/budget-slider` |
+| Judge: reference vs render | `image-compare` (MIT, adapted, notice in NOTICE) | `Slider` (0 to 100, fine `step` 0.1 for dragging, `largeStep` 5). Two small additions on top, both named under Hand-rolled parts: arrow keys widened to 5 %, and the flick glide | built: `app/src/kit/image-compare/` | `#/image-compare` |
+| Bake map toggles | `filter-chips` (Pro: rebuilt, no source copied) | `ToggleGroup multiple` with `Toggle`, from `@ui-sdk/react/toggle` | built: `app/src/kit/map-chips/` | `#/map-chips` |
+| Generating state | `pixel-loader` (Pro: rebuilt, no source copied) | the pixel grid is display-only (listed below); the percentage and bar are `Progress` (`ProgressValue`, `ProgressTrack`, `ProgressIndicator`) | built: `app/src/kit/pixel-loader/` | `#/pixel-loader` |
 | Generating state, alternative | `image-gen` | to choose (it has open-a-picture and upscale actions, so it is not display-only) | planned | not built |
-| Floating viewport tools | `toolbar` (canvas toolbar) | `Toolbar` (`ToolbarButton`, `ToolbarGroup`, `ToolbarSeparator`) with `Toggle` / `ToggleGroup` for the tools; the lights flyout is `Popover` or `Menu`, likely | planned | not built |
+| Floating viewport tools | `toolbar` (canvas toolbar; Pro: rebuilt, no source copied) | `Toolbar` with a `Toggle` per tool and `ToolbarSeparator`; the lights flyout is `Menu` (`ToolbarButton render={<MenuTrigger />}`, `MenuContent side="top"`, `MenuRadioGroup` / `MenuRadioItem closeOnSelect`) | built: `app/src/kit/viewport-toolbar/` | `#/viewport-toolbar` |
 | Cage distance | `drip-slider` | `Slider` | planned | not built |
 | Light sweep | `scrubber` | to choose; `Slider` likely | planned | not built |
 | Set rail | `collapsing-sidebar` | to choose; `Collapsible` likely for the fold; the asset rows still need a list or selection base | planned | not built |
@@ -87,7 +87,8 @@ with why. A piece that is not listed here must have a UI SDK base.
 
 | Part | Why it may skip the UI SDK |
 |---|---|
-| (none yet) | |
+| Pixel grid of the generating state (`PixelGrid` in `app/src/kit/pixel-loader/`) | It only loops an animation: no focus, no input, no state. It carries a static `role="status"` and label. The percentage beside it is a UI SDK `Progress`. |
+| Dither swatches on the dither lab page (`app/src/lab/pages/DitherLab.tsx`) | Colour and pattern samples, nothing to press. |
 
 ## Hand-rolled parts
 
@@ -97,4 +98,53 @@ still takes its behaviour from the UI SDK and still gets a lab page.
 
 | Part | Reason (and bencho searches tried) | UI SDK base |
 |---|---|---|
-| (none yet) | | |
+| Six-stage picker (`app/src/kit/stage-picker/`) | Not because bencho lacks it: `jelly-tabs` fits, but it is Bencho Pro and its source may not be published in this GPL repo (see "Licences of the bencho blocks"). Written from design-ui.md. | `Tabs` |
+| Triangle budget slider (`app/src/kit/budget-slider/`) | Same: `budget-slider` is Bencho Pro. Written from design-ui.md. | `Slider` |
+| Bake map chips (`app/src/kit/map-chips/`) | Same: `filter-chips` is Bencho Pro. Written from design-ui.md; the plus-to-tick strokes are our own geometry. | `ToggleGroup` + `Toggle` |
+| Generating state (`app/src/kit/pixel-loader/`) | Same: `pixel-loader` is Bencho Pro. Written from design-ui.md. | `Progress` (grid display-only) |
+| Viewport tools (`app/src/kit/viewport-toolbar/`) | Same: `toolbar` is Bencho Pro. Written from design-ui.md. | `Toolbar` + `Toggle` + `Menu` |
+
+These five follow design-ui.md, whose motion numbers (the jelly keyframes, the swell formula, the curves and
+timings) were themselves taken from the bencho blocks on the reference screen. No bencho Pro file or code is
+copied: the components, CSS and path data are written here. Values not in design-ui.md (sizes, a few short
+durations) are our own picks.
+
+Small pieces of behaviour that the UI SDK does not provide, added on top of a UI SDK base:
+
+- **Image compare, arrow keys 5 %.** The `Slider` steps by its drag `step` (0.1 so dragging is smooth). In
+  `onValueChange`, a `step-key` change of one fine step is widened to ±5 % (`keyValue` in `compare.ts`). Home,
+  End, PageUp and PageDown pass through unchanged.
+- **Image compare, flick glide.** The bencho block's own: the part watches the pointer's speed over the `Slider`'s control and, on
+  pointer up, sets the value to 0 or 100 when the last speed was over 0.0025 of the width per ms and the last move
+  under 90 ms ago (`flickTarget`). The glide itself is a CSS transition, off while `data-dragging`.
+- **Viewport toolbar, one tool always on.** Each tool is a `Toggle`; pressing the active one again is refused with
+  `details.cancel()`.
+
+## Licences of the bencho blocks
+
+Checked on 2026-12-13 at https://bencho.dev/licence. Free blocks are MIT. Pro blocks may be used in anything you
+make, an open source project included "as long as the block is part of the thing it builds", but not published
+"on their own, or as part of a UI kit, component library, template". This repo is public, GPL-3.0-or-later, and
+this folder is literally a UI kit, so Pro source is not committed here.
+
+| Block | Licence | What this repo does |
+|---|---|---|
+| `image-compare` | MIT | adapted, notice kept in NOTICE |
+| `jelly-tabs`, `budget-slider`, `filter-chips`, `pixel-loader`, `toolbar` | Bencho Pro | read as a reference; the part is written from design-ui.md, no code copied (listed under Hand-rolled parts) |
+
+The harder point is CLAUDE.md section 3: a licence that forbids redistribution is not GPL-compatible, whatever
+"UI kit" means in Bencho's terms. So D9 ("look from the bencho source") and D2 (GPL-3.0-or-later) conflict for
+every Pro block. It is listed under "Open" in [decisions.md](decisions.md) for Stephen.
+
+## Lab
+
+The lab is a plain bun + Vite + React app in `app/` (no desktop shell: M13 is not decided). See
+[app/README.md](../app/README.md) to run it. Each page shows its part at rest and forced into hover, focus and
+pressed (the `data-force` attribute, so still screenshots can show them), disabled, and its own states.
+
+**Large-plane texture (open point in design-ui.md).** The dither lab page shows both candidates at their real
+sizes. Lean: **B, `#ffffff0c` at 50 % on a 4px tile**: the 2px version all but disappears on a 1x screen. The
+line in design-ui.md is left unchanged until Stephen picks.
+
+**Disabled look.** The reference does not show one. The kit uses ink-2 at reduced strength, a raised fill with a
+strong hairline for a selected-but-disabled item, and `cursor: not-allowed`. Open for a design pass.

@@ -144,6 +144,13 @@ These follow from the decisions above and the corrections below.
 - **Nearest filtering per engine** (C10).
 - **App shell.** What the desktop app is built on is not decided. pipeline-legacy used Go + Wails v3 (alpha) +
   React 19 (`pipeline-legacy:desktop/go.mod`); that does not carry over by default. Stephen decides (roadmap M13).
+- **Bencho Pro blocks vs the GPL (found 2026-12-13, M12).** Five of the six proven blocks (`jelly-tabs`,
+  `budget-slider`, `filter-chips`, `pixel-loader`, `toolbar`) are under the Bencho Pro licence
+  (https://bencho.dev/licence), which forbids passing the blocks on "on their own, or as part of a UI kit,
+  component library". That is not GPL-compatible (CLAUDE.md section 3), so D9's "look from the bencho source"
+  cannot mean copying Pro source into this repo. Only `image-compare` is MIT. For now the five are written from
+  design-ui.md with no Pro code copied (docs/kit.md). Decide: keep that rule, or get a different arrangement for
+  Pro blocks.
 - **skin-tokens.cpp licence.** `pipeline-legacy:NOTICE` says only "see their repos" for SkinTokens. Check it
   before rigging is ported.
 
