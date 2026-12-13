@@ -193,8 +193,14 @@ function Home() {
   const a = api();
   const [none, setNone] = useState(false);
   useEffect(() => {
+    // a show request at launch (`pipeline show` with the app closed) may open an asset first: then stay there
+    const start = location.hash;
     a.get_settings()
-      .then((s) => (s.last_asset ? go(assetHash(s.last_asset), true) : setNone(true)))
+      .then((s) => {
+        if (location.hash !== start) return;
+        if (s.last_asset) go(assetHash(s.last_asset), true);
+        else setNone(true);
+      })
       .catch(() => setNone(true));
   }, [a]);
   if (!none) return <main className="app-empty" aria-busy="true" />;
