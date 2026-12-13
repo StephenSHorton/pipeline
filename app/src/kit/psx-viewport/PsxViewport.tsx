@@ -98,7 +98,8 @@ export const PsxViewport = forwardRef<ViewportHandle, Props>(function PsxViewpor
     controls.enableDamping = false;
     const key = new THREE.DirectionalLight(0xffffff, 1);
     const lamp = new THREE.PointLight(0xffffff, 1, 0, 2);
-    const hemi = new THREE.HemisphereLight(0xffffff, 0x000000, 1);
+    // the ground half of the fill is dim, not black, so faces turned down or away from the key still read
+    const hemi = new THREE.HemisphereLight(0xffffff, 0x4a4540, 1);
     scene.add(key, key.target, lamp, hemi);
     const t = {
       renderer, scene, camera, controls, key, lamp, hemi,
@@ -154,6 +155,9 @@ export const PsxViewport = forwardRef<ViewportHandle, Props>(function PsxViewpor
         const model = gltf.scene;
         let triangles = 0;
         let size: number | null = null;
+        // A file with no materials (the reduce cut) gets GLTFLoader's default, which is fully metallic and so
+        // black wherever the key does not reach. Show bare geometry as plain grey clay instead.
+        const bare = !(gltf.parser.json as { materials?: unknown[] }).materials?.length;
         model.traverse((o) => {
           const mesh = o as THREE.Mesh;
           if (!mesh.isMesh) return;
@@ -161,6 +165,10 @@ export const PsxViewport = forwardRef<ViewportHandle, Props>(function PsxViewpor
           triangles += (g.index ? g.index.count : g.attributes.position!.count) / 3;
           const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
           for (const m of mats as THREE.MeshStandardMaterial[]) {
+            if (bare) {
+              m.metalness = 0;
+              m.roughness = 0.9;
+            }
             // a file with no normals (the reduce cut) is drawn faceted, as the flow's flat shading means
             if (!g.attributes.normal) {
               m.flatShading = true;
