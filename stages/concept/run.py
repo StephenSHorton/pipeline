@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+"""Step concept: draw a four-view sheet (front, right, back, left) from words and/or a picture (docs/generator.md
+sections 7.4 and 8). The picture is only a reference: it is never one of the views.
+
+  $CONCEPT_PY stages/concept/run.py --out OUT/concept --key KEY --seed N [--size 1152] [--background '#C8C8C8']
+      [--redraws 1] [--prompt TEXT] [--reference PATH] [--brief-file SET/set.json]
+
+Writes OUT/concept/: sheet.png, views/<id>.png (each panel as RGB on the grey ground, not cut out: Generate cuts
+them with BiRefNet), prompt.txt and concept.json. Flaws do not stop the make (decisions.md D17): they print as
+warn lines, and a view that still fails after the redraws is left out of what Generate builds from. Exit 1 when the
+front view is unusable or the drawer fails; exit 2 for bad input (nothing to draw from, no model folder).
+
+Environment: QWEN_IMAGE, QWEN_IMAGE_LORA (words), QWEN_EDIT, QWEN_EDIT_LORA (a picture), PIPELINE_Q8 (where the
+8-bit copy is saved once), CONCEPT_DRAWER=stub (tests: no model).
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import shutil
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+import numpy as np  # noqa: E402
+from PIL import Image, ImageOps  # noqa: E402
+
+import drawers  # noqa: E402
+import split as S  # noqa: E402
+from sheet_prompt import PANELS, full_prompt, ground_words, parse_hex  # noqa: E402
+
+VERSION = 1
+SEED_MAX = 2147483647
+SEED_STEP = 1000003
+AZIMUTH = {"front": 0, "right": 270, "back": 180, "left": 90}  # generator.md 7.5: trellis.cpp's camera angles
+PICTURES = {".png", ".jpg", ".jpeg", ".webp"}
+FLAW_TEXT = {
+    "empty": "nothing drawn in the {v} view",
+    "pieces": "the {v} view is in pieces (two subjects or a broken one)",
+    "small": "the subject fills under 50% of the {v} view (aim 70%)",
+    "colour": "the views' colours disagree",
+    "side": "the two side views are not mirror images",
+}
+
+
+def check(word: str, text: str) -> None:
+    print(f"  {word:<6}[concept] {text}", flush=True)
+
+
+def progress_line(done: float, what: str, image: str | None = None) -> None:
+    doc = {"step": "concept", "done": round(max(0.0, min(1.0, done)), 3), "what": what}
+    if image:
+        doc["image"] = image
+    print("@progress " + json.dumps(doc), flush=True)
+
+
+def attempt_seed(seed: int, i: int) -> int:
+    """Attempt i's seed: (seed + i * 1000003) mod 2147483647, or 1 if that is 0. Same settings, same sheet."""
+    s = (seed + i * SEED_STEP) % SEED_MAX
+    return s or 1
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def read_brief(path: Path | None) -> str:
+    """The set's style brief (set.json "brief", D18). A missing file or field is no brief."""
+    if path is None or not path.is_file():
+        return ""
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        raise SystemExit(f"--brief-file {path.name} is not JSON") from None
+    return " ".join(str(doc.get("brief") or "").split()) if isinstance(doc, dict) else ""
+
+
+def flat_reference(src: Path, dst: Path, background: tuple[int, int, int]) -> None:
+    """The picture as the drawer sees it: upright (EXIF), RGB, any transparency laid on the sheet's own grey."""
+    im = ImageOps.exif_transpose(Image.open(src))
+    if im.mode in ("RGBA", "LA", "PA") or (im.mode == "P" and "transparency" in im.info):
+        im = im.convert("RGBA")
+        ground = Image.new("RGBA", im.size, (*background, 255))
+        im = Image.alpha_composite(ground, im)
+    im.convert("RGB").save(dst, format="PNG")
+
+
+def flaw_words(flaw: str) -> str:
+    kind, _, view = flaw.partition(":")
+    return f"{flaw}: " + FLAW_TEXT.get(kind, kind).format(v=view or "?")
+
+
+def clear(out: Path) -> None:
+    """A failed run never leaves an older concept.json beside newer pictures."""
+    for name in ("concept.json", "sheet.png", "prompt.txt", "reference_in.png"):
+        (out / name).unlink(missing_ok=True)
+    shutil.rmtree(out / "views", ignore_errors=True)
+
+
+def parse(argv: list[str] | None) -> argparse.Namespace:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--key", default="", help="the concept reuse key make-asset computed (recorded as is)")
+    ap.add_argument("--seed", type=int, required=True)
+    ap.add_argument("--size", type=int, default=1152)
+    ap.add_argument("--background", default="#C8C8C8")
+    ap.add_argument("--redraws", type=int, default=1)
+    ap.add_argument("--prompt")
+    ap.add_argument("--reference", type=Path)
+    ap.add_argument("--brief-file", type=Path)
+    return ap.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    a = parse(argv)
+    t0 = time.monotonic()
+    if not 1 <= a.seed <= SEED_MAX:
+        print(f"concept: seed must be a whole number from 1 to {SEED_MAX}", file=sys.stderr)
+        return 2
+    size = max(256, a.size // 16 * 16)
+    redraws = max(0, a.redraws)
+    try:
+        ground_words(a.background)
+        background = parse_hex(a.background)
+    except ValueError as e:
+        print(f"concept: {e}", file=sys.stderr)
+        return 2
+    bg_hex = "#{:02X}{:02X}{:02X}".format(*background)
+    picture = a.reference is not None
+    if picture:
+        if not a.reference.is_file():
+            print(f"concept: no picture at {a.reference}", file=sys.stderr)
+            return 2
+        if a.reference.suffix.lower() not in PICTURES:
+            print("concept: the picture must be PNG, JPEG or WebP", file=sys.stderr)
+            return 2
+    words = " ".join((a.prompt or "").split())
+    brief = read_brief(a.brief_file)
+    try:
+        prompt, kind = full_prompt(words, brief, bg_hex, picture)
+    except ValueError as e:
+        print(f"concept: {e}", file=sys.stderr)
+        return 2
+
+    out = a.out
+    out.mkdir(parents=True, exist_ok=True)
+    clear(out)
+    (out / "views").mkdir()
+    (out / "prompt.txt").write_text(prompt + "\n", encoding="utf-8")
+    reference = None
+    if picture:
+        flat_reference(a.reference, out / "reference_in.png", background)
+        reference = {"file": a.reference.name, "sha256": sha256_file(a.reference), "fed": "reference_in.png"}
+
+    tries = redraws + 1
+
+    def progress_for(attempt: int):
+        def report(frac: float, what: str) -> None:
+            progress_line(0.05 + 0.9 * (attempt + frac) / tries, what)
+        return report
+
+    progress_line(0.0, "Loading the drawing model")
+    try:
+        d = drawers.drawer(picture, lambda f, what: progress_line(0.02, what))
+    except drawers.DrawerError as e:
+        print(f"concept: {e}", file=sys.stderr)
+        return 2
+
+    attempts = []
+    for i in range(tries):
+        seed = attempt_seed(a.seed, i)
+        image = d.draw(prompt, seed, size, background, out / "reference_in.png" if picture else None, i,
+                       progress_for(i))
+        result = S.check_sheet(image)
+        attempts.append({"seed": seed, "image": image, "result": result})
+        if i == 0:
+            image.save(out / "sheet.png", format="PNG")  # D17: the drawing shows as soon as it exists
+            progress_line(0.05 + 0.9 / tries, "Checking the four views", "concept/sheet.png")
+        if result["flaws"]:
+            check("note", f"sheet {i + 1} of {tries} (seed {seed}): " + ", ".join(result["flaws"])
+                  + ("; drawing again" if i + 1 < tries else ""))
+        if not result["flaws"]:
+            break
+    best = min(attempts, key=lambda t: S.score(t["result"]))
+    result, image = best["result"], best["image"]
+    image.save(out / "sheet.png", format="PNG")
+
+    views, left_out = [], []
+    for v in result["views"]:
+        pid = v["id"]
+        x0, y0, x1, y1 = v["cell"]
+        rel = f"views/{pid}.png"
+        image.crop((x0, y0, x1, y1)).save(out / rel, format="PNG")
+        entry = {"id": pid, "file": rel, "azimuth": AZIMUTH[pid], "cell": v["cell"], "bbox": v["bbox"],
+                 "fill": v["fill"], "area": v["area"]}
+        own = result["view_flaws"][pid]
+        if own:
+            left_out.append({**entry, "flaws": own})
+        else:
+            views.append(entry)
+
+    doc = {
+        "version": VERSION, "key": a.key, "route": "picture" if picture else "words", "words": words or None,
+        "prompt": prompt, "reference": reference, "brief": brief or None,
+        "model": {"id": d.id, "lora": drawers.lora_name(d.id), "steps": drawers.STEPS},
+        "drawer": "stub" if isinstance(d, drawers.StubDrawer) else "mflux",
+        "kind": kind, "seed": best["seed"], "seeds_tried": [t["seed"] for t in attempts], "size": [size, size],
+        "layout": "grid", "background": bg_hex, "ground_key": result["key"], "split": result["split"]["how"],
+        "views": views, "left_out": left_out, "flaws": result["flaws"], "notes": result["notes"],
+        "not_checked": ["facing", "likeness"] + (["caption"] if picture and not words else []),
+        "checks": result["checks"], "consistent": not result["flaws"],
+        "load_seconds": d.load_seconds, "seconds": round(time.monotonic() - t0, 1),
+    }
+    (out / "concept.json").write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+
+    if not result["flaws"]:
+        check("ok", "four views agree")
+    for flaw in result["flaws"]:
+        check("warn", flaw_words(flaw))
+    for n in result["notes"]:
+        check("note", f"{n}: {S.NOTE_TEXT.get(n, n)}")
+    for lo in left_out:
+        if lo["id"] != "front":
+            check("warn", f"left out {lo['id']}: {', '.join(lo['flaws'])}")
+    check("note", "facing and likeness not checked: no vision model")
+    if picture and not words:
+        check("note", 'no words given: drew "the subject of the picture"')
+    progress_line(1.0, "Drew four views", "concept/sheet.png")
+    if result["view_flaws"]["front"]:
+        check("FAIL", "front view unusable: " + ", ".join(result["view_flaws"]["front"]))
+        return 1
+    check("ok", f"{len(views)} views for Generate: {', '.join(v['id'] for v in views)} (seed {best['seed']})")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

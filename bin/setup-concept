@@ -1,0 +1,14 @@
+#!/bin/sh
+# Makes the Python the concept step runs in (docs/generator.md section 8): a venv in DIR (default
+# target/concept-venv at the repo root) with requirements-concept.txt, then prints its python. The app's setting
+# concept_py defaults to that path. Never downloads model weights.
+#   [PYTHON=python3.14] bin/setup-concept [DIR]
+set -eu
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+DIR=${1:-$ROOT/target/concept-venv}
+PYTHON=${PYTHON:-python3}
+[ -x "$DIR/bin/python" ] || "$PYTHON" -m venv "$DIR"
+"$DIR/bin/python" -m pip install --quiet --upgrade pip
+"$DIR/bin/python" -m pip install --quiet -r "$ROOT/requirements-concept.txt"
+"$DIR/bin/python" -c "import mflux, numpy, scipy, PIL" >/dev/null
+echo "$DIR/bin/python"

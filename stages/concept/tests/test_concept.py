@@ -1,0 +1,287 @@
+"""Concept step tests with the drawer stubbed (CONCEPT_DRAWER=stub): no model, no mflux. docs/generator.md 12."""
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PIL import Image, ImageDraw
+
+HERE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(HERE))
+
+import drawers  # noqa: E402
+import run as R  # noqa: E402
+import split as S  # noqa: E402
+from sheet_prompt import PANELS, full_prompt, ground_words, pose_for, sheet_prompt  # noqa: E402
+
+GREY = (200, 200, 200)
+
+
+@pytest.fixture(autouse=True)
+def stub(monkeypatch):
+    monkeypatch.setenv("CONCEPT_DRAWER", "stub")
+    monkeypatch.delenv("CONCEPT_STUB_FLAW", raising=False)
+    monkeypatch.delenv("CONCEPT_STUB_FLAW_TRIES", raising=False)
+
+
+def run(tmp_path: Path, *extra: str, seed: int = 123, capsys=None) -> tuple[int, dict | None, str]:
+    out = tmp_path / "concept"
+    code = R.main(["--out", str(out), "--key", "k1", "--seed", str(seed), "--size", "512", *extra])
+    doc = json.loads((out / "concept.json").read_text()) if (out / "concept.json").is_file() else None
+    text = capsys.readouterr().out if capsys else ""
+    return code, doc, text
+
+
+# ---------------------------------------------------------------- prompt
+
+def test_prompt_has_brief_side_wording_grey_and_no_magenta():
+    p, kind = full_prompt("a rusty lantern", "1930s harbour town, chipped green-black paint", "#C8C8C8", False)
+    assert p.startswith("Style: 1930s harbour town, chipped green-black paint. a rusty lantern.")
+    assert kind is None
+    assert "View 2 (top right): turned so its front points to the RIGHT edge of the picture" in p
+    assert "View 4 (bottom right): turned so its front points to the LEFT edge of the picture" in p
+    assert "light grey #C8C8C8" in p
+    assert "magenta" not in p.lower() and "FF00FF" not in p.upper()
+
+
+def test_prompt_creature_pose_and_picture_lead():
+    p, kind = full_prompt("a ps1 style graphics of a chicken 2", "", "#8C8C8C", True)
+    assert kind == "avian"
+    assert p.startswith("Redraw the subject of this picture")
+    assert "Style:" not in p
+    assert "its head at the right and its tail at the left" in p
+    assert "mid grey #8C8C8C" in p and "magenta" not in p.lower()
+
+
+def test_prompt_picture_without_words_and_words_required():
+    p, _ = full_prompt("", None, "#C8C8C8", True)
+    assert "the subject of the picture." in p
+    with pytest.raises(ValueError, match="nothing to draw from"):
+        full_prompt("  ", None, "#C8C8C8", False)
+
+
+def test_pose_words():
+    assert pose_for("two brown horses") == "quadruped"
+    assert pose_for("a chicken drumstick") is None
+    assert pose_for("a wooden crate") is None
+
+
+@pytest.mark.parametrize("bad", ["#FF00FF", "#202020", "grey", "#C8C8"])
+def test_background_must_be_light_neutral_grey(bad):
+    with pytest.raises(ValueError):
+        ground_words(bad)
+
+
+def test_sheet_prompt_lists_four_views_in_order():
+    p = sheet_prompt("a crate", None, "#C8C8C8")
+    idx = [p.index(f"View {i} (") for i in range(1, 5)]
+    assert idx == sorted(idx)
+    assert "(top left): front" in p and "(bottom left): back" in p
+
+
+# ---------------------------------------------------------------- split
+
+def test_split_on_grey_grid_finds_gaps():
+    im = drawers.stub_sheet(5, 512, GREY)
+    r = S.check_sheet(im)
+    assert r["split"]["how"] == "gaps"
+    assert r["flaws"] == [], r
+    assert [v["id"] for v in r["views"]] == list(PANELS)
+    # the cut sits between the views, near the grid lines
+    x0, y0, x1, y1 = r["split"]["boxes"]["right"]
+    assert abs(x0 - 256) < 64 and y1 <= 320
+
+
+def test_split_falls_back_to_quarters():
+    im = drawers.stub_sheet(5, 512, GREY, "touch")
+    r = S.check_sheet(im)
+    assert r["split"]["how"] == "quarters"
+    assert "quarters" in r["notes"]
+    assert r["split"]["boxes"]["back"] == [0, 256, 256, 512]
+
+
+def test_light_subject_with_pale_patches_is_one_piece():
+    """A white subject whose patches match the light grey ground must not read as holes or pieces."""
+    im = drawers.stub_sheet(5, 512, GREY)
+    d = ImageDraw.Draw(im)
+    for ox, oy in ((0, 0), (256, 0), (0, 256), (256, 256)):
+        d.ellipse((ox + 110, oy + 110, ox + 146, oy + 146), fill=GREY)  # a ground-coloured patch inside
+    r = S.check_sheet(im)
+    assert not any(f.startswith(("pieces", "empty")) for f in r["flaws"]), r["flaws"]
+
+
+def test_ground_key_from_border():
+    im = Image.new("RGB", (256, 256), (140, 140, 140))
+    k = S.ground_key(im)
+    assert k["rgb"] == [140, 140, 140] and k["tol"] == S.KEY_TOL
+
+
+# ---------------------------------------------------------------- each flaw fires
+
+@pytest.mark.parametrize("flaw,expect", [
+    ("empty:back", "empty:back"),
+    ("small:right", "small:right"),
+    ("pieces:back", "pieces:back"),
+    ("colour:back", "colour"),
+    ("side", "side"),
+])
+def test_each_flaw_fires(flaw, expect):
+    r = S.check_sheet(drawers.stub_sheet(7, 512, GREY, flaw))
+    assert expect in r["flaws"], r["flaws"]
+
+
+def test_shadow_note():
+    im = drawers.stub_sheet(7, 512, GREY)
+    d = ImageDraw.Draw(im)
+    d.ellipse((60, 200, 200, 240), fill=(140, 140, 140))  # a drawn cast shadow under the front view
+    r = S.check_sheet(im)
+    assert "shadow" in r["notes"]
+
+
+def test_side_iou_mirror():
+    a = np.zeros((50, 80), bool)
+    a[10:40, 10:60] = True
+    a[5:15, 50:70] = True
+    assert S.side_iou(a, np.fliplr(a)) > 0.99
+    assert S.side_iou(a, a) < 0.9
+
+
+# ---------------------------------------------------------------- run.py end to end
+
+def test_clean_run_writes_concept_json(tmp_path, capsys):
+    brief = tmp_path / "set.json"
+    brief.write_text(json.dumps({"name": "Harbour", "brief": "chipped green-black paint"}))
+    code, doc, text = run(tmp_path, "--prompt", "a rusty lantern", "--brief-file", str(brief), capsys=capsys)
+    assert code == 0
+    out = tmp_path / "concept"
+    for name in ("sheet.png", "prompt.txt", "concept.json", *(f"views/{p}.png" for p in PANELS)):
+        assert (out / name).is_file(), name
+    with Image.open(out / "views/front.png") as v:
+        assert v.mode == "RGB"  # on the ground, not cut out: Generate cuts with BiRefNet
+    assert doc["version"] == 1 and doc["key"] == "k1" and doc["route"] == "words"
+    assert doc["words"] == "a rusty lantern" and doc["brief"] == "chipped green-black paint"
+    assert doc["prompt"].startswith("Style: chipped green-black paint.")
+    assert doc["reference"] is None
+    assert doc["model"] == {"id": "qwen-image-2512", "lora": "", "steps": 8}
+    assert doc["seed"] == 123 and doc["seeds_tried"] == [123]
+    assert doc["size"] == [512, 512] and doc["layout"] == "grid" and doc["background"] == "#C8C8C8"
+    assert [v["id"] for v in doc["views"]] == list(PANELS)
+    assert {v["id"]: v["azimuth"] for v in doc["views"]} == {"front": 0, "right": 270, "back": 180, "left": 90}
+    for v in doc["views"]:
+        assert set(v) >= {"id", "file", "azimuth", "cell", "bbox", "fill", "area"}
+        assert v["fill"] >= 0.5
+    assert doc["left_out"] == [] and doc["flaws"] == [] and doc["consistent"] is True
+    assert doc["not_checked"] == ["facing", "likeness"]
+    assert isinstance(doc["seconds"], float)
+    assert "  ok    [concept] four views agree" in text
+    assert "  note  [concept] facing and likeness not checked: no vision model" in text
+    progress = [json.loads(l[len("@progress "):]) for l in text.splitlines() if l.startswith("@progress ")]
+    assert progress and all(p["step"] == "concept" and 0 <= p["done"] <= 1 for p in progress)
+    assert any(p.get("image") == "concept/sheet.png" for p in progress)
+    assert progress[-1]["done"] == 1.0
+
+
+def test_seeds_repeat(tmp_path, capsys):
+    _, a, _ = run(tmp_path / "a", "--prompt", "a crate", seed=99, capsys=capsys)
+    _, b, _ = run(tmp_path / "b", "--prompt", "a crate", seed=99, capsys=capsys)
+    assert a["seed"] == b["seed"] == 99
+    assert (tmp_path / "a/concept/sheet.png").read_bytes() == (tmp_path / "b/concept/sheet.png").read_bytes()
+
+
+def test_attempt_seed_formula():
+    assert R.attempt_seed(5, 0) == 5
+    assert R.attempt_seed(5, 1) == 5 + 1000003
+    assert R.attempt_seed(2147483647 - 1000003, 1) == 1  # wraps to 0, which becomes 1
+
+
+def test_redraw_fixes_a_flaw(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("CONCEPT_STUB_FLAW", "small:back")
+    monkeypatch.setenv("CONCEPT_STUB_FLAW_TRIES", "1")
+    code, doc, text = run(tmp_path, "--prompt", "a crate", "--redraws", "1", capsys=capsys)
+    assert code == 0
+    assert doc["seeds_tried"] == [123, 123 + 1000003] and doc["seed"] == 123 + 1000003
+    assert doc["consistent"] is True and doc["left_out"] == []
+    assert "drawing again" in text
+
+
+def test_failing_side_view_is_left_out(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("CONCEPT_STUB_FLAW", "small:right")
+    code, doc, text = run(tmp_path, "--prompt", "a crate", "--redraws", "1", capsys=capsys)
+    assert code == 0
+    assert [v["id"] for v in doc["views"]] == ["front", "back", "left"]
+    assert [lo["id"] for lo in doc["left_out"]] == ["right"] and doc["left_out"][0]["flaws"] == ["small:right"]
+    assert doc["consistent"] is False and "small:right" in doc["flaws"]
+    assert len(doc["seeds_tried"]) == 2
+    assert "  warn  [concept] left out right: small:right" in text
+
+
+def test_side_mismatch_leaves_out_left(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("CONCEPT_STUB_FLAW", "side")
+    code, doc, _ = run(tmp_path, "--prompt", "a crate", "--redraws", "0", capsys=capsys)
+    assert code == 0
+    assert [lo["id"] for lo in doc["left_out"]] == ["left"]
+
+
+def test_failing_front_fails(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("CONCEPT_STUB_FLAW", "empty:front")
+    code, doc, text = run(tmp_path, "--prompt", "a crate", capsys=capsys)
+    assert code == 1
+    assert doc is not None and "empty:front" in doc["flaws"]
+    assert "  FAIL  [concept] front view unusable: empty:front" in text
+
+
+def test_picture_route(tmp_path, capsys):
+    pic = tmp_path / "hen.png"
+    rgba = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+    ImageDraw.Draw(rgba).ellipse((10, 10, 50, 50), fill=(250, 250, 240, 255))
+    rgba.save(pic)
+    code, doc, text = run(tmp_path, "--reference", str(pic), capsys=capsys)
+    assert code == 0
+    assert doc["route"] == "picture" and doc["words"] is None
+    assert doc["model"]["id"] == "qwen-image-edit-2511"
+    assert doc["reference"]["file"] == "hen.png" and len(doc["reference"]["sha256"]) == 64
+    assert doc["not_checked"] == ["facing", "likeness", "caption"]
+    assert "the subject of the picture" in doc["prompt"] and doc["prompt"].startswith("Redraw")
+    fed = Image.open(tmp_path / "concept/reference_in.png")
+    assert fed.mode == "RGB" and fed.getpixel((0, 0)) == (200, 200, 200)  # transparency laid on the sheet grey
+
+
+def test_bad_input_exits_2(tmp_path, capsys):
+    assert run(tmp_path)[0] == 2  # neither words nor picture
+    assert run(tmp_path, "--prompt", "x", "--background", "#FF00FF")[0] == 2
+    assert run(tmp_path, "--prompt", "x", "--reference", str(tmp_path / "missing.png"))[0] == 2
+    assert run(tmp_path, "--prompt", "x", seed=0)[0] == 2
+
+
+def test_no_model_folder_exits_2(tmp_path, capsys, monkeypatch):
+    monkeypatch.delenv("CONCEPT_DRAWER")
+    monkeypatch.delenv("QWEN_IMAGE", raising=False)
+    monkeypatch.setattr(drawers, "build", lambda model, progress: drawers._paths(model))
+    code = R.main(["--out", str(tmp_path / "c"), "--seed", "1", "--prompt", "a crate"])
+    assert code == 2
+    assert "QWEN_IMAGE is not set" in capsys.readouterr().err
+
+
+def test_old_outputs_cleared(tmp_path, capsys, monkeypatch):
+    out = tmp_path / "concept"
+    (out / "views").mkdir(parents=True)
+    (out / "views" / "stale.png").write_bytes(b"x")
+    (out / "concept.json").write_text("{}")
+    assert run(tmp_path)[0] == 2  # bad input after the folder exists
+    run(tmp_path, "--prompt", "a crate", capsys=capsys)
+    assert not (out / "views" / "stale.png").exists()
+
+
+def test_cli_as_make_asset_calls_it(tmp_path):
+    """The exact 7.4 command line, as a subprocess from another folder."""
+    env = {"CONCEPT_DRAWER": "stub", "PATH": "/usr/bin:/bin"}
+    p = subprocess.run([sys.executable, str(HERE / "run.py"), "--out", str(tmp_path / "c"), "--key", "abc",
+                        "--seed", "7", "--size", "384", "--background", "#C8C8C8", "--redraws", "1",
+                        "--prompt", "a crate"], cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr
+    doc = json.loads((tmp_path / "c/concept.json").read_text())
+    assert doc["key"] == "abc" and doc["size"] == [384, 384]

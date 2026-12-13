@@ -1,0 +1,9 @@
+# A separate Python for the concept step only (stages/concept/run.py, docs/generator.md section 8): it draws the
+# four-view sheet with Qwen-Image-2512 / Qwen-Image-Edit-2511 and lightx2v's Lightning LoRAs (all Apache-2.0) on
+# Apple MLX. bin/setup-concept makes it (Python 3.14 measured). mflux is MIT (Copyright 2026 Filip Strand); it pulls
+# in mlx, torch, transformers and the rest at versions it chooses. The WEIGHTS are not here: the app downloads or
+# finds them after the user accepts each licence (stages/models.json).
+mflux==0.23.0
+numpy==2.5.4
+scipy==1.18.1
+pillow==12.3.0
