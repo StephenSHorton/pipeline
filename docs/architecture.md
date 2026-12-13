@@ -535,15 +535,15 @@ pipeline-legacy's desktop app used:
 - the **shadcn + Base UI** UI kits (pipeline-legacy:desktop/frontend/package.json)
 - a bundled `uv` to set up the Python side
 
-**Open question: the shell for the rebuild is not decided.** Don't pick one without Stephen. Things the decision has to
-weigh:
+**The rebuild's shell is Tauri 2** (decided 2026-12-13, [decisions.md](decisions.md) D15):
 
-- how the app runs the pipeline's processes on the Mac
-- packaging and signing on macOS
-- whether the Windows PC worker matters
-- fit with the UI SDK (`@ui-sdk/react`)
+- the front end is the React kit from M12 (UI SDK + bencho, Dither look), served by Vite in development;
+- the Rust side starts and watches the pipeline's processes on the Mac (the Python model steps as child
+  processes) and can call the sculta fork as a crate;
+- macOS packaging and signing follow Stephen's other Tauri apps (Hearth's app shell, Irori);
+- a Windows PC worker stays optional (D5): nothing in the shell may need it.
 
-The roadmap has a milestone for this decision.
+pipeline-legacy's Go + Wails v3 desktop code does not carry over.
 
 **The UI follows `docs/design-ui.md`** (the "Dither" look). Its two hard rules:
 
