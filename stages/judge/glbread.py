@@ -1,4 +1,4 @@
-"""Raw glTF reader for the judge pictures (from the M2 Hullyeah trial's scripts/common.py; only glb() is used)."""
+"""Raw glTF reader for the judge pictures (from the M2 Hullyeah trial's scripts/common.py: glb() and corners())."""
 import json,struct,numpy as np
 from pathlib import Path
 def glb(path):
@@ -13,3 +13,6 @@ def glb(path):
         for p in m['primitives']:
             d={k:acc(i).astype(float) for k,i in p['attributes'].items()}; d['F']=acc(p['indices']).astype(int).reshape(-1,3); d['name']=m.get('name'); ps.append(d)
     return J,ps,B
+def corners(p):
+    """per-triangle corner arrays"""
+    F=p['F']; return {k:p[k][F] for k in('POSITION','NORMAL','TANGENT','TEXCOORD_0') if k in p}

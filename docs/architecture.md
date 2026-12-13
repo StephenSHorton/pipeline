@@ -64,10 +64,10 @@ one entry command runs them in order for an asset folder.
 | `sculta/` | The sculta fork (Rust workspace), brought in with its upstream history at upstream main `95595b2`, plus the fork's `reduce`, `unwrap` and `bake` commands. Rebase on upstream on purpose (`git subtree pull --prefix=sculta`). Built by `bin/build-sculta` into `target/release/sculta`. |
 | `stages/flow.json` | Every flow setting with its default and a note. Nothing asset-specific. |
 | `stages/bake/` | Paint preparation before the sculta bake: `unspill.py` (key-colour spill), `delight/` (3D delighting with Marigold, opt-in), `parts.py` (per-part roughness map). |
-| `stages/judge/` | `inspect.py` (checks a finished GLB from the file alone), `hens.py` (judge picture sheets through the patched Jolteon; camera and shots come from the asset's `judge.json`). |
+| `stages/judge/` | `inspect.py` (checks a finished GLB from the file alone), `check_uv.py` (an independent UV check sharing no code with `sculta unwrap`), `hens.py` (judge picture sheets through the patched Jolteon; camera and shots come from the asset's `judge.json`). |
 | `stages/export/` | `master/` (master GLB + `asset.json`, `check_master.py`, M9 contract), `sbox/`, `unreal/`, `roblox/` (one exporter each, its `settings.json`, its checker, its tests), `verify/` (an independent checker sharing no code with the exporters). |
 | `bin/` | `make-asset` (the entry command), `build-sculta`, `test`. |
-| `tools/` | Build helpers for optional tools: `mikktspace/` (the MikkTSpace C library for the tangent comparison), `jolteon/` (the judge renderer: pinned upstream plus `nearest.patch`). |
+| `tools/` | Build helpers for optional tools: `mikktspace/` (the MikkTSpace C library for the tangent comparison, and `golden.py`, which makes the bake tests' tangent goldens), `jolteon/` (the judge renderer: pinned upstream plus `nearest.patch`). |
 | `examples/<asset>/` | Per-asset settings only (`settings.json`, `parts.json`, `judge.json`); never images, meshes or outputs. |
 | `tests/` | Tests of the entry command (stand-in tools, no assets). Each exporter's own tests sit in its folder. |
 | `target/` | Build output and test scratch (git-ignored). |
@@ -262,7 +262,7 @@ adding triangles. Delit albedo stops highlights from staying put when the light 
 |---|---|
 | Input | Low-poly GLB (UVs), dense mesh GLB (with its texture and any generator PBR), a cage distance, a map size |
 | Output | Low-poly GLB with `baseColorTexture`, `metallicRoughnessTexture`, `normalTexture` (with MikkTSpace tangents) and `occlusionTexture`; the same maps as PNG |
-| Tool | `sculta bake` in **our sculta fork** (`sculta/crates/sculta-cli/src/bake.rs`, `sculta-core/src/bake/`): our own bake with parts taken from Hullyeah (listed in `sculta/NOTICE`). Normal (MikkTSpace frame), occlusion and colour, plus metallic-roughness passed through from the dense paint. Runs on the hen from `bin/make-asset`. |
+| Tool | **In the repo today:** `sculta bake` in our sculta fork (`sculta/crates/sculta-cli/src/bake.rs`, `sculta-core/src/bake/`), our own bake with parts taken from Hullyeah (listed in `sculta/NOTICE`): normal (MikkTSpace frame), occlusion and colour, plus metallic-roughness passed through from the dense paint. It follows the M2 trial's pick ("port it into our sculta fork", pipeline-assets `trials/hullyeah/REPORT.md`). `docs/decisions.md` still lists "our own bake or Hullyeah" as open: that entry needs Stephen's ruling, and wins until then. |
 | Alternatives | Hullyeah as-is (github.com/wrong-nebula/hullyeah, MIT/Apache); Blender Cycles "Selected to Active" bake (works on Apple GPUs through Metal, but means keeping Blender in the core, which the plan avoids) |
 | Mac status | Our bake: runs on the M5 Max (the hen, 2026-12-12/13; see roadmap M4/M5 status). Hullyeah as-is: bakes on the CPU (`bake_pbr_maps(low, high, ...)`); Metal is opt-in (`--features gpu`) and only speeds up raytraced AO. Only its READMEs and that file were read, so it is **untested**. |
 | Licence | Our fork: GPL-3.0-or-later. Hullyeah: MIT/Apache. MikkTSpace: zlib. |

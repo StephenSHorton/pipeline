@@ -56,13 +56,17 @@ The reduce, bake, delight, parts, master and exporter work done for the hen in p
 command, `bin/make-asset`. Ticked below only what was measured on the Mac:
 
 - [x] The sculta fork is in `sculta/`, pinned to upstream main `95595b2` with its history; `reduce`, `unwrap` and
-  `bake` build and run on the M5 Max. Its 262 cargo tests (sculta-core, sculta-cli) pass.
+  `bake` build and run on the M5 Max. Its cargo tests (sculta-core, sculta-cli) pass in the release profile: 332 of
+  332. In a debug build one fails, `slits_cost_something_unless_turned_off` (sculta-core/tests/reduce.rs:168, "1.93
+  without the cost, 1.07 with it"); it fails the same way in the private fork it came from, so it predates the port.
+  The MikkTSpace goldens in `bake/tests.rs` are reproduced exactly by `tools/mikktspace/golden.py` with the library
+  `tools/mikktspace/build.sh` makes.
 - [x] `bin/make-asset` on the hen's inputs (the same files `a1/make.sh` used) reproduced every file of the private
   run byte for byte: the cleaned, delit and parts paints, the cut, the UV cut, `hen.glb`, `hen_full.glb`,
   `hen_flat.glb`, every map PNG and bake report, and the whole export folder (`master.glb`, `asset.json`, and every
   s&box, Unreal and Roblox file). The only differing files are three reports that hold run times or the output
   path (`light.json` seconds, `reduce.json` elapsed time and output path, `unwrap.json` input and output paths).
-  `asset.json` matched with its `made` time fixed through `SOURCE_DATE_EPOCH`. Whole run from delight to the end:
+  `asset.json` matched with its `made` time fixed through `SOURCE_DATE_EPOCH`. The run was two calls into one output folder: `--stop-after unspill`, then `--start-at delight`. Delight to the end:
   645 s on the M5 Max (the Marigold step included, weights already on disk).
 - [x] M9's inspect step: the hen's master passes `check_master.py` (tangents equal the MikkTSpace C library's, worst
   0.000 degrees over 3,318 corners), and its 20 deliberately broken GLBs fail it (`stages/export/master/tests`).
@@ -73,9 +77,12 @@ command, `bin/make-asset`. Ticked below only what was measured on the Mac:
   `docs/architecture.md`, "Export targets"). Because of that one manual step, M10's "no manual fix-up" is not met for
   Roblox yet.
 - [ ] s&box and Unreal: **not engine-checked** (Stephen skipped those checks for now). M10 and M11 stay open.
-- [ ] The three-light judge renders for M4/M7 are in pipeline-assets (`a1/out/render`, `a2`), not re-made from the
-  repo here; `stages/judge/hens.py` makes them from the repo given the patched Jolteon (`tools/jolteon/build.sh`,
-  not built in this pass). M4-M7 "done when" items that are judged by eye are not ticked here.
+- [x] The judge sheets: `stages/judge/hens.py` (settings in `examples/hen/judge.json`) drew all 210 pictures identical,
+  byte for byte, to the private `a1/scripts/hens.py` on the same inputs with the same patched Jolteon binary. The
+  s&box, Roblox and Unreal preview tools gave identical pictures to their private originals on the same export.
+  `tools/jolteon/build.sh` itself (clone, patch, build) was not run in this pass.
+- [ ] M4-M7 "done when" items that are judged by eye (feather clumps catch light, no highlight stays put, sheen
+  differs per part) are Stephen's to judge on those sheets; they are not ticked here.
 
 ## The Proof A pass criteria, and which milestone unlocks each
 

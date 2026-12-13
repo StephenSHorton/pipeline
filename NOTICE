@@ -21,7 +21,8 @@ The previous implementation (MIT) is archived at https://github.com/StephenSHort
 Its forma/ folder is an MIT fork of Forma v0.4.1 (commit 53bfeb4; Forma is now sculta,
 https://github.com/wrong-nebula/sculta, GPL-3.0-or-later since v0.4.2). Any forma/ code re-applied here keeps
 its MIT notice (pipeline-legacy:forma/LICENSE), and is listed here when it lands. None has landed yet: the sculta/
-fork below is upstream sculta plus new code; no pipeline-legacy:forma/ code is in it.
+fork below is upstream sculta plus new code. Checked 2026-12-13: of the 3,280 distinct long lines the fork adds,
+11 also appear in pipeline-legacy:forma/src, and all 11 are already in upstream sculta at the pinned commit.
 
 == sculta (sculta/) ==
 https://github.com/wrong-nebula/sculta, GPL-3.0-or-later (sculta/LICENSE). Brought in with its history (git
@@ -44,19 +45,19 @@ nearest.patch (ours). Used only for judge pictures. Its lockfile's other crates 
 Apache-2.0 or ISC; ash (Windows/Linux only) was not downloaded and its licence not read.
 
 == Python packages (requirements.txt, requirements-marigold.txt) ==
-Installed by the user, not bundled: numpy, scipy (BSD-3-Clause), Pillow (MIT-CMU), opencv-python (Apache-2.0),
-pytest (MIT); for the opt-in delight step torch (BSD-3-Clause), diffusers, transformers, accelerate, safetensors,
-huggingface_hub (Apache-2.0).
+Installed by the user, not bundled: numpy, scipy, Pillow, opencv-python, pytest; for the opt-in delight step torch,
+diffusers, transformers, accelerate, safetensors, huggingface_hub. Each keeps its own licence. Not re-read for this
+notice: as commonly published, numpy/scipy/torch are BSD-3-Clause, Pillow MIT-CMU, opencv-python, diffusers,
+transformers, accelerate, safetensors and huggingface_hub Apache-2.0, pytest MIT; check before bundling any.
 
 Opt-in model weights
 --------------------
 == Marigold IID v1.1 (lighting and appearance), prs-eth ==
 https://huggingface.co/prs-eth/marigold-iid-lighting-v1-1 (revision 08c3930bb641abf786ba44ce92547507ebefbc16)
 https://huggingface.co/prs-eth/marigold-iid-appearance-v1-1 (revision e7280a0a0fc5a0df0b36050882b3d8b77da22fd9)
-Licence: CreativeML OpenRAIL++-M (the model card's "license: openrail++", linking
-https://huggingface.co/stabilityai/stable-diffusion-2/blob/main/LICENSE-MODEL). It allows commercial use but
-carries use-based restrictions (its Attachment A) that pass on to anyone you share the weights or a derivative
-with; outputs are yours. Used only by the delight step (stages/bake/delight/), which is off unless an asset's
+Licence: CreativeML OpenRAIL++-M. Both model cards (README.md in each downloaded folder) say "license: openrail++"
+and link https://huggingface.co/stabilityai/stable-diffusion-2/blob/main/LICENSE-MODEL. The licence text itself was
+not re-read for this notice; read it before shipping anything that uses the weights. Used only by the delight step (stages/bake/delight/), which is off unless an asset's
 settings turn it on ("delight" above 0), and only from a folder you fetch yourself
 (stages/bake/delight/get_weights.py) and name in MARIGOLD_MODELS. Never committed, never downloaded by the flow.
 The pipeline code that calls it (diffusers' MarigoldIntrinsicsPipeline) is Apache-2.0.
