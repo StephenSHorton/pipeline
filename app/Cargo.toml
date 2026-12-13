@@ -1,0 +1,21 @@
+# The app's Rust side: `core` holds every command (no Tauri types, so tests and the dev bridge use the same code),
+# `src-tauri` is the Tauri 2 shell over it (docs/decisions.md D15).
+[workspace]
+resolver = "3"
+members = ["core", "src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+libc = "0.2"
+tiny_http = "0.12"
+tempfile = "3"
+tauri = "2.12.5"
+tauri-build = "2.7.4"
+tauri-plugin-dialog = "2"

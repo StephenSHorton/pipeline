@@ -1,0 +1,155 @@
+//! The app settings file: where the tools are on this machine. These are machine settings, the same ones
+//! `bin/make-asset` reads from the environment (PY, SCULTA, MARIGOLD_PY, MARIGOLD_MODELS, PIPELINE_MIKK); asset
+//! settings stay in the asset folder's settings.json. Nothing here is hard-coded: an empty field means "not set",
+//! and make-asset then uses its own default.
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// The Pipeline checkout whose `bin/make-asset` and `stages/flow.json` the app runs. Empty: the checkout this
+    /// app was built from, when it is still there.
+    pub pipeline: Option<String>,
+    /// PY: Python with requirements.txt. Empty: `python3` on PATH.
+    pub py: Option<String>,
+    /// SCULTA: the sculta binary. Empty: make-asset's default, target/release/sculta in the checkout.
+    pub sculta: Option<String>,
+    /// MARIGOLD_PY: Python with requirements-marigold.txt (only for delight, opt-in).
+    pub marigold_py: Option<String>,
+    /// MARIGOLD_MODELS: the folder with the Marigold weights (only for delight, opt-in).
+    pub marigold_models: Option<String>,
+    /// PIPELINE_MIKK: the MikkTSpace library for the master check (optional).
+    pub pipeline_mikk: Option<String>,
+    /// The asset folder open last time.
+    pub last_asset: Option<String>,
+}
+
+fn set(v: &Option<String>) -> Option<&str> {
+    v.as_deref().map(str::trim).filter(|s| !s.is_empty())
+}
+
+impl Settings {
+    /// Read the file; a missing file is the empty settings. A broken file is an error, never silently reset.
+    pub fn load(path: &Path) -> crate::Result<Settings> {
+        match std::fs::read_to_string(path) {
+            Ok(text) => serde_json::from_str(&text)
+                .map_err(|e| format!("settings file {}: {e}", path.display())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Settings::default()),
+            Err(e) => Err(format!("settings file {}: {e}", path.display())),
+        }
+    }
+
+    pub fn save(&self, path: &Path) -> crate::Result<()> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
+        let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
+        // write then rename, so a crash never leaves half a file
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, text + "\n").map_err(|e| format!("{}: {e}", tmp.display()))?;
+        std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    /// The Pipeline checkout: the setting, else the one this crate was built in (`app/core/../..`), if it has
+    /// bin/make-asset.
+    pub fn pipeline_root(&self) -> Option<PathBuf> {
+        if let Some(p) = set(&self.pipeline) {
+            return Some(PathBuf::from(p));
+        }
+        let built = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        built
+            .join("bin/make-asset")
+            .is_file()
+            .then(|| built.canonicalize().unwrap_or(built))
+    }
+
+    pub fn make_asset(&self) -> Option<PathBuf> {
+        self.pipeline_root().map(|r| r.join("bin/make-asset"))
+    }
+
+    pub fn flow_json(&self) -> Option<PathBuf> {
+        self.pipeline_root().map(|r| r.join("stages/flow.json"))
+    }
+
+    /// The Python that runs make-asset.
+    pub fn python(&self) -> String {
+        set(&self.py).unwrap_or("python3").to_string()
+    }
+
+    /// The environment make-asset reads its tools from: only the fields that are set.
+    pub fn tool_env(&self) -> Vec<(String, String)> {
+        [
+            ("PY", &self.py),
+            ("SCULTA", &self.sculta),
+            ("MARIGOLD_PY", &self.marigold_py),
+            ("MARIGOLD_MODELS", &self.marigold_models),
+            ("PIPELINE_MIKK", &self.pipeline_mikk),
+        ]
+        .into_iter()
+        .filter_map(|(k, v)| set(v).map(|v| (k.to_string(), v.to_string())))
+        .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_file_is_empty_settings_and_save_round_trips() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("deep/settings.json");
+        assert_eq!(Settings::load(&f).unwrap(), Settings::default());
+        let s = Settings {
+            py: Some("/x/python".into()),
+            sculta: Some("  ".into()),
+            ..Default::default()
+        };
+        s.save(&f).unwrap();
+        assert_eq!(Settings::load(&f).unwrap(), s);
+    }
+
+    #[test]
+    fn broken_file_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("settings.json");
+        std::fs::write(&f, "{ not json").unwrap();
+        assert!(Settings::load(&f).is_err());
+    }
+
+    #[test]
+    fn tool_env_has_only_set_fields() {
+        let s = Settings {
+            py: Some("/py".into()),
+            sculta: Some(" ".into()),
+            marigold_models: Some("/weights".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            s.tool_env(),
+            vec![
+                ("PY".to_string(), "/py".to_string()),
+                ("MARIGOLD_MODELS".to_string(), "/weights".to_string())
+            ]
+        );
+        assert_eq!(s.python(), "/py");
+        assert_eq!(Settings::default().python(), "python3");
+    }
+
+    #[test]
+    fn pipeline_setting_wins() {
+        let s = Settings {
+            pipeline: Some("/somewhere".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            s.make_asset().unwrap(),
+            PathBuf::from("/somewhere/bin/make-asset")
+        );
+        assert_eq!(
+            s.flow_json().unwrap(),
+            PathBuf::from("/somewhere/stages/flow.json")
+        );
+    }
+}

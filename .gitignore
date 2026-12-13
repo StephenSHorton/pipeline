@@ -13,3 +13,5 @@ shots/
 app/shots/
 *.log
 .DS_Store
+# Tauri build output
+app/src-tauri/gen/
