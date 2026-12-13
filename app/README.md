@@ -194,7 +194,8 @@ Lab pages: `#/dither`, `#/stage-picker`, `#/budget-slider`, `#/image-compare`, `
 `#/viewport-toolbar`, `#/buttons`, `#/readouts`, `#/set-rail`, `#/run-log`, `#/light-rows`, `#/psx-viewport`, and the
 Light Table parts: `#/twin-view`, `#/view-controls`, `#/versions-column`, `#/decision-bar`, `#/top-bar`, `#/step-line`,
 `#/lineup`, `#/light-table` (all of them together). The 3D pages read `out/cut.glb`, `out/hen.glb` and `out/hen_flat.glb`
-of the bridge's open asset as sample stand-ins; without a bridge they say so.
+of the bridge's open asset as sample stand-ins (from `takes/1/` once a make has moved `out/` there); without a bridge
+they say so.
 
 ## Checks
 

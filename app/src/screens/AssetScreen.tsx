@@ -195,7 +195,7 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
     role,
     label: n != null ? `Version ${n}` : "No earlier version",
     glb,
-    empty: n == null ? "Only one version so far" : emptyText(v),
+    empty: n == null ? (versions.length > 1 ? "Pick a version on the left to compare" : "Only one version so far") : emptyText(v),
   });
 
   return (

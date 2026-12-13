@@ -103,6 +103,7 @@
     var(--deep);
   cursor: grab;
   touch-action: none;
+  user-select: none;
 }
 .lnp-labels {
   position: relative;

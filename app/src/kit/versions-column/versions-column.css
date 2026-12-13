@@ -10,8 +10,11 @@
   border-radius: var(--r-panel);
 }
 .vcol-ref {
-  display: grid;
-  place-items: center;
+  /* flex: none, or a long versions list squeezes it to a strip; flex so the img's max-height resolves */
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
   height: 96px;
   margin: 0 4px;
   border: 1px solid var(--hairline);

@@ -15,7 +15,9 @@ export function useSampleModels(rels: string[]): SampleModels {
       .assetState()
       .then(async (s) => {
         const files: Record<string, ArrayBuffer | null> = {};
-        for (const r of rels) files[r] = await backend().readFile(r).catch(() => null);
+        // an asset's first make moves out/ to takes/1/ (D20), so an out/ file is looked for there too
+        const read = (r: string) => backend().readFile(r).catch(() => (r.startsWith("out/") ? backend().readFile(`takes/1/${r.slice(4)}`) : Promise.reject()));
+        for (const r of rels) files[r] = await read(r).catch(() => null);
         if (!gone) set({ files, error: null, asset: s.name });
       })
       .catch((e) => !gone && set({ files: {}, error: `No asset through the dev bridge (${String(e?.message ?? e)}). Start the bridge with --asset to see models here.`, asset: null }));
