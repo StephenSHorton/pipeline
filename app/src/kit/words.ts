@@ -114,7 +114,8 @@ export function newestFirst(vs: Version[]): Version[] {
 export function pieceWords(p: SetPiece): string {
   if (p.making || p.state === "running") return p.making_step ? `making · ${p.making_step.toLowerCase()}` : "making";
   if (p.state === "waiting_for_agent") return "waiting for an agent";
-  if (p.state === "done" && p.latest != null && p.latest !== p.accepted) return "waiting for you";
+  // a finished version to judge, even under a newer failed one (the same rule as Needs you)
+  if (p.to_judge != null || (p.state === "done" && p.latest != null && p.latest !== p.accepted)) return "waiting for you";
   if (p.accepted != null) return `Version ${p.accepted} · accepted`;
   if (p.state === "failed") return "failed";
   if (p.state === "stopped") return "stopped";

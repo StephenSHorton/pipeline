@@ -132,6 +132,7 @@ describe("words", () => {
     expect(pieceWords(SAMPLE_PIECES[0]!)).toBe("Version 3 · accepted");
     expect(pieceWords(SAMPLE_PIECES[1]!)).toBe("making · bake maps");
     expect(pieceWords(SAMPLE_PIECES[2]!)).toBe("waiting for you");
+    expect(pieceWords({ ...SAMPLE_PIECES[0]!, latest: 6, state: "failed", accepted: 1, to_judge: 3 })).toBe("waiting for you");
     expect(labelsChanged([10, 20], [10.2, 20])).toBe(false);
     expect(labelsChanged([10, 20], [11, 20])).toBe(true);
   });

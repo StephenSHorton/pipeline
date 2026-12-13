@@ -113,7 +113,11 @@ pub fn list_set(
             let accepted = acc.map(|e| e.version.n);
             let waiting = all
                 .iter()
-                .filter(|e| e.version.state == VersionState::WaitingForAgent)
+                // one with no message was left by an app that closed while its agent read: list_versions reads
+                // it as stopped, so it is not waiting (the one being made now is in `making`)
+                .filter(|e| {
+                    e.version.state == VersionState::WaitingForAgent && e.version.message.is_some()
+                })
                 .map(|e| e.version.n)
                 .collect();
             let to_judge = all
@@ -145,6 +149,10 @@ mod tests {
     use crate::versions::{Version, Why, WhyKind};
 
     fn version(a: &Path, n: u32, accepted: bool, state: VersionState) {
+        version_msg(a, n, accepted, state, Some("x"));
+    }
+
+    fn version_msg(a: &Path, n: u32, accepted: bool, state: VersionState, message: Option<&str>) {
         std::fs::create_dir_all(versions::dir_of(a, n)).unwrap();
         versions::write(
             a,
@@ -163,7 +171,7 @@ mod tests {
                 accepted,
                 checks: None,
                 engine_files_at: None,
-                message: None,
+                message: message.map(str::to_string),
                 agent: None,
                 from: None,
                 started: None,
@@ -222,12 +230,15 @@ mod tests {
         version(&hen, 4, false, VersionState::WaitingForAgent);
         version(&hen, 5, false, VersionState::WaitingForAgent);
         version(&hen, 6, false, VersionState::Failed);
+        // left by an app that closed while its agent read (no message): stopped, not waiting
+        version_msg(&hen, 7, false, VersionState::WaitingForAgent, None);
+        version(&hen, 8, false, VersionState::Failed);
         let h = &list_set(&set, None, None).unwrap()[0];
         assert_eq!(h.state, Some(VersionState::Failed));
         assert_eq!(h.waiting, vec![4, 5]);
         assert_eq!(h.to_judge, Some(3));
         // Nothing newer than the accepted version is finished: nothing to judge.
-        version(&hen, 7, true, VersionState::Done);
+        version(&hen, 9, true, VersionState::Done);
         let h = &list_set(&set, None, None).unwrap()[0];
         assert_eq!(h.to_judge, None);
     }
