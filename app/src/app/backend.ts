@@ -38,13 +38,18 @@ class TauriBackend implements Backend {
   listFiles = (sub?: string) => this.call<Entry[]>("list_files", { sub: sub ?? null });
   readFile = (rel: string) => this.call<ArrayBuffer>("read_file", { rel });
   planRun = (request: RunRequest) => this.call<string[]>("plan_run", { request });
-  run = (request: RunRequest) => this.call<RunStarted>("run", { request });
+  // a run waits for the event listener, so none of its events go out before anyone hears them
+  private listening: Promise<unknown> = Promise.resolve();
+  run = async (request: RunRequest) => {
+    await this.listening.catch(() => undefined);
+    return this.call<RunStarted>("run", { request });
+  };
   cancelRun = (run: number) => this.call<void>("cancel_run", { run });
   running = () => this.call<number | null>("running");
   onRunEvent(cb: (e: RunEvent) => void) {
     let stop: (() => void) | null = null;
     let gone = false;
-    void import("@tauri-apps/api/event").then(({ listen }) =>
+    this.listening = import("@tauri-apps/api/event").then(({ listen }) =>
       listen<RunEvent>("run-event", (e) => cb(e.payload)).then((un) => {
         if (gone) un();
         else stop = un;
@@ -82,20 +87,30 @@ export class BridgeBackend implements Backend {
     return r.arrayBuffer();
   }
   planRun = (request: RunRequest) => this.call<string[]>("plan_run", { request });
-  run = (request: RunRequest) => this.call<RunStarted>("run", { request });
+  // A run waits until the event listener knows where the queue stands, so the run's first events are never
+  // taken for old ones and dropped.
+  private listening: Promise<void> = Promise.resolve();
+  run = async (request: RunRequest) => {
+    await this.listening;
+    return this.call<RunStarted>("run", { request });
+  };
   cancelRun = (run: number) => this.call<void>("cancel_run", { run });
   running = () => this.call<number | null>("running");
   onRunEvent(cb: (e: RunEvent) => void) {
     let gone = false;
     let after = -1;
+    let ready!: () => void;
+    this.listening = new Promise((res) => (ready = res));
     const loop = async () => {
       while (!gone) {
         try {
-          // the first poll only learns where the queue is, so old runs are not replayed
-          const r = await fetch(`${this.base}/events?after=${Math.max(0, after)}`);
+          // the first poll answers at once and only learns where the queue is, so old runs are not replayed
+          const first = after < 0;
+          const r = await fetch(`${this.base}/events?after=${Math.max(0, after)}${first ? "&wait=0" : ""}`);
           const v = (await r.json()) as { events: { seq: number; event: RunEvent }[]; next: number };
-          if (after >= 0) for (const e of v.events) if (!gone) cb(e.event);
+          if (!first) for (const e of v.events) if (!gone) cb(e.event);
           after = v.next;
+          if (first) ready();
         } catch {
           await new Promise((res) => setTimeout(res, 1000));
         }

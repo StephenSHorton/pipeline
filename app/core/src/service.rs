@@ -77,7 +77,10 @@ impl Service {
         let mut s = self.get_settings();
         if s.last_asset.as_deref() != Some(&*p.to_string_lossy()) {
             s.last_asset = Some(p.display().to_string());
-            self.save_settings(s)?;
+            // remembering the folder is a convenience: the folder is open even if this save fails
+            if let Err(e) = self.save_settings(s) {
+                eprintln!("could not remember the asset folder: {e}");
+            }
         }
         Ok(st)
     }

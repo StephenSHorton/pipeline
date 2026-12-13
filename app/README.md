@@ -83,4 +83,6 @@ CARGO_TARGET_DIR=$PWD/../target cargo test --workspace   # Rust: state, argument
 CARGO_TARGET_DIR=$PWD/../target cargo clippy --workspace --all-targets
 bun run a11y http://localhost:5287                    # keyboard pass over the lab (dev server up)
 bun run shots http://localhost:5287                   # lab screenshots into app/shots/ (git-ignored)
+bun scripts/run-stage.ts "http://localhost:5287/#/workbench?stage=export" shots/run-export
+                                                      # presses Run Export headless; before/after/log shots
 ```

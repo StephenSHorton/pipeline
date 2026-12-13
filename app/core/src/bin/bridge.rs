@@ -5,7 +5,8 @@
 //!
 //!   POST /api/<command>     JSON arguments in, JSON result out ({"error": "..."} with status 400 on failure)
 //!   GET  /api/file?rel=R    a file inside the open asset folder
-//!   GET  /api/events?after=N  run events after sequence N (waits up to 2 s for one), as {"events": [...], "next": M}
+//!   GET  /api/events?after=N  run events after sequence N (waits up to 2 s for one; wait=0 answers at once), as
+//!                             {"events": [...], "next": M}
 //!
 //! Only for development: it listens on loopback only and has no sign-in.
 use pipeline_app_core::runner::{RunEvent, Sink};
@@ -156,7 +157,13 @@ fn handle(mut req: Request, svc: &Service, queue: &Arc<Queue>) {
             let after = query(&url, "after")
                 .and_then(|a| a.parse().ok())
                 .unwrap_or(0);
-            let (events, next) = queue.after(after, Duration::from_secs(2));
+            // wait=0 answers at once (the client's first poll, which only learns where the queue is)
+            let wait = if query(&url, "wait").as_deref() == Some("0") {
+                0
+            } else {
+                2
+            };
+            let (events, next) = queue.after(after, Duration::from_secs(wait));
             json_response(200, &json!({"events": events, "next": next}))
         }
         (Method::Post, p) if p.starts_with("/api/") => {

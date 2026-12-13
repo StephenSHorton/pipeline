@@ -45,8 +45,11 @@ impl Settings {
             std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         }
         let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
-        // write then rename, so a crash never leaves half a file
-        let tmp = path.with_extension("json.tmp");
+        // write then rename, so a crash never leaves half a file; the temp name is unique so two saves at once
+        // (the dev bridge answers each request on its own thread) never rename each other's file away
+        static SAVES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = SAVES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = path.with_extension(format!("json.{}.{n}.tmp", std::process::id()));
         std::fs::write(&tmp, text + "\n").map_err(|e| format!("{}: {e}", tmp.display()))?;
         std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))
     }
@@ -108,6 +111,30 @@ mod tests {
         };
         s.save(&f).unwrap();
         assert_eq!(Settings::load(&f).unwrap(), s);
+    }
+
+    #[test]
+    fn saves_at_once_from_many_threads_all_succeed() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("settings.json");
+        let handles: Vec<_> = (0..16)
+            .map(|i| {
+                let f = f.clone();
+                std::thread::spawn(move || {
+                    let s = Settings {
+                        last_asset: Some(format!("/a/{i}")),
+                        ..Default::default()
+                    };
+                    s.save(&f)
+                })
+            })
+            .collect();
+        for h in handles {
+            h.join().unwrap().unwrap();
+        }
+        assert!(Settings::load(&f).unwrap().last_asset.is_some());
+        let left: Vec<_> = std::fs::read_dir(dir.path()).unwrap().collect();
+        assert_eq!(left.len(), 1, "no temp files left behind");
     }
 
     #[test]
