@@ -225,6 +225,9 @@ export const PsxViewport = forwardRef<ViewportHandle, Props>(function PsxViewpor
     t.camera.near = d / 100;
     t.camera.far = d * 10;
     t.camera.updateProjectionMatrix();
+    // zoom stops at the bounding sphere (never inside the model, where it vanishes) and well before the far plane
+    t.controls.minDistance = r;
+    t.controls.maxDistance = d * 4;
     t.camera.position.set(t.sphere.center.x + x * d, t.sphere.center.y + y * d, t.sphere.center.z + z * d);
     t.controls.target.copy(t.sphere.center);
     t.controls.update();
