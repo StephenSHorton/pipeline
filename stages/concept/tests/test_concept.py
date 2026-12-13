@@ -319,3 +319,28 @@ def test_reference_photo_with_a_real_background_is_left_alone(tmp_path):
     info = REF.prepare(src, dst, (200, 200, 200))
     assert info["key"] is None
     assert np.array_equal(np.asarray(Image.open(dst)), np.asarray(im))
+
+
+def test_soft_edged_cut_out_loses_its_key_fringe(tmp_path):
+    """lifted.png: a cut-out whose soft edge and comb gaps carry the magenta key; laid on grey as it was, the drawer
+    saw a magenta ring and lavender notches."""
+    import reference as REF
+
+    h = 96
+    yy, xx = np.mgrid[:h, :h]
+    r = np.hypot(yy - 48, xx - 48)
+    rgba = np.zeros((h, h, 4), np.uint8)
+    rgba[..., :3] = (214, 0, 190)  # the key, under the soft edge
+    body = r < 28
+    rgba[body, :3] = (245, 240, 225)
+    rgba[..., 3] = np.clip((34 - r) / 6 * 255, 0, 255).astype(np.uint8)  # soft 6 px edge, magenta in it
+    rgba[44:52, 40:56, :3] = (214, 0, 190)  # a solid gap of key colour inside (the comb's notches)
+    rgba[44:52, 40:56, 3] = 255
+    Image.fromarray(rgba).save(tmp_path / "cut.png")
+    info = REF.prepare(tmp_path / "cut.png", tmp_path / "fed.png", (200, 200, 200))
+    assert info["alpha"] and info["edge"]["fringe"] is not None and info["edge"]["keyed_out"] > 0
+    fed = np.asarray(Image.open(tmp_path / "fed.png")).astype(int)
+    c = fed - fed.mean(-1, keepdims=True)
+    magenta = (c[..., 0] > 20) & (c[..., 2] > 10) & (c[..., 1] < -30)
+    assert not magenta.any()
+    assert tuple(fed[48, 48]) == (200, 200, 200)  # the keyed gap is ground now
