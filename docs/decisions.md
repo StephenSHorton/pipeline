@@ -199,13 +199,29 @@ These follow from the decisions above and the corrections below.
   `[delit]` check. Fetching the weights yourself stays the opt-in (NOTICE). Watch for colour shifts like the
   pink pig's red throat; the note path can turn it down per asset.
 
+### D22. TRELLIS.2 through trellis.cpp is the default generator, behind a DINOv3 accept step
+
+- **Decision:** the default picture-to-3D generator is TRELLIS.2 run by
+  [trellis.cpp](https://github.com/pwilkin/trellis.cpp) (MIT, C++/GGML on Metal, no Python). Before the first
+  generation the app shows each model licence it needs (DINOv3 under Meta's DINOv3 License; TRELLIS.2 and
+  BiRefNet under MIT) and downloads the weights only after the user accepts. Agents never accept for anyone.
+  Background removal is BiRefNet (MIT), never RMBG-2.0. Tencent Hunyuan stays an opt-in for users who turn it on
+  (C5).
+- **Reason:** Stephen, 2026-12-13, agreeing with my pick after the hen trial on the M5 Max: trellis.cpp made a
+  cleaner, whiter hen than the accepted Hunyuan hen at about 5 GB peak memory (trellis-mac, the PyTorch port,
+  peaked at 22 GB and painted it yellow). Pipeline is Mac-only; Microsoft's own TRELLIS.2 needs Nvidia.
+  Changing Pipeline's licence would not change DINOv3's terms, so the answer is to let each user accept them.
+- **Measured on the M5 Max, busy machine:** about 8.5 minutes to generate (1024 cascade, 4.98 GB peak), plus
+  about 21 minutes for the make with delight. Not measured on a quiet machine.
+- **Needed in the make, found in the trial:** clean a soft alpha edge before generating (the raw hen cutout gave
+  a flat card or a sheet through the middle on both ports); cap the generator at 190,000 faces (sculta imports at
+  most 200,000); metallic 0 for generated assets (TRELLIS.2 paints about half metal everywhere); stand the model
+  on the ground; fail a flat output instead of baking it.
+- **Rules out:** trellis-mac (stale since April, 22 GB, RMBG-2.0 by default), and any path that downloads
+  RMBG-2.0 or nvdiffrast.
+
 ## Open (not decided)
 
-- **DINOv3 vs the default generator.** The planned stage-2 generator, TRELLIS.2 through trellis.cpp or
-  trellis2mlx, uses the DINOv3 encoder, whose weights are gated under Meta's own licence (C6). The licence rule
-  puts weights like that behind an explicit opt-in. So, as things stand, the planned default generator would
-  itself sit behind the opt-in. Resolve before wiring TRELLIS.2 in as the default: check Meta's terms for
-  commercial use, or pick a default without that encoder.
 - **FBX for rigs.** sculta has no FBX export and BoneDry has none either. Keep a user-installed Blender for the
   s&box FBX step, or build FBX export into the fork?
 - **PSX texture size per asset class**, for example 128 px for props and 256 px for heroes, the same across a
