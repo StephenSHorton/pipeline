@@ -1,13 +1,17 @@
 //! The dev bridge: the app's commands over HTTP on 127.0.0.1, for running the web front end in a browser during
 //! development (and for headless screenshots). It calls the same `Service` the Tauri shell calls.
 //!
-//!   pipeline-bridge --port 5288 --settings FILE [--asset DIR]
+//!   pipeline-bridge --port 5288 --settings FILE [--asset DIR] [--allow-accept]
+//!
+//! `--allow-accept` serves `accept_licence` (otherwise refused): only for tests and proofs on a scratch settings
+//! folder. The bridge will not start with it on the real app settings file, so no agent or script can ever write
+//! Stephen's real `licences-accepted.json` (docs/generator.md 5.2).
 //!
 //!   POST /api/<command>     JSON arguments in, JSON result out ({"error": "..."} with status 400 on failure)
 //!   GET  /api/file?rel=R[&asset=DIR]  a file inside the open asset folder (or inside DIR)
 //!   GET  /api/events?after=N[&channels=C]  events after sequence N (waits up to 2 s for one; wait=0 answers at
 //!                             once), as {"events": [{"seq", "channel", "event"}], "next": M}; channel is the Tauri
-//!                             event name: "run-event", "version-event" or "show". Only run events unless
+//!                             event name: "run-event", "version-event", "show" or "model-event". Only run events unless
 //!                             `channels=all` or a comma list asks for more.
 //!
 //! `POST /api/show {"args": ["show", "<asset>", "--before", "4"], "cwd": "..."}` is what the app's single-instance
@@ -16,6 +20,7 @@
 //! Only for development: it listens on loopback only and has no sign-in. It sends no CORS headers, so other sites
 //! cannot read its answers; and it answers 403 to a request whose Host is not a loopback name (DNS rebinding) or
 //! whose Origin is not a loopback page (another site's simple POST, which a browser sends without asking first).
+use pipeline_app_core::install::ModelEvent;
 use pipeline_app_core::make::MakeRequest;
 use pipeline_app_core::runner::{RunEvent, Sink};
 use pipeline_app_core::service::{RunRequest, Service};
@@ -66,6 +71,48 @@ impl Sink for Queue {
     fn show(&self, req: &ShowRequest) {
         self.push("show", json!(req));
     }
+    fn model(&self, ev: ModelEvent) {
+        self.push("model-event", json!(ev));
+    }
+}
+
+/// The real app's settings file: `~/Library/Application Support/dev.pipeline.app/settings.json`.
+fn real_settings(home: &std::path::Path) -> PathBuf {
+    home.join("Library/Application Support/dev.pipeline.app/settings.json")
+}
+
+/// `path` as it resolves on disk (its folder canonical when the file does not exist yet).
+fn resolve(path: &std::path::Path) -> PathBuf {
+    if let Ok(p) = path.canonicalize() {
+        return p;
+    }
+    match (path.parent(), path.file_name()) {
+        (Some(d), Some(f)) => {
+            let d = if d.as_os_str().is_empty() {
+                std::path::Path::new(".")
+            } else {
+                d
+            };
+            d.canonicalize()
+                .map(|d| d.join(f))
+                .unwrap_or_else(|_| path.to_path_buf())
+        }
+        _ => path.to_path_buf(),
+    }
+}
+
+/// Refuse --allow-accept on the real app settings (or a settings file in the real app's folder).
+fn accept_allowed_for(settings: &std::path::Path, home: &std::path::Path) -> Result<(), String> {
+    let real = resolve(&real_settings(home));
+    let real_dir = real.parent().map(PathBuf::from).unwrap_or_default();
+    let mine = resolve(settings);
+    if mine == real || mine.parent() == Some(real_dir.as_path()) {
+        return Err(format!(
+            "--allow-accept is only for a scratch settings folder, never the app's own ({})",
+            real_dir.display()
+        ));
+    }
+    Ok(())
 }
 
 fn arg(args: &[String], name: &str) -> Option<String> {
@@ -81,9 +128,19 @@ fn main() {
         .and_then(|p| p.parse().ok())
         .unwrap_or(5288);
     let Some(settings) = arg(&args, "--settings").map(PathBuf::from) else {
-        eprintln!("usage: pipeline-bridge --port N --settings FILE [--asset DIR]");
+        eprintln!("usage: pipeline-bridge --port N --settings FILE [--asset DIR] [--allow-accept]");
         std::process::exit(2);
     };
+    let allow_accept = args.iter().any(|a| a == "--allow-accept");
+    if allow_accept {
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_default();
+        if let Err(e) = accept_allowed_for(&settings, &home) {
+            eprintln!("{e}");
+            std::process::exit(2);
+        }
+    }
     let svc = Arc::new(Service::new(settings).unwrap_or_else(|e| {
         eprintln!("{e}");
         std::process::exit(2)
@@ -105,7 +162,7 @@ fn main() {
     );
     for req in server.incoming_requests() {
         let (svc, queue) = (svc.clone(), queue.clone());
-        std::thread::spawn(move || handle(req, &svc, &queue));
+        std::thread::spawn(move || handle(req, &svc, &queue, allow_accept));
     }
 }
 
@@ -194,7 +251,7 @@ fn header<'a>(req: &'a Request, name: &str) -> Option<&'a str> {
         .map(|h| h.value.as_str())
 }
 
-fn handle(mut req: Request, svc: &Service, queue: &Arc<Queue>) {
+fn handle(mut req: Request, svc: &Service, queue: &Arc<Queue>, allow_accept: bool) {
     if !allowed(header(&req, "Host"), header(&req, "Origin")) {
         let _ = req.respond(json_response(
             403,
@@ -242,7 +299,7 @@ fn handle(mut req: Request, svc: &Service, queue: &Arc<Queue>) {
             let mut body = String::new();
             let _ = req.as_reader().read_to_string(&mut body);
             let a: Value = serde_json::from_str(&body).unwrap_or(json!({}));
-            match command(&p[5..], &a, svc, queue) {
+            match command(&p[5..], &a, svc, queue, allow_accept) {
                 Ok(v) => json_response(200, &v),
                 Err(e) => json_response(400, &json!({"error": e})),
             }
@@ -262,7 +319,13 @@ fn to<T: serde::Serialize>(r: Result<T, String>) -> Result<Value, String> {
     r.and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
 }
 
-fn command(name: &str, a: &Value, svc: &Service, queue: &Arc<Queue>) -> Result<Value, String> {
+fn command(
+    name: &str,
+    a: &Value,
+    svc: &Service,
+    queue: &Arc<Queue>,
+    allow_accept: bool,
+) -> Result<Value, String> {
     let s = |k: &str| a[k].as_str().unwrap_or("").to_string();
     match name {
         "get_settings" => to(Ok(svc.get_settings())),
@@ -321,6 +384,23 @@ fn command(name: &str, a: &Value, svc: &Service, queue: &Arc<Queue>) -> Result<V
                 to(svc.show(&args, queue.as_ref()))
             }
         }
+        "list_models" => to(svc.list_models()),
+        "read_licence" => to(svc.read_licence(&s("id"))),
+        "accept_licence" => {
+            if !allow_accept {
+                return Err(
+                    "the dev bridge does not accept licences (start it with --allow-accept on a scratch settings folder)"
+                        .into(),
+                );
+            }
+            to(svc.accept_licence(&s("id"), &s("sha256")))
+        }
+        "install_models" => {
+            let ids: Vec<String> =
+                serde_json::from_value(a["ids"].clone()).map_err(|e| format!("ids: {e}"))?;
+            to(svc.install_models(&ids, queue.clone()))
+        }
+        "cancel_install" => to(svc.cancel_install(&s("id"))),
         "pending_show" => to(Ok(svc.pending_show())),
         "dismiss_show" => {
             // the id is a string; a number is taken too
@@ -343,6 +423,156 @@ mod tests {
     use super::*;
 
     #[test]
+    fn allow_accept_never_on_the_real_settings() {
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path().join("home");
+        let real = real_settings(&home);
+        std::fs::create_dir_all(real.parent().unwrap()).unwrap();
+        assert!(accept_allowed_for(&real, &home).is_err());
+        // not yet written, through a symlink, or another file in that folder: still refused
+        let link = d.path().join("link");
+        std::os::unix::fs::symlink(real.parent().unwrap(), &link).unwrap();
+        assert!(accept_allowed_for(&link.join("settings.json"), &home).is_err());
+        assert!(accept_allowed_for(&real.with_file_name("other.json"), &home).is_err());
+        std::fs::write(&real, "{}").unwrap();
+        assert!(accept_allowed_for(&real, &home).is_err());
+        // a scratch folder is fine
+        let scratch = d.path().join("scratch");
+        std::fs::create_dir_all(&scratch).unwrap();
+        accept_allowed_for(&scratch.join("settings.json"), &home).unwrap();
+    }
+
+    /// The model commands over the bridge: list, read, accept (only with --allow-accept), install refused without an
+    /// accept, the model-event channel.
+    #[test]
+    fn models_over_the_bridge() {
+        let d = tempfile::tempdir().unwrap();
+        let repo = d.path().join("repo");
+        std::fs::create_dir_all(repo.join("bin")).unwrap();
+        std::fs::create_dir_all(repo.join("stages")).unwrap();
+        std::fs::create_dir_all(repo.join("licences")).unwrap();
+        std::fs::write(repo.join("bin/make-asset"), "#!/bin/sh\n").unwrap();
+        let text = "Test terms.\n";
+        std::fs::write(repo.join("licences/t.txt"), text).unwrap();
+        let lic_sha = pipeline_app_core::models::sha256_hex(text.as_bytes());
+        let file = b"weights";
+        let file_sha = pipeline_app_core::models::sha256_hex(file);
+        // the file is already on this Mac in a search folder, so the install adopts it with no download
+        let found = d.path().join("found");
+        std::fs::create_dir_all(&found).unwrap();
+        std::fs::write(found.join("w.gguf"), file).unwrap();
+        std::fs::write(
+            repo.join("stages/models.json"),
+            json!({"version": 1, "base_url": "https://huggingface.co", "models": [{
+                "id": "dinov3", "name": "DINOv3 encoder", "for": "tests", "steps": ["generate"],
+                "licence": {"name": "Test", "url": "https://example.org", "text": "licences/t.txt", "sha256": lic_sha},
+                "accept": true,
+                "files": [{"folder": "trellis-gguf", "dest": "w.gguf", "repo": "o/r",
+                           "revision": "0123456789012345678901234567890123456789", "path": "w.gguf",
+                           "size": 7, "sha256": file_sha}]}]})
+            .to_string(),
+        )
+        .unwrap();
+        let cfg = d.path().join("cfg/settings.json");
+        let svc = Service::new(cfg.clone()).unwrap();
+        svc.save_settings(Settings {
+            pipeline: Some(repo.display().to_string()),
+            model_search: vec![found.display().to_string()],
+            ..Default::default()
+        })
+        .unwrap();
+        let q = Arc::new(Queue::default());
+        let l = command("list_models", &json!({}), &svc, &q, false).unwrap();
+        assert_eq!(l[0]["id"], "dinov3");
+        assert_eq!(l[0]["state"], "missing");
+        assert_eq!(l[0]["accept_valid"], false);
+        assert_eq!(l[0]["licence"]["text"], text);
+        assert_eq!(l[0]["size_bytes"], 7);
+        let r = command("read_licence", &json!({"id": "dinov3"}), &svc, &q, false).unwrap();
+        assert_eq!(
+            (r["text"].as_str(), r["sha256"].as_str()),
+            (Some(text), Some(lic_sha.as_str()))
+        );
+        // install refused before an accept; accept refused without --allow-accept
+        assert!(
+            command(
+                "install_models",
+                &json!({"ids": ["dinov3"]}),
+                &svc,
+                &q,
+                false
+            )
+            .unwrap_err()
+            .contains("accept its licence first")
+        );
+        assert!(
+            command(
+                "accept_licence",
+                &json!({"id": "dinov3", "sha256": lic_sha}),
+                &svc,
+                &q,
+                false
+            )
+            .unwrap_err()
+            .contains("--allow-accept")
+        );
+        assert!(!cfg.with_file_name("licences-accepted.json").exists());
+        assert!(
+            command(
+                "accept_licence",
+                &json!({"id": "dinov3", "sha256": "0".repeat(64)}),
+                &svc,
+                &q,
+                true
+            )
+            .is_err()
+        );
+        let rec = command(
+            "accept_licence",
+            &json!({"id": "dinov3", "sha256": lic_sha}),
+            &svc,
+            &q,
+            true,
+        )
+        .unwrap();
+        assert_eq!(rec["model"], "dinov3");
+        // save_settings never touches the record
+        let before = std::fs::read(cfg.with_file_name("licences-accepted.json")).unwrap();
+        command(
+            "save_settings",
+            &json!({"settings": svc.get_settings()}),
+            &svc,
+            &q,
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            std::fs::read(cfg.with_file_name("licences-accepted.json")).unwrap(),
+            before
+        );
+        command(
+            "install_models",
+            &json!({"ids": ["dinov3"]}),
+            &svc,
+            &q,
+            false,
+        )
+        .unwrap();
+        wait("the install", || {
+            command("list_models", &json!({}), &svc, &q, false).unwrap()[0]["state"] == "ready"
+        });
+        let l = command("list_models", &json!({}), &svc, &q, false).unwrap();
+        assert_eq!(l[0]["found_at"], found.display().to_string());
+        assert_eq!(l[0]["accept_valid"], true);
+        let (evs, _) = q.after(0, Duration::from_millis(0));
+        assert!(
+            evs.iter()
+                .any(|e| e["channel"] == "model-event" && e["event"]["state"] == "ready")
+        );
+        assert!(command("cancel_install", &json!({"id": "dinov3"}), &svc, &q, false).is_err());
+    }
+
+    #[test]
     fn decodes_query_values() {
         assert_eq!(decode("out%2Fhen.glb"), "out/hen.glb");
         assert_eq!(decode("a+b%20c"), "a b c");
@@ -362,7 +592,10 @@ mod tests {
         assert!(ok(Some("[::1]:5288"), Some("http://[::1]:5287")));
         // another site's page, a sandboxed frame, DNS rebinding, no Host
         assert!(!ok(Some("127.0.0.1:5288"), Some("https://evil.example")));
-        assert!(!ok(Some("127.0.0.1:5288"), Some("http://localhost.evil.example")));
+        assert!(!ok(
+            Some("127.0.0.1:5288"),
+            Some("http://localhost.evil.example")
+        ));
         assert!(!ok(Some("127.0.0.1:5288"), Some("null")));
         assert!(!ok(Some("evil.example:5288"), None));
         assert!(!ok(Some("[::1]x"), None));
@@ -410,7 +643,7 @@ mod tests {
         })
         .unwrap();
         let q = Arc::new(Queue::default());
-        let call = |name: &str, a: Value| command(name, &a, &svc, &q);
+        let call = |name: &str, a: Value| command(name, &a, &svc, &q, false);
         let h = hen.display().to_string();
 
         assert_eq!(call("make_version", json!({"asset": h})).unwrap(), json!(1));
@@ -455,11 +688,19 @@ mod tests {
             (json!(1), json!("done"))
         );
 
-        let words = call("start_make_from_file", json!({"path": "a rusty lantern"})).unwrap();
-        assert_eq!(
-            words,
-            json!({"ok": false, "message": "No generator is set up yet", "asset": null, "n": null})
+        let words = call(
+            "start_make_from_file",
+            json!({"path": "a rusty lantern", "set": set}),
+        )
+        .unwrap();
+        // words need the generator's models: this checkout has no model list, so the answer says so
+        assert_eq!(words["ok"], false);
+        assert!(
+            words["message"].as_str().unwrap().contains("models.json"),
+            "{words}"
         );
+        assert_eq!(words["needs"], json!([]));
+        assert!(!set.join("a-rusty-lantern").exists());
 
         // pipeline show: comes forward, or waits while typing
         let r = call(

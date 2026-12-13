@@ -19,6 +19,9 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 libc = { workspace = true }
 tiny_http = { workspace = true }
+ureq = { workspace = true }
+rustls = { workspace = true }
+sha2 = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

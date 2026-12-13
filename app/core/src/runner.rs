@@ -38,6 +38,17 @@ pub enum RunEvent {
         index: usize,
         total: usize,
     },
+    /// A step's own progress, from a `@progress {json}` line it printed (docs/generator.md 7.8). `done` is 0 to 1;
+    /// `image` is relative to the version folder (the sheet, shown as soon as it exists).
+    Detail {
+        run: u64,
+        #[serde(rename = "n")]
+        version: Option<u32>,
+        step: String,
+        done: f64,
+        what: Option<String>,
+        image: Option<String>,
+    },
     Finished {
         run: u64,
         #[serde(rename = "n")]
@@ -55,6 +66,7 @@ impl RunEvent {
             RunEvent::Started { run, .. }
             | RunEvent::Log { run, .. }
             | RunEvent::Progress { run, .. }
+            | RunEvent::Detail { run, .. }
             | RunEvent::Finished { run, .. } => *run,
         }
     }
@@ -65,6 +77,7 @@ impl RunEvent {
             RunEvent::Started { version, .. }
             | RunEvent::Log { version, .. }
             | RunEvent::Progress { version, .. }
+            | RunEvent::Detail { version, .. }
             | RunEvent::Finished { version, .. } => *version = Some(n),
         }
         self
@@ -78,6 +91,23 @@ pub trait Sink: Send + Sync + 'static {
     fn version(&self, _ev: crate::versions::VersionEvent) {}
     /// An agent asked to show Stephen a model (`pipeline show`).
     fn show(&self, _req: &crate::show::ShowRequest) {}
+    /// A model's install moved on (`model-event`).
+    fn model(&self, _ev: crate::install::ModelEvent) {}
+}
+
+/// A `@progress {"step", "done", "what", "image"}` line as a Detail event (without its run). Anything else: None.
+pub fn detail_from_line(run: u64, line: &str) -> Option<RunEvent> {
+    let j: serde_json::Value =
+        serde_json::from_str(line.trim().strip_prefix("@progress")?.trim()).ok()?;
+    let text = |k: &str| j[k].as_str().filter(|s| !s.is_empty()).map(str::to_string);
+    Some(RunEvent::Detail {
+        run,
+        version: None,
+        step: text("step")?,
+        done: j["done"].as_f64().unwrap_or(0.0).clamp(0.0, 1.0),
+        what: text("what"),
+        image: text("image"),
+    })
 }
 
 #[derive(Default)]
@@ -312,6 +342,10 @@ fn drive(
                     });
                 }
             }
+            if let Some(d) = detail_from_line(run, &line) {
+                sink.emit(d);
+            }
+            // the line is still a log line, so it stays in run.log
             sink.emit(RunEvent::Log {
                 run,
                 version: None,
@@ -457,6 +491,42 @@ mod tests {
         // check_master is still the master step: no second progress event for it
         assert_eq!(prog, [("master", 0, 3), ("roblox", 1, 3), ("verify", 2, 3)]);
         assert_eq!(r.running(), None);
+    }
+
+    #[test]
+    fn progress_lines_become_details() {
+        let sink = Arc::new(Collect::default());
+        let r = Runner::new();
+        let script = r#"echo '+ py stages/generate/run.py --out x'; echo '@progress {"step": "generate", "done": 0.42, "what": "Building the source mesh", "image": "concept/sheet.png"}'; echo '@progress not json'"#;
+        r.start(vec![sh(script, &["generate"])], None, sink.clone())
+            .unwrap();
+        wait_done(&sink);
+        let ev = sink.0.lock().unwrap().clone();
+        let details: Vec<_> = ev
+            .iter()
+            .filter(|e| matches!(e, RunEvent::Detail { .. }))
+            .collect();
+        assert_eq!(details.len(), 1);
+        assert!(
+            matches!(details[0], RunEvent::Detail { step, done, what: Some(w), image: Some(i), .. }
+            if step == "generate" && (*done - 0.42).abs() < 1e-9 && w == "Building the source mesh" && i == "concept/sheet.png")
+        );
+        let wire = serde_json::to_value(details[0].clone().with_version(3)).unwrap();
+        assert_eq!(wire["kind"], "detail");
+        assert_eq!(wire["n"], 3);
+        // both lines also stay log lines
+        assert_eq!(
+            ev.iter()
+                .filter(
+                    |e| matches!(e, RunEvent::Log { line, .. } if line.starts_with("@progress"))
+                )
+                .count(),
+            2
+        );
+        assert!(
+            detail_from_line(1, "@progress {\"done\": 1}").is_none(),
+            "no step, no detail"
+        );
     }
 
     #[test]

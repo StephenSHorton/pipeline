@@ -15,6 +15,12 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 libc = "0.2"
 tiny_http = "0.12"
+# model downloads (docs/generator.md 5.4): HTTPS with rustls, and sha256 of every file
+# no default features: no gzip (byte ranges must be the raw file), no aws-lc (its OpenSSL-licensed parts); rustls
+# with the ring provider (Apache-2.0 AND ISC) and the Mac's own trust store through rustls-platform-verifier
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+sha2 = "0.10"
 tempfile = "3"
 tauri = "2.12.5"
 tauri-build = "2.7.4"

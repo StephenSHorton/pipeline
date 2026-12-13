@@ -30,9 +30,21 @@ pub struct Settings {
     pub note_agent_name: Option<String>,
     /// Seconds the agent may take before the version fails (default 300).
     pub note_agent_timeout_s: Option<u64>,
-    /// D21: delight models dropped into the Make field. Unset: on, when MARIGOLD_PY and MARIGOLD_MODELS are set
-    /// (fetching the weights is the opt-in). false: off.
+    /// D21: delight new assets. Unset: on, when MARIGOLD_PY is set and the `marigold-iid` model is accepted and
+    /// installed (docs/generator.md 3.2). false: off.
     pub delight_dropped: Option<bool>,
+    /// Where models are downloaded to (`<models_dir>/<folder>/<dest>`). Empty: `models/` beside this settings file.
+    pub models_dir: Option<String>,
+    /// Folders to look in for model files already on this Mac, before downloading (docs/generator.md 5.3).
+    pub model_search: Vec<String>,
+    /// TRELLIS_CLI: the trellis.cpp program. Empty: `target/trellis-cpp/build/trellis-cli` in the checkout (what
+    /// bin/build-trellis makes).
+    pub trellis_cli: Option<String>,
+    /// CONCEPT_PY: Python with requirements-concept.txt. Empty: `target/concept-venv/bin/python` in the checkout
+    /// (what bin/setup-concept makes).
+    pub concept_py: Option<String>,
+    /// PIPELINE_MODEL_LOCK: a lock file every model process waits on (`lockf`), so only one model loads at a time.
+    pub model_lock: Option<String>,
 }
 
 fn set(v: &Option<String>) -> Option<&str> {
@@ -40,11 +52,48 @@ fn set(v: &Option<String>) -> Option<&str> {
 }
 
 impl Settings {
-    /// Whether a dropped model's first settings turn delight on (D21).
+    /// Whether a new asset's first settings may turn delight on (D21): the app setting allows it and MARIGOLD_PY is
+    /// set. The service also needs the `marigold-iid` model accepted and installed.
     pub fn delight_dropped(&self) -> bool {
-        self.delight_dropped.unwrap_or(true)
-            && set(&self.marigold_py).is_some()
-            && set(&self.marigold_models).is_some()
+        self.delight_dropped.unwrap_or(true) && set(&self.marigold_py).is_some()
+    }
+
+    /// The models folder: the setting, else `models/` beside the settings file.
+    pub fn models_dir(&self, settings_dir: &Path) -> PathBuf {
+        set(&self.models_dir)
+            .map(PathBuf::from)
+            .unwrap_or_else(|| settings_dir.join("models"))
+    }
+
+    /// The folders to look in for model files: `model_search`, then the old `marigold_models` setting.
+    pub fn model_search(&self) -> Vec<PathBuf> {
+        self.model_search
+            .iter()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .chain(set(&self.marigold_models))
+            .map(PathBuf::from)
+            .collect()
+    }
+
+    /// The trellis.cpp program: the setting, else bin/build-trellis's output in the checkout.
+    pub fn trellis_cli(&self) -> Option<PathBuf> {
+        set(&self.trellis_cli).map(PathBuf::from).or_else(|| {
+            self.pipeline_root()
+                .map(|r| r.join("target/trellis-cpp/build/trellis-cli"))
+        })
+    }
+
+    /// The Concept step's Python: the setting, else bin/setup-concept's venv in the checkout.
+    pub fn concept_py(&self) -> Option<PathBuf> {
+        set(&self.concept_py).map(PathBuf::from).or_else(|| {
+            self.pipeline_root()
+                .map(|r| r.join("target/concept-venv/bin/python"))
+        })
+    }
+
+    pub fn model_lock(&self) -> Option<&str> {
+        set(&self.model_lock)
     }
 
     /// Read the file; a missing file is the empty settings. A broken file is an error, never silently reset.
@@ -202,9 +251,47 @@ mod tests {
         let mut s = Settings::default();
         assert!(!s.delight_dropped());
         s.marigold_py = Some("/x/py".into());
-        s.marigold_models = Some("/x/m".into());
         assert!(s.delight_dropped());
         s.delight_dropped = Some(false);
         assert!(!s.delight_dropped());
+    }
+
+    #[test]
+    fn model_paths_and_defaults() {
+        let s = Settings {
+            pipeline: Some("/repo".into()),
+            model_search: vec!["/a".into(), " ".into()],
+            marigold_models: Some("/old/marigold".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            s.models_dir(Path::new("/cfg")),
+            PathBuf::from("/cfg/models")
+        );
+        assert_eq!(
+            s.model_search(),
+            [PathBuf::from("/a"), PathBuf::from("/old/marigold")]
+        );
+        assert_eq!(
+            s.trellis_cli().unwrap(),
+            PathBuf::from("/repo/target/trellis-cpp/build/trellis-cli")
+        );
+        assert_eq!(
+            s.concept_py().unwrap(),
+            PathBuf::from("/repo/target/concept-venv/bin/python")
+        );
+        let t = Settings {
+            models_dir: Some("/big/models".into()),
+            trellis_cli: Some("/x/trellis-cli".into()),
+            ..s
+        };
+        assert_eq!(
+            t.models_dir(Path::new("/cfg")),
+            PathBuf::from("/big/models")
+        );
+        assert_eq!(t.trellis_cli().unwrap(), PathBuf::from("/x/trellis-cli"));
+        // an old settings file (no new fields) still reads
+        let old: Settings = serde_json::from_str(r#"{"py": "/py"}"#).unwrap();
+        assert!(old.model_search.is_empty());
     }
 }

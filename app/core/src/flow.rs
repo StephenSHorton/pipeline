@@ -1,15 +1,15 @@
 //! The flow as `bin/make-asset` runs it, and the app's six stages mapped onto it.
 //!
-//! make-asset's steps, in its order: unspill, delight, parts, reduce, unwrap, bake, inspect, master, sbox, unreal,
-//! roblox, verify. The Workbench shows six stages (docs/design-ui.md, "Workbench"); Concept and Generate are not in
-//! the flow yet. Bake's steps are not one stretch of that order (reduce and unwrap sit between parts and bake), so a
+//! make-asset's steps, in its order: concept, generate, source, unspill, delight, parts, reduce, unwrap, bake,
+//! inspect, master, sbox, unreal, roblox, verify (docs/generator.md 7.1; concept and generate run only when the asset
+//! has a `generator`). The Workbench shows six stages (docs/design-ui.md, "Workbench"). Bake's steps are not one stretch of that order (reduce and unwrap sit between parts and bake), so a
 //! Bake run is two make-asset runs: unspill..parts, then bake..bake.
 use serde::Serialize;
 use std::path::Path;
 
-pub const STEPS: [&str; 12] = [
-    "unspill", "delight", "parts", "reduce", "unwrap", "bake", "inspect", "master", "sbox",
-    "unreal", "roblox", "verify",
+pub const STEPS: [&str; 15] = [
+    "concept", "generate", "source", "unspill", "delight", "parts", "reduce", "unwrap", "bake",
+    "inspect", "master", "sbox", "unreal", "roblox", "verify",
 ];
 
 pub const STAGES: [&str; 6] = ["concept", "generate", "reduce", "bake", "judge", "export"];
@@ -38,6 +38,8 @@ pub fn step_index(step: &str) -> Option<usize> {
 pub fn stage_ranges(stage: &str) -> Vec<Range> {
     let r = |start, stop| Range { start, stop };
     match stage {
+        "concept" => vec![r("concept", "concept")],
+        "generate" => vec![r("generate", "source")],
         "reduce" => vec![r("reduce", "unwrap")],
         "bake" => vec![r("unspill", "parts"), r("bake", "bake")],
         "judge" => vec![r("inspect", "inspect")],
@@ -138,13 +140,15 @@ pub fn make_asset_command(
 }
 
 /// The make-asset command line for a whole make into one version: every step, outputs into `out` (the version's
-/// folder), settings from `settings_file` (the version's own copy).
+/// folder), settings from `settings_file` (the version's own copy). `reuse_from`: the base version's folder, whose
+/// concept and generate outputs make-asset reuses when their keys match (docs/generator.md 7.7).
 pub fn make_version_command(
     python: &str,
     make_asset: &Path,
     asset: &Path,
     out: &Path,
     settings_file: &Path,
+    reuse_from: Option<&Path>,
     tool_env: &[(String, String)],
 ) -> CommandSpec {
     let mut c = make_asset_command(
@@ -164,6 +168,10 @@ pub fn make_version_command(
         "--settings".to_string(),
         settings_file.display().to_string(),
     ]);
+    if let Some(r) = reuse_from {
+        c.args
+            .extend(["--reuse-from".to_string(), r.display().to_string()]);
+    }
     c
 }
 
@@ -172,7 +180,13 @@ pub fn step_from_line(line: &str) -> Option<&'static str> {
     let cmd = line.strip_prefix("+ ")?;
     let has = |s: &str| cmd.contains(s);
     let sculta = |verb: &str| cmd.split_whitespace().nth(1) == Some(verb);
-    Some(if has("unspill.py") {
+    Some(if has("stages/concept/run.py") {
+        "concept"
+    } else if has("stages/generate/run.py") {
+        "generate"
+    } else if has("stages/generate/source.py") {
+        "source"
+    } else if has("unspill.py") {
         "unspill"
     } else if has("delit.sh") {
         "delight"
@@ -207,8 +221,8 @@ mod tests {
 
     #[test]
     fn stages_map_onto_the_flow() {
-        assert!(stage_ranges("concept").is_empty());
-        assert!(stage_ranges("generate").is_empty());
+        assert_eq!(stage_ranges("concept")[0].steps(), ["concept"]);
+        assert_eq!(stage_ranges("generate")[0].steps(), ["generate", "source"]);
         assert_eq!(stage_ranges("reduce")[0].steps(), ["reduce", "unwrap"]);
         let bake: Vec<_> = stage_ranges("bake").iter().flat_map(Range::steps).collect();
         assert_eq!(bake, ["unspill", "delight", "parts", "bake"]);
@@ -236,9 +250,16 @@ mod tests {
             stage_ranges("export")
         );
         assert!(
-            parse_ranges(Some("concept"), None, None)
+            parse_ranges(Some("nope"), None, None)
                 .unwrap_err()
                 .contains("not in the flow yet")
+        );
+        assert_eq!(
+            parse_ranges(Some("generate"), None, None).unwrap(),
+            vec![Range {
+                start: "generate",
+                stop: "source"
+            }]
         );
         assert_eq!(
             parse_ranges(None, Some("master"), None).unwrap(),
@@ -294,6 +315,18 @@ mod tests {
     #[test]
     fn steps_from_log_lines() {
         let cases = [
+            (
+                "+ /c/py /r/stages/concept/run.py --out o/concept",
+                Some("concept"),
+            ),
+            (
+                "+ /py /r/stages/generate/run.py --out o/generate",
+                Some("generate"),
+            ),
+            (
+                "+ /py /r/stages/generate/source.py --shape s",
+                Some("source"),
+            ),
             ("+ /py -B /r/stages/bake/unspill.py --in x", Some("unspill")),
             (
                 "+ sh /r/stages/bake/delight/delit.sh a b c",

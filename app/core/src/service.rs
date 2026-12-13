@@ -2,7 +2,11 @@
 //! bridge serves each at `POST /api/<name>`. Both keep one `Service`.
 use crate::files::{self, Entry};
 use crate::flow::{self, CommandSpec};
-use crate::make::{self, MakeFromFile, MakeRequest, Maker, MakingInfo};
+use crate::gate::Gate;
+use crate::install::{self, Installer, ModelState, Readiness};
+use crate::licences::{self, AcceptRecord};
+use crate::make::{self, MakeFromFile, MakeRequest, Maker, MakingInfo, Route};
+use crate::models;
 use crate::runner::{Runner, Sink};
 use crate::sets::{self, Piece, SetJson, SetView};
 use crate::settings::Settings;
@@ -22,6 +26,48 @@ pub struct Service {
     pub maker: Maker,
     /// `pipeline show` requests and the typing hold (D19).
     pub shows: ShowBoard,
+    /// Model installs, one at a time (docs/generator.md 5.3).
+    pub installer: Installer,
+}
+
+/// A model's licence as `read_licence` answers it, and as `ModelView` carries it.
+#[derive(Debug, Clone, Serialize)]
+pub struct LicenceView {
+    pub id: String,
+    pub name: String,
+    pub url: String,
+    /// The full bundled text (empty when it does not match the registry's hash; `message` then says so).
+    pub text: String,
+    pub sha256: String,
+}
+
+/// One registry model with its accept and install state (docs/generator.md 5.5).
+#[derive(Debug, Clone, Serialize)]
+pub struct ModelView {
+    pub id: String,
+    pub name: String,
+    #[serde(rename = "for")]
+    pub for_: String,
+    pub steps: Vec<String>,
+    pub licence: LicenceLine,
+    pub size_bytes: u64,
+    /// The record, even if stale.
+    pub accepted: Option<AcceptRecord>,
+    /// The record matches the current licence text.
+    pub accept_valid: bool,
+    pub state: ModelState,
+    pub done_bytes: u64,
+    pub message: Option<String>,
+    /// The root folder of the adopted or installed files.
+    pub found_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct LicenceLine {
+    pub name: String,
+    pub url: String,
+    pub text: String,
+    pub sha256: String,
 }
 
 /// One version with what its folder holds (`read_version`).
@@ -59,7 +105,135 @@ impl Service {
             runner: Runner::new(),
             maker: Maker::default(),
             shows: ShowBoard::default(),
+            installer: Installer::default(),
         })
+    }
+
+    /// The model gate over the current settings and this settings file's records.
+    pub fn gate(&self) -> Gate {
+        Gate::new(&self.get_settings(), &self.settings_path)
+    }
+
+    /// The gate that also queues a re-check of a model whose files changed on disk.
+    fn gate_rechecking(&self, sink: &Arc<dyn Sink>) -> Gate {
+        self.gate().with_recheck(&self.installer, sink.clone())
+    }
+
+    // ---- models and licences (docs/generator.md 3 to 5) ----
+
+    /// Every registry model, with its licence text, accept record and install state.
+    pub fn list_models(&self) -> crate::Result<Vec<ModelView>> {
+        let g = self.gate();
+        let root = g.root()?;
+        let reg = g.registry()?;
+        let acc = g.accepted()?;
+        let inst = g.installed()?;
+        Ok(reg
+            .models
+            .iter()
+            .map(|m| {
+                let text = models::licence_text(&root, m);
+                let rec = acc.record(&m.id).cloned();
+                let accept_valid = licences::valid(&root, m, rec.as_ref());
+                let ready = install::readiness(&inst, m);
+                let live = self.installer.live(&m.id);
+                let busy = self.installer.busy(&m.id);
+                let (state, done_bytes, mut message) = match (&live, &ready) {
+                    (Some(l), _) if busy => (l.state, l.done_bytes, l.message.clone()),
+                    (_, Readiness::Ready) => (ModelState::Ready, m.size_bytes(), None),
+                    (Some(l), _) if matches!(l.state, ModelState::Failed | ModelState::Cancelled) => {
+                        (l.state, l.done_bytes, l.message.clone())
+                    }
+                    (_, Readiness::Stale) => (
+                        ModelState::Missing,
+                        0,
+                        Some("Its files changed on this Mac; Pipeline checks them again before the next make".into()),
+                    ),
+                    _ => (ModelState::Missing, 0, None),
+                };
+                if let Err(e) = &text {
+                    message = Some(e.clone());
+                }
+                let found_at = (ready == Readiness::Ready)
+                    .then(|| {
+                        m.folders()
+                            .first()
+                            .and_then(|f| install::folder_root(&inst, m, f))
+                    })
+                    .flatten()
+                    .map(|p| p.display().to_string());
+                ModelView {
+                    id: m.id.clone(),
+                    name: m.name.clone(),
+                    for_: m.for_.clone(),
+                    steps: m.steps.clone(),
+                    licence: LicenceLine {
+                        name: m.licence.name.clone(),
+                        url: m.licence.url.clone(),
+                        text: text.unwrap_or_default(),
+                        sha256: m.licence.sha256.clone(),
+                    },
+                    size_bytes: m.size_bytes(),
+                    accepted: rec,
+                    accept_valid,
+                    state,
+                    done_bytes,
+                    message,
+                    found_at,
+                }
+            })
+            .collect())
+    }
+
+    /// One model's licence text, refused when the bundled file does not hash to the registry's value.
+    pub fn read_licence(&self, id: &str) -> crate::Result<LicenceView> {
+        let g = self.gate();
+        let reg = g.registry()?;
+        let m = reg.get(id)?;
+        Ok(LicenceView {
+            id: m.id.clone(),
+            name: m.licence.name.clone(),
+            url: m.licence.url.clone(),
+            text: models::licence_text(&g.root()?, m)?,
+            sha256: m.licence.sha256.clone(),
+        })
+    }
+
+    /// Record that the user accepted model `id`'s licence text, the one with hash `sha256` (the hash the UI showed).
+    /// Only the user's own click may call this: the dev bridge serves it only with --allow-accept and never on the
+    /// real settings file.
+    pub fn accept_licence(&self, id: &str, sha256: &str) -> crate::Result<AcceptRecord> {
+        let g = self.gate();
+        let reg = g.registry()?;
+        let m = reg.get(id)?;
+        licences::accept(&g.accepted_file(), &g.root()?, m, sha256)
+    }
+
+    /// Queue models to be found on this Mac or downloaded. Refused, with nothing queued, unless every one has a
+    /// valid accept.
+    pub fn install_models(&self, ids: &[String], sink: Arc<dyn Sink>) -> crate::Result<()> {
+        let g = self.gate();
+        let root = g.root()?;
+        let reg = g.registry()?;
+        let acc = g.accepted()?;
+        let mut list = vec![];
+        for id in ids {
+            let m = reg.get(id)?;
+            if !licences::valid(&root, m, acc.record(id)) {
+                return Err(format!(
+                    "{}: accept its licence first; nothing was downloaded",
+                    m.short_name()
+                ));
+            }
+            list.push(m.clone());
+        }
+        let cfg = g.install_config(&reg)?;
+        self.installer.install(list, &cfg, sink);
+        Ok(())
+    }
+
+    pub fn cancel_install(&self, id: &str) -> crate::Result<()> {
+        self.installer.cancel(id)
     }
 
     pub fn settings_path(&self) -> &Path {
@@ -116,10 +290,15 @@ impl Service {
         files::read(&self.current()?, rel)
     }
 
-    /// The commands a run would start, without starting them.
+    /// The commands a run would start, without starting them. Refused when a step in the range needs a model that is
+    /// not accepted and installed.
     pub fn plan(&self, req: &RunRequest) -> crate::Result<Vec<CommandSpec>> {
+        self.plan_with(req, self.gate())
+    }
+
+    fn plan_with(&self, req: &RunRequest, gate: Gate) -> crate::Result<Vec<CommandSpec>> {
         let asset = self.current()?;
-        let s = self.get_settings();
+        let s = gate.settings.clone();
         let make_asset = s
             .make_asset()
             .ok_or("set the Pipeline checkout in Settings: no bin/make-asset found")?;
@@ -136,23 +315,24 @@ impl Service {
                 return Err(format!("--set needs key=value: {kv}"));
             }
         }
+        // the settings this run reads: flow.json, the asset's own, the --set overrides
+        let (mut merged, _, _) = state::merged_settings(&asset, s.flow_json().as_deref());
+        for kv in &req.sets {
+            let (k, v) = kv.split_once('=').unwrap_or((kv, ""));
+            merged[k] = serde_json::from_str(v).unwrap_or_else(|_| serde_json::Value::from(v));
+        }
+        for r in &ranges {
+            gate.check(&merged, Some(&r.steps()))?;
+        }
+        let env = gate.env();
         Ok(ranges
             .iter()
-            .map(|r| {
-                flow::make_asset_command(
-                    &s.python(),
-                    &make_asset,
-                    &asset,
-                    r,
-                    &req.sets,
-                    &s.tool_env(),
-                )
-            })
+            .map(|r| flow::make_asset_command(&s.python(), &make_asset, &asset, r, &req.sets, &env))
             .collect())
     }
 
     pub fn run(&self, req: &RunRequest, sink: Arc<dyn Sink>) -> crate::Result<RunStarted> {
-        let specs = self.plan(req)?;
+        let specs = self.plan_with(req, self.gate_rechecking(&sink))?;
         self.maker.check_free(&self.runner)?;
         let commands = specs.iter().map(CommandSpec::line).collect();
         let cwd = self.get_settings().pipeline_root();
@@ -215,7 +395,7 @@ impl Service {
     /// Start a make (refused while one runs anywhere). Returns the new version's number.
     pub fn make_version(&self, req: &MakeRequest, sink: Arc<dyn Sink>) -> crate::Result<u32> {
         self.maker
-            .make_version(&self.get_settings(), &self.runner, req, sink)
+            .make_version(&self.gate_rechecking(&sink), &self.runner, req, sink)
     }
 
     pub fn stop_make(&self) -> crate::Result<()> {
@@ -293,16 +473,18 @@ impl Service {
         )
     }
 
-    /// The Make field: a dense .glb becomes a new asset in `set` (default: the open asset's set) and its first
-    /// version starts. A picture or words: "No generator is set up yet".
+    /// The Make field (docs/generator.md 9.1): a dense .glb becomes a new asset in `set` (default: the open asset's
+    /// set) and its first version starts (D21). A picture or words does the same with the generator, after the gate:
+    /// any needed model not accepted and installed, or a tool not set up, and nothing is created.
     pub fn start_make_from_file(
         &self,
         path: &str,
         set: Option<&str>,
         sink: Arc<dyn Sink>,
     ) -> crate::Result<MakeFromFile> {
-        if let Some(no) = make::classify(path) {
-            return Ok(no);
+        let route = make::route(path);
+        if let Route::No(m) = &route {
+            return Ok(MakeFromFile::no(m.clone(), vec![]));
         }
         let set = match set.filter(|s| !s.trim().is_empty()) {
             Some(s) => PathBuf::from(s),
@@ -313,18 +495,91 @@ impl Service {
                 .ok_or("Open an asset first, so the new one has a set to go in")?,
         };
         self.maker.check_free(&self.runner)?;
-        let st = self.get_settings();
-        let a = make::new_asset_from_file(&set, Path::new(path.trim()), st.delight_dropped())?;
+        let gate = self.gate_rechecking(&sink);
+        let st = &gate.settings;
+        // D21 with the Marigold accept: delight only when marigold-iid is accepted and installed
+        let marigold = !st.delight_dropped() || gate.ready("marigold-iid");
+        let delight = st.delight_dropped() && marigold;
+        let (a, first_why, needs) = match &route {
+            Route::Glb(p) => {
+                let needs = if marigold {
+                    vec![]
+                } else {
+                    vec!["marigold-iid".to_string()]
+                };
+                (make::new_asset_from_file(&set, p, delight)?, None, needs)
+            }
+            _ => {
+                let first = make::first_settings(&route, delight, make::random_seed())
+                    .ok_or("not a picture or words")?;
+                let flow: Option<serde_json::Value> = st
+                    .flow_json()
+                    .and_then(|f| std::fs::read_to_string(f).ok())
+                    .and_then(|t| serde_json::from_str(&t).ok());
+                let merged = state::merge_values(flow.as_ref(), &first);
+                let from = if matches!(route, Route::Picture(_)) {
+                    "a picture"
+                } else {
+                    "words"
+                };
+                let missing = match gate.missing(&models::needed(&merged, None)) {
+                    Ok(m) => m,
+                    Err(e) => return Ok(MakeFromFile::no(e, vec![])),
+                };
+                if !missing.is_empty() {
+                    let needs: Vec<String> = missing.iter().map(|m| m.id.clone()).collect();
+                    let k = missing.iter().filter(|m| m.needs_accept).count();
+                    let plural =
+                        |n: usize, w: &str| format!("{n} {w}{}", if n == 1 { "" } else { "s" });
+                    let msg = if k > 0 {
+                        format!(
+                            "Pipeline needs your OK on {} before it can make from {from}",
+                            plural(k, "model licence")
+                        )
+                    } else if missing.iter().any(|m| !m.checking) {
+                        format!(
+                            "Pipeline needs {} downloaded before it can make from {from}",
+                            plural(missing.len(), "model")
+                        )
+                    } else {
+                        format!(
+                            "Pipeline is checking {} on this Mac before it can make from {from}",
+                            plural(missing.len(), "model")
+                        )
+                    };
+                    return Ok(MakeFromFile::no(msg, needs));
+                }
+                if let Err(e) = gate.check_tools(&merged, None) {
+                    return Ok(MakeFromFile::no(e, vec![]));
+                }
+                (
+                    make::new_asset_generated(&set, &route, &first)?,
+                    make::first_why(&route),
+                    vec![],
+                )
+            }
+        };
         let req = MakeRequest {
             asset: a.display().to_string(),
+            first_why,
             ..Default::default()
         };
-        let n = self.make_version(&req, sink)?;
+        let n = match self.maker.make_version(&gate, &self.runner, &req, sink) {
+            Ok(n) => n,
+            Err(e) => {
+                // the new folder holds nothing yet but its settings: take it away again
+                if versions::list(&a).is_empty() {
+                    let _ = std::fs::remove_dir_all(&a);
+                }
+                return Err(e);
+            }
+        };
         Ok(MakeFromFile {
             ok: true,
             message: None,
             asset: Some(a.display().to_string()),
             n: Some(n),
+            needs,
         })
     }
 
@@ -383,6 +638,7 @@ impl Service {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::versions::VersionState;
 
     #[test]
     fn plan_needs_an_open_asset_and_a_checkout() {
@@ -432,12 +688,16 @@ mod tests {
             ["--start-at", "bake", "--stop-after", "bake"]
         );
         assert_eq!(p[0].args[7..], ["--set", "faces=900"]);
-        assert!(
-            svc.plan(&RunRequest {
+        // generate is in the flow now; with no generator set it loads no model, so nothing stops it
+        let g = svc
+            .plan(&RunRequest {
                 stage: Some("generate".into()),
                 ..Default::default()
             })
-            .is_err()
+            .unwrap();
+        assert_eq!(
+            g[0].args[3..7],
+            ["--start-at", "generate", "--stop-after", "source"]
         );
         assert!(
             svc.plan(&RunRequest {
@@ -446,6 +706,223 @@ mod tests {
                 ..Default::default()
             })
             .is_err()
+        );
+    }
+
+    #[derive(Default)]
+    struct Quiet;
+    impl Sink for Quiet {
+        fn emit(&self, _ev: crate::runner::RunEvent) {}
+    }
+
+    fn wait_free(svc: &Service) {
+        let t = std::time::Instant::now();
+        while svc.making().is_some() {
+            assert!(t.elapsed().as_secs() < 10, "the make did not end");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    fn read(p: &Path) -> serde_json::Value {
+        serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap()
+    }
+
+    /// The Make field with a picture, words and a .glb, through the gate (docs/generator.md 9.1 and 12).
+    #[test]
+    fn make_field_through_the_gate() {
+        let w = crate::gate::tests::World::new();
+        let d = w.dir.path();
+        let repo = w.repo();
+        std::fs::write(
+            repo.join("bin/make-asset"),
+            "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = --out ] && out=$2; shift; done\necho '  ok    a'\n",
+        )
+        .unwrap();
+        std::fs::write(
+            repo.join("stages/flow.json"),
+            r#"{"stem": null, "metallic": "source", "delight": 0, "concept": 1, "generator": null, "seed": null}"#,
+        )
+        .unwrap();
+        let (cli, py) = (d.join("trellis-cli"), d.join("concept-python"));
+        std::fs::write(&cli, "").unwrap();
+        std::fs::write(&py, "").unwrap();
+        let svc = Service::new(w.settings_path.clone()).unwrap();
+        svc.save_settings(Settings {
+            py: Some("/bin/sh".into()),
+            note_agent: Some("off".into()),
+            trellis_cli: Some(cli.display().to_string()),
+            concept_py: Some(py.display().to_string()),
+            marigold_py: Some("/x/marigold-python".into()),
+            ..w.settings.clone()
+        })
+        .unwrap();
+        let set = d.join("farm");
+        std::fs::create_dir_all(&set).unwrap();
+        let png = d.join("hen-photo.png");
+        std::fs::write(&png, b"\x89PNG fake hen").unwrap();
+        let sink: Arc<dyn Sink> = Arc::new(Quiet);
+        let setp = set.display().to_string();
+        let make = |input: &str| {
+            svc.start_make_from_file(input, Some(&setp), sink.clone())
+                .unwrap()
+        };
+        let empty = || std::fs::read_dir(&set).unwrap().count() == 0;
+
+        // nothing accepted: refused with the needs, nothing created
+        let r = make(&png.display().to_string());
+        assert!(!r.ok);
+        assert_eq!(
+            r.message.as_deref(),
+            Some("Pipeline needs your OK on 4 model licences before it can make from a picture")
+        );
+        assert_eq!(
+            r.needs,
+            ["trellis2", "dinov3", "birefnet", "qwen-image-edit-2511"]
+        );
+        assert!(empty());
+        let r = make("a rusty lantern");
+        assert_eq!(
+            r.needs,
+            ["trellis2", "dinov3", "birefnet", "qwen-image-2512"]
+        );
+        assert!(
+            r.message
+                .unwrap()
+                .ends_with("before it can make from words")
+        );
+        assert!(empty());
+        // accepted, not installed
+        w.accept(&["trellis2", "dinov3", "birefnet", "qwen-image-edit-2511"]);
+        let r = make(&png.display().to_string());
+        assert_eq!(
+            r.message.as_deref(),
+            Some("Pipeline needs 4 models downloaded before it can make from a picture")
+        );
+        assert!(empty());
+        // install_models is refused for a model with no accept: nothing queued
+        assert!(
+            svc.install_models(&["qwen-image-2512".into()], sink.clone())
+                .unwrap_err()
+                .contains("accept its licence first")
+        );
+        assert!(!svc.installer.busy("qwen-image-2512"));
+
+        // a .glb: marigold-iid is not ready, so delight stays off and the make goes ahead, needs saying why
+        let glb = d.join("crate.glb");
+        std::fs::write(&glb, b"glb").unwrap();
+        let r = make(&glb.display().to_string());
+        assert!(r.ok, "{:?}", r.message);
+        assert_eq!(r.needs, ["marigold-iid"]);
+        assert_eq!(read(&set.join("crate/settings.json"))["delight"], 0);
+        wait_free(&svc);
+
+        // installed: the picture makes Version 1
+        w.install(&["trellis2", "dinov3", "birefnet", "qwen-image-edit-2511"]);
+        let r = make(&png.display().to_string());
+        assert!(r.ok, "{:?}", r.message);
+        assert_eq!((r.n, r.needs.len()), (Some(1), 0));
+        let a = PathBuf::from(r.asset.unwrap());
+        assert_eq!(a.file_name().unwrap(), "hen-photo");
+        assert_eq!(
+            std::fs::read(a.join("reference.png")).unwrap(),
+            b"\x89PNG fake hen"
+        );
+        let st = read(&a.join("settings.json"));
+        assert_eq!(st["generator"], "trellis2");
+        assert_eq!(st["prompt"], "hen photo");
+        assert_eq!(st["reference"], "reference.png");
+        let seed = st["seed"].as_u64().unwrap();
+        assert!((1..=2_147_483_647).contains(&seed));
+        assert_eq!(
+            (st["metallic"].clone(), st["ground"].clone()),
+            (0.into(), true.into())
+        );
+        assert_eq!(
+            (st["unspill"].clone(), st["delight"].clone()),
+            (0.into(), 0.into())
+        );
+        wait_free(&svc);
+        let v = versions::read(&a, 1).unwrap().version;
+        assert_eq!(v.why.text, "First make, from hen-photo.png");
+        assert_eq!(v.state, VersionState::Done, "{:?}", v.message);
+
+        // Marigold accepted and installed: a new asset gets delight 1 (D21 with the accept)
+        w.accept(&["marigold-iid"]);
+        w.install(&["marigold-iid"]);
+        let r = make(&png.display().to_string());
+        assert!(r.ok, "{:?}", r.message);
+        assert_eq!(read(&set.join("hen-photo-2/settings.json"))["delight"], 1);
+        wait_free(&svc);
+
+        // a stage run needing a model that is not ready is refused; one that needs none is not
+        std::fs::write(
+            a.join("settings.json"),
+            r#"{"generator": "trellis2", "seed": 4, "reference": null, "delight": 0}"#,
+        )
+        .unwrap();
+        svc.open_asset(&a.display().to_string()).unwrap();
+        let concept = RunRequest {
+            stage: Some("concept".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            svc.plan(&concept).unwrap_err(),
+            "Accept the model licences in Settings first: Qwen-Image-2512"
+        );
+        assert!(svc.run(&concept, sink.clone()).is_err());
+        svc.plan(&RunRequest {
+            stage: Some("export".into()),
+            ..Default::default()
+        })
+        .unwrap();
+        // --set turning delight on needs Marigold, which is ready now; turning the seed bad is refused
+        svc.plan(&RunRequest {
+            stage: Some("bake".into()),
+            sets: vec!["delight=1".into()],
+            ..Default::default()
+        })
+        .unwrap();
+        assert!(
+            svc.plan(&RunRequest {
+                stage: Some("generate".into()),
+                sets: vec!["seed=0".into()],
+                ..Default::default()
+            })
+            .unwrap_err()
+            .starts_with("seed must be")
+        );
+        // make_version on a generated asset whose model is not ready: refused, no version folder
+        let b = set.join("lantern");
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::copy(a.join("settings.json"), b.join("settings.json")).unwrap();
+        assert!(
+            svc.make_version(
+                &MakeRequest {
+                    asset: b.display().to_string(),
+                    ..Default::default()
+                },
+                sink.clone()
+            )
+            .unwrap_err()
+            .contains("Qwen-Image-2512")
+        );
+        assert!(!b.join("takes").exists());
+        // list_models shows the states
+        let l = svc.list_models().unwrap();
+        let by = |id: &str| l.iter().find(|m| m.id == id).unwrap().clone();
+        assert_eq!(by("dinov3").state, ModelState::Ready);
+        assert!(by("dinov3").accept_valid);
+        assert_eq!(by("qwen-image-2512").state, ModelState::Missing);
+        assert!(by("qwen-image-2512").accepted.is_none());
+        assert!(
+            by("dinov3")
+                .found_at
+                .unwrap()
+                .ends_with("models/trellis-gguf")
+        );
+        assert_eq!(
+            svc.read_licence("dinov3").unwrap().text,
+            "terms of dinov3\n"
         );
     }
 }

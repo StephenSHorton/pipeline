@@ -146,6 +146,21 @@ pub fn merged_settings(asset: &Path, flow_json: Option<&Path>) -> (Value, bool, 
     merged_settings_from(&asset.join("settings.json"), flow_json)
 }
 
+/// flow.json's defaults (a parsed flow.json, if any) overridden by an asset's own settings, notes left out.
+pub fn merge_values(defaults: Option<&Value>, own: &Value) -> Value {
+    let mut s = Map::new();
+    for src in [defaults, Some(own)].into_iter().flatten() {
+        if let Some(m) = src.as_object() {
+            for (k, v) in m {
+                if !k.starts_with('_') {
+                    s.insert(k.clone(), v.clone());
+                }
+            }
+        }
+    }
+    Value::Object(s)
+}
+
 /// flow.json's defaults overridden by one settings file (a version's own copy, or the asset's).
 pub fn merged_settings_from(file: &Path, flow_json: Option<&Path>) -> (Value, bool, bool) {
     let mut s = Map::new();
@@ -201,7 +216,19 @@ pub fn step_outputs_in(step: &str, s: &Value, stem: &str, out: &str) -> (bool, V
             .as_array()
             .is_none_or(|a| a.iter().any(|x| x == e))
     };
+    let generated = s["generator"].as_str().is_some_and(|g| !g.is_empty());
     match step {
+        "concept" => (
+            generated && crate::models::concept_on(s),
+            vec![o("concept/sheet.png"), o("concept/concept.json")],
+        ),
+        "generate" => (
+            generated,
+            vec![o("generate/source.glb"), o("generate/generate.json")],
+        ),
+        // source: checks every source (and may stand it on the ground); its report is not required, so an asset made
+        // before the step existed still reads as made
+        "source" => (true, vec![]),
         "unspill" => (
             truthy(&s["unspill"]),
             vec![o("paint_clean.glb"), o("maps/unspill.json")],

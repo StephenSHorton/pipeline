@@ -12,8 +12,8 @@ macOS first; nothing here needs the Windows PC.
 | `src/api/` | The versions contract with the core (D16 to D20): `contract.ts` (types mirrored from `core/src/versions.rs`, `sets.rs`, `show.rs`, `make.rs`), `client.ts` (the commands and the three events over Tauri or the dev bridge), `samples.ts` (made-up data for lab pages only); `backend.ts` and `types.ts`, the asset-state commands the lab's 3D pages use. |
 | `src/kit/` | The parts. Each folder has the component, its CSS and a plain `.ts` file with the logic the tests cover. `tokens.css` holds the Dither tokens. |
 | `src/lab/` | The lab: one page per part, at `#/<part>`. |
-| `core/` | Rust crate `pipeline-app-core`: every command the app serves, with no Tauri types (settings, flow mapping and make-asset arguments, asset state, files, the runner, versions, the note agent, the make gate, sets, `pipeline show`). `src/bin/bridge.rs` is the dev bridge. |
-| `src-tauri/` | The Tauri 2 shell: one `#[tauri::command]` per core command, the `run-event`, `version-event` and `show` events, the folder picker, `reveal` (Show in Finder; the window only). |
+| `core/` | Rust crate `pipeline-app-core`: every command the app serves, with no Tauri types (settings, flow mapping and make-asset arguments, asset state, files, the runner, versions, the note agent, the make gate, sets, `pipeline show`, the model registry, licence accepts, model installs and the model gate of docs/generator.md). `src/bin/bridge.rs` is the dev bridge. |
+| `src-tauri/` | The Tauri 2 shell: one `#[tauri::command]` per core command, the `run-event`, `version-event`, `show` and `model-event` events, the folder picker, `reveal` (Show in Finder; the window only). |
 | `scripts/` | `shot.ts` (one headless shot once the page is ready), `shots.sh` (every lab page), `a11y.ts` (keyboard pass), `prove-screens.ts` (the screens end to end on a copy of an asset). |
 
 ## Screens and routes
@@ -36,11 +36,13 @@ the top bar; one that does not wait opens at once and is dismissed.
 ## Stage runs (core only)
 
 The M13 Workbench screen that used these is gone (D16); the core still has `run` / `plan_run` / `cancel_run` for a
-stage's range of `bin/make-asset`'s twelve steps, and they are refused while a make runs:
+stage's range of `bin/make-asset`'s fifteen steps, and they are refused while a make runs, or when a step in the range
+needs a model that is not accepted and installed (the model gate below):
 
 | Stage | make-asset run(s) |
 |---|---|
-| Concept, Generate | none: not in the flow yet |
+| Concept | `--start-at concept --stop-after concept` (only does something when the asset has a `generator`) |
+| Generate | `--start-at generate --stop-after source` (generate only with a `generator`; source checks every source) |
 | Reduce | `--start-at reduce --stop-after unwrap` (with `--set faces=N` when the budget slider moved) |
 | Bake | `--start-at unspill --stop-after parts`, then `--start-at bake --stop-after bake` (reduce and unwrap are not re-run). With delight on this loads the Marigold model. |
 | Judge | `--start-at inspect --stop-after inspect` (inspect prints its checks; the judge pictures from `stages/judge/hens.py` are shown if `render/` has them, not made) |
@@ -126,21 +128,29 @@ Stephen's own app: test it through the dev bridge (`POST /api/show`) and the uni
 |---|---|---|
 | `list_versions` | `asset` | `Version[]`, oldest first: version.json + `dir` (`takes/<n>` or `out`) + `legacy`. A version left `running` by an app that closed mid-make reads as `stopped`. |
 | `read_version` | `asset`, `n` | the same + `outputs`: an AssetState read from the version's folder with its own settings (model, reports, maps, steps, export) |
-| `make_version` | `asset`, `note` (string or null), `pins` (array, may be omitted), `from` (number or null, optional) | the new version's number, at once; then events |
+| `make_version` | `asset`, `note` (string or null), `pins` (array, may be omitted), `from` (number or null, optional), `by` (who asks; default "you", written to `why.by`), `changes` (`[{path, to, reason}]`, optional: an agent's own settings changes; the note agent is skipped and each `from` is the merged value the base version ran with) | the new version's number, at once; then events. Refused before any folder when the settings need a model that is not ready ("Accept the model licences in Settings first: DINOv3, BiRefNet") |
 | `stop_make` | none | null; error "No make is running" |
 | `making` | none | null, or `{asset, name, n, phase: agent|run, run, step, started}` for the status line |
 | `accept_version` | `asset`, `n` | the version (only a `done` one can be accepted; accepting is not undone) |
 | `set_brief` | `set` (folder), `text` | `{name, brief}` |
 | `list_set` | `set` (folder) | the pieces: `[{asset, name, stem, accepted, accepted_model, latest, state, making, making_step, waiting, to_judge}]`; `state` is the newest version's, `accepted_model` is relative to the piece's folder; `waiting` lists every version waiting for an agent, `to_judge` the newest finished version newer than the accepted one (Needs you lists both, not only the newest version) |
 | `read_set` | `set` (folder) | `{name, path, brief}` |
-| `start_make_from_file` | `path` (a file path, or the words typed), `set` (optional; default the open asset's set) | `{ok, message, asset, n}`: a `.glb` becomes `<set>/<name>/` (copied in as source.glb, shape = paint = it, no photo, unspill off) and its Version 1 starts; a picture or words: `{ok: false, message: "No generator is set up yet"}`; any other file: `{ok: false}` with what to drop instead |
+| `start_make_from_file` | `path` (a file path, or the words typed), `set` (optional; default the open asset's set) | `{ok, message, asset, n, needs}`: a `.glb` becomes `<set>/<name>/` (copied in as source.glb, shape = paint = it, no photo, unspill off) and its Version 1 starts (`needs` may be `["marigold-iid"]`: delight stays off, never blocking); a `.png`/`.jpg`/`.jpeg`/`.webp` or words: when every needed model is accepted and installed and trellis.cpp (and the Concept Python) are set up, a new asset with `generator: "trellis2"`, the picture copied in as `reference.<ext>`, a random `seed`, `metallic` 0, `ground` true, `unspill` 0, and its Version 1 starts; otherwise `{ok: false, message, needs}` and nothing is created; another picture type: "Save it as PNG or JPEG first" |
+| `list_models` | none | `ModelView[]`: `{id, name, for, steps, licence: {name, url, text, sha256}, size_bytes, accepted, accept_valid, state, done_bytes, message, found_at}`; `state` is `missing`, `checking`, `downloading`, `ready`, `failed` or `cancelled` |
+| `read_licence` | `id` | `{id, name, url, text, sha256}`; refused when the bundled text does not hash to the registry's value |
+| `accept_licence` | `id`, `sha256` (the hash of the text shown) | `{model, licence_sha256, accepted_at}`; the dev bridge serves it only with `--allow-accept`, and refuses that flag on the real app settings |
+| `install_models` | `ids` | null; refused unless every id has a valid accept. Finds the files on this Mac by sha256 (`models_dir`, `model_search`, the Hugging Face cache), else downloads them; progress as `model-event` |
+| `cancel_install` | `id` | null; a download stops between chunks and keeps its `.part` for a later resume |
 | `pending_show` | none | `ShowRequest[]`: `{id (string), asset, name, before, now, by, at, held}` |
 | `dismiss_show` | `id` (string) | null |
 | `set_typing` | `typing` (bool) | null |
 | `read_file` | `rel`, `asset` (optional: a file in another asset folder, for the lineup) | bytes (bridge: `GET /api/file?rel=R&asset=DIR`) |
 
 Events: `run-event` (as before, each now with `n`: the version its run makes, null for a stage run),
-`version-event` (`{asset, name, n, state, message}` whenever a version.json changes) and `show` (a ShowRequest). The
+`version-event` (`{asset, name, n, state, message}` whenever a version.json changes), `show` (a ShowRequest) and
+`model-event` (`{model, state, file, done_bytes, total_bytes, message}`, at most every 250 ms per model and on every
+state change). A run event with `kind: "detail"` (`{run, n, step, done, what, image}`) carries a step's own
+`@progress` line (docs/generator.md 7.8). The
 dev bridge's `GET /api/events` gives `{seq, channel, event}` with `channel` the Tauri event name; it sends only run
 events unless asked with `&channels=all` (or a comma list), as the lab's run-log page expects; the screens ask for `channels=all`.
 
@@ -161,11 +171,31 @@ for the app, or the file given to the dev bridge. Every field is optional:
   "note_agent": "shell command for the note agent (prompt on stdin, JSON on stdout); unset = claude -p; \"off\" = none",
   "note_agent_name": "the agent's name in the app (default Claude Code)",
   "note_agent_timeout_s": 300,
-  "delight_dropped": "true or false; unset = on when marigold_py and marigold_models are set (D21)"
+  "delight_dropped": "true or false; unset = on when marigold_py is set and marigold-iid is accepted and installed (D21)",
+  "models_dir": "where model downloads go; empty = models/ beside the settings file",
+  "model_search": ["folders to look in for model files already on this Mac, before downloading"],
+  "trellis_cli": "/path/to/trellis-cli (TRELLIS_CLI); empty = target/trellis-cpp/build/trellis-cli in the checkout",
+  "concept_py": "/path/to/python with requirements-concept.txt (CONCEPT_PY); empty = target/concept-venv/bin/python",
+  "model_lock": "optional lock file every model process waits on (PIPELINE_MODEL_LOCK)"
 }
 ```
 
-There is no Settings screen yet (design-ui.md: not designed); edit the file, then restart the app (or the dev bridge): the settings are read once at start.
+## Models and licences (docs/generator.md sections 3 to 5)
+
+`stages/models.json` lists every model Pipeline can use, its licence text (bundled in `licences/`, pinned by sha256)
+and its files (pinned by size and sha256; `tools/models/pin.py` prints a Hugging Face repo's list). Beside the settings
+file the core keeps `licences-accepted.json` (written only by `accept_licence`, never by `save_settings`) and
+`models-installed.json` (written only by the installer). Before a make, a stage run or an install, the core works out
+which models the merged settings need (`generator: "trellis2"`: TRELLIS.2, DINOv3, BiRefNet, plus a Qwen drawer with
+`concept` on; `delight` above 0: Marigold) and refuses unless each has a valid accept and a ready install. A file that
+changed size or time since it was hashed is hashed again before anything uses it. Downloads go through `.part` files
+with HTTP ranges (resumed after a cut or a cancel), never send a token, and must match the registry's sha256; the
+DINOv3 licence is copied beside `dinov3.gguf`. `PIPELINE_HF_BASE` points downloads at a local server, for tests only.
+The environment make-asset gets: `TRELLIS_CLI`, `TRELLIS_MODELS`, `CONCEPT_PY`, `QWEN_IMAGE`, `QWEN_IMAGE_LORA`,
+`QWEN_EDIT`, `QWEN_EDIT_LORA`, `PIPELINE_Q8`, `MARIGOLD_MODELS` (from the install record; the old setting is only a
+place to look) and `PIPELINE_MODEL_LOCK`; a make passes `--reuse-from` the base version's folder.
+
+Settings other than the models have no screen yet; edit the file, then restart the app (or the dev bridge): the settings are read once at start.
 
 ## Build the app (no window)
 
@@ -187,6 +217,9 @@ CARGO_TARGET_DIR=$PWD/../target cargo build -p pipeline-app-core --bin pipeline-
 PIPELINE_BRIDGE=5288 bun run dev -- --port 5287 &          # pick free ports; then http://localhost:5287/
 bun scripts/shot.ts "http://localhost:5287/#/asset?asset=%2Fpath%2Fto%2Fasset-folder" shots/asset.png --wait ".twv[data-ready]"
 ```
+
+`--allow-accept` serves `accept_licence` for tests and proofs on a scratch settings folder; the bridge refuses to start
+with it on the real app settings, so only Stephen's own click in the app ever writes a real accept record.
 
 Work on a `cp -R` copy of an asset folder (symlinks stay links): a make writes `takes/<n>/` into it and the first one
 moves its `out/`. The bridge never opens a window, and `reveal` (Show in Finder) is not served by it.

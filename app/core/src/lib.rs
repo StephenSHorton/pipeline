@@ -2,7 +2,7 @@
 //! (`src/bin/bridge.rs`) both call these, so what the browser shows in development is what the app serves.
 //!
 //! - [`settings`]: the app settings file (tool locations; never hard-coded paths).
-//! - [`flow`]: the flow's twelve steps, the six stages mapped onto them, and the `bin/make-asset` command line.
+//! - [`flow`]: the flow's fifteen steps, the six stages mapped onto them, and the `bin/make-asset` command line.
 //! - [`state`]: what an asset folder holds: which steps have outputs, its reports, triangle count, texture size.
 //! - [`glb`]: just enough of a GLB reader for the counts.
 //! - [`files`]: list files and read one, inside the open asset folder.
@@ -12,13 +12,21 @@
 //! - [`make`]: one make at a time: a new version, the agent if there is a note, then the whole flow.
 //! - [`sets`]: a set's style brief and lineup, D18.
 //! - [`show`]: `pipeline show` requests and the typing hold, D19.
+//! - [`models`]: the model registry (`stages/models.json`), licence texts by hash, which models a make needs.
+//! - [`licences`]: the user's accept records (`licences-accepted.json`), never written by save_settings.
+//! - [`install`]: adopt or download model files, sha256-checked, one install at a time (`models-installed.json`).
+//! - [`gate`]: which models and tools a run needs, refused in the core when one is not accepted or installed.
 //! - [`service`]: the commands as the front end calls them, shared by the Tauri shell and the dev bridge.
 
 pub mod agent;
 pub mod files;
 pub mod flow;
+pub mod gate;
 pub mod glb;
+pub mod install;
+pub mod licences;
 pub mod make;
+pub mod models;
 pub mod runner;
 pub mod service;
 pub mod sets;

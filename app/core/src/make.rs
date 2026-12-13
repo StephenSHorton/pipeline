@@ -11,10 +11,10 @@
 //!    the time and the checks.
 use crate::agent::{self, Outcome};
 use crate::flow;
+use crate::gate::Gate;
 use crate::runner::{RunEvent, Runner, Sink};
-use crate::settings::Settings;
 use crate::show::ShowRequest;
-use crate::state::merged_settings_from;
+use crate::state::{merge_values, merged_settings_from};
 use crate::versions::{
     self, Checks, Pin, Version, VersionEntry, VersionEvent, VersionState, Why, WhyKind,
 };
@@ -36,6 +36,22 @@ pub struct MakeRequest {
     pub pins: Vec<Pin>,
     /// Start from this version's settings (default: the newest version that has a settings copy).
     pub from: Option<u32>,
+    /// Who asked for this version: "you" (the default) or an agent's name. Written to `why.by`.
+    pub by: Option<String>,
+    /// Settings changes an agent decided on itself (docs/generator.md 9.4): checked against the merged settings
+    /// (flow.json plus the base version's own copy) and recorded with their real `from`; the note agent is skipped.
+    pub changes: Vec<ChangeRequest>,
+    /// The first version's why, when the Make field made the asset ("First make, from hen.png").
+    #[serde(skip)]
+    pub first_why: Option<String>,
+}
+
+/// One change in `MakeRequest.changes`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChangeRequest {
+    pub path: String,
+    pub to: Value,
+    pub reason: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -73,9 +89,22 @@ pub struct MakeFromFile {
     pub message: Option<String>,
     pub asset: Option<String>,
     pub n: Option<u32>,
+    /// Models the make needs that are not accepted and installed yet (registry ids). For a picture or words any of
+    /// these refuses the make; for a .glb only `marigold-iid` can be here, and it never blocks (delight stays off).
+    pub needs: Vec<String>,
 }
 
-pub const NO_GENERATOR: &str = "No generator is set up yet";
+impl MakeFromFile {
+    pub fn no(message: impl Into<String>, needs: Vec<String>) -> MakeFromFile {
+        MakeFromFile {
+            ok: false,
+            message: Some(message.into()),
+            asset: None,
+            n: None,
+            needs,
+        }
+    }
+}
 
 /// The make gate and what a make needs, cloned into the threads a make runs on.
 #[derive(Clone, Default)]
@@ -171,11 +200,12 @@ impl Maker {
     /// at once; what follows comes as events.
     pub fn make_version(
         &self,
-        settings: &Settings,
+        gate: &Gate,
         runner: &Runner,
         req: &MakeRequest,
         sink: Arc<dyn Sink>,
     ) -> crate::Result<u32> {
+        let settings = &gate.settings;
         let asset = PathBuf::from(&req.asset);
         if !asset.is_dir() {
             return Err(format!("no such asset folder: {}", req.asset));
@@ -194,7 +224,18 @@ impl Maker {
             .map(str::trim)
             .filter(|n| !n.is_empty())
             .map(str::to_string);
+        let by = req
+            .by
+            .as_deref()
+            .map(str::trim)
+            .filter(|b| !b.is_empty())
+            .unwrap_or("you")
+            .to_string();
         let flow_json = settings.flow_json();
+        let flow: Option<Value> = flow_json
+            .as_deref()
+            .and_then(|f| std::fs::read_to_string(f).ok())
+            .and_then(|t| serde_json::from_str(&t).ok());
 
         let mut g = self.making.lock().unwrap();
         if let Some(m) = self.busy(&g, runner) {
@@ -215,6 +256,23 @@ impl Maker {
             None => asset.join("settings.json"),
         };
         let own = read_obj(&base_file)?;
+        // an agent's own changes go through the same checks as the note agent's, against the merged settings, so
+        // each `from` is the value the base version really ran with
+        let (own, changes) = if req.changes.is_empty() {
+            (own, vec![])
+        } else {
+            let defaults = flow.as_ref().ok_or("flow.json is missing")?;
+            let merged = merge_values(Some(defaults), &own);
+            let text = serde_json::json!({ "settings_change": req.changes }).to_string();
+            let a = agent::parse_answer(&text, &merged)?;
+            (agent::apply(&own, &merged, &a.changes), a.changes)
+        };
+        // the gate: the models and tools these settings need, refused before any folder exists
+        gate.check(&merge_values(flow.as_ref(), &own), None)?;
+        let reuse_from = base
+            .as_ref()
+            .map(|e| asset.join(&e.dir))
+            .filter(|d| d.is_dir());
         let n = versions::next_n(&asset);
         let dir = versions::dir_of(&asset, n);
         std::fs::create_dir_all(versions::takes(&asset))
@@ -229,30 +287,44 @@ impl Maker {
         };
         fresh(versions::write_json(&dir.join("settings.json"), &own))?;
         let (merged, _, _) = merged_settings_from(&dir.join("settings.json"), flow_json.as_deref());
+        let ask_agent = note.is_some() && changes.is_empty();
         let why = match &note {
+            _ if !changes.is_empty() => Why {
+                kind: WhyKind::Note,
+                text: note.clone().unwrap_or_else(|| {
+                    changes
+                        .iter()
+                        .map(|c| c.reason.as_str())
+                        .collect::<Vec<_>>()
+                        .join("; ")
+                }),
+                by: by.clone(),
+            },
             Some(t) => Why {
                 kind: WhyKind::Note,
                 text: t.clone(),
-                by: "you".into(),
+                by: by.clone(),
             },
             None if all.is_empty() => Why {
                 kind: WhyKind::First,
-                text: format!(
-                    "First make, from {}",
-                    merged["shape"].as_str().unwrap_or("the source model")
-                ),
-                by: "you".into(),
+                text: req.first_why.clone().unwrap_or_else(|| {
+                    format!(
+                        "First make, from {}",
+                        merged["shape"].as_str().unwrap_or("the source model")
+                    )
+                }),
+                by: by.clone(),
             },
             None => Why {
                 kind: WhyKind::Redo,
                 text: "Made again with the same settings".into(),
-                by: "you".into(),
+                by: by.clone(),
             },
         };
         let v = Version {
             n,
             made: None,
-            state: if note.is_some() {
+            state: if ask_agent {
                 VersionState::WaitingForAgent
             } else {
                 VersionState::Running
@@ -260,7 +332,7 @@ impl Maker {
             why,
             note: note.clone(),
             pins: req.pins.clone(),
-            settings_change: vec![],
+            settings_change: changes.clone(),
             accepted: false,
             checks: None,
             engine_files_at: None,
@@ -277,11 +349,7 @@ impl Maker {
                 asset: asset.display().to_string(),
                 name: name.clone(),
                 n,
-                phase: if note.is_some() {
-                    Phase::Agent
-                } else {
-                    Phase::Run
-                },
+                phase: if ask_agent { Phase::Agent } else { Phase::Run },
                 run: None,
                 step: None,
                 started: v.started.clone().unwrap_or_default(),
@@ -293,8 +361,8 @@ impl Maker {
         drop(g);
         update(&asset, n, sink.as_ref(), |_| {});
 
-        let Some(note) = note else {
-            self.start_run(settings, runner, &asset, n, sink)?;
+        let Some(note) = note.filter(|_| ask_agent) else {
+            self.start_run(gate, runner, &asset, n, reuse_from.as_deref(), sink)?;
             return Ok(n);
         };
         let Some(cfg) = agent::resolve(settings) else {
@@ -318,10 +386,20 @@ impl Maker {
                 .and_then(|t| serde_json::from_str::<Value>(&t).ok())
                 .as_ref(),
         );
-        let (me, settings, runner) = (self.clone(), settings.clone(), runner.clone());
+        let (me, gate, runner) = (self.clone(), gate.clone(), runner.clone());
         std::thread::spawn(move || {
             me.read_note(
-                &cfg, &prompt, &own, &merged, &settings, &runner, &asset, n, &agent_pid, &stop,
+                &cfg,
+                &prompt,
+                &own,
+                &merged,
+                &gate,
+                &runner,
+                &asset,
+                n,
+                reuse_from.as_deref(),
+                &agent_pid,
+                &stop,
                 sink,
             )
         });
@@ -335,10 +413,11 @@ impl Maker {
         prompt: &str,
         own: &Value,
         merged: &Value,
-        settings: &Settings,
+        gate: &Gate,
         runner: &Runner,
         asset: &Path,
         n: u32,
+        reuse_from: Option<&Path>,
         pid: &AtomicI32,
         stop: &Arc<AtomicBool>,
         sink: Arc<dyn Sink>,
@@ -413,6 +492,14 @@ impl Maker {
         if let Err(e) = versions::write_json(&dir.join("settings.json"), &new_own) {
             return fail(VersionState::Failed, e);
         }
+        // the agent's changes may need a model (delight on): the gate again, before the run
+        let (merged_new, _, _) = merged_settings_from(
+            &dir.join("settings.json"),
+            gate.settings.flow_json().as_deref(),
+        );
+        if let Err(e) = gate.check(&merged_new, None) {
+            return fail(VersionState::Failed, e);
+        }
         if stop.load(Ordering::SeqCst) {
             return fail(
                 VersionState::Stopped,
@@ -430,7 +517,7 @@ impl Maker {
         if let Some(m) = self.making.lock().unwrap().as_mut() {
             m.info.phase = Phase::Run;
         }
-        if let Err(e) = self.start_run(settings, runner, asset, n, sink.clone()) {
+        if let Err(e) = self.start_run(gate, runner, asset, n, reuse_from, sink.clone()) {
             eprintln!("make {n}: {e}");
         }
     }
@@ -438,12 +525,14 @@ impl Maker {
     /// Start the flow for version `n`. On a failure to start, the version fails and the gate opens.
     fn start_run(
         &self,
-        settings: &Settings,
+        gate: &Gate,
         runner: &Runner,
         asset: &Path,
         n: u32,
+        reuse_from: Option<&Path>,
         sink: Arc<dyn Sink>,
     ) -> crate::Result<u64> {
+        let settings = &gate.settings;
         let dir = versions::dir_of(asset, n);
         let make_asset = settings.make_asset().unwrap_or_default();
         let spec = flow::make_version_command(
@@ -452,7 +541,8 @@ impl Maker {
             asset,
             &dir,
             &dir.join("settings.json"),
-            &settings.tool_env(),
+            reuse_from,
+            &gate.env(),
         );
         let vs = Arc::new(VersionSink {
             inner: sink.clone(),
@@ -587,7 +677,7 @@ impl Sink for VersionSink {
                 });
                 self.maker.release(&self.asset, self.n);
             }
-            RunEvent::Started { .. } => {}
+            RunEvent::Started { .. } | RunEvent::Detail { .. } => {}
         }
         self.inner.emit(ev);
     }
@@ -601,11 +691,16 @@ impl Sink for VersionSink {
     }
 }
 
-/// Is this file a picture (which needs a generator)?
+/// Picture files the generator reads.
 fn is_picture(ext: &str) -> bool {
+    matches!(ext, "png" | "jpg" | "jpeg" | "webp")
+}
+
+/// Other picture types: saved as PNG or JPEG first.
+fn is_other_picture(ext: &str) -> bool {
     matches!(
         ext,
-        "png" | "jpg" | "jpeg" | "webp" | "heic" | "gif" | "bmp" | "tif" | "tiff" | "avif"
+        "heic" | "heif" | "gif" | "bmp" | "tif" | "tiff" | "avif" | "svg"
     )
 }
 
@@ -629,33 +724,171 @@ pub fn asset_name(stem: &str) -> String {
     if s.is_empty() { "asset".into() } else { s }
 }
 
-/// What the Make field does with what was dropped or typed (D20's limit: only a dense model file starts a make).
-/// `Ok(None)`: a .glb to make from. `Ok(Some(answer))`: a plain no.
-pub fn classify(input: &str) -> Option<MakeFromFile> {
-    let no = |m: &str| {
-        Some(MakeFromFile {
-            ok: false,
-            message: Some(m.to_string()),
-            asset: None,
-            n: None,
-        })
-    };
-    let p = Path::new(input.trim());
-    if input.trim().is_empty() || !p.is_file() {
-        return no(NO_GENERATOR); // words, or a path that is not a file
+/// What the Make field was given (docs/generator.md 9.1).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Route {
+    /// A dense model to make from (D21).
+    Glb(PathBuf),
+    /// A picture: a reference the four-view sheet is drawn from.
+    Picture(PathBuf),
+    /// Words to draw the sheet from.
+    Words(String),
+    /// A plain no.
+    No(String),
+}
+
+/// `~/x` as a path in the home folder.
+fn expand_home(s: &str) -> PathBuf {
+    match (s.strip_prefix("~/"), std::env::var_os("HOME")) {
+        (Some(rest), Some(h)) => PathBuf::from(h).join(rest),
+        _ => PathBuf::from(s),
     }
+}
+
+/// Read the Make field's input: a file path (dropped) or typed words.
+pub fn route(input: &str) -> Route {
+    let t = input.trim();
+    if t.is_empty() {
+        return Route::No("Type what to make, or drop a picture or a .glb model".into());
+    }
+    let p = expand_home(t);
     let ext = p
         .extension()
         .map(|e| e.to_string_lossy().to_lowercase())
         .unwrap_or_default();
+    if !p.is_file() {
+        // text that looks like a path but names no file is a mistake, not words
+        let pathy = (t.starts_with('/') || t.starts_with('~'))
+            && !ext.is_empty()
+            && !t.contains(char::is_whitespace);
+        return if pathy {
+            Route::No(format!("No such file: {t}"))
+        } else {
+            Route::Words(t.split_whitespace().collect::<Vec<_>>().join(" "))
+        };
+    }
     match ext.as_str() {
-        "glb" => None,
-        e if is_picture(e) => no(NO_GENERATOR),
-        "gltf" => no("Pipeline makes from .glb files: save this model as .glb"),
-        e => no(&format!(
+        "glb" => Route::Glb(p),
+        e if is_picture(e) => Route::Picture(p),
+        e if is_other_picture(e) => Route::No("Save it as PNG or JPEG first".into()),
+        "gltf" => Route::No("Pipeline makes from .glb files: save this model as .glb".into()),
+        e => Route::No(format!(
             "Pipeline can't make from a .{e} file: drop a dense .glb model, a picture or words"
         )),
     }
+}
+
+/// A random seed from 1 to 2147483647 (std's per-process random keys, mixed with the time).
+pub fn random_seed() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    h.write_u128(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0),
+    );
+    h.write_u32(std::process::id());
+    h.finish() % 2_147_483_647 + 1
+}
+
+/// The words a picture's file name gives (`a-ps1-style-graphics-of-a-chicken-2` is "a ps1 style graphics of a
+/// chicken 2"), when it has letters.
+pub fn words_from_stem(stem: &str) -> Option<String> {
+    if !stem.chars().any(char::is_alphabetic) {
+        return None;
+    }
+    let w = stem
+        .replace(['-', '_'], " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    (!w.is_empty()).then_some(w)
+}
+
+/// A new asset's first settings for a picture or words (docs/generator.md 9.1). `metallic` 0 goes in the asset's own
+/// settings (TRELLIS.2 paints metal everywhere); `unspill` 0 (the fringe is cleaned in 2D before generating).
+pub fn first_settings(route: &Route, delight: bool, seed: u64) -> Option<Value> {
+    let (about, prompt, reference) = match route {
+        Route::Picture(p) => {
+            let ext = p
+                .extension()
+                .map(|e| e.to_string_lossy().to_lowercase())
+                .unwrap_or_default();
+            (
+                p.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
+                words_from_stem(&p.file_stem().unwrap_or_default().to_string_lossy()),
+                Some(format!("reference.{ext}")),
+            )
+        }
+        Route::Words(w) => (format!("words: {w}"), Some(w.clone()), None),
+        _ => return None,
+    };
+    Some(serde_json::json!({
+        "_about": format!("Made by the Pipeline app from {about}"),
+        "generator": "trellis2",
+        "concept": 1,
+        "prompt": prompt,
+        "reference": reference,
+        "seed": seed,
+        "metallic": 0,
+        "ground": true,
+        "photo": null,
+        "unspill": 0,
+        "delight": if delight { 1 } else { 0 }
+    }))
+}
+
+/// Version 1's why for a picture or words.
+pub fn first_why(route: &Route) -> Option<String> {
+    match route {
+        Route::Picture(p) => Some(format!(
+            "First make, from {}",
+            p.file_name().unwrap_or_default().to_string_lossy()
+        )),
+        Route::Words(w) => Some(format!("First make, from words: {w}")),
+        _ => None,
+    }
+}
+
+/// A free folder name in `set` for `base`.
+fn free_name(set: &Path, base: &str) -> PathBuf {
+    let mut name = base.to_string();
+    let mut i = 2;
+    while set.join(&name).exists() {
+        name = format!("{base}-{i}");
+        i += 1;
+    }
+    set.join(name)
+}
+
+/// Make a new asset folder in `set` for a picture or words: the picture copied in byte for byte as
+/// `reference.<ext>`, and `settings` (from [`first_settings`]) as its settings.json.
+pub fn new_asset_generated(set: &Path, route: &Route, settings: &Value) -> crate::Result<PathBuf> {
+    if !set.is_dir() {
+        return Err(format!("no such set folder: {}", set.display()));
+    }
+    let base = match route {
+        Route::Picture(p) => asset_name(&p.file_stem().unwrap_or_default().to_string_lossy()),
+        Route::Words(w) => asset_name(&w.split_whitespace().take(6).collect::<Vec<_>>().join(" ")),
+        _ => return Err("not a picture or words".into()),
+    };
+    let a = free_name(set, &base);
+    std::fs::create_dir(&a).map_err(|e| format!("{}: {e}", a.display()))?;
+    let made = (|| {
+        if let (Route::Picture(p), Some(r)) = (route, settings["reference"].as_str()) {
+            std::fs::copy(p, a.join(r)).map_err(|e| format!("{}: {e}", p.display()))?;
+        }
+        versions::write_json(&a.join("settings.json"), settings)
+    })();
+    if let Err(e) = made {
+        let _ = std::fs::remove_dir_all(&a);
+        return Err(e);
+    }
+    Ok(a)
 }
 
 /// Make a new asset folder in `set` for a dense .glb: the file copied in as source.glb, settings that use it as
@@ -666,14 +899,10 @@ pub fn new_asset_from_file(set: &Path, file: &Path, delight: bool) -> crate::Res
     if !set.is_dir() {
         return Err(format!("no such set folder: {}", set.display()));
     }
-    let base = asset_name(&file.file_stem().unwrap_or_default().to_string_lossy());
-    let mut name = base.clone();
-    let mut i = 2;
-    while set.join(&name).exists() {
-        name = format!("{base}-{i}");
-        i += 1;
-    }
-    let a = set.join(&name);
+    let a = free_name(
+        set,
+        &asset_name(&file.file_stem().unwrap_or_default().to_string_lossy()),
+    );
     std::fs::create_dir(&a).map_err(|e| format!("{}: {e}", a.display()))?;
     let made = (|| {
         std::fs::copy(file, a.join("source.glb"))
@@ -700,6 +929,7 @@ pub fn new_asset_from_file(set: &Path, file: &Path, delight: bool) -> crate::Res
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::Settings;
     use std::time::{Duration, Instant};
 
     #[derive(Default)]
@@ -732,8 +962,9 @@ mod tests {
             repo.join("bin/make-asset"),
             r#"#!/bin/sh
 asset=$1; shift
-while [ $# -gt 0 ]; do case $1 in --out) out=$2; shift;; --settings) set=$2; shift;; esac; shift; done
-echo "args out=$out settings=$set"
+while [ $# -gt 0 ]; do case $1 in --out) out=$2; shift;; --settings) set=$2; shift;; --reuse-from) reuse=$2; shift;; esac; shift; done
+echo "args out=$out settings=$set reuse=${reuse:-}"
+echo "TRELLIS_MODELS=${TRELLIS_MODELS:-}"; echo "QWEN_IMAGE=${QWEN_IMAGE:-}"; echo "PIPELINE_MODEL_LOCK=${PIPELINE_MODEL_LOCK:-}"; echo "TRELLIS_CLI=${TRELLIS_CLI:-}"
 grep -q '"sleep"' "$set" && sleep 30
 echo "+ sculta reduce --in x"
 echo "  ok    GLB 2.0"; echo "  ok    triangles"; echo "  warn  [x] y"
@@ -749,6 +980,11 @@ echo "done: x"
             note_agent: Some("off".into()),
             ..Default::default()
         }
+    }
+
+    /// A gate over these settings with no records (a make that needs no model passes it).
+    fn g(s: &Settings) -> Gate {
+        Gate::new(s, Path::new("/nonexistent-pipeline-test/settings.json"))
     }
 
     fn wait_for(what: &str, f: impl Fn() -> bool) {
@@ -788,7 +1024,7 @@ echo "done: x"
             Arc::new(Collect::default()),
         );
         let n = m
-            .make_version(&s, &r, &req(&a, None), sink.clone())
+            .make_version(&g(&s), &r, &req(&a, None), sink.clone())
             .unwrap();
         assert_eq!(n, 2, "the old out/ is Version 1");
         assert_eq!(std::fs::read(a.join("takes/1/hen.glb")).unwrap(), b"old");
@@ -845,7 +1081,7 @@ echo "done: x"
         assert_eq!(states, [VersionState::Running, VersionState::Done]);
         // a third make, then the versions are 1, 2, 3
         let n = m
-            .make_version(&s, &r, &req(&a, None), sink.clone())
+            .make_version(&g(&s), &r, &req(&a, None), sink.clone())
             .unwrap();
         assert_eq!(n, 3);
         wait_for("the make", || m.making().is_none());
@@ -870,7 +1106,7 @@ echo "done: x"
         r.grace = Duration::from_millis(200);
         assert!(m.stop(&r).unwrap_err().contains("No make"));
         assert_eq!(
-            m.make_version(&s, &r, &req(&a, None), sink.clone())
+            m.make_version(&g(&s), &r, &req(&a, None), sink.clone())
                 .unwrap(),
             1
         );
@@ -879,7 +1115,7 @@ echo "done: x"
             WhyKind::First
         );
         let e = m
-            .make_version(&s, &r, &req(&b, None), sink.clone())
+            .make_version(&g(&s), &r, &req(&b, None), sink.clone())
             .unwrap_err();
         assert_eq!(e, "One make at a time: hen Version 1 is running");
         assert!(
@@ -908,11 +1144,17 @@ echo "done: x"
             Runner::new(),
             Arc::new(Collect::default()),
         );
-        m.make_version(&s, &r, &req(&a, None), sink).unwrap();
+        m.make_version(&g(&s), &r, &req(&a, None), sink).unwrap();
         wait_for("the make", || m.making().is_none());
         let v = versions::read(&a, 1).unwrap().version;
         assert_eq!(v.state, VersionState::Failed);
-        assert_eq!(v.checks.unwrap().fail, 1);
+        assert_eq!(
+            v.checks.unwrap().fail,
+            1,
+            "{:?} {}",
+            v.message,
+            std::fs::read_to_string(a.join("takes/1/run.log")).unwrap_or_default()
+        );
         assert!(v.made.is_none());
         assert_eq!(v.message.as_deref(), Some("FAIL  z"));
     }
@@ -943,7 +1185,7 @@ echo "done: x"
             Runner::new(),
             Arc::new(Collect::default()),
         );
-        m.make_version(&s, &r, &req(&a, None), sink.clone())
+        m.make_version(&g(&s), &r, &req(&a, None), sink.clone())
             .unwrap();
         wait_for("v1", || m.making().is_none());
 
@@ -961,7 +1203,7 @@ echo 'Sure. {"settings_change":[{"path":"faces","to":1300,"reason":"room for the
             turn_deg: 105.0,
             label: "Light 72° · turn 105°".into(),
         }];
-        let n = m.make_version(&good, &r, &rq, sink.clone()).unwrap();
+        let n = m.make_version(&g(&good), &r, &rq, sink.clone()).unwrap();
         assert_eq!(n, 2);
         wait_for("v2", || m.making().is_none());
         let v = versions::read(&a, 2).unwrap().version;
@@ -1017,7 +1259,7 @@ echo 'Sure. {"settings_change":[{"path":"faces","to":1300,"reason":"room for the
         // bad JSON: the version fails and says why; the run never starts
         let bad = with_agent(&s, d.path(), "echo 'raise the budget a bit'", 5);
         let n = m
-            .make_version(&bad, &r, &req(&a, Some("tail")), sink.clone())
+            .make_version(&g(&bad), &r, &req(&a, Some("tail")), sink.clone())
             .unwrap();
         wait_for("v3", || m.making().is_none());
         let v = versions::read(&a, n).unwrap().version;
@@ -1038,7 +1280,7 @@ echo 'Sure. {"settings_change":[{"path":"faces","to":1300,"reason":"room for the
             5,
         );
         let n = m
-            .make_version(&wrong, &r, &req(&a, Some("tail")), sink.clone())
+            .make_version(&g(&wrong), &r, &req(&a, Some("tail")), sink.clone())
             .unwrap();
         wait_for("v4", || m.making().is_none());
         assert!(
@@ -1053,7 +1295,7 @@ echo 'Sure. {"settings_change":[{"path":"faces","to":1300,"reason":"room for the
         // timeout
         let slow = with_agent(&s, d.path(), "sleep 30", 1);
         let n = m
-            .make_version(&slow, &r, &req(&a, Some("tail")), sink.clone())
+            .make_version(&g(&slow), &r, &req(&a, Some("tail")), sink.clone())
             .unwrap();
         assert!(m.making().is_some_and(|i| i.phase == Phase::Agent));
         wait_for("v5", || m.making().is_none());
@@ -1069,7 +1311,7 @@ echo 'Sure. {"settings_change":[{"path":"faces","to":1300,"reason":"room for the
             ..s.clone()
         };
         let n = m
-            .make_version(&missing, &r, &req(&a, Some("tail")), sink.clone())
+            .make_version(&g(&missing), &r, &req(&a, Some("tail")), sink.clone())
             .unwrap();
         wait_for("v6", || m.making().is_none());
         let v = versions::read(&a, n).unwrap().version;
@@ -1082,7 +1324,7 @@ echo 'Sure. {"settings_change":[{"path":"faces","to":1300,"reason":"room for the
 
         // no agent set up at all
         let n = m
-            .make_version(&s, &r, &req(&a, Some("tail")), sink.clone())
+            .make_version(&g(&s), &r, &req(&a, Some("tail")), sink.clone())
             .unwrap();
         assert!(
             m.making().is_none(),
@@ -1094,7 +1336,7 @@ echo 'Sure. {"settings_change":[{"path":"faces","to":1300,"reason":"room for the
 
         // stop while the agent thinks
         let n = m
-            .make_version(&slow, &r, &req(&a, Some("tail")), sink.clone())
+            .make_version(&g(&slow), &r, &req(&a, Some("tail")), sink.clone())
             .unwrap();
         wait_for("the agent to start", || {
             std::fs::read_dir(a.join(format!("takes/{n}")))
@@ -1109,7 +1351,7 @@ echo 'Sure. {"settings_change":[{"path":"faces","to":1300,"reason":"room for the
         // a later version starts from the newest settings copy; `from` picks another
         let mut rq = req(&a, None);
         rq.from = Some(1);
-        let n = m.make_version(&s, &r, &rq, sink.clone()).unwrap();
+        let n = m.make_version(&g(&s), &r, &rq, sink.clone()).unwrap();
         wait_for("redo", || m.making().is_none());
         let own: Value = serde_json::from_str(
             &std::fs::read_to_string(a.join(format!("takes/{n}/settings.json"))).unwrap(),
@@ -1123,19 +1365,38 @@ echo 'Sure. {"settings_change":[{"path":"faces","to":1300,"reason":"room for the
     fn make_field_answers() {
         let d = tempfile::tempdir().unwrap();
         let glb = d.path().join("Old Lantern (dense).glb");
-        let png = d.path().join("lantern.png");
+        let png = d.path().join("a-ps1-style-graphics-of-a-chicken-2.PNG");
+        let heic = d.path().join("lantern.heic");
         let obj = d.path().join("lantern.obj");
-        for f in [&glb, &png, &obj] {
+        for f in [&glb, &png, &heic, &obj] {
             std::fs::write(f, b"x").unwrap();
         }
-        let msg = |s: &str| classify(s).and_then(|m| m.message);
-        assert_eq!(msg("a rusty lantern").as_deref(), Some(NO_GENERATOR));
+        let no = |s: &str| match route(s) {
+            Route::No(m) => m,
+            r => panic!("{r:?}"),
+        };
         assert_eq!(
-            msg(&png.display().to_string()).as_deref(),
-            Some(NO_GENERATOR)
+            route("  a rusty   lantern "),
+            Route::Words("a rusty lantern".into())
         );
-        assert!(msg(&obj.display().to_string()).unwrap().contains(".obj"));
-        assert!(classify(&glb.display().to_string()).is_none());
+        assert_eq!(
+            route(&png.display().to_string()),
+            Route::Picture(png.clone())
+        );
+        assert_eq!(route(&glb.display().to_string()), Route::Glb(glb.clone()));
+        assert_eq!(
+            no(&heic.display().to_string()),
+            "Save it as PNG or JPEG first"
+        );
+        assert!(no(&obj.display().to_string()).contains(".obj"));
+        assert_eq!(no("/no/such/hen.png"), "No such file: /no/such/hen.png");
+        assert_eq!(
+            no("~/no-such-folder-here/hen.png"),
+            "No such file: ~/no-such-folder-here/hen.png"
+        );
+        assert!(no("  ").starts_with("Type what to make"));
+        // a sentence with a slash in it is still words
+        assert!(matches!(route("a red/blue barrel"), Route::Words(_)));
         assert_eq!(asset_name("Old Lantern (dense)"), "old-lantern-dense");
         let set = d.path().join("harbour");
         std::fs::create_dir_all(set.join("old-lantern-dense")).unwrap();
@@ -1143,7 +1404,8 @@ echo 'Sure. {"settings_change":[{"path":"faces","to":1300,"reason":"room for the
         assert_eq!(a.file_name().unwrap(), "old-lantern-dense-2");
         let b = new_asset_from_file(&set, &glb, false).unwrap();
         let sb: Value =
-            serde_json::from_str(&std::fs::read_to_string(b.join("settings.json")).unwrap()).unwrap();
+            serde_json::from_str(&std::fs::read_to_string(b.join("settings.json")).unwrap())
+                .unwrap();
         assert_eq!(sb["delight"].as_i64(), Some(0));
         assert!(a.join("source.glb").is_file());
         let st: Value =
@@ -1159,5 +1421,249 @@ echo 'Sure. {"settings_change":[{"path":"faces","to":1300,"reason":"room for the
             (Some("source.glb"), Some("source.glb"), Some(0), Some(1))
         );
         assert!(new_asset_from_file(&d.path().join("nope"), &glb, false).is_err());
+
+        // a picture: reference copied byte for byte, the first settings of 9.1
+        let pic = Route::Picture(png.clone());
+        let s = first_settings(&pic, false, 1418210377).unwrap();
+        assert_eq!(
+            s,
+            serde_json::json!({"_about": "Made by the Pipeline app from a-ps1-style-graphics-of-a-chicken-2.PNG",
+                "generator": "trellis2", "concept": 1, "prompt": "a ps1 style graphics of a chicken 2",
+                "reference": "reference.png", "seed": 1418210377, "metallic": 0, "ground": true, "photo": null,
+                "unspill": 0, "delight": 0})
+        );
+        let a = new_asset_generated(&set, &pic, &s).unwrap();
+        assert_eq!(
+            a.file_name().unwrap(),
+            "a-ps1-style-graphics-of-a-chicken-2"
+        );
+        assert_eq!(std::fs::read(a.join("reference.png")).unwrap(), b"x");
+        assert_eq!(
+            first_why(&pic).unwrap(),
+            "First make, from a-ps1-style-graphics-of-a-chicken-2.PNG"
+        );
+        // words: no reference, the prompt is the words, the name their first six
+        let w = Route::Words("a rusty lantern with a cracked glass door and a hook".into());
+        let s = first_settings(&w, true, 7).unwrap();
+        assert_eq!(
+            (
+                s["reference"].clone(),
+                s["prompt"].as_str(),
+                s["delight"].as_i64()
+            ),
+            (
+                Value::Null,
+                Some("a rusty lantern with a cracked glass door and a hook"),
+                Some(1)
+            )
+        );
+        let a = new_asset_generated(&set, &w, &s).unwrap();
+        assert_eq!(a.file_name().unwrap(), "a-rusty-lantern-with-a-cracked");
+        assert_eq!(
+            std::fs::read_dir(&a).unwrap().count(),
+            1,
+            "only settings.json"
+        );
+        assert_eq!(
+            first_why(&w).unwrap(),
+            "First make, from words: a rusty lantern with a cracked glass door and a hook"
+        );
+        // a picture named only with digits gives no words
+        assert_eq!(words_from_stem("IMG_0042"), Some("IMG 0042".into()));
+        assert_eq!(words_from_stem("0042"), None);
+        for _ in 0..100 {
+            let r = random_seed();
+            assert!((1..=2_147_483_647).contains(&r));
+        }
+    }
+
+    #[test]
+    fn changes_from_an_agent_record_the_real_from_and_who() {
+        let d = tempfile::tempdir().unwrap();
+        let s = checkout(d.path());
+        // flow.json with the real metallic default
+        let flow = d.path().join("repo/stages/flow.json");
+        std::fs::write(
+            &flow,
+            r#"{"stem": null, "faces": 1107, "metallic": "source", "relief": 0.5}"#,
+        )
+        .unwrap();
+        let a = d.path().join("hen");
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::write(a.join("settings.json"), br#"{"faces": 900}"#).unwrap();
+        let (m, r, sink) = (
+            Maker::default(),
+            Runner::new(),
+            Arc::new(Collect::default()),
+        );
+        m.make_version(&g(&s), &r, &req(&a, None), sink.clone())
+            .unwrap();
+        wait_for("v1", || m.making().is_none());
+        let rq = MakeRequest {
+            asset: a.display().to_string(),
+            note: Some("Turn metal off: TRELLIS.2 painted it everywhere".into()),
+            by: Some("Pipeline Lead".into()),
+            changes: vec![ChangeRequest {
+                path: "metallic".into(),
+                to: 0.into(),
+                reason: "nothing on a hen is metal".into(),
+            }],
+            ..Default::default()
+        };
+        let n = m.make_version(&g(&s), &r, &rq, sink.clone()).unwrap();
+        wait_for("v2", || m.making().is_none());
+        let v = versions::read(&a, n).unwrap().version;
+        assert_eq!(v.state, VersionState::Done, "{:?}", v.message);
+        assert_eq!(v.why.by, "Pipeline Lead");
+        assert_eq!(v.why.kind, WhyKind::Note);
+        assert_eq!(
+            v.why.text,
+            "Turn metal off: TRELLIS.2 painted it everywhere"
+        );
+        assert_eq!(v.settings_change.len(), 1);
+        assert_eq!(v.settings_change[0].from, Value::from("source"));
+        assert_eq!(v.settings_change[0].to, Value::from(0));
+        assert!(v.agent.is_none(), "no note agent ran");
+        assert!(!a.join(format!("takes/{n}/agent-prompt.txt")).exists());
+        let own: Value = serde_json::from_str(
+            &std::fs::read_to_string(a.join(format!("takes/{n}/settings.json"))).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            (own["metallic"].clone(), own["faces"].clone()),
+            (Value::from(0), Value::from(900))
+        );
+        // the base version's folder is handed to make-asset for reuse
+        let log = std::fs::read_to_string(a.join(format!("takes/{n}/run.log"))).unwrap();
+        assert!(
+            log.contains(&format!(
+                "reuse={}",
+                a.canonicalize().unwrap().join("takes/1").display()
+            )),
+            "{log}"
+        );
+        // a change the settings do not have is refused, nothing made
+        let before = versions::list(&a).len();
+        let bad = MakeRequest {
+            changes: vec![ChangeRequest {
+                path: "wings".into(),
+                to: 2.into(),
+                reason: "r".into(),
+            }],
+            ..rq.clone()
+        };
+        assert!(
+            m.make_version(&g(&s), &r, &bad, sink.clone())
+                .unwrap_err()
+                .contains("wings is not a setting")
+        );
+        assert_eq!(versions::list(&a).len(), before);
+        // no flow.json: refused, never recorded with a null from
+        std::fs::remove_file(&flow).unwrap();
+        assert_eq!(
+            m.make_version(&g(&s), &r, &rq, sink.clone()).unwrap_err(),
+            "flow.json is missing"
+        );
+        assert_eq!(versions::list(&a).len(), before);
+        // without changes, a plain redo by an agent is that agent's
+        let n = m
+            .make_version(
+                &g(&s),
+                &r,
+                &MakeRequest {
+                    by: Some("Pipeline Lead".into()),
+                    ..req(&a, None)
+                },
+                sink.clone(),
+            )
+            .unwrap();
+        wait_for("v3", || m.making().is_none());
+        let v = versions::read(&a, n).unwrap().version;
+        assert_eq!(
+            (v.why.kind, v.why.by.as_str()),
+            (WhyKind::Redo, "Pipeline Lead")
+        );
+    }
+
+    #[test]
+    fn the_gate_refuses_before_any_folder() {
+        let w = crate::gate::tests::World::new();
+        let d = w.dir.path();
+        // the fake make-asset goes into World's checkout (both are <dir>/repo), beside its registry and licences
+        let s = checkout(d);
+        assert_eq!(s.pipeline, w.settings.pipeline);
+        let a = d.join("hen");
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::write(
+            a.join("settings.json"),
+            br#"{"generator": "trellis2", "prompt": "a hen", "reference": null, "seed": 9}"#,
+        )
+        .unwrap();
+        let gate = Gate::new(&s, &w.settings_path);
+        let (m, r, sink) = (
+            Maker::default(),
+            Runner::new(),
+            Arc::new(Collect::default()),
+        );
+        let e = m
+            .make_version(&gate, &r, &req(&a, None), sink.clone())
+            .unwrap_err();
+        assert_eq!(
+            e,
+            "Accept the model licences in Settings first: TRELLIS.2, DINOv3, BiRefNet, Qwen-Image-2512"
+        );
+        assert!(
+            !a.join("takes").exists(),
+            "a refused make leaves nothing behind"
+        );
+        // a bad seed
+        std::fs::write(
+            a.join("settings.json"),
+            br#"{"generator": "trellis2", "seed": 0}"#,
+        )
+        .unwrap();
+        assert!(
+            m.make_version(&gate, &r, &req(&a, None), sink.clone())
+                .unwrap_err()
+                .starts_with("seed must be")
+        );
+        // all accepted and installed, tools set up: the make runs, with the model folders in its environment
+        w.accept(&["trellis2", "dinov3", "birefnet", "qwen-image-2512"]);
+        w.install(&["trellis2", "dinov3", "birefnet", "qwen-image-2512"]);
+        let (cli, py) = (d.join("trellis-cli"), d.join("concept-python"));
+        std::fs::write(&cli, "").unwrap();
+        std::fs::write(&py, "").unwrap();
+        std::fs::write(
+            a.join("settings.json"),
+            br#"{"generator": "trellis2", "reference": null, "seed": 9}"#,
+        )
+        .unwrap();
+        let gate = Gate::new(
+            &Settings {
+                trellis_cli: Some(cli.display().to_string()),
+                concept_py: Some(py.display().to_string()),
+                model_lock: Some("/tmp/x.lock".into()),
+                ..s.clone()
+            },
+            &w.settings_path,
+        );
+        let n = m
+            .make_version(&gate, &r, &req(&a, None), sink.clone())
+            .unwrap();
+        wait_for("the make", || m.making().is_none());
+        let log = std::fs::read_to_string(a.join(format!("takes/{n}/run.log"))).unwrap();
+        assert!(
+            log.contains(&format!(
+                "TRELLIS_MODELS={}",
+                d.join("models/trellis-gguf").display()
+            )),
+            "{log}"
+        );
+        assert!(log.contains(&format!(
+            "QWEN_IMAGE={}",
+            d.join("models/qwen-image-2512").display()
+        )));
+        assert!(log.contains("PIPELINE_MODEL_LOCK=/tmp/x.lock"));
+        assert!(log.contains(&format!("TRELLIS_CLI={}", cli.display())));
     }
 }

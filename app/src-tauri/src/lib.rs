@@ -1,16 +1,24 @@
 //! The Tauri 2 shell (docs/decisions.md D15). Every command is a thin wrapper over `pipeline_app_core::service`,
 //! the same code the dev bridge serves, so the window and the browser in development see the same data.
 //!
-//! Events: `run-event` (make-asset output, with the version it makes), `version-event` (a version changed state)
-//! and `show` (an agent asked to show a model, `pipeline show`, D19).
+//! Events: `run-event` (make-asset output, with the version it makes), `version-event` (a version changed state),
+//! `show` (an agent asked to show a model, `pipeline show`, D19) and `model-event` (a model install moved on,
+//! docs/generator.md 5.5).
+//!
+//! `accept_licence` is here, behind the user's own click in the licence step; it is the only way a real accept
+//! record is written.
 //!
 //! `pipeline show <asset> [--before N] [--now M] [--by NAME]`: the single-instance plugin hands a second launch's
 //! arguments to the running app (a Unix socket under /tmp, named from the bundle identifier) and the second launch
 //! exits; with no app running, this launch becomes the app and reads its own arguments.
 use pipeline_app_core::files::Entry;
-use pipeline_app_core::make::{MakeFromFile, MakeRequest, MakingInfo};
+use pipeline_app_core::install::ModelEvent;
+use pipeline_app_core::licences::AcceptRecord;
+use pipeline_app_core::make::{ChangeRequest, MakeFromFile, MakeRequest, MakingInfo};
 use pipeline_app_core::runner::{RunEvent, Sink};
-use pipeline_app_core::service::{RunRequest, RunStarted, Service, VersionView};
+use pipeline_app_core::service::{
+    LicenceView, ModelView, RunRequest, RunStarted, Service, VersionView,
+};
 use pipeline_app_core::sets::{Piece, SetJson, SetView};
 use pipeline_app_core::settings::Settings;
 use pipeline_app_core::show::ShowRequest;
@@ -41,6 +49,10 @@ impl Sink for WindowSink {
             let _ = w.set_focus();
         }
         let _ = self.0.emit("show", req);
+    }
+
+    fn model(&self, ev: ModelEvent) {
+        let _ = self.0.emit("model-event", ev);
     }
 }
 
@@ -115,6 +127,8 @@ fn read_version(svc: State<'_, Service>, asset: String, n: u32) -> Result<Versio
     svc.read_version(&asset, n)
 }
 
+// the arguments are the command's wire fields (MakeRequest), so they stay separate
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 fn make_version(
     app: AppHandle,
@@ -123,12 +137,17 @@ fn make_version(
     note: Option<String>,
     pins: Option<Vec<Pin>>,
     from: Option<u32>,
+    by: Option<String>,
+    changes: Option<Vec<ChangeRequest>>,
 ) -> Result<u32, String> {
     let req = MakeRequest {
         asset,
         note,
         pins: pins.unwrap_or_default(),
         from,
+        by,
+        changes: changes.unwrap_or_default(),
+        ..Default::default()
     };
     svc.make_version(&req, sink(&app))
 }
@@ -176,6 +195,35 @@ fn start_make_from_file(
     set: Option<String>,
 ) -> Result<MakeFromFile, String> {
     svc.start_make_from_file(&path, set.as_deref(), sink(&app))
+}
+
+#[tauri::command]
+fn list_models(svc: State<'_, Service>) -> Result<Vec<ModelView>, String> {
+    svc.list_models()
+}
+
+#[tauri::command]
+fn read_licence(svc: State<'_, Service>, id: String) -> Result<LicenceView, String> {
+    svc.read_licence(&id)
+}
+
+#[tauri::command]
+fn accept_licence(
+    svc: State<'_, Service>,
+    id: String,
+    sha256: String,
+) -> Result<AcceptRecord, String> {
+    svc.accept_licence(&id, &sha256)
+}
+
+#[tauri::command]
+fn install_models(app: AppHandle, svc: State<'_, Service>, ids: Vec<String>) -> Result<(), String> {
+    svc.install_models(&ids, sink(&app))
+}
+
+#[tauri::command]
+fn cancel_install(svc: State<'_, Service>, id: String) -> Result<(), String> {
+    svc.cancel_install(&id)
 }
 
 #[tauri::command]
@@ -260,6 +308,11 @@ pub fn start() {
             list_set,
             read_set,
             start_make_from_file,
+            list_models,
+            read_licence,
+            accept_licence,
+            install_models,
+            cancel_install,
             pending_show,
             dismiss_show,
             set_typing,
