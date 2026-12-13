@@ -52,9 +52,31 @@ export function moreChanges(v: Version): string[] {
   return v.state === "waiting_for_agent" ? [] : v.settings_change.slice(1).map(changeText);
 }
 
-/** The core's plain message on a version ("No agent is set up", a failure), shown under the row. */
+/**
+ * The core's plain message on a version ("No agent is set up", a failure), shown under the row: only why it waits,
+ * failed or stopped. A running or finished version's message (an agent's free text, "ok") is not shown.
+ */
 export function messageLine(v: Version): string | null {
+  if (v.state === "running" || v.state === "done") return null;
   return v.message?.trim() ? v.message.trim() : null;
+}
+
+/**
+ * A row's text split into runs, with every number in its own mono run (design-ui.md: every number is mono):
+ * "relief 0.5 to 0.8" gives "relief ", "0.5" (mono), " to ", "0.8" (mono). Digits inside a word (colour_bits6,
+ * hen_v2) stay with the word.
+ */
+export function numberRuns(text: string): { text: string; mono: boolean }[] {
+  const out: { text: string; mono: boolean }[] = [];
+  const re = /(?<![\w.])-?\d+(?:,\d{3})*(?:\.\d+)?°?(?![\w])/g;
+  let at = 0;
+  for (const m of text.matchAll(re)) {
+    if (m.index! > at) out.push({ text: text.slice(at, m.index), mono: false });
+    out.push({ text: m[0], mono: true });
+    at = m.index! + m[0].length;
+  }
+  if (at < text.length) out.push({ text: text.slice(at), mono: false });
+  return out;
 }
 
 /** The note a "waiting" or "settings" row was made from, shown under the row's main line when it says something else. */

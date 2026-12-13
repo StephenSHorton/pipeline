@@ -14,7 +14,7 @@ import { TwinView } from "./twin-view/TwinView";
 import { VersionsColumn } from "./versions-column/VersionsColumn";
 import { shadedLabel, tickKind } from "./view-controls/ticks";
 import { ViewControls } from "./view-controls/ViewControls";
-import { checksLine, checksOpenable, deg, dropKind, makePin, messageLine, moreChanges, newestFirst, noteLine, pieceWords, pinLabel, rowTime, time12, whyText } from "./words";
+import { checksLine, checksOpenable, deg, dropKind, makePin, messageLine, moreChanges, newestFirst, noteLine, numberRuns, pieceWords, pinLabel, rowTime, time12, whyText } from "./words";
 
 const noop = () => undefined;
 const cam: CameraState = { az: 30, el: 15, dist: 3, target: [0, 0.5, 0] };
@@ -104,6 +104,11 @@ describe("words", () => {
     expect(moreChanges(v2)).toEqual(["bake.cage 0.02 to 0.03, so the tail tip is inside the cage"]);
     expect(messageLine(v5)).toBe("No agent is set up: set note_agent in Settings");
     expect(messageLine(v1)).toBeNull();
+    // an agent's free text on a running or finished version is not a row line
+    expect(messageLine({ ...v2, state: "running", message: "ok" })).toBeNull();
+    expect(messageLine({ ...v2, state: "done", message: "ok" })).toBeNull();
+    expect(messageLine({ ...v2, state: "failed", message: "FAIL  z" })).toBe("FAIL  z");
+    expect(numberRuns("relief 0.5 to 0.8, colour_bits 6 to 1,200, hen_v2").filter((r) => r.mono).map((r) => r.text)).toEqual(["0.5", "0.8", "6", "1,200"]);
     expect(rowTime(SAMPLE_VERSIONS_RUNNING[4]!)).toBe("making");
   });
   test("checks open only on warn or fail", () => {

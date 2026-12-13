@@ -422,7 +422,9 @@ impl Maker {
         update(asset, n, sink.as_ref(), |v| {
             v.settings_change = answer.changes.clone();
             v.agent = Some(cfg.name.clone());
-            v.message = answer.message.clone();
+            // message is only why a version waits, failed or stopped; with changes, their reasons say why, and the
+            // agent's free text ("ok") stays in agent-answer.txt.
+            v.message = None;
             v.state = VersionState::Running;
         });
         if let Some(m) = self.making.lock().unwrap().as_mut() {

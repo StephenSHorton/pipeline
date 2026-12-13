@@ -11,7 +11,7 @@ import { Listbox, ListboxItem } from "@ui-sdk/react/listbox";
 import { ChevronDown } from "lucide-react";
 import { useId } from "react";
 import type { CheckCounts, Version } from "../../api/contract";
-import { checksLine, checksOpenable, messageLine, moreChanges, newestFirst, noteLine, rowTime, whyText } from "../words";
+import { checksLine, checksOpenable, messageLine, moreChanges, newestFirst, noteLine, numberRuns, rowTime, whyText } from "../words";
 import "./versions-column.css";
 
 export type CheckItem = { level: "warn" | "fail"; text: string };
@@ -32,6 +32,23 @@ type Props = {
   checksOpen?: boolean;
   force?: Record<number, string>;
 };
+
+/** Row text with every number in mono (design-ui.md: every number is mono). */
+function Words({ text }: { text: string }) {
+  return (
+    <>
+      {numberRuns(text).map((r, i) =>
+        r.mono ? (
+          <span key={i} className="mono vcol-num">
+            {r.text}
+          </span>
+        ) : (
+          r.text
+        ),
+      )}
+    </>
+  );
+}
 
 export function VersionsColumn({ versions, before, now, onBeforeChange, reference, checks, checkItems = [], checksOpen, force }: Props) {
   const rows = newestFirst(versions);
@@ -91,14 +108,24 @@ export function VersionsColumn({ versions, before, now, onBeforeChange, referenc
                 <span className="vcol-name mono">Version {v.n}</span>
                 <span className="vcol-time mono">{t}</span>
               </span>
-              <span className="vcol-why">{whyText(v)}</span>
+              <span className="vcol-why">
+                <Words text={whyText(v)} />
+              </span>
               {more.map((m) => (
                 <span key={m} className="vcol-why vcol-more">
-                  {m}
+                  <Words text={m} />
                 </span>
               ))}
-              {msg && <span className="vcol-msg">{msg}</span>}
-              {note && <span className="vcol-note">{note}</span>}
+              {msg && (
+                <span className="vcol-msg">
+                  <Words text={msg} />
+                </span>
+              )}
+              {note && (
+                <span className="vcol-note">
+                  <Words text={note} />
+                </span>
+              )}
               <span className="vcol-tags">
                 {v.n === now && <span className="vcol-tag mono" data-tag="now">Now</span>}
                 {v.n === before && <span className="vcol-tag mono" data-tag="before">Before</span>}
