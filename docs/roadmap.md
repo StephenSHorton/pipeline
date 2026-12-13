@@ -80,7 +80,13 @@ command, `bin/make-asset`. Ticked below only what was measured on the Mac:
 - [x] The judge sheets: `stages/judge/hens.py` (settings in `examples/hen/judge.json`) drew all 210 pictures identical,
   byte for byte, to the private `a1/scripts/hens.py` on the same inputs with the same patched Jolteon binary. The
   s&box, Roblox and Unreal preview tools gave identical pictures to their private originals on the same export.
-  `tools/jolteon/build.sh` itself (clone, patch, build) was not run in this pass.
+  `tools/jolteon/build.sh` (clone at the pin, apply `nearest.patch`, build with `--features gpu`) ran clean from a fresh
+  clone of this branch on 2026-12-13; `nearest.patch` equals the private patched tree's diff at the same pin. The
+  pictures above were drawn with the private binary, not one built by this script.
+- [x] Independent re-run (2026-12-13): a fresh clone of this branch, `bin/build-sculta`, then ONE `bin/make-asset` call
+  on the same hen inputs (984 s wall, delight included) gave the same result: every flow file in `a1/out` and all 24
+  files of `a3/export/hen` byte-identical, the same three reports differing only in seconds and paths. The private
+  `a3/check/verify.py` on that export: 46 ok, 0 FAIL. Python suites 128 passed; cargo release 332 passed.
 - [ ] M4-M7 "done when" items that are judged by eye (feather clumps catch light, no highlight stays put, sheen
   differs per part) are Stephen's to judge on those sheets; they are not ticked here.
 
