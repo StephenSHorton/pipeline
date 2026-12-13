@@ -190,6 +190,15 @@ These follow from the decisions above and the corrections below.
   are, a note can change only what the flow runs (reduce, bake, export settings), and the Make field takes a
   dense model file; a picture or words gets a plain "no generator is set up yet" answer.
 
+### D21. Models dropped into the Make field are delighted
+
+- **Decision:** a dense model dropped into the Make field gets `"delight": 1` in its first settings, when the
+  Marigold weights are set up (MARIGOLD_PY and MARIGOLD_MODELS in the app settings). The app setting
+  `delight_dropped: false` turns this off. Assets made by hand keep flow.json's default (off).
+- **Reason:** Stephen, 2026-12-13, agreeing with my pick: without it every dropped model fails check_master's
+  `[delit]` check. Fetching the weights yourself stays the opt-in (NOTICE). Watch for colour shifts like the
+  pink pig's red throat; the note path can turn it down per asset.
+
 ## Open (not decided)
 
 - **DINOv3 vs the default generator.** The planned stage-2 generator, TRELLIS.2 through trellis.cpp or

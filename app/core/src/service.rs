@@ -313,7 +313,8 @@ impl Service {
                 .ok_or("Open an asset first, so the new one has a set to go in")?,
         };
         self.maker.check_free(&self.runner)?;
-        let a = make::new_asset_from_file(&set, Path::new(path.trim()))?;
+        let st = self.get_settings();
+        let a = make::new_asset_from_file(&set, Path::new(path.trim()), st.delight_dropped())?;
         let req = MakeRequest {
             asset: a.display().to_string(),
             ..Default::default()

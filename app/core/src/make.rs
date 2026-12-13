@@ -660,7 +660,9 @@ pub fn classify(input: &str) -> Option<MakeFromFile> {
 
 /// Make a new asset folder in `set` for a dense .glb: the file copied in as source.glb, settings that use it as
 /// both shape and paint, no photo (so no unspill), then its first version.
-pub fn new_asset_from_file(set: &Path, file: &Path) -> crate::Result<PathBuf> {
+/// `delight`: write "delight": 1 into the new asset's settings (D21: on for dropped models when the Marigold
+/// weights are set up and the app setting allows it).
+pub fn new_asset_from_file(set: &Path, file: &Path, delight: bool) -> crate::Result<PathBuf> {
     if !set.is_dir() {
         return Err(format!("no such set folder: {}", set.display()));
     }
@@ -683,7 +685,8 @@ pub fn new_asset_from_file(set: &Path, file: &Path) -> crate::Result<PathBuf> {
                 "shape": "source.glb",
                 "paint": "source.glb",
                 "photo": null,
-                "unspill": 0
+                "unspill": 0,
+                "delight": if delight { 1 } else { 0 }
             }),
         )
     })();
@@ -1136,8 +1139,12 @@ echo 'Sure. {"settings_change":[{"path":"faces","to":1300,"reason":"room for the
         assert_eq!(asset_name("Old Lantern (dense)"), "old-lantern-dense");
         let set = d.path().join("harbour");
         std::fs::create_dir_all(set.join("old-lantern-dense")).unwrap();
-        let a = new_asset_from_file(&set, &glb).unwrap();
+        let a = new_asset_from_file(&set, &glb, true).unwrap();
         assert_eq!(a.file_name().unwrap(), "old-lantern-dense-2");
+        let b = new_asset_from_file(&set, &glb, false).unwrap();
+        let sb: Value =
+            serde_json::from_str(&std::fs::read_to_string(b.join("settings.json")).unwrap()).unwrap();
+        assert_eq!(sb["delight"].as_i64(), Some(0));
         assert!(a.join("source.glb").is_file());
         let st: Value =
             serde_json::from_str(&std::fs::read_to_string(a.join("settings.json")).unwrap())
@@ -1146,10 +1153,11 @@ echo 'Sure. {"settings_change":[{"path":"faces","to":1300,"reason":"room for the
             (
                 st["shape"].as_str(),
                 st["paint"].as_str(),
-                st["unspill"].as_i64()
+                st["unspill"].as_i64(),
+                st["delight"].as_i64()
             ),
-            (Some("source.glb"), Some("source.glb"), Some(0))
+            (Some("source.glb"), Some("source.glb"), Some(0), Some(1))
         );
-        assert!(new_asset_from_file(&d.path().join("nope"), &glb).is_err());
+        assert!(new_asset_from_file(&d.path().join("nope"), &glb, false).is_err());
     }
 }

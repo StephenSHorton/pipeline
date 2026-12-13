@@ -160,7 +160,8 @@ for the app, or the file given to the dev bridge. Every field is optional:
   "last_asset": "the asset folder opened last",
   "note_agent": "shell command for the note agent (prompt on stdin, JSON on stdout); unset = claude -p; \"off\" = none",
   "note_agent_name": "the agent's name in the app (default Claude Code)",
-  "note_agent_timeout_s": 300
+  "note_agent_timeout_s": 300,
+  "delight_dropped": "true or false; unset = on when marigold_py and marigold_models are set (D21)"
 }
 ```
 

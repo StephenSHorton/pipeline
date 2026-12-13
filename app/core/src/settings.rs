@@ -30,6 +30,9 @@ pub struct Settings {
     pub note_agent_name: Option<String>,
     /// Seconds the agent may take before the version fails (default 300).
     pub note_agent_timeout_s: Option<u64>,
+    /// D21: delight models dropped into the Make field. Unset: on, when MARIGOLD_PY and MARIGOLD_MODELS are set
+    /// (fetching the weights is the opt-in). false: off.
+    pub delight_dropped: Option<bool>,
 }
 
 fn set(v: &Option<String>) -> Option<&str> {
@@ -37,6 +40,13 @@ fn set(v: &Option<String>) -> Option<&str> {
 }
 
 impl Settings {
+    /// Whether a dropped model's first settings turn delight on (D21).
+    pub fn delight_dropped(&self) -> bool {
+        self.delight_dropped.unwrap_or(true)
+            && set(&self.marigold_py).is_some()
+            && set(&self.marigold_models).is_some()
+    }
+
     /// Read the file; a missing file is the empty settings. A broken file is an error, never silently reset.
     pub fn load(path: &Path) -> crate::Result<Settings> {
         match std::fs::read_to_string(path) {
@@ -185,5 +195,16 @@ mod tests {
             s.flow_json().unwrap(),
             PathBuf::from("/somewhere/stages/flow.json")
         );
+    }
+
+    #[test]
+    fn delight_dropped_needs_marigold_and_allows_off() {
+        let mut s = Settings::default();
+        assert!(!s.delight_dropped());
+        s.marigold_py = Some("/x/py".into());
+        s.marigold_models = Some("/x/m".into());
+        assert!(s.delight_dropped());
+        s.delight_dropped = Some(false);
+        assert!(!s.delight_dropped());
     }
 }
