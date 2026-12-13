@@ -23,7 +23,7 @@ macOS first; nothing here needs the Windows PC.
 - `#/set?set=<folder>`: the lineup (each piece's accepted version under one light, its state in words, the style brief)
   and the Sheets tab.
 - An empty hash opens the last asset (`last_asset` in the settings); there is no home screen between (D16). Any other
-  hash is the kit lab.
+  hash is the kit lab in development (`bun run dev`); a built app leaves the lab out and opens the last asset.
 
 The top bar's Make field sends words or a file path to `start_make_from_file`. A browser `File` has no path, so in the
 window the path comes from Tauri's drag-and-drop event (a file dropped on the window); a file chosen with the picker

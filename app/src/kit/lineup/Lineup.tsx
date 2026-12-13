@@ -99,7 +99,8 @@ function Floor({ pieces, light, onOpen }: { pieces: LineupPiece[]; light: number
   useEffect(() => {
     // a grid aliases into stripes when seen this low and wide: the pieces stand on one solid floor instead
     const st = new PsxStage(host.current!, 1, "plane");
-    st.startView = { az: 0, el: 16 };
+    // three-quarter, as the twin view starts: at az 0 a piece facing +z is seen end-on
+    st.startView = { az: 30, el: 16 };
     st.setSlotElement(0, view.current);
     stage.current = st;
     st.onFrame = () => {
