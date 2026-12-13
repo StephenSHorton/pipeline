@@ -197,7 +197,8 @@ def build(model: str, progress: Progress):
         shutil.rmtree(saved, ignore_errors=True)
         tmp.rename(saved)
     # The LoRA is applied at run time, not baked: baked into the 8-bit weights only 64% of the Lightning update
-    # survived the rounding (mflux's own warning on the first hen draw), and that draw came back washed out.
+    # survived the rounding (mflux's own warning on the first hen draw). That draw came back pink and washed out;
+    # the reference's magenta key was cleaned in the same change, so which of the two fixed it is not separated.
     progress(0.0, "Loading the drawing model")
     if _complete(saved, model):
         return Cls(quantize=None, model_path=str(saved), lora_paths=[str(lora)], lora_scales=[1.0],
