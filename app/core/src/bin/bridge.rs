@@ -13,7 +13,9 @@
 //! `POST /api/show {"args": ["show", "<asset>", "--before", "4"], "cwd": "..."}` is what the app's single-instance
 //! handoff does with a second launch's arguments (`pipeline show ...`); `{"asset", "before", "now", "by"}` works too.
 //!
-//! Only for development: it listens on loopback only and has no sign-in.
+//! Only for development: it listens on loopback only and has no sign-in. It sends no CORS headers, so other sites
+//! cannot read its answers; and it answers 403 to a request whose Host is not a loopback name (DNS rebinding) or
+//! whose Origin is not a loopback page (another site's simple POST, which a browser sends without asking first).
 use pipeline_app_core::make::MakeRequest;
 use pipeline_app_core::runner::{RunEvent, Sink};
 use pipeline_app_core::service::{RunRequest, Service};
@@ -155,7 +157,51 @@ fn mime(rel: &str) -> &'static str {
     }
 }
 
+/// A loopback host name, with or without a port: `127.0.0.1:5288`, `localhost`, `[::1]:5287`.
+fn loopback_host(h: &str) -> bool {
+    let name = if let Some(rest) = h.strip_prefix('[') {
+        match rest.split_once(']') {
+            Some((n, port)) if port.is_empty() || port.starts_with(':') => n,
+            _ => return false,
+        }
+    } else {
+        h.split_once(':').map_or(h, |(n, _)| n)
+    };
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "127.0.0.1" | "localhost" | "::1"
+    )
+}
+
+/// Who may call: the Host must be a loopback name, and an Origin, when the browser sends one, a loopback page
+/// (the Vite dev server). Scripts and curl send no Origin.
+fn allowed(host: Option<&str>, origin: Option<&str>) -> bool {
+    let host_ok = host.is_some_and(loopback_host);
+    let origin_ok = match origin {
+        None => true,
+        Some(o) => o
+            .strip_prefix("http://")
+            .or_else(|| o.strip_prefix("https://"))
+            .is_some_and(|h| !h.contains('/') && loopback_host(h)),
+    };
+    host_ok && origin_ok
+}
+
+fn header<'a>(req: &'a Request, name: &str) -> Option<&'a str> {
+    req.headers()
+        .iter()
+        .find(|h| h.field.as_str().as_str().eq_ignore_ascii_case(name))
+        .map(|h| h.value.as_str())
+}
+
 fn handle(mut req: Request, svc: &Service, queue: &Arc<Queue>) {
+    if !allowed(header(&req, "Host"), header(&req, "Origin")) {
+        let _ = req.respond(json_response(
+            403,
+            &json!({"error": "the dev bridge answers only pages on this machine"}),
+        ));
+        return;
+    }
     let url = req.url().to_string();
     let path = url.split('?').next().unwrap_or("").to_string();
     let resp = match (req.method().clone(), path.as_str()) {
@@ -307,6 +353,22 @@ mod tests {
         );
     }
 
+    #[test]
+    fn only_loopback_pages_may_call() {
+        let ok = |h: Option<&str>, o: Option<&str>| allowed(h, o);
+        assert!(ok(Some("127.0.0.1:5288"), None));
+        assert!(ok(Some("localhost:5287"), Some("http://localhost:5287")));
+        assert!(ok(Some("127.0.0.1:5288"), Some("http://127.0.0.1:5287")));
+        assert!(ok(Some("[::1]:5288"), Some("http://[::1]:5287")));
+        // another site's page, a sandboxed frame, DNS rebinding, no Host
+        assert!(!ok(Some("127.0.0.1:5288"), Some("https://evil.example")));
+        assert!(!ok(Some("127.0.0.1:5288"), Some("http://localhost.evil.example")));
+        assert!(!ok(Some("127.0.0.1:5288"), Some("null")));
+        assert!(!ok(Some("evil.example:5288"), None));
+        assert!(!ok(Some("[::1]x"), None));
+        assert!(!ok(None, None));
+    }
+
     fn wait(what: &str, f: impl Fn() -> bool) {
         let t = std::time::Instant::now();
         while !f() {
@@ -378,6 +440,13 @@ mod tests {
         assert_eq!(
             call("read_set", json!({"set": set})).unwrap()["brief"],
             "farmyard, chalky reds"
+        );
+        // read_file reaches another asset folder for the lineup, never just any folder
+        assert!(svc.read_asset_file(Some(&h), "takes/1/hen.glb").is_ok());
+        assert!(
+            svc.read_asset_file(Some(&set.display().to_string()), "set.json")
+                .unwrap_err()
+                .starts_with("not an asset folder")
         );
         let lineup = call("list_set", json!({"set": set})).unwrap();
         assert_eq!(lineup[0]["accepted_model"], "takes/1/hen.glb");

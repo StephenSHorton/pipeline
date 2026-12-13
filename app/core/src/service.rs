@@ -330,7 +330,14 @@ impl Service {
     /// A file inside an asset folder: the open one, or `asset` (the lineup reads several).
     pub fn read_asset_file(&self, asset: Option<&str>, rel: &str) -> crate::Result<Vec<u8>> {
         match asset.filter(|a| !a.is_empty()) {
-            Some(a) => files::read(&Self::asset_dir(a)?, rel),
+            // only an asset folder (the lineup's pieces), never any folder a caller names
+            Some(a) => {
+                let dir = Self::asset_dir(a)?;
+                if !(crate::state::looks_like_asset(&dir) || dir.join("takes").is_dir()) {
+                    return Err(format!("not an asset folder: {a}"));
+                }
+                files::read(&dir, rel)
+            }
             None => self.read_file(rel),
         }
     }
