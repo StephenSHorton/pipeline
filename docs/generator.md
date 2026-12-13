@@ -1,0 +1,783 @@
+# Generator build spec: pictures and words to a dense source, behind the licence step
+
+Status: build spec, 2026-12-13. It turns decisions.md **D22** (TRELLIS.2 through trellis.cpp is the default
+generator, behind a step where the user accepts each model licence) into work five builders can do at once.
+Where this file and decisions.md disagree, decisions.md wins; where this file and older docs disagree on the
+generator, this file wins until the docs builder brings them in line.
+
+Names used here:
+
+- **trellis.cpp**: [github.com/pwilkin/trellis.cpp](https://github.com/pwilkin/trellis.cpp), MIT, a C++/GGML
+  port of Microsoft's TRELLIS.2 that runs on Metal. Its command-line program is `trellis-cli`.
+- **GGUF**: the weight-file format trellis.cpp reads.
+- **Concept**: the step that draws a four-view sheet (front, right, back, left) from words and/or a picture.
+- **Generate**: the step that turns the drawn views into a dense textured mesh with trellis.cpp.
+- **Registry**: `stages/models.json`, the checked-in list of every model Pipeline can use.
+- **Accept record**: the line in `licences-accepted.json` that says the user accepted one model's licence text.
+- **Builders**: the five agents that build this spec: **core**, **generate-stage**, **concept-stage**, **ui**,
+  **docs** (section 11).
+
+## 1. The make, start to finish
+
+A user's photo is only a **reference**. Every make from a picture or words first **draws** a four-view sheet,
+then builds 3D from the sheet. The photo is never one of the views (architecture.md "Stage 1: Concept";
+roadmap M8 "Feed it the four-view sheet"). D17: the make does not wait for anyone to approve the drawing.
+D18: the set's style brief (`set.json` "brief") goes into every drawing.
+
+```
+Make field: picture or words
+  -> core: are the needed models accepted and installed?  no -> licence step in Settings, nothing is made
+  -> new asset folder in the current set, first settings, Version 1
+  -> bin/make-asset:
+       concept   Qwen draws the sheet (front, right, back, left) on light grey          stages/concept/run.py
+       generate  BiRefNet cuts each view, clean the edge, trellis-cli builds the mesh  stages/generate/run.py
+       source    fail fast: faces, flat card, sheet through the middle; stand it on 0  stages/generate/source.py
+       unspill, delight, parts, reduce, unwrap, bake, inspect, master, sbox, unreal, roblox, verify (as today)
+```
+
+**Escape hatch, not the default:** the asset setting `"concept": 0` feeds one picture straight to Generate as a
+single front view. Words with `"concept": 0` fail ("concept is off and there is no picture").
+
+A dense `.glb` dropped on the Make field works as today (D21), plus the new `source` check.
+
+## 2. Measured facts this spec rests on
+
+All on the M5 Max (128 GB), 2026-12-13, on a busy machine. Anything else here is untested.
+
+- trellis.cpp at commit `7c600c64b547fddb989c66df0b1cb045add788ed`, built with Ninja, `CMAKE_BUILD_TYPE=Release`,
+  `TRELLIS_WEBP=OFF`, `TRELLIS_RETOPO_MATCHING=OFF`, `TRELLIS_RETOPO_COLLISION=OFF`, Metal on (`GGML_METAL=ON`,
+  embedded library). One single-view hen at the 1024 cascade: about 8.5 minutes, 4.98 GB peak memory footprint.
+- `--seed` defaults to **random** (the code treats 0 as "pick one"), although `--help` says 42. Always pass a
+  seed from 1 to 2147483647.
+- `--faces 190000` keeps the output under sculta's 200,000-face import limit.
+- The raw hen cut-out (soft alpha edge, magenta key fringe) gave a flat card or a sheet through the middle. Hard
+  alpha (alpha >= 128 becomes 255, else 0, colour zeroed under 0) fixed the shape but left a magenta speck on the
+  comb. Output carries metallic about 0.51 everywhere (factor 1.0, blue up to 160). Output stood below the ground
+  (lowest point y = -0.41).
+- Flatness of the trial outputs, measured for this spec (principal-axis box: thinnest side over longest side;
+  "slab share": share of surface area lying in one thin slab, faces turned square to an axis):
+
+  | Trial output | Triangles | Box ratio | Slab share | What it is |
+  |---|---|---|---|---|
+  | raw cut-out, seed 42 | 291,292 | 0.004 | 0.49 | flat card |
+  | raw cut-out, random seed | 277,664 | 0.37 | 0.06 | taken to be the sheet through the middle (confirm with a render) |
+  | hard alpha, seed 42, 190k | 183,510 | 0.49 | 0.003 | good hen |
+
+- Multi-view input has **never been run here**: every trial was a single view. trellis.cpp's own test
+  (`docs/spec/30-multiview.md` in its repo, a knight at res 512) found four views cut colour error by about 30%
+  but made the outline slimmer (front silhouette match 0.94 single, 0.86 four views). The proof run (section 12)
+  measures four views against one on the hen.
+- BiRefNet inside trellis.cpp has **never run on this Mac**: the trial input had alpha, so trellis.cpp skipped
+  it. The GGUF repo's README says its BiRefNet is "CUDA only"; the code tries the GPU, then the CPU. Untested.
+
+## 3. Model registry: `stages/models.json` (owner: core)
+
+One checked-in file. The core reads it; `bin/make-asset` reads it only for file names and hashes (to build
+reuse keys); the UI gets it through `list_models`.
+
+### 3.1 Shape
+
+```json
+{
+  "_about": "Every model Pipeline can use. docs/generator.md section 3. Hashes are sha256 of the exact bytes.",
+  "version": 1,
+  "base_url": "https://huggingface.co",
+  "models": [
+    {
+      "id": "dinov3",
+      "name": "DINOv3 ViT-L/16 image encoder",
+      "for": "Reads each drawn view for TRELLIS.2 (Generate)",
+      "steps": ["generate"],
+      "licence": {
+        "name": "DINOv3 License",
+        "url": "https://ai.meta.com/resources/models-and-libraries/dinov3-license/",
+        "text": "licences/dinov3.txt",
+        "sha256": "25d122eb8f5b880fd23c736fb6ea8018ee45c12237e00b8a86d14c653904999e"
+      },
+      "accept": true,
+      "source_note": "GGUF conversion by ilintar of facebook/dinov3-vitl16-pretrain-lvd1689m; still under Meta's DINOv3 License",
+      "files": [
+        {"folder": "trellis-gguf", "dest": "dinov3.gguf", "repo": "ilintar/trellis2-gguf",
+         "revision": "a57397bd3d351599d9729fc144b3f87c3f87d65b", "path": "dinov3.gguf",
+         "size": 606773440, "sha256": "b2e84087aebeb06440da4f5970413153f7f27f71ede7bab993e82accd839d936"}
+      ]
+    }
+  ]
+}
+```
+
+Field rules: `id` is lower-case letters, digits and `-`. `steps` names the make-asset steps that load it.
+`folder` is a sub-folder of the models folder; every file of one `folder` must end up under one root (section
+5.3). `dest` is the path inside that folder. The download URL is `{base_url}/{repo}/resolve/{revision}/{path}`.
+
+### 3.2 The entries
+
+| id | What it is for | Licence | Licence text file (sha256) | Accept |
+|---|---|---|---|---|
+| `trellis2` | TRELLIS.2-4B flows and decoders (Generate) | MIT (Microsoft) | `licences/mit-trellis2.txt` (`d9a1b1e30d633d5732ea18e3cba9538d293ebc53e1a9e4e96ab739e0c5c4f1cb`) | yes |
+| `dinov3` | image encoder inside TRELLIS.2 (Generate) | DINOv3 License (Meta) | `licences/dinov3.txt` (`25d122eb8f5b880fd23c736fb6ea8018ee45c12237e00b8a86d14c653904999e`) | yes |
+| `birefnet` | cuts each drawn view off its background (Generate) | MIT (ZhengPeng) | `licences/mit-birefnet.txt` (`92a7089e0915fc32bc40067560b398f1e6a7a5958abd7d04eda393629a5acefb`) | yes |
+| `qwen-image-2512` | draws the sheet from words (Concept), with lightx2v's 8-step Lightning LoRA | Apache-2.0 (Qwen, lightx2v) | `licences/apache-2.0.txt` (`cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`) | yes |
+| `qwen-image-edit-2511` | draws the sheet from a picture (Concept), with lightx2v's 8-step Lightning LoRA | Apache-2.0 (Qwen, lightx2v) | `licences/apache-2.0.txt` (same) | yes |
+| `marigold-iid` | delight: lighting and appearance (opt-in step, D21) | CreativeML Open RAIL++-M, dated November 24, 2022 | `licences/openrail-plus-plus-m.txt` (`e514164be7f2ca2c0fb39e7283b01ab4a06d802837eaf171aa4645cfd7ee1157`) | yes |
+
+**Every model needs an accept.** Reason: D22 says the app shows each licence the make needs and downloads only
+after the user accepts; one rule for all is simpler to build, test and explain than a per-licence exception.
+
+- DINOv3: its terms bind anyone who uses the weights and require a copy of the licence (section 4).
+- MIT and Apache-2.0: no restriction on use; the accept costs one click and records which text was shown.
+- Marigold: paragraph 5 of Open RAIL++-M says "You shall require all of Your users who use the Model ... to comply
+  with" the use restrictions in Attachment A (no unlawful use, no harm to minors, no harmful false information,
+  no harassment, no fully automated decisions against a person's legal rights, no discrimination, no medical
+  advice, no use in justice, policing or immigration decisions). An accept is how Pipeline passes those on.
+  **This changes D21's condition**: a dropped model gets `"delight": 1` only when `marigold-iid` is accepted and
+  installed. Without that, the first settings say `"delight": 0` and the make goes ahead.
+
+Qwen-Image 2.1 Turbo is research-only and is never in the registry.
+
+### 3.3 Files
+
+**trellis.cpp GGUF set**, all from `ilintar/trellis2-gguf` at revision
+`a57397bd3d351599d9729fc144b3f87c3f87d65b` (an ungated third-party conversion; its own README says "license:
+other, see the source model"), all into folder `trellis-gguf`, `dest` = `path`. Sizes and sha256 are the
+repo's LFS hashes at that revision; the 15 GB already on the Mac were hashed for this spec and every one matches.
+
+| Model | path | size (bytes) | sha256 |
+|---|---|---|---|
+| `dinov3` | `dinov3.gguf` | 606,773,440 | `b2e84087aebeb06440da4f5970413153f7f27f71ede7bab993e82accd839d936` |
+| `birefnet` | `birefnet.gguf` | 882,749,024 | `10c5dd4dcac904cf81c9a16180eb66f167dd52ab55867f54a44567b0b2babbc1` |
+| `trellis2` | `ss_flow.gguf` | 2,586,488,480 | `1dfbef1b80ddea422a6189ff9ac29a244c4482cfbaa01870a0c0ea76d3fb9ae6` |
+| `trellis2` | `ss_dec.gguf` | 147,379,392 | `2790b5eecb261cc877d9bf175ce2bd6dd48cd65be8c042c5f5bc023dfca01cf7` |
+| `trellis2` | `shape_flow_512.gguf` | 2,586,636,032 | `fef397f3600e2fab327a98b3edd3cc8377e9741eef870f3ea3f40235875828fb` |
+| `trellis2` | `shape_flow_1024.gguf` | 2,586,636,032 | `7d0e9903bf132a5d78f289eaa2fa4050bcd52c689716406cbf66b76cdfa4656c` |
+| `trellis2` | `shape_dec.gguf` | 948,745,344 | `d3230b649031b55728da2d8818f092eab9ad6f1e72fd01f6cbff6bfada5d7d47` |
+| `trellis2` | `tex_flow_512.gguf` | 2,586,734,336 | `0e81b8213191369dc023eb270650f0ccded29f39bf0bbb7a1fe5d4bcefc15b79` |
+| `trellis2` | `tex_flow_1024.gguf` | 2,586,734,336 | `c0a51917c1e5a9dad4d8a49cdf47553e21fd47716d46e53c5f44fcc7bf7f3af1` |
+| `trellis2` | `tex_dec.gguf` | 948,713,888 | `858d1e0079254e1d1f0596d7fa3a747d21bfe80f83d810e735a1e0b9db550322` |
+
+The repo also has a `q4/` set; it is not used (full precision is what was measured).
+
+**Qwen and Marigold**: their file lists are long, so the core builder generates them with
+`tools/models/pin.py` (section 3.4) and checks the output in. Pins:
+
+| Model | Repo | Revision | Files | folder / dest |
+|---|---|---|---|---|
+| `qwen-image-2512` | `Qwen/Qwen-Image-2512` | `25468b98e3276ca6700de15c6628e51b7de54a26` | every file except `*.md`, `.gitattributes`, images | `qwen-image-2512` / same path |
+| `qwen-image-2512` | `lightx2v/Qwen-Image-2512-Lightning` | `4609161e308ce82018a42c2a0c9b107e865bb751` | `Qwen-Image-2512-Lightning-8steps-V1.0-bf16.safetensors` | `qwen-image-2512-lora` / same |
+| `qwen-image-edit-2511` | `Qwen/Qwen-Image-Edit-2511` | `6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9` | as above | `qwen-image-edit-2511` / same |
+| `qwen-image-edit-2511` | `lightx2v/Qwen-Image-Edit-2511-Lightning` | `107d238d68b8387e32843d0b4a2e24ceb0d3ad86` | `Qwen-Image-Edit-2511-Lightning-8steps-V1.0-bf16.safetensors` | `qwen-image-edit-2511-lora` / same |
+| `marigold-iid` | `prs-eth/marigold-iid-lighting-v1-1` | `08c3930bb641abf786ba44ce92547507ebefbc16` | as `stages/bake/delight/get_weights.py` fetches (no `*.bin`, no `*.fp16.*`) | `marigold-iid` / `lighting/<path>` |
+| `marigold-iid` | `prs-eth/marigold-iid-appearance-v1-1` | `e7280a0a0fc5a0df0b36050882b3d8b77da22fd9` | same | `marigold-iid` / `appearance/<path>` |
+
+The Qwen base repos are about 107 GB each on disk in the Hugging Face cache. The app downloads them like any other
+model (no cost limits); on this Mac they are already in the cache and are adopted (section 5.3).
+
+### 3.4 `tools/models/pin.py` (owner: core)
+
+`python3 tools/models/pin.py REPO REVISION --folder F [--dest-prefix P] [--include GLOB ...] [--exclude GLOB ...]`
+prints the `files` list for one entry from the Hugging Face tree API at that revision
+(`/api/models/{repo}/tree/{revision}?recursive=1`): `size` and `lfs.oid` (the sha256) for LFS files; for small
+non-LFS files it downloads the file and hashes it. Standard library only, no token ever sent. The core builder
+runs it once for the four Qwen and two Marigold pins and pastes the output into `stages/models.json`.
+
+### 3.5 Licence texts: `licences/` (owner: docs)
+
+Bundled byte for byte; the core refuses to show or accept a text whose sha256 differs from the registry.
+
+| File | Source | sha256 |
+|---|---|---|
+| `licences/dinov3.txt` | `LICENSE.md` of `facebook/dinov3-vitl16-pretrain-lvd1689m` at revision `ea8dc2863c51be0a264bab82070e3e8836b02d51` (gated on Hugging Face; copy it from the local pipeline-legacy checkout, `weights/trellis2/hub/models--facebook--dinov3-vitl16-pretrain-lvd1689m/snapshots/ea8dc28.../LICENSE.md`; never request gated access) | `25d122eb8f5b880fd23c736fb6ea8018ee45c12237e00b8a86d14c653904999e` |
+| `licences/mit-trellis2.txt` | `https://raw.githubusercontent.com/microsoft/TRELLIS.2/75fbf0183001ed9876c8dbb35de6b68552ee08bd/LICENSE` | `d9a1b1e30d633d5732ea18e3cba9538d293ebc53e1a9e4e96ab739e0c5c4f1cb` |
+| `licences/mit-birefnet.txt` | `https://raw.githubusercontent.com/ZhengPeng7/BiRefNet/7982911c8eaf343995f73bf7d73f48a9a0e4fef6/LICENSE` | `92a7089e0915fc32bc40067560b398f1e6a7a5958abd7d04eda393629a5acefb` |
+| `licences/apache-2.0.txt` | `https://www.apache.org/licenses/LICENSE-2.0.txt` | `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30` |
+| `licences/openrail-plus-plus-m.txt` | The Marigold model cards link `stabilityai/stable-diffusion-2`'s `LICENSE-MODEL`, which Hugging Face no longer serves without sign-in. Archived copy: `https://web.archive.org/web/20230621205444id_/https://huggingface.co/stabilityai/stable-diffusion-2/raw/main/LICENSE-MODEL` | `e514164be7f2ca2c0fb39e7283b01ab4a06d802837eaf171aa4645cfd7ee1157` |
+
+Not the SDXL text (dated July 26, 2023; a different file): Marigold's cards point at the 2022 one.
+
+## 4. The DINOv3 License, summarised
+
+Read in full from the bundled text (last updated August 19, 2025). Plain summary for NOTICE and for the licence
+step's one-line lead; the full text is what the user accepts.
+
+- **Grant:** non-exclusive, worldwide, non-transferable, royalty-free right to use, copy, distribute, modify and
+  make derivative works of the "DINO Materials" (weights, code, docs). **No ban on commercial use, no user cap,
+  no claim on outputs.**
+- **Acceptance:** clicking "I Accept" **or using or distributing** any part binds you. Pipeline's accept step is
+  that click.
+- **Passing it on (1.b.i):** anyone who distributes the materials or derivatives "may only do so under the terms
+  of this Agreement and shall provide a copy of this Agreement". The GGUF is a derivative. So the text ships in
+  `licences/dinov3.txt` and the core writes a copy as `LICENSE-dinov3.txt` beside the installed `dinov3.gguf`.
+- **Research papers (1.b.ii):** published research using it must acknowledge DINO Materials.
+- **Laws and trade controls (1.b.iii, v):** you must not be a target of sanctions; no use under ITAR or for
+  military or warfare purposes, nuclear industries or applications, espionage, or guns or illegal weapons.
+- **No reverse engineering (1.b.iv):** use must not involve or encourage reverse engineering, decompiling or
+  discovering the underlying components.
+- **No warranty, no liability** (3, 4), including for outputs.
+- **Ownership (5.a):** you own derivatives and modifications you make. **(5.b):** suing Meta claiming the
+  materials or outputs infringe your rights ends your licence; you indemnify Meta against third-party claims
+  from your use or distribution.
+- **Termination (6):** Meta may end it on breach; you must then delete the materials.
+- **Law (7):** California law and courts.
+- **Changes (8):** Meta may change the terms; continued use means agreeing. Pipeline pins the text by sha256, so a
+  new text means a registry update and a fresh accept.
+- **Risk to note in NOTICE:** the GGUF comes from a third-party conversion (ilintar), pinned by sha256; Pipeline
+  trusts that conversion. Converting Meta's own gated weights instead would need gated access, which agents
+  never request.
+
+## 5. Accept records, installs, downloads (owner: core)
+
+### 5.1 Files beside the app settings
+
+All derived from `Service::settings_path()`'s folder, so a test or proof that starts the service with a scratch
+settings file gets scratch records. Nothing here lives inside `settings.json`, so `save_settings` can never write
+or wipe an accept.
+
+| File | Written by | Shape |
+|---|---|---|
+| `licences-accepted.json` | only `accept_licence` | `{"accepted": [{"model": "dinov3", "licence_sha256": "25d1...", "accepted_at": "2026-12-13T22:04:11Z"}]}` |
+| `models-installed.json` | only the installer | `{"<model id>": {"files": {"<folder>/<dest>": {"path": "<absolute file>", "size": 606773440, "mtime": 1797192166, "sha256": "b2e8...", "verified_at": "<iso>"}}}}` |
+| `models/` | the installer | default models folder: `models/<folder>/<dest>` |
+
+- A record is **valid** when its `licence_sha256` equals the registry's `licence.sha256` **and** the bundled text
+  file hashes to that value. A changed registry hash means the model shows "Needs your OK again: the licence text
+  changed".
+- An install is **ready** when every file has an entry whose `size` and `mtime` still match the file on disk.
+  A mismatch re-hashes that file (state `checking`) before anything uses it; a wrong hash drops the entry.
+- `accept_licence` refuses a `licence_sha256` that is not the registry's current one (the UI must send back the
+  hash it showed).
+- New app settings fields (`settings.rs`): `models_dir` (default: `<settings folder>/models`), `model_search`
+  (list of folders to look in for existing files; empty by default), `trellis_cli` (the binary), `concept_py`
+  (Python with `requirements-concept.txt`), `model_lock` (optional lock file path, see 7.6). The old
+  `marigold_models` field stays readable and is treated as one more `model_search` folder.
+
+### 5.2 The gate: the core refuses, not the UI
+
+`Service` computes **needed models** from the merged settings of the version about to run:
+
+| Merged settings | Needed |
+|---|---|
+| `generator` is `"trellis2"` | `trellis2`, `dinov3`, `birefnet` |
+| ... and `concept` is 1 and `reference` is set | + `qwen-image-edit-2511` |
+| ... and `concept` is 1 and `reference` is null | + `qwen-image-2512` |
+| `delight` > 0 | + `marigold-iid` |
+
+Each needed model must have a valid accept record **and** a ready install. Otherwise:
+
+- `start_make_from_file` answers `{ok: false, message, needs: [...]}` **before** it creates any asset folder.
+- `make_version` returns `Err("Accept the model licences in Settings first: DINOv3, BiRefNet")` before it creates
+  the version folder (a refused make leaves nothing behind, as today).
+- `run` and `plan` (stage runs) refuse the same way when their step range includes `concept`, `generate` or
+  (with delight on) `delight`.
+- `install_models` refuses any id without a valid accept record: no download, no hashing, no adopting.
+- `accept_licence` is a Tauri command. The dev bridge serves it **only** when started with `--allow-accept`, and
+  refuses to start with `--allow-accept` when `--settings` resolves to the real app settings file
+  (`~/Library/Application Support/dev.pipeline.app/settings.json`). Tests and proofs use a scratch settings
+  folder and may accept there; nothing ever writes the real `licences-accepted.json` except Stephen's own click.
+- **`bin/make-asset` by hand** has no gate and discovers nothing: it uses only the paths in its environment
+  (section 7.2) and fails plainly when one is missing. It never downloads.
+
+### 5.3 Install: adopt what is on disk, else download
+
+`install_models(ids)` queues each accepted model; **one install runs at a time**. For each file:
+
+1. Look for it, in order: `models_dir/<folder>/<dest>`; for each `model_search` folder S: `S/<dest>` and
+   `S/<folder>/<dest>`; the Hugging Face cache (`$HF_HOME/hub` or `~/.cache/huggingface/hub`):
+   `models--<org>--<name>/snapshots/<revision>/<path>`.
+2. A candidate with the right size is hashed (progress events, state `checking`). A match is adopted where it is:
+   no copy. A mismatch is ignored.
+3. Not found: download (5.4) into `models_dir/<folder>/<dest>`.
+4. After all files: every file of one `folder` must share one root (`path` minus `dest`). If they do not (some
+   adopted, some downloaded, or from two places), the core hard-links the strays into `models_dir/<folder>/`
+   (copy when hard-linking fails across volumes) and records the new paths.
+5. For `dinov3`, write `LICENSE-dinov3.txt` beside `dinov3.gguf`'s root (a copy of the bundled text).
+
+On this Mac the 15 GB GGUF set is adopted from the trellis.cpp checkout's `models/` folder (put in
+`model_search`), Qwen from the Hugging Face cache, Marigold from the existing Marigold folder (the old
+`marigold_models` setting). Nothing large is downloaded.
+
+### 5.4 Download
+
+- Rust crates: `ureq` 3 (MIT OR Apache-2.0, rustls TLS) for HTTPS, `sha2` (MIT OR Apache-2.0) for hashing. Both
+  GPL-compatible; the core builder adds them to `app/Cargo.toml` and lists them in NOTICE through the docs builder.
+- Writes `<dest>.part`. Resume: send `Range: bytes=<part length>-`; a `206` appends, a `200` starts over. The hash
+  runs over the whole file as it is written (re-reading the existing part first on resume).
+- At the end the hash must equal the registry's. Mismatch: delete the part, state `failed`, message "BiRefNet:
+  the downloaded file did not match (sha256); try again". Match: rename the part into place, record it.
+- Redirects followed (Hugging Face sends file bytes from its CDN). **No `Authorization` header, ever.** No token
+  is read from the environment or the HF cache.
+- Cancel (`cancel_install(id)`) stops between chunks, keeps the `.part` for a later resume, state `cancelled`.
+- `PIPELINE_HF_BASE` (environment) overrides `base_url` for tests only (a local server). Hashes still apply.
+
+### 5.5 Events and commands
+
+New sink channel **`model-event`** (Rust `Sink::model(&self, ev: ModelEvent)`, default no-op; Tauri emits it,
+the bridge queues it like the others):
+
+```json
+{"model": "birefnet", "state": "downloading", "file": "birefnet.gguf",
+ "done_bytes": 104857600, "total_bytes": 882749024, "message": null}
+```
+
+`state` is one of `missing`, `checking`, `downloading`, `ready`, `failed`, `cancelled`. Sent at most every
+250 ms per model plus on every state change.
+
+Commands (same names over Tauri and the dev bridge `POST /api/<name>`):
+
+| Command | Arguments | Answer |
+|---|---|---|
+| `list_models` | none | `ModelView[]` |
+| `read_licence` | `{id}` | `{id, name, url, text, sha256}`; error if the bundled file's hash is wrong |
+| `accept_licence` | `{id, sha256}` | `AcceptRecord` (Tauri; bridge only with `--allow-accept`) |
+| `install_models` | `{ids: string[]}` | `null`; progress comes as `model-event` |
+| `cancel_install` | `{id}` | `null` |
+| `start_make_from_file` | `{path, set}` (unchanged name; `path` is a file path or typed words) | `MakeFromFile` with new `needs` |
+| `make_version` | as today plus `by`, `changes` (section 9.4) | version number |
+
+```ts
+type ModelState = "missing" | "checking" | "downloading" | "ready" | "failed" | "cancelled";
+type AcceptRecord = { model: string; licence_sha256: string; accepted_at: string };
+type ModelView = {
+  id: string; name: string; for: string; steps: string[];
+  licence: { name: string; url: string; text: string; sha256: string };
+  size_bytes: number;
+  accepted: AcceptRecord | null;   // the record, even if stale
+  accept_valid: boolean;           // record matches the current text
+  state: ModelState;
+  done_bytes: number;              // during checking or downloading
+  message: string | null;          // a failure in one line
+  found_at: string | null;         // root folder of the adopted or installed files
+};
+type MakeFromFile = { ok: boolean; message: string | null; asset: string | null; n: number | null; needs: string[] };
+```
+
+## 6. trellis.cpp install: `bin/build-trellis` (owner: generate-stage)
+
+Like `bin/build-sculta`: `bin/build-trellis [DIR]` clones `https://github.com/pwilkin/trellis.cpp` into
+`DIR` (default `target/trellis-cpp`), checks out `7c600c64b547fddb989c66df0b1cb045add788ed` with submodules,
+configures with Ninja, `-DCMAKE_BUILD_TYPE=Release -DTRELLIS_WEBP=OFF -DTRELLIS_RETOPO_MATCHING=OFF
+-DTRELLIS_RETOPO_COLLISION=OFF`, builds `trellis-cli`, and prints its path. It never downloads weights. The app
+setting `trellis_cli` holds the path; the core passes it as `TRELLIS_CLI`. trellis.cpp is MIT; it is built, not
+vendored, and named in NOTICE (with ggml, MIT).
+
+## 7. The steps in `bin/make-asset` (owner: generate-stage)
+
+### 7.1 Step list
+
+`STEPS = concept, generate, source, unspill, delight, parts, reduce, unwrap, bake, inspect, master, sbox, unreal,
+roblox, verify` (15). The core's `flow.rs` `STEPS` mirrors this list (owner: core). `concept` and `generate`
+run only when `generator` is set; `source` always runs.
+
+`make-asset` stops checking that `shape` and `paint` exist up front when `generator` is set: Generate makes them.
+With `generator` set, the `shape` and `paint` settings are ignored and both become `OUT/generate/source.glb`.
+
+### 7.2 Environment (machine settings, from the core)
+
+| Variable | Meaning | Source in the core |
+|---|---|---|
+| `TRELLIS_CLI` | the `trellis-cli` binary | setting `trellis_cli` |
+| `TRELLIS_MODELS` | root folder of `trellis-gguf` | install record |
+| `CONCEPT_PY` | Python with `requirements-concept.txt` | setting `concept_py` |
+| `QWEN_IMAGE`, `QWEN_IMAGE_LORA` | root of `qwen-image-2512`, path of its LoRA file | install record |
+| `QWEN_EDIT`, `QWEN_EDIT_LORA` | root of `qwen-image-edit-2511`, path of its LoRA file | install record |
+| `PIPELINE_Q8` | folder for 8-bit copies Concept saves (`models_dir/derived`) | setting `models_dir` |
+| `MARIGOLD_MODELS` | root of `marigold-iid` (now from the install record; replaces the setting) | install record |
+| `PIPELINE_MODEL_LOCK` | optional: wrap every model process in `/usr/bin/lockf -k $PIPELINE_MODEL_LOCK` | setting `model_lock` |
+
+### 7.3 New settings in `stages/flow.json`
+
+Defaults keep every existing asset's behaviour (the hen still reproduces byte for byte). `flow.json`'s `source`
+default stays `null`; `metallic` stays `"source"`.
+
+| Key | Default | Note (goes in `_<key>_note`) |
+|---|---|---|
+| `generator` | `null` | `"trellis2"`: make the dense source from `prompt`/`reference`; null: use `shape` and `paint` |
+| `concept` | `1` | 1: draw the four-view sheet first (the photo is only a reference). 0: escape hatch, one picture straight to Generate |
+| `prompt` | `null` | the words the drawing is made from |
+| `reference` | `null` | the picture, relative to the asset folder; a reference, never a view |
+| `seed` | `null` | 1 to 2147483647; required when `generator` is set (the core writes one at creation) |
+| `views` | `["front", "right", "back", "left"]` | which panels of the sheet feed Generate |
+| `sheet_background` | `"#C8C8C8"` | light neutral grey; `"#8C8C8C"` (mid grey) for light subjects; never a colour, never dark |
+| `sheet_size` | `1152` | sheet width and height in pixels, a 2 x 2 grid |
+| `concept_redraws` | `1` | new sheets to try after a hard flaw |
+| `gen_faces` | `190000` | trellis.cpp's face target; sculta imports at most 200,000 |
+| `gen_res` | `1024` | trellis.cpp `--res`; 1024 is the measured cascade |
+| `ground` | `false` | true: move the source so its lowest point is at y = 0 |
+| `flat_ratio` | `0.05` | fail a source whose thinnest side is under this share of its longest (null: off) |
+| `sheet_share` | `0.03` | fail a source with this share of its surface in one thin slab inside it (null: off) |
+
+### 7.4 Step `concept`
+
+```
+$CONCEPT_PY stages/concept/run.py --out OUT/concept --key KEY --seed N --size 1152 --background '#C8C8C8'
+    --redraws 1 --prompt TEXT [--reference PATH] [--brief-file SET/set.json]
+```
+
+Run only when `generator` is set and `concept` is 1. Writes `OUT/concept/` (section 8). Flaws do not stop the
+make (D17): they print as `warn` check lines. It exits non-zero only on an error (no model, a crash) or when
+the front view is unusable.
+
+### 7.5 Step `generate`
+
+```
+$PY stages/generate/run.py --out OUT/generate --key KEY --seed N --faces 190000 --res 1024
+    (--concept OUT/concept/concept.json --views front,right,back,left | --picture PATH)
+```
+
+Inside, in order:
+
+1. **Cut**: one `trellis-cli` call, BiRefNet only:
+   `$TRELLIS_CLI --models $TRELLIS_MODELS --bg-only --bg-removal birefnet --view <v1> --view <v2> ... -o OUT/generate/cut/cut.glb`
+   (trellis.cpp writes `cut_cutout.png`, `cut_cutout_v1.png`, ... beside `-o`). BiRefNet is the only background
+   remover (D22): not RMBG-2.0, not Apple Vision. A picture that already has real alpha (more than 1% of pixels
+   below 255) skips the cut. If BiRefNet cannot run on this Mac at all, the generate-stage builder stops and
+   reports it; there is no silent fallback.
+2. **Clean** (`stages/generate/clean.py`), each cut view:
+   - hard alpha: alpha >= 128 becomes 255, else 0; RGB set to 0 where alpha is 0;
+   - edge decontamination: every opaque pixel within 3 px of a transparent one takes the colour of the nearest
+     opaque pixel at least 4 px inside (distance transform with indices);
+   - key lean: port `pipeline-legacy:scripts/key_spill.py` and apply it against the ground colour (the sheet's
+     background, or the picture's border median for the escape hatch). It does nothing on a neutral grey ground
+     and removes magenta lean on a keyed photo (the comb speck);
+   - check: no opaque pixel within 3 px of the edge is within Lab distance 12 of the ground colour unless the
+     same colour covers at least 5% of the inside; otherwise `warn [clean] fringe colour left on <view>`.
+   Writes `OUT/generate/in/<view>.png` (RGBA).
+3. **Build**: under `PIPELINE_MODEL_LOCK` when set, measured with `/usr/bin/time -l`:
+   ```
+   $TRELLIS_CLI --models $TRELLIS_MODELS --seed N --res 1024 --faces 190000 --webp off --bg-removal threshold
+       --view in/front.png:0 --view in/left.png:90 --view in/back.png:180 --view in/right.png:270
+       -o OUT/generate/source.glb
+   ```
+   `--bg-removal threshold` keeps each view's own alpha (trellis.cpp uses a pre-matted image as it is), so BiRefNet
+   never loads in this call. **View to azimuth**, from trellis.cpp's formula `d = (cos el sin az, sin el,
+   cos el cos az)` with glTF axes (X right, Y up, Z toward the front camera): az 90 puts the camera at +X, which is
+   the object's **left** side. So the sheet's `right` panel (camera on the subject's own right, its front toward
+   the **right** edge of the picture) is **az 270**, and `left` is **az 90**. The escape hatch passes one
+   `--view in/front.png:0`.
+4. Writes `OUT/generate/generate.json`:
+   `{"version": 1, "key", "generator": "trellis2", "seed", "faces", "res", "views": [{"id", "file", "azimuth"}],
+   "command": [...], "seconds", "peak_bytes", "triangles", "trellis_cli_sha256", "models": {"<dest>": "<sha256>"}}`
+   and `OUT/generate/trellis.log`.
+
+Progress: it forwards trellis.cpp's `[k/6]` lines as `@progress` lines (7.8).
+
+### 7.6 Step `source` (every source, generated or dropped, before any paint step)
+
+```
+$PY stages/generate/source.py --shape SHAPE --paint PAINT --out OUT/source --report OUT/maps/source.json
+    --max-faces 200000 --flat-ratio 0.05 --sheet-share 0.03 [--ground]
+```
+
+Check lines (the run counts them, the app shows them):
+
+- `ok/FAIL [source] faces: 183,510 (sculta imports at most 200,000)`; a dropped model over the limit fails with
+  "reduce it to 200,000 faces first".
+- `ok/FAIL [source] not flat: thinnest side 0.49 of the longest (limit 0.05)` (principal axes of the vertices).
+- `ok/FAIL [source] no sheet inside: 0.3% of the surface in one slab (limit 3%)`. Slab test: for each of the
+  three principal axes and the three world axes, faces whose normal is within 18 degrees of the axis are binned by
+  centroid into 200 slabs across the model's extent; the largest bin's area share counts, **ignoring the outer
+  5% of the extent at both ends** so a crate's outer faces are not a "sheet". Thresholds come from three hen
+  outputs only (section 2); untested on hard-surface props, so both are settings.
+- A FAIL stops the make here: nothing is reduced or baked from a broken source.
+- With `--ground` (setting `ground` true): translate both meshes by the same `-min y` (taken from the shape) by
+  rewriting POSITION data (not a node transform), write `OUT/source/shape.glb` and `OUT/source/paint.glb`, print
+  `ok [source] stood on the ground (moved up 0.408)`. Later steps read these. Without `--ground` nothing is
+  written and later steps read the original files (so the hen's outputs stay byte-identical).
+
+### 7.7 Reuse when only later settings change
+
+`make-asset` gains `--reuse-from DIR`; the core always passes the base version's folder (`takes/<from>`) when it
+has one. `make-asset` computes each key itself:
+
+- **concept key** = sha256 of the canonical JSON (sorted keys, no spaces) of
+  `{"step": "concept", "v": 1, "prompt", "reference_sha256", "brief", "seed", "sheet_size",
+  "sheet_background", "concept_redraws", "model": "<registry id>", "files": {"<dest>": "<sha256>"}}`.
+- **generate key** = the same over `{"step": "generate", "v": 1, "input": <concept key, or the picture's sha256
+  with concept off>, "views", "generator", "seed", "gen_faces", "gen_res", "files": {...},
+  "trellis_cli_sha256"}`.
+
+If `DIR/concept/concept.json` has the same key and every file it lists exists, `make-asset` hard-links (copy if
+that fails) the folder into `OUT/concept/` and prints `concept: reused from Version 3`; the same for generate.
+Never a symlink: deleting an old version must not break a newer one. So a note about relief, budget or export
+re-runs only the later steps; a note that changes `seed`, `prompt`, `views` or the brief draws or builds again.
+The `v` numbers rise whenever a step's code changes its output.
+
+### 7.8 Progress lines
+
+Any step may print `@progress {"step": "generate", "done": 0.42, "what": "Building the source mesh",
+"image": "concept/sheet.png"}` (`done` 0 to 1; `image` optional, relative to the version folder, shown as soon as
+it exists). The core runner turns each into a `RunEvent::Detail` (7.9) and keeps the line in `run.log`.
+
+### 7.9 Core side of the run (owner: core)
+
+- `flow.rs`: the 15 steps; `step_from_line` maps `+ ... stages/concept/run.py` to `concept`,
+  `stages/generate/run.py` to `generate`, `stages/generate/source.py` to `source`; `stage_ranges("concept")` is
+  `concept..concept`, `stage_ranges("generate")` is `generate..source`.
+- `make_version_command` adds `--reuse-from <dir>` when the base version folder exists.
+- `RunEvent::Detail {run, n, step, done, what, image}` with `"kind": "detail"` on the wire.
+- Before a run: when `generator` is set, refuse a `seed` that is not a whole number from 1 to 2147483647 ("seed must
+  be a whole number from 1 to 2147483647").
+
+## 8. Step `concept`: the drawing (owner: concept-stage)
+
+Port **by reading and re-writing** (CLAUDE.md section 7), citing each source as `pipeline-legacy:<path>`:
+`scripts/flat2d/pose.py` (`sheet_prompt`, `sheet_views`, `pose_for`, word lists), `scripts/flat2d/views.py`
+(`split_sheet`, `check_panels` minus the vision-model parts, `side_iou`, `to_lab`, `blobs`), `scripts/flat2d/optional.py`
+(`build_qwen2512`, `build_qwen_edit`, the CFG-1 samplers, `PHOTO_LEAD`, redraw loop), `scripts/projects.py`
+`styled_prompt()` (text only: no palette, D18).
+
+- **Drawers:** words only: Qwen-Image-2512 + Lightning LoRA, 8 steps, CFG 1. A picture (with or without words):
+  Qwen-Image-Edit-2511 + Lightning LoRA, 8 steps, CFG 1, the picture as the reference, `PHOTO_LEAD` in front.
+  Both through mflux, pinned `mflux==0.23.0` (MIT) in `requirements-concept.txt`; `bin/setup-concept DIR` makes a
+  venv there. Models load from `QWEN_IMAGE`/`QWEN_EDIT` (local folders, never a repo id) and the LoRA paths; the
+  8-bit copy is saved once into `PIPELINE_Q8/<folder>-q8/` and loaded from there afterwards. One drawer per
+  process; the process exits before Generate starts (one big model at a time).
+- **Prompt:** `Style: <brief>.` (when the set has one) + the words + the ported sheet prompt, with every "magenta
+  #FF00FF" replaced by the `sheet_background` colour named in words ("plain flat light grey #C8C8C8"). Side panels
+  are worded as legacy found works: "View 2 (top right): turned so its front points to the RIGHT edge of the
+  picture"; "View 4 (bottom right): ... to the LEFT edge". No words with a picture: use the picture's file name as
+  words when it has letters (`a-ps1-style-graphics-of-a-chicken-2` becomes "a ps1 style graphics of a chicken"),
+  which also picks the creature pose through `pose_for`.
+- **Split and checks** (no model): ground key from the sheet's border median; split at the empty bands nearest
+  the grid lines (else in quarters, a note); per panel mask = pixels farther than the ground tolerance from the
+  key. Hard flaws, redrawn up to `--redraws` times: `empty:<view>` (under 2% of the cell), `pieces:<view>`,
+  `small:<view>` (subject box under **50%** of the cell height; aim 70%, architecture.md fill gate), `colour`
+  (Lab distance over 18 from the median), `side` (right against mirrored left IoU under 0.6). Notes only:
+  `height`, `quarters`, `cloudy`, `shadow`.
+- **Not checked, said so:** facing, likeness to the photo and captioning. Legacy did these with a local vision
+  model through Ollama (`pipeline-legacy:scripts/facing.py`); no vision model is in the registry, so
+  `concept.json` lists them under `not_checked` and the log prints `note [concept] facing and likeness not
+  checked: no vision model`.
+- **Seeds:** attempt *i* uses `(seed + i * 1000003) mod 2147483647`, or 1 if that is 0; the kept sheet's seed is
+  recorded. Same settings, same sheet.
+- **A view that still fails** after the redraws is left out of `views` for Generate with
+  `warn [concept] left out <view>: <flaw>`; if `front` fails, the step fails.
+- **Outputs** in `OUT/concept/`: `sheet.png`, `views/<id>.png` (RGB crop on the ground, the cell), `prompt.txt`,
+  and `concept.json`:
+
+```json
+{"version": 1, "key": "...", "route": "picture", "words": "...", "prompt": "<full prompt>",
+ "reference": {"file": "reference.png", "sha256": "..."}, "brief": "...",
+ "model": {"id": "qwen-image-edit-2511", "lora": "Qwen-Image-Edit-2511-Lightning-8steps-V1.0-bf16.safetensors", "steps": 8},
+ "seed": 123, "seeds_tried": [123], "size": [1152, 1152], "layout": "grid", "background": "#C8C8C8",
+ "views": [{"id": "front", "file": "views/front.png", "azimuth": 0, "cell": [0, 0, 576, 576], "bbox": [...], "fill": 0.71, "area": 0.31}],
+ "left_out": [], "flaws": [], "notes": [], "not_checked": ["facing", "likeness"], "consistent": true, "seconds": 74.2}
+```
+
+- Check lines: `ok [concept] four views agree` or `warn [concept] <flaw>`; progress per sampler step as
+  `@progress` with `"image": "concept/sheet.png"` once the sheet is written.
+
+## 9. The app
+
+### 9.1 Make field: picture or words (core and ui)
+
+`start_make_from_file(path, set)`:
+
+| Input | Answer |
+|---|---|
+| a `.glb` | as today (D21), with `needs: []` or `["marigold-iid"]` never blocking (delight just stays off) |
+| a `.png`, `.jpg`, `.jpeg`, `.webp` | picture route |
+| another picture type (`.heic`, `.gif`, ...) | "Save it as PNG or JPEG first" |
+| text that names no file | words route; text that looks like a path (starts with `/` or `~` and has an extension) but is no file: "No such file: ..." |
+
+Picture or words: compute needs (5.2) for the first settings below. Any need missing: `{ok: false, message:
+"Pipeline needs your OK on 4 model licences before it can make from a picture", needs: [...]}`, nothing created.
+Else a new asset folder in `set` (name from the file stem, or the first six words, through `asset_name`), the
+picture copied in as `reference.<ext>` byte for byte, and first settings:
+
+```json
+{"_about": "Made by the Pipeline app from hen.png",
+ "generator": "trellis2", "concept": 1, "prompt": "<the words, or null>", "reference": "reference.png",
+ "seed": 1418210377, "metallic": 0, "ground": true, "photo": null, "unspill": 0, "delight": 1}
+```
+
+`seed`: random, 1 to 2147483647. `metallic` 0 is written into **this asset's own** settings, the way D21 writes
+delight (TRELLIS.2 paints metal everywhere; `flow.json` keeps `"source"`). `unspill` 0 because `unspill.py` stops
+on a grey border; fringe is cleaned in 2D (7.5). `delight` follows D21's rule, now needing the `marigold-iid`
+accept. Version 1's why: "First make, from hen.png" or "First make, from words: a rusty lantern".
+
+### 9.2 The licence step: in Settings (ui)
+
+Where: **Settings** (design-ui.md already lists the generator as a Settings choice, and its rules forbid a second
+home screen and pages behind "Needs you"). Settings becomes a screen at `#settings`, opened by the top bar's
+Settings button, with one section now, **Models**. Nothing else goes in it without a design pass.
+
+- **Reached from the Make field:** the refusal shows in the top bar's make message as one line with a link:
+  "Pipeline needs your OK on 4 model licences before it can make from a picture · Review". Review opens
+  `#settings?need=trellis2,dinov3,birefnet,qwen-image-edit-2511` with the first one selected. The Make field
+  keeps the dropped file or typed words, so pressing Make again later just works.
+- **"Needs you"** gets one item while any model the last refused make needed is not ready: "Model licences to
+  review · 3 waiting"; it opens the same screen.
+- **Layout** (same 10px frame as the light table): left column (about 240px, `nav` labelled "Models"), one row
+  per registry model: name, what it is for, and its state in mono ("Needs your OK", "Needs your OK again",
+  "Checking 41%", "Downloading 1.2 GB of 2.6 GB", "Ready · found on this Mac", "Ready", "Failed: ..."). Arrow keys
+  move, Enter selects.
+- **Right panel:** the selected model's name, licence name and link, size, where the files are (`found_at`), then
+  the **full licence text** in a scroll area with soft edges (soft-scroll-edges rule: only where there is more).
+  For DINOv3 one plain line above the text: "Meta's licence. It allows commercial use. It forbids military,
+  weapons, nuclear and espionage uses and needs a copy kept with the weights. Read it below."
+- **Bottom bar of the panel** (docked, like the decision bar): the only yellow button on the screen, **"Agree and
+  download (579 MB)"** (or "Agree and check the files on this Mac" when they are found there). Never the word
+  "Accept" alone: that is "Accept Version N" elsewhere. While installing: an 8px dither progress bar (the
+  pixel-loader's bar), mono "1.2 GB of 2.6 GB", and a plain "Cancel". Failed: the one-line message and a plain
+  "Try again".
+- No modal, no overlay on any 3D view, no checkbox wall. One model, one agreement.
+- After all the needed models are ready, the top bar line reads "Models ready · Make again" (plain).
+
+### 9.3 Generating state (ui)
+
+While the step is `concept` or `generate`, the "now" tile shows the `pixel-loader` (design-ui.md "Generating
+state"): label "Drawing four views" or "Building the source mesh" (from `RunEvent::Detail.what`), the percentage
+from `done`, and the 8px bar. When a `Detail` carries `image`, the tile shows that picture (the sheet) with the
+loader under it (D17: the drawing shows as soon as it exists). The step line adds groups: `concept` "Draw views",
+`generate` "Build source", `source` "Check source"; the status line's details: "Draw four views", "Build the
+source mesh", "Check the source". When Concept was reused, the step line shows it ticked at once. The Set
+screen's **Sheets** tab shows each piece's newest `concept/sheet.png` with its flaws in words (it already
+exists in design-ui.md; until now it said drawing is not in the flow).
+
+### 9.4 Label fixes (core and ui)
+
+1. **why.by**: `MakeRequest` gains `by: Option<String>` (default "you"), written to `why.by`. In `words.ts`,
+   `noteLine` says `You said: ...` only when `why.by` is "you", else `<by> said: ...`; `whyText` already uses
+   `by`. Test: an agent's note shows "Pipeline Lead said: Turn metal off ...".
+2. **settings_change "from"**: the bad `"from": null` on the trial's Version 2 came from a hand-written
+   version.json, not from the core. So agents get a core path: `MakeRequest` gains
+   `changes: [{path, to, reason}]`. With `changes`, the core skips the note agent, runs them through
+   `agent::parse_answer` against the merged settings (`flow.json` defaults plus the base version's own copy) and
+   records `from` from that merge. Test: `metallic` with no override records `"from": "source"`. If `flow.json`
+   cannot be read, the change is refused ("flow.json is missing"), never recorded as null.
+
+Bridge: `make_version` already deserialises `MakeRequest`, so `by` and `changes` come through as JSON fields.
+
+### 9.5 Contract and state ripples
+
+No new version state: a make that needs licences is refused before any folder exists. Files to touch:
+`versions.rs` (`Why.by` source, unchanged shape), `make.rs` (`MakeRequest`, first settings, needs), `service.rs`
+(commands, gate), `runner.rs` (`Detail`), `flow.rs`, `settings.rs`, `bin/bridge.rs` (commands, `model-event`,
+`--allow-accept`), `src-tauri/src/lib.rs` (commands, events), `contract.ts`/`client.ts`/`types.ts` (types above,
+`detail` run event, `model-event` channel), `words.ts`, `logic.ts` (step maps, `needsList`), `sets.rs` unchanged.
+
+## 10. The two metal checkers: one rule
+
+What happened on the trial's Version 1: `inspect.py` printed its passing-claim wording "nothing is metal (factor
+1.0 times blue, at most 0.627)", but the claim had failed; `check_master.py` shows inspect's lines as
+`inspect_metal` and demotes it to `warn`. Its own `[metal]` check said "100.0% of the map is metal" and failed.
+Both test "metallic above 0", so there is no threshold dispute; the problem is two pieces of code, one of them
+running only with `--roughness-map` and printing a misleading sentence.
+
+**The rule (D4, lean PBR):** a texel is metal when `metallicFactor x blue / 255 > 0`. Zero is the only
+non-metal value: any non-zero metallic visibly darkens a dielectric in every engine. With no metallic-roughness
+texture, `metallicFactor` (absent means 1.0, per glTF) applies to the whole surface.
+
+- New `stages/common/metal.py` (owner: generate-stage) with `metal_share(glb) -> {"share", "largest",
+  "factor", "has_map"}` and `metal_line(r) -> str` ("metal on 100.0% of the map (largest 0.627, factor 1.0)" or
+  "no metal").
+- `inspect.py` always runs it (not only with `--roughness-map`) and prints `ok` for no metal, `warn` otherwise
+  (inspect cannot see which parts are declared metal).
+- `check_master.py` and `maps.py` use the same function for `[metal]` and `[metallic_factor]`, and drop the
+  `inspect_metal` mapping. One sentence, one number, one place.
+
+## 11. Who builds what
+
+Each path has exactly one owner. Builders commit only their own paths, by name.
+
+| Builder | Owns |
+|---|---|
+| **core** | `app/core/**` (incl. `src/bin/bridge.rs`, new `models.rs`, `licences.rs`, `install.rs`), `app/Cargo.toml`, `app/Cargo.lock`, `app/src-tauri/**`, `app/README.md`, `stages/models.json`, `tools/models/**` |
+| **generate-stage** | `bin/make-asset`, `bin/build-trellis`, `bin/test`, `stages/flow.json`, `stages/generate/**`, `stages/common/**`, `stages/judge/inspect.py`, `stages/export/master/check_master.py`, `stages/export/master/maps.py`, `stages/export/master/tests/**`, `tests/**` |
+| **concept-stage** | `stages/concept/**`, `requirements-concept.txt`, `bin/setup-concept` |
+| **ui** | `app/src/**` (incl. `api/contract.ts`, `client.ts`, `types.ts`, `samples.ts`, kit, lab, screens), `app/package.json`, `app/bun.lock`, `docs/kit.md` |
+| **docs** | `licences/**`, `NOTICE`, `README.md`, `CLAUDE.md` (section 3's DINOv3 bullet only), `docs/architecture.md`, `docs/roadmap.md`, `docs/design-ui.md`, `docs/carry-over.md` |
+
+Not touched by anyone: `docs/decisions.md` (this spec makes build choices under D22; the Marigold accept
+changes D21's condition, which the lead raises with Stephen), `docs/generator.md` (this file), `sculta/**`,
+`examples/**`.
+
+### 11.1 Frozen interfaces (build against fakes)
+
+| Between | Interface | Fake to build against |
+|---|---|---|
+| generate-stage and concept-stage | `stages/concept/run.py` CLI (7.4), `OUT/concept/` layout and `concept.json` (8), check and `@progress` lines | generate-stage: its tests set `CONCEPT_PY` to a tiny script that takes the 7.4 flags and writes a synthetic sheet, views and `concept.json`. concept-stage: runs its own `run.py` directly |
+| generate-stage and core | `make-asset` flags (`--reuse-from`), the 15 step names, `@progress` format, the environment (7.2), the check-line format `  ok|warn|FAIL  [tag] text` | core: the fake `make-asset` shell script in `make.rs` tests, extended to print `@progress` and record `--reuse-from` |
+| core and ui | commands, `ModelView`, `MakeFromFile.needs`, `model-event`, `RunEvent::Detail`, `MakeRequest.by/changes` (5.5, 7.9, 9.4) | ui: `samples.ts` fixtures and the lab |
+| core and docs | `licences/<file>` bytes with the sha256 in 3.5 | core: test fixtures with their own hashes; one test (skipped when `licences/` is absent) checks the real files against `stages/models.json` |
+| generate-stage and the GGUF files | `trellis-cli` flags (7.5), output names (`<out>_cutout.png`, `<out>_cutout_v<i>.png`) | a fake `trellis-cli` shell script that records its arguments and writes a small GLB and cut-outs |
+
+Step names: `concept`, `generate`, `source`. Event names: `run-event` (with `kind: "detail"`), `version-event`,
+`show`, `model-event`. Env names: as in 7.2. Settings file names: `licences-accepted.json`,
+`models-installed.json`.
+
+## 12. Tests, and what the proof run must show
+
+Hard rules for every builder: never write the real app settings or a real accept record; never launch the app
+window (dev bridge and headless Chrome only); model runs only where listed below, each after
+`memory_pressure | tail -1` shows at least 40% free (re-check every 60 s while it does not) and under
+`/usr/bin/lockf -k <pipeline-assets>/gen/model.lock`, measured with `/usr/bin/time -l`; kill by pid only.
+
+**core** (cargo tests, scratch folders, no network beyond one small real file):
+registry parse and rule checks (ids, folders, every licence file hash when `licences/` exists); accept refuses a
+wrong or stale hash; a changed registry hash invalidates a record; `save_settings` never touches the record file;
+bridge refuses `accept_licence` without `--allow-accept` and refuses `--allow-accept` on the real settings path;
+download from a local `tiny_http` server: full, resumed after a cut (`206`), restarted on `200`, hash mismatch
+deletes the part, cancel keeps the part, one install at a time; adoption from `model_search` and a fake HF cache
+layout, a wrong-hash candidate ignored, strays hard-linked into one root; size/mtime change triggers a re-hash;
+gate: `start_make_from_file` with needs creates no folder, `make_version`, `run` and `plan` refuse, `install_models`
+refuses without accept; first settings for a picture and for words (nonzero seed, `metallic` 0, `ground` true,
+`unspill` 0, `delight` by the Marigold rule, `reference` copied byte for byte); `--reuse-from` passed;
+`@progress` becomes `Detail`; `step_from_line` for the three new steps; `MakeRequest.changes` records
+`from: "source"` for `metallic`; `by` lands in `why.by`. One real fetch of `ilintar/trellis2-gguf`
+`README.md` at the pinned revision (675 bytes, sha256 `82ec95a68b49648749fecacba7cf425b055373771b74970c318fa704c9a29511`).
+
+**generate-stage** (pytest, `bin/test`): fake `trellis-cli` records the exact command (views and azimuths
+`front:0 left:90 back:180 right:270`, `--seed`, `--faces 190000`, `--res 1024`, `--webp off`,
+`--bg-removal threshold`; the cut call with `--bg-only --bg-removal birefnet`); clean on a synthetic blue square
+with a soft magenta fringe leaves no fringe colour and hard alpha; source check on synthetic meshes (a card fails
+flat, a box with an inner plane fails sheet, a closed box and a sphere pass, a crate's outer faces do not count);
+hen-gated (skips without `PIPELINE_ASSETS`): the flat-card output fails, the random-seed output fails the sheet
+check, the good 190k output passes, and grounding moves the good one up 0.408; reuse: same key links the folder,
+a changed `seed` or brief does not, a changed `relief` does; the shared metal rule on the existing master test
+GLBs plus a TRELLIS-like 51%-metal GLB (inspect `warn`, check_master FAIL, same sentence); the existing suites
+(`tests/test_flow.py`, master, exporters) still pass, and the hen still reproduces byte for byte.
+**Model runs allowed:** one `trellis-cli --bg-only --bg-removal birefnet` on one picture, to learn whether
+BiRefNet runs on Metal, on the CPU, or not at all (report time and peak memory).
+
+**concept-stage** (pytest with a stub drawer selected by `CONCEPT_DRAWER=stub`, which paints a known synthetic
+sheet): prompt has the brief, the side-panel wording, the grey colour and never "magenta"; split on a grey ground
+in grid and quarters; each flaw fires on a crafted sheet; seeds repeat; a failing side view is left out; a
+failing front fails; `concept.json` matches section 8. **Model runs allowed:** one sheet from words (Qwen-Image-2512)
+and one from the hen picture (Qwen-Image-Edit-2511), each the first time (8-bit copy saved) and once warm; report
+time and peak memory.
+
+**ui** (bun vitest, lab pages, headless Chrome against a bridge with scratch settings): `noteLine` with `by`;
+step groups and status words; `needsList` item for waiting licences; Settings models list in every state
+(lab page per new part, bencho `search_blocks`/`get_block` first for each, UI SDK behaviour); the licence panel
+with a long text and soft edges; one yellow button per screen; the pixel-loader in the now tile with a sheet
+image; screenshots of each in the PR.
+
+**docs**: every `licences/` file hashes to section 3.5; NOTICE names trellis.cpp, ggml, the GGUF conversion,
+DINOv3's terms (section 4), BiRefNet, Qwen and the Lightning LoRAs, mflux, `ureq`, `sha2`, and the Open RAIL++-M
+restrictions; `CLAUDE.md` section 3, architecture.md Stages 1 and 2, roadmap M8 and the open-questions table,
+design-ui.md Settings and Make field match this spec. No hen pictures, no absolute user paths.
+
+### The proof run (after all five land; the lead or a proof agent runs it)
+
+In a scratch settings folder and a scratch set folder inside `pipeline-assets` (never the repo), with the dev
+bridge started with `--allow-accept` on the scratch settings, `model_search` listing the trellis.cpp checkout's
+`models/` folder and the existing Marigold folder:
+
+1. Words in the Make field are refused with `needs`; no folder appears.
+2. `list_models` shows all six; accepting the needed ones in scratch and `install_models` **adopt** the 15 GB GGUF
+   set and the Qwen cache by hash, with `model-event` progress, downloading nothing large.
+3. The hen picture makes Version 1: concept (picture route), generate (four views), source, the whole flow, every
+   check `ok` (no `metal` FAIL), the model standing on y = 0, beak toward +z. Recorded: time and peak memory of
+   the Qwen step and the trellis step, the seed, the face count.
+4. The same picture with `"concept": 0` (escape hatch) as Version 2, for a four-view against one-view comparison
+   on the PSX judge sheets under the same three lights (CLAUDE.md section 8).
+5. A relief note as Version 3 reuses Concept and Generate (log says reused, no model ran, files are hard links).
+6. A `make_version` with `by: "Pipeline Lead"` and `changes: [{path: "metallic", to: 0, ...}]` shows "Pipeline
+   Lead said: ..." and "metallic source to 0" in the versions column (headless Chrome screenshot).
+7. Screenshots: the Settings licence step for DINOv3, a download in progress (the README fetch is enough), the
+   Generating state with the sheet.
+
+What is still untested after the proof, and must say so: BiRefNet's speed on Metal (until step 2 of
+generate-stage's model run), multi-view on subjects other than the hen, the flat and sheet thresholds on
+hard-surface props, and Qwen download times.
