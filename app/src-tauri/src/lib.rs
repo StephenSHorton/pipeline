@@ -1,20 +1,51 @@
 //! The Tauri 2 shell (docs/decisions.md D15). Every command is a thin wrapper over `pipeline_app_core::service`,
 //! the same code the dev bridge serves, so the window and the browser in development see the same data.
+//!
+//! Events: `run-event` (make-asset output, with the version it makes), `version-event` (a version changed state)
+//! and `show` (an agent asked to show a model, `pipeline show`, D19).
+//!
+//! `pipeline show <asset> [--before N] [--now M] [--by NAME]`: the single-instance plugin hands a second launch's
+//! arguments to the running app (a Unix socket under /tmp, named from the bundle identifier) and the second launch
+//! exits; with no app running, this launch becomes the app and reads its own arguments.
 use pipeline_app_core::files::Entry;
+use pipeline_app_core::make::{MakeFromFile, MakeRequest, MakingInfo};
 use pipeline_app_core::runner::{RunEvent, Sink};
-use pipeline_app_core::service::{RunRequest, RunStarted, Service};
+use pipeline_app_core::service::{RunRequest, RunStarted, Service, VersionView};
+use pipeline_app_core::sets::{SetJson, SetView};
 use pipeline_app_core::settings::Settings;
+use pipeline_app_core::show::ShowRequest;
 use pipeline_app_core::state::AssetState;
+use pipeline_app_core::versions::{Pin, VersionEntry, VersionEvent};
+use std::path::Path;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State};
 
-/// Run events go to the window as `run-event`.
+/// Events go to the window; a show request that is not held brings the window forward.
 struct WindowSink(AppHandle);
 
 impl Sink for WindowSink {
     fn emit(&self, ev: RunEvent) {
         let _ = self.0.emit("run-event", ev);
     }
+
+    fn version(&self, ev: VersionEvent) {
+        let _ = self.0.emit("version-event", ev);
+    }
+
+    fn show(&self, req: &ShowRequest) {
+        if !req.held
+            && let Some(w) = self.0.get_webview_window("main")
+        {
+            let _ = w.unminimize();
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+        let _ = self.0.emit("show", req);
+    }
+}
+
+fn sink(app: &AppHandle) -> Arc<dyn Sink> {
+    Arc::new(WindowSink(app.clone()))
 }
 
 #[tauri::command]
@@ -42,10 +73,15 @@ fn list_files(svc: State<'_, Service>, sub: Option<String>) -> Result<Vec<Entry>
     svc.list_files(sub.as_deref().unwrap_or(""))
 }
 
-/// A file inside the open asset folder, as raw bytes (no JSON array of numbers).
+/// A file inside the open asset folder (or inside `asset`), as raw bytes (no JSON array of numbers).
 #[tauri::command]
-fn read_file(svc: State<'_, Service>, rel: String) -> Result<tauri::ipc::Response, String> {
-    svc.read_file(&rel).map(tauri::ipc::Response::new)
+fn read_file(
+    svc: State<'_, Service>,
+    rel: String,
+    asset: Option<String>,
+) -> Result<tauri::ipc::Response, String> {
+    svc.read_asset_file(asset.as_deref(), &rel)
+        .map(tauri::ipc::Response::new)
 }
 
 #[tauri::command]
@@ -56,7 +92,7 @@ fn plan_run(svc: State<'_, Service>, request: RunRequest) -> Result<Vec<String>,
 
 #[tauri::command]
 fn run(app: AppHandle, svc: State<'_, Service>, request: RunRequest) -> Result<RunStarted, String> {
-    svc.run(&request, Arc::new(WindowSink(app.clone())))
+    svc.run(&request, sink(&app))
 }
 
 #[tauri::command]
@@ -69,8 +105,103 @@ fn running(svc: State<'_, Service>) -> Option<u64> {
     svc.runner.running()
 }
 
+#[tauri::command]
+fn list_versions(svc: State<'_, Service>, asset: String) -> Result<Vec<VersionEntry>, String> {
+    svc.list_versions(&asset)
+}
+
+#[tauri::command]
+fn read_version(svc: State<'_, Service>, asset: String, n: u32) -> Result<VersionView, String> {
+    svc.read_version(&asset, n)
+}
+
+#[tauri::command]
+fn make_version(
+    app: AppHandle,
+    svc: State<'_, Service>,
+    asset: String,
+    note: Option<String>,
+    pins: Option<Vec<Pin>>,
+    from: Option<u32>,
+) -> Result<u32, String> {
+    let req = MakeRequest {
+        asset,
+        note,
+        pins: pins.unwrap_or_default(),
+        from,
+    };
+    svc.make_version(&req, sink(&app))
+}
+
+#[tauri::command]
+fn stop_make(svc: State<'_, Service>) -> Result<(), String> {
+    svc.stop_make()
+}
+
+#[tauri::command]
+fn making(svc: State<'_, Service>) -> Option<MakingInfo> {
+    svc.making()
+}
+
+#[tauri::command]
+fn accept_version(
+    app: AppHandle,
+    svc: State<'_, Service>,
+    asset: String,
+    n: u32,
+) -> Result<VersionEntry, String> {
+    svc.accept_version(&asset, n, sink(&app))
+}
+
+#[tauri::command]
+fn set_brief(svc: State<'_, Service>, set: String, text: String) -> Result<SetJson, String> {
+    svc.set_brief(&set, &text)
+}
+
+#[tauri::command]
+fn list_set(svc: State<'_, Service>, set: String) -> Result<SetView, String> {
+    svc.list_set(&set)
+}
+
+#[tauri::command]
+fn start_make_from_file(
+    app: AppHandle,
+    svc: State<'_, Service>,
+    path: String,
+    set: Option<String>,
+) -> Result<MakeFromFile, String> {
+    svc.start_make_from_file(&path, set.as_deref(), sink(&app))
+}
+
+#[tauri::command]
+fn pending_show(svc: State<'_, Service>) -> Vec<ShowRequest> {
+    svc.pending_show()
+}
+
+#[tauri::command]
+fn dismiss_show(svc: State<'_, Service>, id: u64) -> Result<(), String> {
+    svc.dismiss_show(id)
+}
+
+#[tauri::command]
+fn set_typing(svc: State<'_, Service>, typing: bool) {
+    svc.set_typing(typing)
+}
+
+/// A launch's `pipeline show ...` arguments, from this launch or handed over by a second one.
+fn take_show(app: &AppHandle, argv: &[String], cwd: &Path) {
+    let svc = app.state::<Service>();
+    if let Err(e) = svc.show_argv(argv, cwd, &WindowSink(app.clone())) {
+        eprintln!("pipeline show: {e}");
+    }
+}
+
 pub fn start() {
     tauri::Builder::default()
+        // first, so a second launch hands over its arguments before anything else starts
+        .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            take_show(app, &argv, Path::new(&cwd));
+        }))
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             // settings.json in the app's config folder (macOS: ~/Library/Application Support/<identifier>/)
@@ -78,6 +209,9 @@ pub fn start() {
             let svc = Service::new(dir.join("settings.json"))
                 .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
             app.manage(svc);
+            let argv: Vec<String> = std::env::args().collect();
+            let cwd = std::env::current_dir().unwrap_or_default();
+            take_show(app.handle(), &argv, &cwd);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -90,7 +224,19 @@ pub fn start() {
             plan_run,
             run,
             cancel_run,
-            running
+            running,
+            list_versions,
+            read_version,
+            make_version,
+            stop_make,
+            making,
+            accept_version,
+            set_brief,
+            list_set,
+            start_make_from_file,
+            pending_show,
+            dismiss_show,
+            set_typing
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Pipeline app");

@@ -553,6 +553,16 @@ it yet; Bake is two make-asset runs because reduce and unwrap sit between parts 
 settings file. The same crate serves the commands over HTTP for development (the dev bridge). Details in
 `app/README.md`.
 
+Versions (2026-12-13, decisions.md D16 to D20): every make writes a new version folder `<asset>/takes/<n>/` with its
+version.json (why it exists, its note and pins, the agent's settings changes, state, checks, accepted), its own copy of
+settings.json, its run log and its outputs (`bin/make-asset --out takes/<n> --settings takes/<n>/settings.json`, every
+step). Nothing overwrites an earlier version; an old single `out/` reads as Version 1 and moves to `takes/1/` on the
+next make. The core lets one make run at a time. A note goes to the note agent (a configurable shell command, by
+default the local Claude Code CLI in print mode), whose JSON settings changes are checked against stages/flow.json
+before they reach that version's settings copy. A set is an asset's parent folder, with a plain-text style brief in
+`set.json`. `pipeline show <asset> [--before N] [--now M]` reaches the running app through the Tauri single-instance
+plugin and either brings it forward or waits in the top bar while a note is being typed.
+
 **The UI follows `docs/design-ui.md`** (the "Dither" look). Its two hard rules:
 
 1. Bencho first for every component: run `search_blocks` and then `get_block` before building anything.

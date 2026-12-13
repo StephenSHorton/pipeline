@@ -4,14 +4,21 @@
 //!   pipeline-bridge --port 5288 --settings FILE [--asset DIR]
 //!
 //!   POST /api/<command>     JSON arguments in, JSON result out ({"error": "..."} with status 400 on failure)
-//!   GET  /api/file?rel=R    a file inside the open asset folder
-//!   GET  /api/events?after=N  run events after sequence N (waits up to 2 s for one; wait=0 answers at once), as
-//!                             {"events": [...], "next": M}
+//!   GET  /api/file?rel=R[&asset=DIR]  a file inside the open asset folder (or inside DIR)
+//!   GET  /api/events?after=N  events after sequence N (waits up to 2 s for one; wait=0 answers at once), as
+//!                             {"events": [{"seq", "channel", "event"}], "next": M}; channel is the Tauri event
+//!                             name: "run-event", "version-event" or "show"
+//!
+//! `POST /api/show {"args": ["show", "<asset>", "--before", "4"], "cwd": "..."}` is what the app's single-instance
+//! handoff does with a second launch's arguments (`pipeline show ...`); `{"asset", "before", "now", "by"}` works too.
 //!
 //! Only for development: it listens on loopback only and has no sign-in.
+use pipeline_app_core::make::MakeRequest;
 use pipeline_app_core::runner::{RunEvent, Sink};
 use pipeline_app_core::service::{RunRequest, Service};
 use pipeline_app_core::settings::Settings;
+use pipeline_app_core::show::{ShowArgs, ShowRequest};
+use pipeline_app_core::versions::VersionEvent;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
@@ -20,31 +27,41 @@ use tiny_http::{Header, Method, Request, Response, Server};
 
 #[derive(Default)]
 struct Queue {
-    events: Mutex<Vec<(u64, RunEvent)>>,
+    events: Mutex<Vec<(u64, &'static str, Value)>>,
     signal: Condvar,
 }
 
-impl Sink for Queue {
-    fn emit(&self, ev: RunEvent) {
+impl Queue {
+    fn push(&self, channel: &'static str, v: Value) {
         let mut q = self.events.lock().unwrap();
-        let seq = q.last().map(|(s, _)| s + 1).unwrap_or(1);
-        q.push((seq, ev));
+        let seq = q.last().map(|(s, _, _)| s + 1).unwrap_or(1);
+        q.push((seq, channel, v));
         self.signal.notify_all();
     }
-}
 
-impl Queue {
     fn after(&self, after: u64, wait: Duration) -> (Vec<Value>, u64) {
         let mut q = self.events.lock().unwrap();
-        if q.last().is_none_or(|(s, _)| *s <= after) {
+        if q.last().is_none_or(|(s, _, _)| *s <= after) {
             q = self.signal.wait_timeout(q, wait).unwrap().0;
         }
         let evs: Vec<Value> = q
             .iter()
-            .filter(|(s, _)| *s > after)
-            .map(|(s, e)| json!({"seq": s, "event": e}))
+            .filter(|(s, _, _)| *s > after)
+            .map(|(s, c, e)| json!({"seq": s, "channel": c, "event": e}))
             .collect();
-        (evs, q.last().map(|(s, _)| *s).unwrap_or(0).max(after))
+        (evs, q.last().map(|(s, _, _)| *s).unwrap_or(0).max(after))
+    }
+}
+
+impl Sink for Queue {
+    fn emit(&self, ev: RunEvent) {
+        self.push("run-event", json!(ev));
+    }
+    fn version(&self, ev: VersionEvent) {
+        self.push("version-event", json!(ev));
+    }
+    fn show(&self, req: &ShowRequest) {
+        self.push("show", json!(req));
     }
 }
 
@@ -143,7 +160,7 @@ fn handle(mut req: Request, svc: &Service, queue: &Arc<Queue>) {
     let resp = match (req.method().clone(), path.as_str()) {
         (Method::Get, "/api/file") => {
             let rel = query(&url, "rel").unwrap_or_default();
-            match svc.read_file(&rel) {
+            match svc.read_asset_file(query(&url, "asset").as_deref(), &rel) {
                 Ok(b) => {
                     let r = Response::from_data(b)
                         .with_header(Header::from_bytes("Content-Type", mime(&rel)).unwrap());
@@ -180,6 +197,12 @@ fn handle(mut req: Request, svc: &Service, queue: &Arc<Queue>) {
     let _ = req.respond(resp);
 }
 
+fn n(a: &Value, k: &str) -> Result<u32, String> {
+    a[k].as_u64()
+        .and_then(|n| u32::try_from(n).ok())
+        .ok_or_else(|| format!("{k} must be a version number"))
+}
+
 fn to<T: serde::Serialize>(r: Result<T, String>) -> Result<Value, String> {
     r.and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
 }
@@ -209,6 +232,45 @@ fn command(name: &str, a: &Value, svc: &Service, queue: &Arc<Queue>) -> Result<V
         }
         "cancel_run" => to(svc.cancel_run(a["run"].as_u64().unwrap_or(0))),
         "running" => to(Ok(svc.runner.running())),
+        "list_versions" => to(svc.list_versions(&s("asset"))),
+        "read_version" => to(svc.read_version(&s("asset"), n(a, "n")?)),
+        "make_version" => {
+            let r: MakeRequest = serde_json::from_value(a.clone()).map_err(|e| e.to_string())?;
+            to(svc.make_version(&r, queue.clone()))
+        }
+        "stop_make" => to(svc.stop_make()),
+        "making" => to(Ok(svc.making())),
+        "accept_version" => to(svc.accept_version(&s("asset"), n(a, "n")?, queue.clone())),
+        "set_brief" => to(svc.set_brief(&s("set"), &s("text"))),
+        "list_set" => to(svc.list_set(&s("set"))),
+        "start_make_from_file" => {
+            to(svc.start_make_from_file(&s("path"), a["set"].as_str(), queue.clone()))
+        }
+        "show" => {
+            if let Some(args) = a["args"].as_array() {
+                // the handoff's argv: the program name first, as a second launch would have it
+                let argv: Vec<String> = std::iter::once("pipeline".to_string())
+                    .chain(args.iter().filter_map(|x| x.as_str().map(str::to_string)))
+                    .collect();
+                let cwd = a["cwd"]
+                    .as_str()
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+                to(svc
+                    .show_argv(&argv, &cwd, queue.as_ref())
+                    .and_then(|r| r.ok_or_else(|| "not a show command".to_string())))
+            } else {
+                let args: ShowArgs =
+                    serde_json::from_value(a.clone()).map_err(|e| e.to_string())?;
+                to(svc.show(&args, queue.as_ref()))
+            }
+        }
+        "pending_show" => to(Ok(svc.pending_show())),
+        "dismiss_show" => to(svc.dismiss_show(a["id"].as_u64().unwrap_or(0))),
+        "set_typing" => {
+            svc.set_typing(a["typing"].as_bool().unwrap_or(false));
+            to(Ok(()))
+        }
         _ => Err(format!("no such command: {name}")),
     }
 }
@@ -225,6 +287,118 @@ mod tests {
         assert_eq!(
             query("/api/file?x=1&rel=render%2Fa.png", "rel").as_deref(),
             Some("render/a.png")
+        );
+    }
+
+    fn wait(what: &str, f: impl Fn() -> bool) {
+        let t = std::time::Instant::now();
+        while !f() {
+            assert!(t.elapsed() < Duration::from_secs(10), "timed out: {what}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// The new commands, through the bridge's own dispatch, as the browser calls them: a make into Version 1 with a
+    /// fake make-asset, accept it, the set's brief and lineup, the Make field, and `pipeline show` with the typing
+    /// hold.
+    #[test]
+    fn versions_sets_and_show_over_the_bridge() {
+        let d = tempfile::tempdir().unwrap();
+        let repo = d.path().join("repo");
+        std::fs::create_dir_all(repo.join("bin")).unwrap();
+        std::fs::create_dir_all(repo.join("stages")).unwrap();
+        std::fs::write(
+            repo.join("stages/flow.json"),
+            r#"{"stem": null, "faces": 1107}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            repo.join("bin/make-asset"),
+            "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = --out ] && out=$2; shift; done\n\
+             echo '+ sculta reduce x'; echo '  ok    a'; echo hen > \"$out/hen.glb\"\n",
+        )
+        .unwrap();
+        let set = d.path().join("birds");
+        let hen = set.join("hen");
+        std::fs::create_dir_all(&hen).unwrap();
+        std::fs::write(hen.join("settings.json"), r#"{"stem": "hen"}"#).unwrap();
+        let svc = Service::new(d.path().join("settings.json")).unwrap();
+        svc.save_settings(Settings {
+            pipeline: Some(repo.display().to_string()),
+            py: Some("/bin/sh".into()),
+            note_agent: Some("off".into()),
+            ..Default::default()
+        })
+        .unwrap();
+        let q = Arc::new(Queue::default());
+        let call = |name: &str, a: Value| command(name, &a, &svc, &q);
+        let h = hen.display().to_string();
+
+        assert_eq!(call("make_version", json!({"asset": h})).unwrap(), json!(1));
+        assert!(
+            call("make_version", json!({"asset": h}))
+                .unwrap_err()
+                .starts_with("One make at a time")
+        );
+        wait("the make", || call("making", json!({})).unwrap().is_null());
+        let l = call("list_versions", json!({"asset": h})).unwrap();
+        assert_eq!(l[0]["state"], "done");
+        assert_eq!(l[0]["dir"], "takes/1");
+        assert_eq!(l[0]["checks"]["ok"], 1);
+        let v = call("read_version", json!({"asset": h, "n": 1})).unwrap();
+        assert_eq!(v["outputs"]["stem"], "hen");
+        assert!(call("read_version", json!({"asset": h, "n": 2})).is_err());
+        assert_eq!(
+            call("accept_version", json!({"asset": h, "n": 1})).unwrap()["accepted"],
+            true
+        );
+
+        call(
+            "set_brief",
+            json!({"set": set, "text": "farmyard, chalky reds"}),
+        )
+        .unwrap();
+        let lineup = call("list_set", json!({"set": set})).unwrap();
+        assert_eq!(lineup["brief"], "farmyard, chalky reds");
+        assert_eq!(lineup["pieces"][0]["accepted_model"], "takes/1/hen.glb");
+
+        let words = call("start_make_from_file", json!({"path": "a rusty lantern"})).unwrap();
+        assert_eq!(
+            words,
+            json!({"ok": false, "message": "No generator is set up yet", "asset": null, "n": null})
+        );
+
+        // pipeline show: comes forward, or waits while typing
+        let r = call(
+            "show",
+            json!({"args": ["show", "hen", "--by", "Pipeline Lead"], "cwd": set}),
+        )
+        .unwrap();
+        assert_eq!(
+            (r["now"].clone(), r["held"].clone(), r["by"].clone()),
+            (json!(1), json!(false), json!("Pipeline Lead"))
+        );
+        call("set_typing", json!({"typing": true})).unwrap();
+        let held = call("show", json!({"asset": h, "now": 1})).unwrap();
+        assert_eq!(held["held"], true);
+        let pending = call("pending_show", json!({})).unwrap();
+        assert_eq!(pending.as_array().unwrap().len(), 1);
+        call("dismiss_show", json!({"id": held["id"]})).unwrap();
+        assert_eq!(call("pending_show", json!({})).unwrap(), json!([]));
+        assert!(call("show", json!({"args": ["show"]})).is_err());
+
+        // the event queue carries each channel
+        let (evs, _) = q.after(0, Duration::from_millis(0));
+        let channels: std::collections::HashSet<_> = evs
+            .iter()
+            .map(|e| e["channel"].as_str().unwrap().to_string())
+            .collect();
+        for c in ["run-event", "version-event", "show"] {
+            assert!(channels.contains(c), "{c}");
+        }
+        assert!(
+            evs.iter()
+                .any(|e| e["channel"] == "run-event" && e["event"]["version"] == 1)
         );
     }
 }

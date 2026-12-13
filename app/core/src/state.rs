@@ -143,9 +143,14 @@ fn read_json(p: &Path) -> Option<Value> {
 
 /// flow.json's defaults overridden by the asset's settings.json, notes (keys starting with `_`) left out.
 pub fn merged_settings(asset: &Path, flow_json: Option<&Path>) -> (Value, bool, bool) {
+    merged_settings_from(&asset.join("settings.json"), flow_json)
+}
+
+/// flow.json's defaults overridden by one settings file (a version's own copy, or the asset's).
+pub fn merged_settings_from(file: &Path, flow_json: Option<&Path>) -> (Value, bool, bool) {
     let mut s = Map::new();
     let defaults = flow_json.and_then(read_json);
-    let own = read_json(&asset.join("settings.json"));
+    let own = read_json(file);
     for src in [&defaults, &own].into_iter().flatten() {
         if let Some(m) = src.as_object() {
             for (k, v) in m {
@@ -184,8 +189,13 @@ pub fn stem_of(asset: &Path, settings: &Value) -> String {
 /// Whether make-asset runs a step for these settings, and the files it writes (relative to the asset folder).
 /// Mirrors bin/make-asset.
 pub fn step_outputs(step: &str, s: &Value, stem: &str) -> (bool, Vec<String>) {
-    let o = |f: &str| format!("out/{f}");
-    let export = |f: &str| format!("out/export/{stem}/{f}");
+    step_outputs_in(step, s, stem, "out")
+}
+
+/// [`step_outputs`] for outputs under `out` (relative to the asset folder): `out`, or a version's `takes/<n>`.
+pub fn step_outputs_in(step: &str, s: &Value, stem: &str, out: &str) -> (bool, Vec<String>) {
+    let o = |f: &str| format!("{out}/{f}");
+    let export = |f: &str| format!("{out}/export/{stem}/{f}");
     let engines_on = |e: &str| {
         s["exporters"]
             .as_array()
@@ -230,10 +240,14 @@ pub fn step_outputs(step: &str, s: &Value, stem: &str) -> (bool, Vec<String>) {
 }
 
 fn steps_of(asset: &Path, s: &Value, stem: &str) -> Vec<StepState> {
+    steps_in(asset, s, stem, "out")
+}
+
+fn steps_in(asset: &Path, s: &Value, stem: &str, out: &str) -> Vec<StepState> {
     STEPS
         .iter()
         .map(|step| {
-            let (on, outputs) = step_outputs(step, s, stem);
+            let (on, outputs) = step_outputs_in(step, s, stem, out);
             let missing: Vec<String> = outputs
                 .iter()
                 .filter(|r| !asset.join(r).is_file())
@@ -345,12 +359,25 @@ fn dir_totals(p: &Path) -> (usize, u64) {
 
 /// Read an asset folder's whole state.
 pub fn read_state(asset: &Path, flow_json: Option<&Path>) -> crate::Result<AssetState> {
+    read_state_in(asset, "out", &asset.join("settings.json"), flow_json)
+}
+
+/// An asset's state with its outputs under `out` (relative to the asset folder) and its settings from
+/// `settings_file`: the old single `out/` with the asset's settings.json, or one version's `takes/<n>` with that
+/// version's settings copy. Paths in the state stay relative to the asset folder.
+pub fn read_state_in(
+    asset: &Path,
+    out: &str,
+    settings_file: &Path,
+    flow_json: Option<&Path>,
+) -> crate::Result<AssetState> {
     if !asset.is_dir() {
         return Err(format!("no such folder: {}", asset.display()));
     }
-    let (settings, has_flow_defaults, has_settings_file) = merged_settings(asset, flow_json);
+    let (settings, has_flow_defaults, has_settings_file) =
+        merged_settings_from(settings_file, flow_json);
     let stem = stem_of(asset, &settings);
-    let steps = steps_of(asset, &settings, &stem);
+    let steps = steps_in(asset, &settings, &stem, out);
 
     let inputs = ["shape", "paint", "photo", "parts"]
         .iter()
@@ -359,19 +386,19 @@ pub fn read_state(asset: &Path, flow_json: Option<&Path>) -> crate::Result<Asset
 
     let mut reports = Map::new();
     for (key, rel) in [
-        ("unspill", "out/maps/unspill.json"),
-        ("light", "out/maps/light.json"),
-        ("parts", "out/maps/parts.json"),
-        ("reduce", "out/maps/reduce.json"),
-        ("unwrap", "out/maps/unwrap.json"),
-        ("bake", "out/maps/half/report.json"),
+        ("unspill", "maps/unspill.json"),
+        ("light", "maps/light.json"),
+        ("parts", "maps/parts.json"),
+        ("reduce", "maps/reduce.json"),
+        ("unwrap", "maps/unwrap.json"),
+        ("bake", "maps/half/report.json"),
     ] {
-        if let Some(v) = read_json(&asset.join(rel)) {
+        if let Some(v) = read_json(&asset.join(out).join(rel)) {
             reports.insert(key.into(), v);
         }
     }
 
-    let model_rel = format!("out/{stem}.glb");
+    let model_rel = format!("{out}/{stem}.glb");
     let model =
         asset
             .join(&model_rel)
@@ -392,11 +419,11 @@ pub fn read_state(asset: &Path, flow_json: Option<&Path>) -> crate::Result<Asset
     let export = ["sbox", "unreal", "roblox"]
         .iter()
         .map(|e| {
-            let rel = format!("out/export/{stem}/{e}");
+            let rel = format!("{out}/export/{stem}/{e}");
             let (files, bytes) = dir_totals(&asset.join(&rel));
             EngineOut {
                 engine: e.to_string(),
-                on: step_outputs(e, &settings, &stem).0,
+                on: step_outputs_in(e, &settings, &stem, out).0,
                 rel,
                 files,
                 bytes,
@@ -419,8 +446,8 @@ pub fn read_state(asset: &Path, flow_json: Option<&Path>) -> crate::Result<Asset
         steps,
         reports,
         model,
-        asset_json: read_json(&asset.join(format!("out/export/{stem}/asset.json"))),
-        maps: list_pictures(asset, "out/maps/half"),
+        asset_json: read_json(&asset.join(format!("{out}/export/{stem}/asset.json"))),
+        maps: list_pictures(asset, &format!("{out}/maps/half")),
         judge_pictures: list_pictures(asset, "render"),
         export,
         settings,

@@ -10,7 +10,7 @@ shell (docs/decisions.md D15), plus the UI kit's lab pages. macOS first; nothing
 | `src/app/` | The Workbench: `Workbench.tsx` (state and layout), `ViewportPane.tsx`, `Inspector.tsx`, `stages.ts` (six stages onto the flow, the URL route), `facts.ts` (every inspector number, read from the asset's reports), `backend.ts` (Tauri or dev bridge), `types.ts`. |
 | `src/kit/` | The parts. Each folder has the component, its CSS and a plain `.ts` file with the logic the tests cover. `tokens.css` holds the Dither tokens. |
 | `src/lab/` | The lab: one page per part, at `#/<part>`. |
-| `core/` | Rust crate `pipeline-app-core`: every command the app serves, with no Tauri types (settings, flow mapping and make-asset arguments, asset state, files, the runner). `src/bin/bridge.rs` is the dev bridge. |
+| `core/` | Rust crate `pipeline-app-core`: every command the app serves, with no Tauri types (settings, flow mapping and make-asset arguments, asset state, files, the runner, versions, the note agent, the make gate, sets, `pipeline show`). `src/bin/bridge.rs` is the dev bridge. |
 | `src-tauri/` | The Tauri 2 shell: one `#[tauri::command]` per core command, the `run-event` event, the folder picker. |
 | `scripts/` | `shot.ts` (one headless shot once the page is ready), `shots.sh` (every lab page), `a11y.ts` (keyboard pass). |
 
@@ -30,6 +30,98 @@ make-asset runs as a child process group: every output line streams to the run l
 give the progress, and Cancel sends SIGTERM to the whole group (then SIGKILL), so sculta and Python children stop too.
 One run at a time. When a run ends the asset folder is read again.
 
+## Versions (docs/decisions.md D16 to D20)
+
+Every make writes a new version inside the asset's own folder; nothing overwrites an earlier one. The app says
+"Version N"; on disk it is `takes/<n>/`:
+
+```
+<set>/set.json                 {"name", "brief"}: the set's style brief, plain text (D18)
+<set>/<asset>/settings.json    the asset's own settings (what a first make starts from)
+<set>/<asset>/takes/<n>/       Version n
+    version.json               see below
+    settings.json              the settings copy this version ran with (the agent's changes are only here)
+    run.log                    every line make-asset printed
+    agent-prompt.txt, agent-answer.txt   what the note agent was told and said (versions made from a note)
+    <stem>.glb, maps/, export/<stem>/ ...   what `bin/make-asset --out takes/<n>` writes (the old out/ tree)
+```
+
+A make runs `bin/make-asset <asset> --out takes/<n> --settings takes/<n>/settings.json` (every step). A new version's
+settings start from the newest version that has a settings copy (or the version given as `from`), else the asset's
+settings.json.
+
+**An asset made before versions** (a single `out/`) is read in place as Version 1 (`dir` "out", `legacy` true). The
+first new make (or Accept on it) moves `out/` to `takes/1/` with a version.json and a copy of the asset's settings.json,
+so from then on every version lives in `takes/`. The old stage runs (`run`, `plan_run`, the Workbench of M13) still
+write into `out/`; they are refused while a make runs.
+
+`version.json`: `{ n, made, state, why: {kind: first|note|redo, text, by}, note, pins: [{light_deg, turn_deg, label}],
+settings_change: [{path, from, to, reason}], accepted, checks: {ok, warn, fail} | null, engine_files_at }` plus
+`message` (one plain line: why it waits, failed or stopped), `agent` (the name of the agent that read the note),
+`from` (the version whose settings it started from) and `started`. Times are ISO 8601 in UTC. `state` is
+`waiting_for_agent`, `running`, `done`, `failed` or `stopped`. `checks` counts the `ok` / `warn` / `FAIL` lines of
+make-asset's checkers (inspect.py on the three GLBs, check_master.py, verify.py) in the whole run.
+
+**One make at a time**, anywhere in the app: `make_version` and `start_make_from_file` are refused with "One make at
+a time: hen Version 5 is running" while a make (its agent or its run) or a stage run is going.
+
+**A note becomes the next version through an agent** (D20). `make_version` with a note writes the version as
+`waiting_for_agent`, then runs the note agent: a shell command from the settings (`note_agent`), with the prompt on
+stdin (the note, the pins, the last version's own settings.json and its merged settings, and stages/flow.json with its
+notes) and the answer on stdout. The answer must hold one JSON object `{"settings_change": [{"path", "to", "reason"}],
+"message"}` (a bare list works too; the JSON may sit in prose or a fence). Each change is checked: the setting exists
+in flow.json, is not `stem` or a `_note`, keeps its kind of value (`"source"` and null may become anything), has a
+reason, and comes once; `from` is filled in from the settings. One bad entry refuses the answer. Good changes go
+into this version's settings copy only, the state turns to `running` and the flow starts.
+
+| Agent outcome | Version |
+|---|---|
+| good changes | `running`, then `done` / `failed` / `stopped` from the run |
+| no changes (the agent explains in `message`) | `failed`, with the agent's message |
+| no JSON, or a change refused | `failed`, "<agent>'s answer could not be used: ..." |
+| no answer within `note_agent_timeout_s` (default 300) | `failed`, "<agent> did not answer within N s" |
+| command not found (exit 127) | `waiting_for_agent`, "Waiting for an agent to read your note: <agent> was not found" |
+| no agent set up (`note_agent` "off", or unset and no `claude` found) | `waiting_for_agent`, "...: no agent is set up" |
+| Stop | `stopped` |
+
+A version waiting for an agent does not hold the make gate. Unset, `note_agent` is the local Claude Code CLI found on
+PATH or in `~/.local/bin`, `~/.claude/local`, `~/.bun/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, run as
+`claude -p --output-format text --no-session-persistence --tools ''` (no tools: everything is in the prompt) in the
+version's folder. The tests use stub agent scripts and never call it.
+
+**`pipeline show`** (D19): `pipeline show <asset folder> [--before N] [--now M] [--by NAME]` (the app binary's
+`show` subcommand). `--now` defaults to the newest version, `--before` to the one before it, `--by` to "An agent".
+The Tauri single-instance plugin hands a second launch's arguments to the running app (a Unix socket in /tmp named
+from the bundle identifier, so a build with the same identifier reaches the same app) and the second launch exits; with
+no app running, the launch becomes the app and reads its own arguments. The request comes forward (window shown and
+focused, `show` event with `held: false`) unless the UI has said the note field is being typed in (`set_typing`):
+then it waits (`held: true`) for the top bar line "<by> wants to show you <name>, Version <before> against <now> ·
+Show me". Requests stay in `pending_show()` until `dismiss_show(id)`, so a window that opens after the request still
+finds it; a newer request for the same asset replaces the older one. Build agents never run `pipeline show` against
+Stephen's own app: test it through the dev bridge (`POST /api/show`) and the unit tests.
+
+### Commands (Tauri `invoke` and the dev bridge `POST /api/<name>`, same names and argument names)
+
+| Command | Arguments | Returns |
+|---|---|---|
+| `list_versions` | `asset` | `Version[]`, oldest first: version.json + `dir` (`takes/<n>` or `out`) + `legacy`. A version left `running` by an app that closed mid-make reads as `stopped`. |
+| `read_version` | `asset`, `n` | the same + `outputs`: an AssetState read from the version's folder with its own settings (model, reports, maps, steps, export) |
+| `make_version` | `asset`, `note` (string or null), `pins` (array, may be omitted), `from` (number or null, optional) | the new version's number, at once; then events |
+| `stop_make` | none | null; error "No make is running" |
+| `making` | none | null, or `{asset, name, n, phase: agent|run, run, step, started}` for the status line |
+| `accept_version` | `asset`, `n` | the version (only a `done` one can be accepted; accepting is not undone) |
+| `set_brief` | `set` (folder), `text` | `{name, brief}` |
+| `list_set` | `set` (folder) | `{name, path, brief, pieces: [{name, path, stem, accepted, accepted_model, latest, latest_state, making, making_step}]}`; `accepted_model` is relative to the piece's folder |
+| `start_make_from_file` | `path` (a file path, or the words typed), `set` (optional; default the open asset's set) | `{ok, message, asset, n}`: a `.glb` becomes `<set>/<name>/` (copied in as source.glb, shape = paint = it, no photo, unspill off) and its Version 1 starts; a picture or words: `{ok: false, message: "No generator is set up yet"}`; any other file: `{ok: false}` with what to drop instead |
+| `pending_show` | none | `ShowRequest[]`: `{id, asset, name, before, now, by, at, held}` |
+| `dismiss_show` | `id` | null |
+| `set_typing` | `typing` (bool) | null |
+| `read_file` | `rel`, `asset` (optional: a file in another asset folder, for the lineup) | bytes (bridge: `GET /api/file?rel=R&asset=DIR`) |
+
+Events: `run-event` (as before, each now with `version`: the version its run makes, null for a stage run),
+`version-event` (`{asset, name, n, state, message}` whenever a version.json changes) and `show` (a ShowRequest). The
+dev bridge's `GET /api/events` gives `{seq, channel, event}` with `channel` the Tauri event name.
+
 ## Settings
 
 Tool locations live in the app settings file, never in code: `~/Library/Application Support/dev.pipeline.app/settings.json`
@@ -43,7 +135,10 @@ for the app, or the file given to the dev bridge. Every field is optional:
   "marigold_py": "/path/to/python with requirements-marigold.txt (MARIGOLD_PY)",
   "marigold_models": "/path/to/marigold weights (MARIGOLD_MODELS)",
   "pipeline_mikk": "/path/to/libmikktspace (PIPELINE_MIKK)",
-  "last_asset": "the asset folder opened last"
+  "last_asset": "the asset folder opened last",
+  "note_agent": "shell command for the note agent (prompt on stdin, JSON on stdout); unset = claude -p; \"off\" = none",
+  "note_agent_name": "the agent's name in the app (default Claude Code)",
+  "note_agent_timeout_s": 300
 }
 ```
 

@@ -81,10 +81,12 @@ Runtime dependencies, installed by bun from npm (not vendored):
 - @tauri-apps/api and @tauri-apps/plugin-dialog, MIT or Apache-2.0, https://github.com/tauri-apps
 
 The desktop shell (app/src-tauri, app/core) is Rust, built by cargo from crates.io (not vendored; versions pinned in
-app/Cargo.lock): Tauri 2 and tauri-plugin-dialog (MIT or Apache-2.0, https://tauri.app), serde and serde_json
-(MIT or Apache-2.0), tiny_http (MIT or Apache-2.0, dev bridge only), libc (MIT or Apache-2.0), and their own
-dependencies. Checked with `cargo tree -f '{l}'` on 2026-12-13: every crate is under MIT, Apache-2.0, BSD-3-Clause,
-0BSD, Zlib, Unicode-3.0, Unlicense, CC0-1.0/MIT-0 or MPL-2.0 (cssparser, through Tauri), all GPL-3.0-compatible.
+app/Cargo.lock): Tauri 2, tauri-plugin-dialog and tauri-plugin-single-instance 2.5.5 (each MIT or Apache-2.0,
+https://tauri.app, https://github.com/tauri-apps/plugins-workspace; the single-instance plugin hands `pipeline show`
+to the running app), serde and serde_json (MIT or Apache-2.0), tiny_http (MIT or Apache-2.0, dev bridge only), libc
+(MIT or Apache-2.0), and their own dependencies. Checked with `cargo tree -f '{l}'` on 2026-12-13 (again after adding
+the single-instance plugin and the tokio parts it pulls in): every crate is under MIT, Apache-2.0, BSD-3-Clause, 0BSD,
+Zlib, Unicode-3.0, Unlicense, CC0-1.0/MIT-0 or MPL-2.0 (cssparser, through Tauri), all GPL-3.0-compatible.
 
 Build and test tools only (not shipped): Vite (MIT), @vitejs/plugin-react (MIT), TypeScript (Apache-2.0),
 puppeteer-core (Apache-2.0), @tauri-apps/cli (MIT or Apache-2.0), tempfile (MIT or Apache-2.0, Rust tests).

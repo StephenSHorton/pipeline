@@ -7,15 +7,25 @@
 //! - [`glb`]: just enough of a GLB reader for the counts.
 //! - [`files`]: list files and read one, inside the open asset folder.
 //! - [`runner`]: run make-asset as a child process group, stream its lines and progress, cancel it.
+//! - [`versions`]: an asset's versions on disk (`takes/<n>/`, version.json), D20.
+//! - [`agent`]: the note agent that turns a note into settings changes, D20.
+//! - [`make`]: one make at a time: a new version, the agent if there is a note, then the whole flow.
+//! - [`sets`]: a set's style brief and lineup, D18.
+//! - [`show`]: `pipeline show` requests and the typing hold, D19.
 //! - [`service`]: the commands as the front end calls them, shared by the Tauri shell and the dev bridge.
 
+pub mod agent;
 pub mod files;
 pub mod flow;
 pub mod glb;
+pub mod make;
 pub mod runner;
 pub mod service;
+pub mod sets;
 pub mod settings;
+pub mod show;
 pub mod state;
+pub mod versions;
 
 /// An error as the front end sees it: one plain sentence.
 pub type Result<T> = std::result::Result<T, String>;

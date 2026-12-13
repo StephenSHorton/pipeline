@@ -155,3 +155,25 @@ def test_flow_defaults_are_documented():
     undocumented = [k for k in keys if f"_{k}_note" not in d and k not in ("source", "licence", "author")]
     assert not undocumented, undocumented
     assert d["delight"] == 0 and d["metallic"] == "source" and d["roughness"] == "source"
+
+
+def test_settings_file_and_out_for_a_version(tmp_path, tools):
+    """The app runs each version with its own settings copy (--settings) into takes/<n> (--out)."""
+    a = asset(tmp_path, faces=500)
+    v = a / "takes" / "2"
+    v.mkdir(parents=True)
+    (v / "settings.json").write_text(json.dumps({"faces": 900}))
+    p, lines = run(a, tools, "--out", str(v), "--settings", str(v / "settings.json"), "--stop-after", "reduce")
+    assert p.returncode == 0, p.stdout + p.stderr
+    red = next(l for l in lines if l.startswith("sculta reduce"))
+    assert f"--faces 900 " in red and f"--out {v}/cut.glb" in red
+    assert not (a / "out").exists(), "nothing written to the old out/"
+    p, _ = run(a, tools, "--settings", str(v / "nope.json"))
+    assert p.returncode != 0 and "no settings file" in p.stderr
+
+
+def test_photo_only_needed_by_unspill_and_parts(tmp_path, tools):
+    a = asset(tmp_path, unspill=0)
+    (a / "photo.png").unlink()
+    p, _ = run(a, tools, "--stop-after", "reduce")
+    assert p.returncode == 0, p.stdout + p.stderr

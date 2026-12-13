@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the whole 3D flow for one asset folder: dense source in, master GLB and three engine folders out.
 
-    bin/make-asset ASSET_DIR [--out DIR] [--set key=value ...] [--start-at STEP] [--stop-after STEP]
+    bin/make-asset ASSET_DIR [--out DIR] [--settings FILE] [--set key=value ...] [--start-at STEP] [--stop-after STEP]
 
 ASSET_DIR holds the asset's inputs and its settings.json (see stages/flow.json for every setting and its default;
 examples/hen/ is a worked example). Paths in settings.json are relative to ASSET_DIR. The steps, in order:
@@ -20,6 +20,10 @@ examples/hen/ is a worked example). Paths in settings.json are relative to ASSET
 Writes into --out (default ASSET_DIR/out): paint_clean.glb, paint_unlit.glb, paint_parts.glb, cut.glb, cut_uv.glb,
 <stem>.glb, <stem>_full.glb, <stem>_flat.glb, maps/, work/ and export/<stem>/ (master.glb, asset.json, sbox/,
 unreal/, roblox/). --start-at reuses what an earlier run left in --out.
+
+--settings FILE reads the asset's settings from FILE instead of ASSET_DIR/settings.json (the app keeps one copy per
+version, in ASSET_DIR/takes/<n>/settings.json); paths in it are still relative to ASSET_DIR. The photo is needed only
+when unspill or parts is on.
 
 Tools, from the environment (machine settings, not asset settings):
   PY              Python with numpy, scipy, Pillow, opencv (requirements.txt); default: the Python running this
@@ -45,9 +49,11 @@ ST = ROOT / "stages"
 STEPS = ["unspill", "delight", "parts", "reduce", "unwrap", "bake", "inspect", "master", "sbox", "unreal", "roblox", "verify"]
 
 
-def settings(asset: Path, sets: list[str]) -> dict:
+def settings(asset: Path, sets: list[str], file: Path | None = None) -> dict:
     s = {k: v for k, v in json.loads((ST / "flow.json").read_text()).items() if not k.startswith("_")}
-    f = asset / "settings.json"
+    f = file or asset / "settings.json"
+    if file and not f.is_file():
+        raise SystemExit(f"no settings file: {f}")
     if f.is_file():
         s.update({k: v for k, v in json.loads(f.read_text()).items() if not k.startswith("_")})
     for kv in sets:
@@ -78,12 +84,13 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("asset", type=Path)
     ap.add_argument("--out", type=Path)
+    ap.add_argument("--settings", type=Path)
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
     ap.add_argument("--start-at", choices=STEPS, default=STEPS[0])
     ap.add_argument("--stop-after", choices=STEPS, default=STEPS[-1])
     a = ap.parse_args(argv)
     asset = a.asset.resolve()
-    S = settings(asset, a.set)
+    S = settings(asset, a.set, a.settings.resolve() if a.settings else None)
     OUT = (a.out or asset / "out").resolve()
     stem = S["stem"] or asset.name
     py = os.environ.get("PY") or sys.executable
@@ -96,7 +103,8 @@ def main(argv=None) -> int:
     delight = float(S["delight"] or 0)
     if not 0 <= delight <= 1:
         raise SystemExit("delight must be a number from 0 to 1")
-    for f, what in ((SHAPE, "shape"), (PAINT, "paint"), (PHOTO, "photo")):
+    need = [(SHAPE, "shape"), (PAINT, "paint")] + ([(PHOTO, "photo")] if S["unspill"] or PARTS else [])
+    for f, what in need:
         if not f or not f.is_file():
             raise SystemExit(f"no {what}: {f}")
     if PARTS and not PARTS.is_file():

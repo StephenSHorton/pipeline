@@ -23,6 +23,13 @@ pub struct Settings {
     pub pipeline_mikk: Option<String>,
     /// The asset folder open last time.
     pub last_asset: Option<String>,
+    /// The note agent (D20): a shell command that reads the prompt on stdin and prints its JSON answer. Unset: the
+    /// local `claude` CLI in print mode, if found. "off" or empty: no agent (a note then waits).
+    pub note_agent: Option<String>,
+    /// The agent's name as the app shows it ("Claude Code" for the default).
+    pub note_agent_name: Option<String>,
+    /// Seconds the agent may take before the version fails (default 300).
+    pub note_agent_timeout_s: Option<u64>,
 }
 
 fn set(v: &Option<String>) -> Option<&str> {

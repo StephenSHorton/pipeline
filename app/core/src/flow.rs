@@ -137,6 +137,36 @@ pub fn make_asset_command(
     }
 }
 
+/// The make-asset command line for a whole make into one version: every step, outputs into `out` (the version's
+/// folder), settings from `settings_file` (the version's own copy).
+pub fn make_version_command(
+    python: &str,
+    make_asset: &Path,
+    asset: &Path,
+    out: &Path,
+    settings_file: &Path,
+    tool_env: &[(String, String)],
+) -> CommandSpec {
+    let mut c = make_asset_command(
+        python,
+        make_asset,
+        asset,
+        &Range {
+            start: STEPS[0],
+            stop: STEPS[STEPS.len() - 1],
+        },
+        &[],
+        tool_env,
+    );
+    c.args.extend([
+        "--out".to_string(),
+        out.display().to_string(),
+        "--settings".to_string(),
+        settings_file.display().to_string(),
+    ]);
+    c
+}
+
 /// Which step a make-asset log line starts, from the `+ command` lines it prints before each tool.
 pub fn step_from_line(line: &str) -> Option<&'static str> {
     let cmd = line.strip_prefix("+ ")?;

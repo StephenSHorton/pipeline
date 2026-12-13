@@ -16,23 +16,28 @@ use std::time::Duration;
 pub enum RunEvent {
     Started {
         run: u64,
+        /// The version this run makes (null for a stage run into out/).
+        version: Option<u32>,
         commands: Vec<String>,
         steps: Vec<String>,
     },
     Log {
         run: u64,
+        version: Option<u32>,
         stream: &'static str,
         line: String,
     },
     /// `step` is running; `index` of `total` steps in this run have started before it.
     Progress {
         run: u64,
+        version: Option<u32>,
         step: String,
         index: usize,
         total: usize,
     },
     Finished {
         run: u64,
+        version: Option<u32>,
         ok: bool,
         code: Option<i32>,
         cancelled: bool,
@@ -49,11 +54,26 @@ impl RunEvent {
             | RunEvent::Finished { run, .. } => *run,
         }
     }
+
+    /// Tag the event with the version its run makes.
+    pub fn with_version(mut self, n: u32) -> RunEvent {
+        match &mut self {
+            RunEvent::Started { version, .. }
+            | RunEvent::Log { version, .. }
+            | RunEvent::Progress { version, .. }
+            | RunEvent::Finished { version, .. } => *version = Some(n),
+        }
+        self
+    }
 }
 
 /// Where events go: the Tauri window, the dev bridge's queue, or a test's list.
 pub trait Sink: Send + Sync + 'static {
     fn emit(&self, ev: RunEvent);
+    /// A version changed state (written to its version.json first).
+    fn version(&self, _ev: crate::versions::VersionEvent) {}
+    /// An agent asked to show Stephen a model (`pipeline show`).
+    fn show(&self, _req: &crate::show::ShowRequest) {}
 }
 
 #[derive(Default)]
@@ -119,6 +139,7 @@ impl Runner {
             .collect();
         sink.emit(RunEvent::Started {
             run,
+            version: None,
             commands: specs.iter().map(CommandSpec::line).collect(),
             steps: steps.clone(),
         });
@@ -183,6 +204,7 @@ fn drive(
     let mut at = 0usize; // steps before this one have started
     let fin = |ok, code, cancelled, error: Option<String>| RunEvent::Finished {
         run,
+        version: None,
         ok,
         code,
         cancelled,
@@ -279,13 +301,19 @@ fn drive(
                     at = i + 1;
                     sink.emit(RunEvent::Progress {
                         run,
+                        version: None,
                         step: step.to_string(),
                         index: i,
                         total,
                     });
                 }
             }
-            sink.emit(RunEvent::Log { run, stream, line });
+            sink.emit(RunEvent::Log {
+                run,
+                version: None,
+                stream,
+                line,
+            });
         }
         for r in readers {
             let _ = r.join();
@@ -382,6 +410,7 @@ mod tests {
             fin,
             RunEvent::Finished {
                 run: id,
+                version: None,
                 ok: true,
                 code: Some(0),
                 cancelled: false,
