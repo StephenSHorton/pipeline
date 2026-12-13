@@ -10,6 +10,8 @@ type Props = {
   maps?: readonly BakeMap[];
   defaultValue?: BakeMap[];
   value?: BakeMap[];
+  /** The map the viewport shows, when the caller keeps it (otherwise the chips keep it). */
+  shown?: BakeMap | null;
   onValueChange?: (on: BakeMap[], shown: BakeMap | null) => void;
   disabled?: boolean;
   /** Lab only: force a visual state per chip. */
@@ -21,6 +23,7 @@ export function MapChips({
   maps = MAPS,
   defaultValue = DEFAULT_ON,
   value,
+  shown: shownProp,
   onValueChange,
   disabled,
   force,
@@ -28,7 +31,8 @@ export function MapChips({
 }: Props) {
   const [inner, setInner] = useState<BakeMap[]>(defaultValue);
   const on = value ?? inner;
-  const [shown, setShown] = useState<BakeMap | null>(on[0] ?? null);
+  const [shownInner, setShown] = useState<BakeMap | null>(on[0] ?? null);
+  const shown = shownProp !== undefined ? shownProp : shownInner;
 
   return (
     <div className="mch-wrap">

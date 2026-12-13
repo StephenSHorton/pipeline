@@ -1,0 +1,23 @@
+/* PSX preview canvas. The floor, grid, crop marks and overlays belong to the screen around it. */
+.psx {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+.psx[data-pointer="orbit"] {
+  cursor: grab;
+}
+.psx[data-pointer="orbit"]:active {
+  cursor: grabbing;
+}
+.psx[data-pointer="light"] {
+  cursor: crosshair;
+}
+.psx-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* the render is drawn at a fraction of the screen's pixels; keep its pixels square and hard */
+  image-rendering: pixelated;
+}

@@ -1,0 +1,102 @@
+.rdo-section {
+  display: grid;
+  gap: 8px;
+}
+.rdo-section > header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.rdo-section h3 {
+  margin: 0;
+}
+.rdo-facts {
+  display: grid;
+  margin: 0;
+  border-top: 1px solid var(--hairline);
+}
+.rdo-fact {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--hairline);
+  font-size: 13px;
+}
+.rdo-fact dt {
+  color: var(--ink-2);
+  min-width: 0;
+}
+.rdo-fact dd {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.rdo-hint {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink-2);
+}
+.rdo-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+}
+.rdo-fact[data-tone="ok"] .rdo-dot {
+  background: var(--d75-accent);
+}
+.rdo-fact[data-tone="warn"] .rdo-dot {
+  background: var(--warn);
+}
+.rdo-fact[data-tone="bad"] .rdo-dot {
+  background: var(--bad);
+}
+.rdo-fact[data-tone="bad"] dd {
+  color: var(--bad);
+}
+.rdo-fact[data-tone="off"] .rdo-dot {
+  background: conic-gradient(from 90deg at 1px 1px, transparent 75%, var(--ink-2) 0) 0 0/2px 2px;
+}
+.rdo-fact[data-tone="off"] dd {
+  color: var(--ink-2);
+}
+.rdo-bar {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 10px;
+  align-items: baseline;
+  font-size: 13px;
+}
+.rdo-bar-label {
+  color: var(--ink-2);
+}
+.rdo-bar-value {
+  font-size: 12px;
+}
+.rdo-bar-track {
+  grid-column: 1 / -1;
+  display: block;
+  height: 8px;
+  background: var(--deep);
+  border: 1px solid var(--hairline);
+}
+.rdo-bar-fill {
+  display: block;
+  height: 100%;
+  background: var(--d75-accent);
+}
+.rdo-bar[data-tone="warn"] .rdo-bar-fill {
+  background: conic-gradient(from 90deg at 1px 1px, var(--warn) 75%, transparent 0) 0 0/2px 2px;
+}
+.rdo-bar[data-tone="bad"] .rdo-bar-fill {
+  background: conic-gradient(from 90deg at 1px 1px, var(--bad) 75%, transparent 0) 0 0/2px 2px;
+}

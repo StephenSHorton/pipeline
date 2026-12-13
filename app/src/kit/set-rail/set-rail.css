@@ -1,0 +1,123 @@
+.srl {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  min-height: 0;
+  padding: 12px 8px 10px;
+  background: var(--panel);
+  border-radius: var(--r-panel);
+}
+.srl-head {
+  margin: 0;
+  padding: 0 6px;
+}
+.srl-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: auto;
+}
+.srl-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 38px;
+  padding: 0 8px 0 12px;
+  border: 0;
+  border-radius: var(--r);
+  background: transparent;
+  text-align: left;
+  font-size: 13px;
+  cursor: pointer;
+}
+.srl-row:hover,
+.srl-row[data-force~="hover"] {
+  background: var(--raised);
+}
+.srl-row:focus-visible,
+.srl-row[data-force~="focus"] {
+  outline: 2px solid var(--accent);
+  /* inside the row: the list scrolls and would clip an outer ring */
+  outline-offset: -2px;
+}
+/* the current row: raised plus a 4px dithered stripe on the left, inset 6px */
+.srl-row[aria-current="page"] {
+  background: var(--raised);
+  cursor: default;
+}
+.srl-row[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 4px;
+  background: var(--d50-accent);
+}
+.srl-thumb {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  overflow: hidden;
+  border-radius: var(--r);
+  background: conic-gradient(from 90deg at 1px 1px, transparent 75%, #ffffff30 0) 0 0/2px 2px, var(--deep);
+  font: 700 12px/1 var(--font-mono);
+  color: var(--ink);
+}
+.srl-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  image-rendering: pixelated;
+}
+.srl-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.srl-stage {
+  font-size: 11px;
+  color: var(--ink-2);
+}
+.srl-brief {
+  margin: 4px 4px 0;
+  padding: 10px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r);
+  background: var(--body);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+.srl-worker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: auto 0 0;
+  padding: 8px 6px 0;
+  border-top: 1px solid var(--hairline);
+  font-size: 10px;
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.srl-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  background: conic-gradient(from 90deg at 1px 1px, transparent 75%, var(--ink-2) 0) 0 0/2px 2px;
+}
+.srl-worker[data-busy] {
+  color: var(--ink);
+}
+.srl-worker[data-busy] .srl-dot {
+  background: var(--d75-accent);
+}

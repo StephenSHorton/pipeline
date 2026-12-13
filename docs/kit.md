@@ -59,8 +59,10 @@ Re-checked on 2026-12-13 against the installed 0.1.0-beta.25 (its bundled docs i
 | Floating viewport tools | `toolbar` (canvas toolbar; Pro: rebuilt, no source copied) | `Toolbar` with a `Toggle` per tool and `ToolbarSeparator`; the lights flyout is `Menu` (`ToolbarButton render={<MenuTrigger />}`, `MenuContent side="top"`, `MenuRadioGroup` / `MenuRadioItem closeOnSelect`) | built: `app/src/kit/viewport-toolbar/` | `#/viewport-toolbar` |
 | Cage distance | `drip-slider` | `Slider` | planned | not built |
 | Light sweep | `scrubber` | to choose; `Slider` likely | planned | not built |
-| Set rail | `collapsing-sidebar` | to choose; `Collapsible` likely for the fold; the asset rows still need a list or selection base | planned | not built |
+| Set rail | `collapsing-sidebar` (Pro: rebuilt, no source copied; its fold-to-icons not built) | a UI SDK `Button` per asset row with `aria-current`; the rail is a `nav` | built: `app/src/kit/set-rail/` | `#/set-rail` |
 | Task progress | `progress-tracker` | to choose; `Checkbox` with `Progress` likely | planned | not built |
+| Run log (a make-asset run, a row per flow step) | `agent-run`, with the count and bar idea of `progress-tracker` (both Pro: rebuilt, no source copied) | `Collapsible` (`CollapsibleTrigger`, `CollapsiblePanel`) per step; the bar is `Progress` | built: `app/src/kit/run-log/` | `#/run-log` |
+| PSX viewport (three.js) | none: searched "3D model viewer viewport canvas" (flow-canvas, pillars, toolbar, image-gen; none draws a mesh) | none for the canvas (pointer = orbit or light drag, `role="img"`); its controls are the viewport toolbar | built: `app/src/kit/psx-viewport/` | `#/psx-viewport` |
 | Working state with steps | `thinking-loader` | to choose; `Collapsible` likely (pressing it shows the steps, so it has behaviour) | planned | not built |
 | Small loader | `dot-loader` | none (display-only candidate, not listed yet) | planned | not built |
 | Drop a picture to start an asset | `file-wheel` | to choose; `FileInput` (`FileInputDropzone`) likely for the drop, plus a menu base for the wheel's slices | planned | not built |
@@ -71,12 +73,16 @@ These appear in the reference screen (see [design-ui.md](design-ui.md)) but no b
 for them. Search bencho for each before building, then move it into the table above or into "Hand-rolled
 parts".
 
-- Texture size picker (128 px / 256 px): a `radiogroup` in the reference. Possible bases are `RadioGroup`
-  or `SegmentedControl`, to choose.
-- Judge light rows (one picked at a time, each with a score bar). Base to choose.
-- Asset rows in the set rail (one current at a time, `aria-current`). Base to choose.
-- Header buttons and the stage inspector's Back / Next buttons: `Button`, likely.
-- Score and silhouette bars (show a value, no input): `Meter`, likely, or display-only.
+Searched on 2026-12-13 and built (all hand-rolled, see below):
+
+- Texture size picker (128 px / 256 px): `ChoicePills` on `RadioGroup` + `Radio`, `app/src/kit/choice/`, lab
+  `#/buttons`.
+- Judge light rows: `LightRows` on `RadioGroup` + `Radio`, `app/src/kit/light-rows/`, lab `#/light-rows`. The flow
+  measures no light score yet, so a row says "no score" instead of drawing a bar.
+- Asset rows in the set rail: UI SDK `Button` with `aria-current` (in the set rail).
+- Header buttons, Back / Next and Run: `Button` on UI SDK `Button`, `app/src/kit/button/`, lab `#/buttons`.
+- Score and silhouette bars: `Bar` on UI SDK `Meter`; fact rows `Facts` (display-only), `app/src/kit/readouts/`,
+  lab `#/readouts`.
 
 ## Display-only exceptions
 
@@ -89,6 +95,7 @@ with why. A piece that is not listed here must have a UI SDK base.
 |---|---|
 | Pixel grid of the generating state (`PixelGrid` in `app/src/kit/pixel-loader/`) | It only loops an animation: no focus, no input, no state. It carries a static `role="status"` and label. The percentage beside it is a UI SDK `Progress`. |
 | Dither swatches on the dither lab page (`app/src/lab/pages/DitherLab.tsx`) | Colour and pattern samples, nothing to press. |
+| Fact rows (`Facts` and `Section` in `app/src/kit/readouts/`) | A `dl` of labels and values: no focus, no input, no state. The bars beside them are a UI SDK `Meter`. |
 
 ## Hand-rolled parts
 
@@ -103,6 +110,13 @@ still takes its behaviour from the UI SDK and still gets a lab page.
 | Bake map chips (`app/src/kit/map-chips/`) | Same: `filter-chips` is Bencho Pro. Written from design-ui.md; the plus-to-tick strokes are our own geometry. | `ToggleGroup` + `Toggle` |
 | Generating state (`app/src/kit/pixel-loader/`) | Same: `pixel-loader` is Bencho Pro. Written from design-ui.md. | `Progress` (grid display-only) |
 | Viewport tools (`app/src/kit/viewport-toolbar/`) | Same: `toolbar` is Bencho Pro. Written from design-ui.md. | `Toolbar` + `Toggle` + `Menu` |
+| Set rail (`app/src/kit/set-rail/`) | `collapsing-sidebar` is the match but Bencho Pro: written from design-ui.md, its row rhythm read as a reference. | `Button` (`aria-current`) |
+| Run log (`app/src/kit/run-log/`) | `agent-run` and `progress-tracker` are the matches but Bencho Pro: written here, ideas only. | `Collapsible`, `Progress` |
+| Buttons (`app/src/kit/button/`) | Bencho has no plain action button ("button press primary action": glyph-button, sweep-button, pay-button, escape are effects). | `Button` |
+| Texture size (`app/src/kit/choice/`) | Bencho's pick-one blocks are a tab bar, a swelling picker, a dropdown and a drum ("segmented radio choice toggle", "pick one option from a short list of rows radio"). | `RadioGroup`, `Radio` |
+| Judge light rows (`app/src/kit/light-rows/`) | Same searches; nothing is a row list with a value. | `RadioGroup`, `Radio` |
+| Readouts (`app/src/kit/readouts/`) | "key value stats readout rows meter score bar": context-meter, gauge, race-bars, stacked-bars are charts. | `Meter` (facts display-only) |
+| PSX viewport (`app/src/kit/psx-viewport/`) | Nothing in bencho draws a 3D mesh. three.js (MIT, NOTICE). | none (canvas; toolbar drives it) |
 
 These five follow design-ui.md, whose motion numbers (the jelly keyframes, the swell formula, the curves and
 timings) were themselves taken from the bencho blocks on the reference screen. No bencho Pro file or code is
@@ -138,8 +152,8 @@ every Pro block. It is listed under "Open" in [decisions.md](decisions.md) for S
 
 ## Lab
 
-The lab is a plain bun + Vite + React app in `app/` (no desktop shell: M13 is not decided). See
-[app/README.md](../app/README.md) to run it. Each page shows its part at rest and forced into hover, focus and
+The lab lives in the app's web front end in `app/` (the Tauri 2 shell, D15, hosts the same front end). The app opens
+on the Workbench; lab pages are at `#/<part>`. See [app/README.md](../app/README.md) to run it. Each page shows its part at rest and forced into hover, focus and
 pressed (the `data-force` attribute, so still screenshots can show them), disabled, and its own states.
 
 **Large-plane texture (open point in design-ui.md).** The dither lab page shows both candidates at their real

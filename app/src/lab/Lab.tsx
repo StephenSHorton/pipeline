@@ -2,10 +2,16 @@
 // Plain hash routes so any shell can host it; open /#/budget-slider etc.
 import { type ComponentType, useEffect, useState } from "react";
 import { BudgetSliderLab } from "./pages/BudgetSliderLab";
+import { ButtonsLab } from "./pages/ButtonsLab";
+import { LightRowsLab } from "./pages/LightRowsLab";
+import { ReadoutsLab } from "./pages/ReadoutsLab";
+import { RunLogLab } from "./pages/RunLogLab";
+import { SetRailLab } from "./pages/SetRailLab";
 import { DitherLab } from "./pages/DitherLab";
 import { ImageCompareLab } from "./pages/ImageCompareLab";
 import { MapChipsLab } from "./pages/MapChipsLab";
 import { PixelLoaderLab } from "./pages/PixelLoaderLab";
+import { PsxViewportLab } from "./pages/PsxViewportLab";
 import { StagePickerLab } from "./pages/StagePickerLab";
 import { ViewportToolbarLab } from "./pages/ViewportToolbarLab";
 import "./lab.css";
@@ -18,6 +24,12 @@ export const PAGES: { id: string; name: string; block: string; Page: ComponentTy
   { id: "map-chips", name: "Bake map chips", block: "filter-chips", Page: MapChipsLab },
   { id: "pixel-loader", name: "Generating state", block: "pixel-loader", Page: PixelLoaderLab },
   { id: "viewport-toolbar", name: "Viewport tools", block: "toolbar", Page: ViewportToolbarLab },
+  { id: "buttons", name: "Buttons and choices", block: "hand-rolled", Page: ButtonsLab },
+  { id: "readouts", name: "Readouts", block: "hand-rolled", Page: ReadoutsLab },
+  { id: "set-rail", name: "Set rail", block: "collapsing-sidebar", Page: SetRailLab },
+  { id: "run-log", name: "Run log", block: "agent-run", Page: RunLogLab },
+  { id: "light-rows", name: "Judge light rows", block: "hand-rolled", Page: LightRowsLab },
+  { id: "psx-viewport", name: "PSX viewport", block: "hand-rolled (three.js)", Page: PsxViewportLab },
 ];
 
 const route = () => window.location.hash.replace(/^#\/?/, "") || PAGES[0]!.id;

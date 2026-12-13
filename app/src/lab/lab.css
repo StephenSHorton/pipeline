@@ -118,3 +118,10 @@
   font-size: 11px;
   color: var(--ink-2);
 }
+.lab-viewport {
+  width: 300px;
+  height: 300px;
+  background: var(--deep);
+  background-image: linear-gradient(#ffffff07 1px, transparent 1px), linear-gradient(90deg, #ffffff07 1px, transparent 1px);
+  background-size: 16px 16px;
+}
