@@ -24,8 +24,10 @@
   background: none;
   cursor: pointer;
   translate: var(--x, 0) 0;
-  transition: translate 420ms cubic-bezier(0.3, 1.5, 0.5, 1) var(--delay, 0ms);
   -webkit-tap-highlight-color: transparent;
+}
+.stp[data-moved] .stp-tab {
+  transition: translate 420ms cubic-bezier(0.3, 1.5, 0.5, 1) var(--delay, 0ms);
 }
 
 .stp-tab:focus-visible {
@@ -76,6 +78,8 @@
   background: var(--sel-accent);
   color: var(--on-accent);
   scale: 1.16;
+}
+.stp[data-moved] .stp-tab[data-selected] .stp-face {
   animation: stp-jelly 640ms linear both;
 }
 
@@ -111,7 +115,10 @@
   .stp-face {
     transition: none;
   }
-  .stp-tab[data-selected] .stp-face {
+  .stp[data-moved] .stp-tab {
+    transition: none;
+  }
+  .stp[data-moved] .stp-tab[data-selected] .stp-face {
     animation: none;
   }
 }

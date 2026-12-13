@@ -23,7 +23,7 @@
 }
 
 @keyframes pxl-flash {
-  0%, 60%, 100% { opacity: 0.15; }
+  0%, 50%, 100% { opacity: 0.15; }
   22% { opacity: 1; }
 }
 

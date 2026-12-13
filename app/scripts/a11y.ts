@@ -32,6 +32,18 @@ const sliderValue = (page: Page) =>
 
 const focused = (page: Page, attr: string) => page.evaluate((a) => document.activeElement?.getAttribute(a) ?? null, attr);
 
+/** The real :focus-visible ring: a 2px solid outline on the element that draws it for the focused part. */
+async function ringOn(page: Page, carrier: string): Promise<string> {
+  return page.evaluate((c) => {
+    const el = document.activeElement as HTMLElement | null;
+    const host = el?.matches(c) ? el : (el?.closest(c) ?? el?.querySelector(c));
+    if (!host) return "no carrier";
+    const st = getComputedStyle(host as Element);
+    return `${st.outlineStyle} ${st.outlineWidth}`;
+  }, carrier);
+}
+const ringOk = (r: string) => r === "solid 2px";
+
 const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--force-prefers-reduced-motion"] });
 try {
   const page = await browser.newPage();
@@ -45,12 +57,14 @@ try {
   await open("stage-picker");
   check(await tabTo(page, ".stp-tab[data-selected]"), "stage picker: Tab reaches the selected tab");
   check((await focused(page, "role")) === "tab", "stage picker: focus is on a role=tab");
+  check(ringOk(await ringOn(page, ".stp-face")), "stage picker: real focus ring on the pill");
   await page.keyboard.press("ArrowRight");
   check((await focused(page, "aria-selected")) === "true" && (await page.evaluate(() => document.activeElement?.textContent)) === "Bake", "stage picker: ArrowRight selects the next stage");
 
   // Budget slider: Slider
   await open("budget-slider");
   check(await tabTo(page, ".bgs-thumb"), "budget slider: Tab reaches the slider");
+  check(ringOk(await page.evaluate(() => { const c = document.activeElement?.closest(".bgs-control"); const st = c ? getComputedStyle(c) : null; return st ? `${st.outlineStyle} ${st.outlineWidth}` : "none"; })), "budget slider: real focus ring on the scale");
   const v0 = (await sliderValue(page));
   await page.keyboard.press("ArrowRight");
   const v1 = (await sliderValue(page));
@@ -62,9 +76,16 @@ try {
   await page.keyboard.press("End");
   check((await sliderValue(page)) === 3000, "budget slider: End goes to max");
 
+  check(
+    (await page.evaluate(() => getComputedStyle(document.activeElement!).outlineStyle)) === "none" ||
+      (await page.evaluate(() => (document.activeElement as HTMLElement).getBoundingClientRect().width <= 1)),
+    "budget slider: no stray ring on the hidden range input",
+  );
+
   // Image compare: Slider
   await open("image-compare");
   check(await tabTo(page, ".cmp-thumb"), "image compare: Tab reaches the compare slider");
+  check(ringOk(await page.evaluate(() => { const c = document.activeElement?.closest(".cmp"); const st = c ? getComputedStyle(c) : null; return st ? `${st.outlineStyle} ${st.outlineWidth}` : "none"; })), "image compare: real focus ring on the tile");
   check((await focused(page, "aria-label")) === "Reference against render" || (await page.evaluate(() => !!document.activeElement?.closest(".cmp"))), "image compare: labelled Reference against render");
   const c0 = (await sliderValue(page));
   await page.keyboard.press("ArrowRight");
@@ -77,6 +98,7 @@ try {
   // Map chips: ToggleGroup
   await open("map-chips");
   check(await tabTo(page, ".mch-chip"), "map chips: Tab reaches the chips");
+  check(ringOk(await ringOn(page, ".mch-chip")), "map chips: real focus ring on the chip");
   const p0 = await focused(page, "aria-pressed");
   await page.keyboard.press("Space");
   check((await focused(page, "aria-pressed")) !== p0, "map chips: Space toggles aria-pressed");
@@ -86,6 +108,7 @@ try {
   // Viewport toolbar: Toolbar + Toggle + Menu
   await open("viewport-toolbar");
   check(await tabTo(page, ".vtb .vtb-tool"), "toolbar: Tab reaches the tools");
+  check(ringOk(await ringOn(page, ".vtb-tool")), "toolbar: real focus ring on the tool");
   // the live toolbar is the first one; move to Wireframe and press it
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowRight");
@@ -95,6 +118,7 @@ try {
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowRight");
   check((await focused(page, "aria-label")) === "More lights", "toolbar: the lights notch is reachable");
+  check(ringOk(await ringOn(page, ".vtb-notch")), "toolbar: real focus ring on the notch");
   await page.keyboard.press("Enter");
   await new Promise((r) => setTimeout(r, 100));
   check((await focused(page, "role")) === "menuitemradio", "toolbar: Enter opens the lights flyout with focus inside");
@@ -133,6 +157,22 @@ try {
   await new Promise((r) => setTimeout(r, 600));
   const slow = await page.evaluate(() => (document.querySelector(".cmp-thumb input") as HTMLInputElement | null)?.value);
   check(Math.abs(Number(slow) - 30) < 2, `image compare: a slow drag stays where let go (${slow})`);
+
+  // The always-open flyout cell must not swallow clicks on the rest of the page
+  await open("viewport-toolbar");
+  const wire = await page.$(".vtb [aria-label='Wireframe']");
+  await wire!.click();
+  await new Promise((r) => setTimeout(r, 150));
+  check((await page.evaluate(() => document.querySelector(".vtb [aria-label='Wireframe']")?.getAttribute("aria-pressed"))) === "true", "toolbar page: a mouse click on the live toolbar lands");
+
+  // Stage picker: no jelly on first appearance, jelly after a pick (with motion allowed)
+  await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "no-preference" }]);
+  await open("stage-picker");
+  const anim0 = await page.evaluate(() => getComputedStyle(document.querySelector(".stp-tab[data-selected] .stp-face")!).animationName);
+  check(anim0 === "none", `stage picker: no jelly on first appearance (${anim0})`);
+  await (await page.$(".stp-tab:not([data-selected])"))!.click();
+  const anim1 = await page.evaluate(() => getComputedStyle(document.querySelector(".stp-tab[data-selected] .stp-face")!).animationName);
+  check(anim1 === "stp-jelly", `stage picker: jelly plays on a pick (${anim1})`);
 
   // Lab nav links reachable
   await open("dither");

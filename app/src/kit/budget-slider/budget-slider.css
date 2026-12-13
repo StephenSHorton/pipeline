@@ -1,7 +1,7 @@
 /* Triangle budget slider (design-ui.md, "Triangle budget slider"). */
 .bgs {
   --tone: var(--accent);
-  width: 300px;
+  width: 304px;
   user-select: none;
   -webkit-user-select: none;
 }
@@ -14,7 +14,7 @@
   flex-direction: column;
   justify-content: flex-end;
   height: 96px;
-  padding-bottom: 16px;
+  padding-bottom: 18px;
   cursor: pointer;
   touch-action: none;
   border-radius: var(--r);
@@ -37,7 +37,7 @@
 
 /* The UI SDK sets the track to position: relative inline; it sits in the control's flow. */
 .bgs-track {
-  height: 44px;
+  height: 42px;
   display: block;
 }
 

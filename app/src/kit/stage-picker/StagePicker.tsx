@@ -32,6 +32,8 @@ export function StagePicker({
   const current = value ?? inner;
   const tabs = useRef<(HTMLElement | null)[]>([]);
   const [widths, setWidths] = useState<number[]>([]);
+  // The jelly and the push play on a pick, not when the picker first appears.
+  const [moved, setMoved] = useState(false);
 
   // Unscaled widths: offsetWidth ignores transforms, so the swell does not feed back into the push.
   useLayoutEffect(() => {
@@ -47,10 +49,12 @@ export function StagePicker({
       value={current}
       onValueChange={(v) => {
         if (v == null) return;
+        setMoved(true);
         setInner(v);
         onValueChange?.(v);
       }}
       data-disabled={disabled || undefined}
+      data-moved={moved || undefined}
     >
       <TabsList className="stp-list" aria-label={label}>
         {stages.map((s, i) => (

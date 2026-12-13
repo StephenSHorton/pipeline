@@ -59,5 +59,6 @@ Bencho blocks (https://bencho.dev, by Lorenzo Cabra):
 
 - jelly-tabs, budget-slider, filter-chips, pixel-loader and toolbar are Bencho Pro blocks. The Pro licence forbids
   publishing them "on their own, or as part of a UI kit, component library", which does not fit a public GPL repo.
-  No Pro source is copied here: those five parts are written from docs/design-ui.md, with the bencho source read
-  only as a reference. See docs/kit.md, "Licences of the bencho blocks".
+  No bencho Pro file or code is copied here: those five parts are written in this repo from docs/design-ui.md
+  (whose motion numbers were taken from those blocks), with the bencho source read only as a reference. See
+  docs/kit.md, "Hand-rolled parts" and "Licences of the bencho blocks".

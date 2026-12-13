@@ -1,7 +1,8 @@
 // Floating viewport tools. Look and the "remembers its last choice" light slot: bencho `toolbar` (canvas
 // toolbar), rebuilt from docs/design-ui.md (the bencho source is Bencho Pro and is not copied here).
 // Behaviour: UI SDK Toolbar (one tab stop, arrow keys), Toggle (aria-pressed) for each tool, and Menu with
-// a radio group for the lights flyout (open/close, focus return, Escape, outside press).
+// a radio group for the lights flyout (open/close, focus return, Escape, outside press). The flyout is not
+// modal: a press on another tool closes it and still reaches that tool.
 import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { Toggle } from "@ui-sdk/react/toggle";
 import { Toolbar, ToolbarButton, ToolbarSeparator } from "@ui-sdk/react/toolbar";
@@ -57,7 +58,7 @@ export function ViewportToolbar({ tool, light, flyoutOpen, onToolChange, onLight
       {btn("wire", "Wireframe", Box)}
       <span className="vtb-slot">
         {btn("light", `Light: ${LIGHTS.find((l) => l.value === light)!.label}`, LightIcon)}
-        <Menu open={flyoutOpen} onOpenChange={(o) => onFlyoutOpenChange(o)}>
+        <Menu open={flyoutOpen} onOpenChange={(o) => onFlyoutOpenChange(o)} modal={false}>
           <ToolbarButton
             render={<MenuTrigger />}
             className="vtb-notch"

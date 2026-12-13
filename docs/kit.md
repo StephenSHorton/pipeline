@@ -98,7 +98,16 @@ still takes its behaviour from the UI SDK and still gets a lab page.
 
 | Part | Reason (and bencho searches tried) | UI SDK base |
 |---|---|---|
-| (no whole part is hand-rolled) | Every built part has a bencho block. | |
+| Six-stage picker (`app/src/kit/stage-picker/`) | Not because bencho lacks it: `jelly-tabs` fits, but it is Bencho Pro and its source may not be published in this GPL repo (see "Licences of the bencho blocks"). Written from design-ui.md. | `Tabs` |
+| Triangle budget slider (`app/src/kit/budget-slider/`) | Same: `budget-slider` is Bencho Pro. Written from design-ui.md. | `Slider` |
+| Bake map chips (`app/src/kit/map-chips/`) | Same: `filter-chips` is Bencho Pro. Written from design-ui.md; the plus-to-tick strokes are our own geometry. | `ToggleGroup` + `Toggle` |
+| Generating state (`app/src/kit/pixel-loader/`) | Same: `pixel-loader` is Bencho Pro. Written from design-ui.md. | `Progress` (grid display-only) |
+| Viewport tools (`app/src/kit/viewport-toolbar/`) | Same: `toolbar` is Bencho Pro. Written from design-ui.md. | `Toolbar` + `Toggle` + `Menu` |
+
+These five follow design-ui.md, whose motion numbers (the jelly keyframes, the swell formula, the curves and
+timings) were themselves taken from the bencho blocks on the reference screen. No bencho Pro file or code is
+copied: the components, CSS and path data are written here. Values not in design-ui.md (sizes, a few short
+durations) are our own picks.
 
 Small pieces of behaviour that the UI SDK does not provide, added on top of a UI SDK base:
 
@@ -121,9 +130,11 @@ this folder is literally a UI kit, so Pro source is not committed here.
 | Block | Licence | What this repo does |
 |---|---|---|
 | `image-compare` | MIT | adapted, notice kept in NOTICE |
-| `jelly-tabs`, `budget-slider`, `filter-chips`, `pixel-loader`, `toolbar` | Bencho Pro | read as a reference; the part is written from design-ui.md, no code copied |
+| `jelly-tabs`, `budget-slider`, `filter-chips`, `pixel-loader`, `toolbar` | Bencho Pro | read as a reference; the part is written from design-ui.md, no code copied (listed under Hand-rolled parts) |
 
-**Open for Stephen:** whether that reading of the Pro terms is right, or whether Pro blocks may be committed here.
+The harder point is CLAUDE.md section 3: a licence that forbids redistribution is not GPL-compatible, whatever
+"UI kit" means in Bencho's terms. So D9 ("look from the bencho source") and D2 (GPL-3.0-or-later) conflict for
+every Pro block. It is listed under "Open" in [decisions.md](decisions.md) for Stephen.
 
 ## Lab
 

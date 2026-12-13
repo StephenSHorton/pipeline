@@ -70,6 +70,11 @@ button {
   outline-offset: 2px;
 }
 
+/* UI SDK sliders focus a visually hidden range input; the slider part draws the ring itself. */
+[data-slot="slider-thumb"] input:focus-visible {
+  outline: none;
+}
+
 .mono {
   font-family: var(--font-mono);
 }

@@ -49,8 +49,8 @@ export function MapChips({
         {maps.map((m) => (
           <Toggle key={m} value={m} className="mch-chip" data-force={force?.[m]}>
             <svg className="mch-mark" viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">
-              <path className="mch-a" d="M7 2.5v9" />
-              <path className="mch-b" d="M2.5 7h9" />
+              <path className="mch-a" d="M7 3v8" />
+              <path className="mch-b" d="M3 7h8" />
             </svg>
             {MAP_LABEL[m]}
           </Toggle>
