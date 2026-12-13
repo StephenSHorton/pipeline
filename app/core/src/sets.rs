@@ -16,8 +16,9 @@ pub struct SetJson {
 /// One piece of a set, for the lineup.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Piece {
+    /// The piece's asset folder.
+    pub asset: String,
     pub name: String,
-    pub path: String,
     pub stem: String,
     /// The newest accepted version, if any.
     pub accepted: Option<u32>,
@@ -25,18 +26,19 @@ pub struct Piece {
     pub accepted_model: Option<String>,
     /// The newest version and its state.
     pub latest: Option<u32>,
-    pub latest_state: Option<VersionState>,
+    /// The newest version's state.
+    pub state: Option<VersionState>,
     /// While this piece is being made: the step running now ("bake"), else null.
     pub making_step: Option<String>,
     pub making: bool,
 }
 
+/// `read_set`: the set's name, folder and brief.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SetView {
     pub name: String,
     pub path: String,
     pub brief: String,
-    pub pieces: Vec<Piece>,
 }
 
 fn folder_name(p: &Path) -> String {
@@ -73,11 +75,10 @@ pub fn list_set(
     set: &Path,
     flow_json: Option<&Path>,
     making: Option<(&Path, Option<&str>)>,
-) -> crate::Result<SetView> {
+) -> crate::Result<Vec<Piece>> {
     if !set.is_dir() {
         return Err(format!("no such set folder: {}", set.display()));
     }
-    let j = read_set_json(set);
     let mut dirs: Vec<_> = std::fs::read_dir(set)
         .map_err(|e| format!("{}: {e}", set.display()))?
         .flatten()
@@ -85,7 +86,7 @@ pub fn list_set(
         .filter(|p| p.is_dir() && (looks_like_asset(p) || p.join("takes").is_dir()))
         .collect();
     dirs.sort();
-    let pieces = dirs
+    Ok(dirs
         .iter()
         .map(|p| {
             let all = versions::list(p);
@@ -105,24 +106,18 @@ pub fn list_set(
                 .filter(|m| p.join(m).is_file());
             let mk = making.filter(|(a, _)| *a == p.as_path());
             Piece {
+                asset: p.display().to_string(),
                 name: folder_name(p),
-                path: p.display().to_string(),
                 accepted: acc.map(|e| e.version.n),
                 accepted_model: model,
                 latest: all.last().map(|e| e.version.n),
-                latest_state: all.last().map(|e| e.version.state),
+                state: all.last().map(|e| e.version.state),
                 making_step: mk.and_then(|(_, s)| s.map(str::to_string)),
                 making: mk.is_some(),
                 stem,
             }
         })
-        .collect();
-    Ok(SetView {
-        name: j.name,
-        path: set.display().to_string(),
-        brief: j.brief,
-        pieces,
-    })
+        .collect())
 }
 
 #[cfg(test)]
@@ -182,15 +177,15 @@ mod tests {
         );
         assert!(set_brief(&d.path().join("nope"), "x").is_err());
 
-        let v = list_set(&set, None, Some((&hen, Some("bake")))).unwrap();
-        assert_eq!(v.brief, "1930s harbour town, chipped green-black paint");
-        let names: Vec<_> = v.pieces.iter().map(|p| p.name.as_str()).collect();
+        let pieces = list_set(&set, None, Some((&hen, Some("bake")))).unwrap();
+        let names: Vec<_> = pieces.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(names, ["crate", "hen"]);
-        let h = &v.pieces[1];
+        let h = &pieces[1];
+        assert!(h.asset.ends_with("harbour/hen"));
         assert_eq!((h.accepted, h.latest), (Some(1), Some(2)));
         assert_eq!(h.accepted_model.as_deref(), Some("takes/1/hen.glb"));
-        assert_eq!(h.latest_state, Some(VersionState::Running));
+        assert_eq!(h.state, Some(VersionState::Running));
         assert!(h.making && h.making_step.as_deref() == Some("bake"));
-        assert_eq!((v.pieces[0].accepted, v.pieces[0].making), (None, false));
+        assert_eq!((pieces[0].accepted, pieces[0].making), (None, false));
     }
 }

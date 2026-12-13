@@ -16,13 +16,15 @@ use std::time::Duration;
 pub enum RunEvent {
     Started {
         run: u64,
-        /// The version this run makes (null for a stage run into out/).
+        /// The version this run makes (null for a stage run into out/). Sent as `n`.
+        #[serde(rename = "n")]
         version: Option<u32>,
         commands: Vec<String>,
         steps: Vec<String>,
     },
     Log {
         run: u64,
+        #[serde(rename = "n")]
         version: Option<u32>,
         stream: &'static str,
         line: String,
@@ -30,6 +32,7 @@ pub enum RunEvent {
     /// `step` is running; `index` of `total` steps in this run have started before it.
     Progress {
         run: u64,
+        #[serde(rename = "n")]
         version: Option<u32>,
         step: String,
         index: usize,
@@ -37,6 +40,7 @@ pub enum RunEvent {
     },
     Finished {
         run: u64,
+        #[serde(rename = "n")]
         version: Option<u32>,
         ok: bool,
         code: Option<i32>,

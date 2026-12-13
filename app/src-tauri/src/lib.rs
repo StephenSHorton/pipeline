@@ -11,7 +11,7 @@ use pipeline_app_core::files::Entry;
 use pipeline_app_core::make::{MakeFromFile, MakeRequest, MakingInfo};
 use pipeline_app_core::runner::{RunEvent, Sink};
 use pipeline_app_core::service::{RunRequest, RunStarted, Service, VersionView};
-use pipeline_app_core::sets::{SetJson, SetView};
+use pipeline_app_core::sets::{Piece, SetJson, SetView};
 use pipeline_app_core::settings::Settings;
 use pipeline_app_core::show::ShowRequest;
 use pipeline_app_core::state::AssetState;
@@ -159,8 +159,13 @@ fn set_brief(svc: State<'_, Service>, set: String, text: String) -> Result<SetJs
 }
 
 #[tauri::command]
-fn list_set(svc: State<'_, Service>, set: String) -> Result<SetView, String> {
+fn list_set(svc: State<'_, Service>, set: String) -> Result<Vec<Piece>, String> {
     svc.list_set(&set)
+}
+
+#[tauri::command]
+fn read_set(svc: State<'_, Service>, set: String) -> Result<SetView, String> {
+    svc.read_set(&set)
 }
 
 #[tauri::command]
@@ -179,8 +184,8 @@ fn pending_show(svc: State<'_, Service>) -> Vec<ShowRequest> {
 }
 
 #[tauri::command]
-fn dismiss_show(svc: State<'_, Service>, id: u64) -> Result<(), String> {
-    svc.dismiss_show(id)
+fn dismiss_show(svc: State<'_, Service>, id: String) -> Result<(), String> {
+    svc.dismiss_show(&id)
 }
 
 #[tauri::command]
@@ -233,6 +238,7 @@ pub fn start() {
             accept_version,
             set_brief,
             list_set,
+            read_set,
             start_make_from_file,
             pending_show,
             dismiss_show,

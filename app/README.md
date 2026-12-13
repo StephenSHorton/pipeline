@@ -111,16 +111,18 @@ Stephen's own app: test it through the dev bridge (`POST /api/show`) and the uni
 | `making` | none | null, or `{asset, name, n, phase: agent|run, run, step, started}` for the status line |
 | `accept_version` | `asset`, `n` | the version (only a `done` one can be accepted; accepting is not undone) |
 | `set_brief` | `set` (folder), `text` | `{name, brief}` |
-| `list_set` | `set` (folder) | `{name, path, brief, pieces: [{name, path, stem, accepted, accepted_model, latest, latest_state, making, making_step}]}`; `accepted_model` is relative to the piece's folder |
+| `list_set` | `set` (folder) | the pieces: `[{asset, name, stem, accepted, accepted_model, latest, state, making, making_step}]`; `state` is the newest version's, `accepted_model` is relative to the piece's folder |
+| `read_set` | `set` (folder) | `{name, path, brief}` |
 | `start_make_from_file` | `path` (a file path, or the words typed), `set` (optional; default the open asset's set) | `{ok, message, asset, n}`: a `.glb` becomes `<set>/<name>/` (copied in as source.glb, shape = paint = it, no photo, unspill off) and its Version 1 starts; a picture or words: `{ok: false, message: "No generator is set up yet"}`; any other file: `{ok: false}` with what to drop instead |
-| `pending_show` | none | `ShowRequest[]`: `{id, asset, name, before, now, by, at, held}` |
-| `dismiss_show` | `id` | null |
+| `pending_show` | none | `ShowRequest[]`: `{id (string), asset, name, before, now, by, at, held}` |
+| `dismiss_show` | `id` (string) | null |
 | `set_typing` | `typing` (bool) | null |
 | `read_file` | `rel`, `asset` (optional: a file in another asset folder, for the lineup) | bytes (bridge: `GET /api/file?rel=R&asset=DIR`) |
 
-Events: `run-event` (as before, each now with `version`: the version its run makes, null for a stage run),
+Events: `run-event` (as before, each now with `n`: the version its run makes, null for a stage run),
 `version-event` (`{asset, name, n, state, message}` whenever a version.json changes) and `show` (a ShowRequest). The
-dev bridge's `GET /api/events` gives `{seq, channel, event}` with `channel` the Tauri event name.
+dev bridge's `GET /api/events` gives `{seq, channel, event}` with `channel` the Tauri event name; it sends only run
+events unless asked with `&channels=all` (or a comma list), so the M13 Workbench's listener is unchanged.
 
 ## Settings
 

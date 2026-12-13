@@ -4,7 +4,7 @@ use crate::files::{self, Entry};
 use crate::flow::{self, CommandSpec};
 use crate::make::{self, MakeFromFile, MakeRequest, Maker, MakingInfo};
 use crate::runner::{Runner, Sink};
-use crate::sets::{self, SetJson, SetView};
+use crate::sets::{self, Piece, SetJson, SetView};
 use crate::settings::Settings;
 use crate::show::{self, ShowArgs, ShowBoard, ShowRequest};
 use crate::state::{self, AssetState};
@@ -267,7 +267,21 @@ impl Service {
         sets::set_brief(Path::new(set), text)
     }
 
-    pub fn list_set(&self, set: &str) -> crate::Result<SetView> {
+    /// The set's name and brief (`set.json`; the name defaults to the folder's).
+    pub fn read_set(&self, set: &str) -> crate::Result<SetView> {
+        let p = Path::new(set);
+        if !p.is_dir() {
+            return Err(format!("no such set folder: {set}"));
+        }
+        let j = sets::read_set_json(p);
+        Ok(SetView {
+            name: j.name,
+            path: p.display().to_string(),
+            brief: j.brief,
+        })
+    }
+
+    pub fn list_set(&self, set: &str) -> crate::Result<Vec<Piece>> {
         let making = self.maker.making();
         let m = making
             .as_ref()
@@ -348,7 +362,7 @@ impl Service {
         self.shows.pending()
     }
 
-    pub fn dismiss_show(&self, id: u64) -> crate::Result<()> {
+    pub fn dismiss_show(&self, id: &str) -> crate::Result<()> {
         self.shows.dismiss(id)
     }
 

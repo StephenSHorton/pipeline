@@ -66,7 +66,8 @@ fn parse_rest(rest: &[String], cwd: &Path) -> crate::Result<ShowArgs> {
 /// A show request as the UI gets it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ShowRequest {
-    pub id: u64,
+    /// A string, so it passes through JSON and the UI unchanged.
+    pub id: String,
     /// The asset folder (absolute).
     pub asset: String,
     /// Its folder name, for the top bar line.
@@ -83,7 +84,7 @@ pub struct ShowRequest {
 }
 
 /// Turn arguments into a request: the folder must be an asset with the named versions.
-pub fn resolve(args: &ShowArgs, id: u64, held: bool) -> crate::Result<ShowRequest> {
+pub fn resolve(args: &ShowArgs, id: String, held: bool) -> crate::Result<ShowRequest> {
     let asset = Path::new(&args.asset);
     if !asset.is_dir() {
         return Err(format!("no such asset folder: {}", args.asset));
@@ -157,7 +158,7 @@ impl ShowBoard {
     /// window that opens after the request still finds it.
     pub fn request(&self, args: &ShowArgs) -> crate::Result<ShowRequest> {
         let mut b = self.inner.lock().unwrap();
-        let r = resolve(args, b.next + 1, b.typing)?;
+        let r = resolve(args, (b.next + 1).to_string(), b.typing)?;
         b.next += 1;
         // a newer request for the same asset replaces the older one
         b.pending.retain(|p| p.asset != r.asset);
@@ -173,7 +174,7 @@ impl ShowBoard {
         self.inner.lock().unwrap().pending.clone()
     }
 
-    pub fn dismiss(&self, id: u64) -> crate::Result<()> {
+    pub fn dismiss(&self, id: &str) -> crate::Result<()> {
         let mut b = self.inner.lock().unwrap();
         let n = b.pending.len();
         b.pending.retain(|p| p.id != id);
@@ -295,8 +296,8 @@ mod tests {
             .unwrap();
         assert!(held.held && held.by == "Pipeline");
         assert_eq!(b.pending(), vec![held.clone()]);
-        assert!(b.dismiss(held.id + 100).is_err());
-        b.dismiss(held.id).unwrap();
+        assert!(b.dismiss("100").is_err());
+        b.dismiss(&held.id).unwrap();
         assert!(b.pending().is_empty());
         b.set_typing(false);
         assert!(!b.typing());

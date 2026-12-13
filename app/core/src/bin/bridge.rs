@@ -5,9 +5,10 @@
 //!
 //!   POST /api/<command>     JSON arguments in, JSON result out ({"error": "..."} with status 400 on failure)
 //!   GET  /api/file?rel=R[&asset=DIR]  a file inside the open asset folder (or inside DIR)
-//!   GET  /api/events?after=N  events after sequence N (waits up to 2 s for one; wait=0 answers at once), as
-//!                             {"events": [{"seq", "channel", "event"}], "next": M}; channel is the Tauri event
-//!                             name: "run-event", "version-event" or "show"
+//!   GET  /api/events?after=N[&channels=C]  events after sequence N (waits up to 2 s for one; wait=0 answers at
+//!                             once), as {"events": [{"seq", "channel", "event"}], "next": M}; channel is the Tauri
+//!                             event name: "run-event", "version-event" or "show". Only run events unless
+//!                             `channels=all` or a comma list asks for more.
 //!
 //! `POST /api/show {"args": ["show", "<asset>", "--before", "4"], "cwd": "..."}` is what the app's single-instance
 //! handoff does with a second launch's arguments (`pipeline show ...`); `{"asset", "before", "now", "by"}` works too.
@@ -180,7 +181,15 @@ fn handle(mut req: Request, svc: &Service, queue: &Arc<Queue>) {
             } else {
                 2
             };
+            // run events only, unless `channels=all` or a list (`channels=run-event,version-event,show`)
+            let want = query(&url, "channels").unwrap_or_else(|| "run-event".into());
             let (events, next) = queue.after(after, Duration::from_secs(wait));
+            let events: Vec<Value> = events
+                .into_iter()
+                .filter(|e| {
+                    want == "all" || want.split(',').any(|c| e["channel"].as_str() == Some(c))
+                })
+                .collect();
             json_response(200, &json!({"events": events, "next": next}))
         }
         (Method::Post, p) if p.starts_with("/api/") => {
@@ -243,6 +252,7 @@ fn command(name: &str, a: &Value, svc: &Service, queue: &Arc<Queue>) -> Result<V
         "accept_version" => to(svc.accept_version(&s("asset"), n(a, "n")?, queue.clone())),
         "set_brief" => to(svc.set_brief(&s("set"), &s("text"))),
         "list_set" => to(svc.list_set(&s("set"))),
+        "read_set" => to(svc.read_set(&s("set"))),
         "start_make_from_file" => {
             to(svc.start_make_from_file(&s("path"), a["set"].as_str(), queue.clone()))
         }
@@ -266,7 +276,14 @@ fn command(name: &str, a: &Value, svc: &Service, queue: &Arc<Queue>) -> Result<V
             }
         }
         "pending_show" => to(Ok(svc.pending_show())),
-        "dismiss_show" => to(svc.dismiss_show(a["id"].as_u64().unwrap_or(0))),
+        "dismiss_show" => {
+            // the id is a string; a number is taken too
+            let id = match &a["id"] {
+                Value::Number(n) => n.to_string(),
+                v => v.as_str().unwrap_or("").to_string(),
+            };
+            to(svc.dismiss_show(&id))
+        }
         "set_typing" => {
             svc.set_typing(a["typing"].as_bool().unwrap_or(false));
             to(Ok(()))
@@ -358,9 +375,16 @@ mod tests {
             json!({"set": set, "text": "farmyard, chalky reds"}),
         )
         .unwrap();
+        assert_eq!(
+            call("read_set", json!({"set": set})).unwrap()["brief"],
+            "farmyard, chalky reds"
+        );
         let lineup = call("list_set", json!({"set": set})).unwrap();
-        assert_eq!(lineup["brief"], "farmyard, chalky reds");
-        assert_eq!(lineup["pieces"][0]["accepted_model"], "takes/1/hen.glb");
+        assert_eq!(lineup[0]["accepted_model"], "takes/1/hen.glb");
+        assert_eq!(
+            (lineup[0]["accepted"].clone(), lineup[0]["state"].clone()),
+            (json!(1), json!("done"))
+        );
 
         let words = call("start_make_from_file", json!({"path": "a rusty lantern"})).unwrap();
         assert_eq!(
@@ -398,7 +422,7 @@ mod tests {
         }
         assert!(
             evs.iter()
-                .any(|e| e["channel"] == "run-event" && e["event"]["version"] == 1)
+                .any(|e| e["channel"] == "run-event" && e["event"]["n"] == 1)
         );
     }
 }
