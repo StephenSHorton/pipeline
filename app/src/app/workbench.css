@@ -1,0 +1,300 @@
+/* The Workbench at 1440 x 900 (docs/design-ui.md, "Workbench"): 10px page padding, 10px gaps. */
+.wb {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr) 340px;
+  grid-template-rows: 44px minmax(0, 1fr);
+  grid-template-areas: "head head head" "rail main insp";
+  gap: 10px;
+  height: 100vh;
+  padding: 10px;
+  overflow: hidden;
+}
+.wb-header {
+  grid-area: head;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 7px 0 14px;
+  background: var(--panel);
+  border-radius: var(--r-panel);
+}
+.wb-logo {
+  width: 16px;
+  height: 16px;
+  background: var(--d75-accent);
+}
+.wb-brand {
+  font-weight: 600;
+}
+.wb-crumbs {
+  display: flex;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.wb-crumbs [aria-current] {
+  color: var(--ink);
+}
+.wb-sep {
+  margin-right: 6px;
+  color: #ffffff30;
+}
+.wb-grow {
+  flex: 1;
+}
+.wb-rail {
+  grid-area: rail;
+  min-height: 0;
+}
+.wb-main {
+  grid-area: main;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 10px;
+  min-height: 0;
+  min-width: 0;
+}
+.wb-stagebar {
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+}
+.wb-blurb {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.wb-tag {
+  padding: 1px 6px;
+  border: 1px dashed #ffffff30;
+  border-radius: var(--r);
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* viewport: deep floor, 16px grid, status, tris, tile with crop marks, dithered band, floating toolbar */
+.wb-viewport {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--r-panel);
+  background-color: var(--deep);
+  background-image: linear-gradient(#ffffff07 1px, transparent 1px), linear-gradient(90deg, #ffffff07 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+.wb-vp-status,
+.wb-vp-tris {
+  position: absolute;
+  top: 12px;
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--ink-2);
+  z-index: 2;
+}
+.wb-vp-status {
+  left: 14px;
+}
+.wb-vp-tris {
+  right: 14px;
+  color: var(--ink);
+}
+.wb-tile {
+  position: relative;
+  margin-bottom: 72px;
+}
+.wb-render {
+  position: absolute;
+  inset: 0;
+}
+.wb-render[data-hidden] {
+  visibility: hidden;
+}
+.wb-compare {
+  position: absolute;
+  inset: 0;
+}
+.wb-picture {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+.wb-vp-note {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.wb-crop {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border: 0 solid var(--accent);
+}
+.wb-crop-tl {
+  left: -6px;
+  top: -6px;
+  border-left-width: 2px;
+  border-top-width: 2px;
+}
+.wb-crop-tr {
+  right: -6px;
+  top: -6px;
+  border-right-width: 2px;
+  border-top-width: 2px;
+}
+.wb-crop-bl {
+  left: -6px;
+  bottom: -6px;
+  border-left-width: 2px;
+  border-bottom-width: 2px;
+}
+.wb-crop-br {
+  right: -6px;
+  bottom: -6px;
+  border-right-width: 2px;
+  border-bottom-width: 2px;
+}
+.wb-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 72px;
+  background: repeating-conic-gradient(#ffffff0c 0 25%, transparent 0 50%) 0 0/2px 2px;
+  pointer-events: none;
+}
+.wb-toolbar {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  translate: -50% 0;
+  z-index: 3;
+}
+.wb-error {
+  align-content: center;
+  gap: 6px;
+  padding: 40px;
+  text-align: center;
+  color: var(--ink-2);
+}
+.wb-error .mono {
+  color: var(--bad);
+}
+
+/* inspector */
+.wb-inspector {
+  grid-area: insp;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+  background: var(--panel);
+  border-radius: var(--r-panel);
+}
+.wb-insp-body {
+  display: grid;
+  align-content: start;
+  gap: 18px;
+  padding: 16px 16px 20px;
+  overflow: auto;
+}
+.wb-insp-num {
+  margin: 0 0 -14px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
+.wb-insp-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+.wb-insp-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--hairline);
+}
+.wb-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+.wb-hint.mono {
+  font-size: 11px;
+}
+.wb-warn {
+  padding: 8px 10px;
+  border-left: 2px solid var(--warn);
+  background: #f2a54112;
+  color: var(--ink);
+}
+.wb-notice {
+  padding: 10px 12px;
+  border: 1px dashed #ffffff30;
+  border-radius: var(--r);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.wb-notice p {
+  margin: 0;
+}
+.wb-notice b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.wb-verdict {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid #e4f04a55;
+  border-radius: var(--r);
+}
+.wb-verdict[data-tone="off"] {
+  border-color: var(--hairline-em);
+}
+.wb-verdict[data-tone="bad"] {
+  border-color: var(--bad);
+}
+.wb-verdict .section-label {
+  margin: 0;
+}
+.wb-thumbs {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.wb-thumbs figure {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+}
+.wb-thumbs img {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r);
+  image-rendering: pixelated;
+}
+.wb-thumbs figcaption {
+  font-size: 10.5px;
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

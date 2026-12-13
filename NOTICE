@@ -76,9 +76,18 @@ Runtime dependencies, installed by bun from npm (not vendored):
   (https://github.com/rsms/inter)
 - JetBrains Mono (via @fontsource/jetbrains-mono), SIL Open Font License 1.1, Copyright 2020 The JetBrains Mono
   Project Authors (https://github.com/JetBrains/JetBrainsMono)
+- three.js 0.187 (the PSX viewport: WebGLRenderer, GLTFLoader, OrbitControls), MIT, Copyright 2010-2026 three.js
+  authors, https://github.com/mrdoob/three.js (licence text in node_modules/three/LICENSE, bundled into the app)
+- @tauri-apps/api and @tauri-apps/plugin-dialog, MIT or Apache-2.0, https://github.com/tauri-apps
+
+The desktop shell (app/src-tauri, app/core) is Rust, built by cargo from crates.io (not vendored; versions pinned in
+app/Cargo.lock): Tauri 2 and tauri-plugin-dialog (MIT or Apache-2.0, https://tauri.app), serde and serde_json
+(MIT or Apache-2.0), tiny_http (MIT or Apache-2.0, dev bridge only), libc (MIT or Apache-2.0), and their own
+dependencies. Checked with `cargo tree -f '{l}'` on 2026-12-13: every crate is under MIT, Apache-2.0, BSD-3-Clause,
+0BSD, Zlib, Unicode-3.0, Unlicense, CC0-1.0/MIT-0 or MPL-2.0 (cssparser, through Tauri), all GPL-3.0-compatible.
 
 Build and test tools only (not shipped): Vite (MIT), @vitejs/plugin-react (MIT), TypeScript (Apache-2.0),
-puppeteer-core (Apache-2.0).
+puppeteer-core (Apache-2.0), @tauri-apps/cli (MIT or Apache-2.0), tempfile (MIT or Apache-2.0, Rust tests).
 
 Bencho blocks (https://bencho.dev, by Lorenzo Cabra):
 
@@ -105,3 +114,5 @@ Bencho blocks (https://bencho.dev, by Lorenzo Cabra):
   No bencho Pro file or code is copied here: those five parts are written in this repo from docs/design-ui.md
   (whose motion numbers were taken from those blocks), with the bencho source read only as a reference. See
   docs/kit.md, "Hand-rolled parts" and "Licences of the bencho blocks".
+- The Workbench's set rail, run log and buttons took ideas only (row rhythm, a row per step that ticks when done)
+  from the Pro blocks collapsing-sidebar, agent-run and progress-tracker, read as a reference; no code copied.

@@ -67,6 +67,7 @@ one entry command runs them in order for an asset folder.
 | `stages/judge/` | `inspect.py` (checks a finished GLB from the file alone), `check_uv.py` (an independent UV check sharing no code with `sculta unwrap`), `hens.py` (judge picture sheets through the patched Jolteon; camera and shots come from the asset's `judge.json`). |
 | `stages/export/` | `master/` (master GLB + `asset.json`, `check_master.py`, M9 contract), `sbox/`, `unreal/`, `roblox/` (one exporter each, its `settings.json`, its checker, its tests), `verify/` (an independent checker sharing no code with the exporters). |
 | `bin/` | `make-asset` (the entry command), `build-sculta`, `test`. |
+| `app/` | The desktop app (D15): `src/` the React front end (the Workbench in `src/app/`, the UI kit in `src/kit/`, its lab in `src/lab/`), `core/` the Rust crate with every app command (asset state, make-asset runs, files, settings) and the dev bridge, `src-tauri/` the Tauri 2 shell over it. See `app/README.md`. |
 | `tools/` | Build helpers for optional tools: `mikktspace/` (the MikkTSpace C library for the tangent comparison, and `golden.py`, which makes the bake tests' tangent goldens), `jolteon/` (the judge renderer: pinned upstream plus `nearest.patch`). |
 | `examples/<asset>/` | Per-asset settings only (`settings.json`, `parts.json`, `judge.json`); never images, meshes or outputs. |
 | `tests/` | Tests of the entry command (stand-in tools, no assets). Each exporter's own tests sit in its folder. |
@@ -544,6 +545,13 @@ pipeline-legacy's desktop app used:
 - a Windows PC worker stays optional (D5): nothing in the shell may need it.
 
 pipeline-legacy's Go + Wails v3 desktop code does not carry over.
+
+Built (2026-12-13, branch app-workbench): `app/src-tauri` is the shell; it wraps `app/core`, a plain Rust crate that
+reads an asset folder's state, runs `bin/make-asset` ranges as a child process group with streamed lines and
+progress, and cancels the group. The Workbench maps its six stages onto the flow (Concept and Generate are not in
+it yet; Bake is two make-asset runs because reduce and unwrap sit between parts and bake). Tool locations are an app
+settings file. The same crate serves the commands over HTTP for development (the dev bridge). Details in
+`app/README.md`.
 
 **The UI follows `docs/design-ui.md`** (the "Dither" look). Its two hard rules:
 
