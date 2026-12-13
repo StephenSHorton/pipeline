@@ -1,0 +1,35 @@
+{
+  "_about": "Defaults for export_sbox.py. Every value can be overridden on the command line with --set key=value. Nothing here is specific to one asset.",
+
+  "folder": "pipeline",
+  "_folder_note": "Sub-folder under models/, materials/ and textures/ so pipeline assets do not collide with a project's own: models/<folder>/<stem>/<stem>.vmdl.",
+
+  "units_per_metre": 39.37007874015748,
+  "_units_note": "s&box world units are inches (1 m = 39.3701 units). The OBJ is written in inches and the .vmdl's import_scale stays 1.0, the pattern Stephen's mlg-farming project uses.",
+
+  "turn": "to_front",
+  "_turn_note": "to_front (default): every exporter turns the asset to face its engine's front. as_is: the mesh keeps the master's facing. to_front: if asset.json says the front is -z, turn it 180 degrees about up (x and z negated, a rotation) so it faces +z, which s&box's OBJ import maps to its forward. The master is never changed either way.",
+
+  "shader": "shaders/complex.shader",
+  "_shader_note": "s&box's stock PBR material. sbox-public ShaderAliases maps complex to standard.shader (packing 0).",
+
+  "upscale": 8,
+  "_upscale_note": "Nearest-upscale factor for every map; powers of two preferred (then the first log2(upscale) mips are exact copies of the master's texels). complex/standard samples with anisotropic or trilinear filtering and a material cannot ask for point sampling, so each texel is written as an upscale x upscale block: bilinear blur is then limited to the edge 1/upscale of a texel. Must be a multiple of 4 so each texel fills whole 4x4 BC compression blocks. 1 = no upscale (the engine will blur).",
+  "max_texture": 4096,
+  "_max_texture_note": "The upscale is halved (never below 4, else 1) if a map would exceed this many pixels on a side.",
+
+  "normal_green": "opengl",
+  "_normal_green_note": "Green convention s&box's TextureNormal expects. opengl (+Y, Source 2 per the Valve wiki) = copy the master's map as it is; directx = flip green. Unconfirmed for s&box: check in the engine.",
+
+  "roughness_input": "roughness",
+  "_roughness_note": "What TextureRoughness wants: roughness (white = rough, the slot's name) or gloss (inverted). The shader source does not settle it (the slot carries an 'Inverse' processor). Check in the engine: shiny feathers and matte eyes mean use gloss.",
+
+  "ao_direct_diffuse": 0.0,
+  "ao_direct_specular": 0.0,
+  "_ao_note": "complex.shader's g_flAmbientOcclusionDirectDiffuse/Specular. 0 = AO darkens only indirect light, as glTF's occlusionTexture means.",
+
+  "collision": "hull_from_render",
+  "_collision_note": "hull_from_render: a PhysicsHullFromRender node (the engine builds a convex hull from the render mesh). none: no physics.",
+  "max_hull_vertices": 32,
+  "surface_prop": "default"
+}

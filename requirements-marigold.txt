@@ -1,0 +1,11 @@
+# A separate Python (3.12 measured) for the opt-in delight step's model run only (stages/bake/delight/infer.py,
+# get_weights.py). Code licences: torch BSD-3-Clause, diffusers/transformers/accelerate/safetensors/huggingface_hub
+# Apache-2.0. The Marigold WEIGHTS are not code and not here: CreativeML OpenRAIL++-M, opt-in (see NOTICE).
+torch==2.15.0
+diffusers==0.43.0
+transformers==5.27.1
+accelerate==1.16.0
+safetensors==0.8.0
+huggingface_hub==2.7.0
+numpy==2.5.5
+pillow==13.0.0

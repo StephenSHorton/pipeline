@@ -1,0 +1,35 @@
+{
+  "_about": "Defaults for export_roblox.py. Every value can be overridden with --set key=value. Nothing here is specific to one asset. Sources for each fact are in export_roblox.py's FACTS and in the manifest it writes.",
+
+  "metres_per_stud": 0.28,
+  "_metres_per_stud_note": "Roblox's own conversion: 1 stud = 28 cm (create.roblox.com/docs/physics/units). A setting because a game may pick its own scale (the same page says so).",
+  "mesh_units": "studs",
+  "_mesh_units_note": "studs: positions are divided by metres_per_stud so Studio's 3D Importer, whose Scale Unit defaults to Studs, gives the real size with no change in the import dialog. metres: positions stay in metres and the Scale Unit must be changed in the dialog (whether it offers metres is unconfirmed).",
+
+  "target_front": "+z",
+  "_target_front_note": "Which way the asset faces in the written GLB. Checked in Studio 2026-12-13 (Build to Survive, default importer settings, World Forward Front): the importer turns glTF +Z to Roblox's front (LookVector -Z), so a -z file came in facing backwards; write +z. Also confirmed there: the file is read in studs (hen came in 2.12 x 4.36 x 4.40), the importer builds its own SurfaceAppearance from the embedded maps (colour, normal, roughness from G, metalness from B; texel-for-texel equal to these PNGs) with ResampleMode Default, so set Pixelated after import. Earlier note: A CFrame's LookVector is -Z (create.roblox.com/docs/reference/engine/datatypes/CFrame). The asset's own front comes from asset.json axes.front; when they differ the mesh is turned about +Y (a rotation, so no handedness change). Only +x, -x, +z, -z are handled.",
+
+  "upscale": 1,
+  "_upscale_note": "Whole-pixel repeat factor for every map (1 = none; 4 turns 256 px into 1024 px). Roblox can point-sample (SurfaceAppearance.ResampleMode = Pixelated) and its docs say to upload pixel art at its original size, so the default is 1. Use 4 only as the fallback if Pixelated turns out not to work.",
+  "max_texture_px": 1024,
+  "_max_texture_note": "Texture specifications page says both 'up to 1024x1024 pixel spaces for texture maps' and 'up to 4096x4096'; the lower figure is enforced.",
+  "max_triangles": 20000,
+  "_max_triangles_note": "Individual meshes can not exceed 20,000 triangles (create.roblox.com/docs/art/modeling/specifications).",
+
+  "resample_mode": "Pixelated",
+  "_resample_note": "Written into the Luau snippet. Pixelated = nearest neighbour; Default = bilinear (Enum.ResamplerMode).",
+  "alpha_mode": "Overlay",
+  "_alpha_note": "SurfaceAppearance.AlphaMode written into the Luau snippet. Overlay is Roblox's default; Opaque is a beta. The colour map is written without an alpha channel when the master's has none, so the choice only matters for maps with alpha.",
+
+  "ao_into_color": false,
+  "ao_strength": 1.0,
+  "_ao_note": "SurfaceAppearance has no ambient occlusion slot (five maps: colour, normal, roughness, metalness, emissive). When on, the occlusion map is multiplied into the colour map in linear light: colour * (1 - strength * (1 - ao)). Off by default: the master's colour is delit and baking AO into it darkens it under every light.",
+
+  "embed_textures_in_glb": true,
+  "_embed_note": "true: the mesh GLB also carries colour, normal and metallic-roughness maps (glTF layout), in case Studio's importer builds the SurfaceAppearance itself. The loose PNGs are written either way; they are the documented path (upload, then the Luau snippet).",
+  "keep_occlusion_in_glb": false,
+  "_keep_occlusion_note": "Roblox has no slot for it, so it is left out of the GLB by default.",
+
+  "collision_fidelity": "from_asset",
+  "_collision_note": "from_asset: asset.json collider.suggest (hull -> Hull, box -> Box, anything else -> Default). Or name one: Box, Hull, Default, PreciseConvexDecomposition."
+}

@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""Run the whole 3D flow for one asset folder: dense source in, master GLB and three engine folders out.
+
+    bin/make-asset ASSET_DIR [--out DIR] [--set key=value ...] [--start-at STEP] [--stop-after STEP]
+
+ASSET_DIR holds the asset's inputs and its settings.json (see stages/flow.json for every setting and its default;
+examples/hen/ is a worked example). Paths in settings.json are relative to ASSET_DIR. The steps, in order:
+
+  unspill   key colour out of the paint, judged against the photo      stages/bake/unspill.py      (setting unspill)
+  delight   painted-in light out of the paint, Marigold (opt-in)       stages/bake/delight/        (setting delight)
+  parts     per-part roughness map onto the paint                      stages/bake/parts.py        (setting parts)
+  reduce    dense shape -> low-poly cut                                sculta reduce
+  unwrap    texel-exact UVs                                            sculta unwrap
+  bake      normal, occlusion, colour (+ roughness) from the paint     sculta bake, three reliefs
+  inspect   the three GLBs checked from the file alone                 stages/judge/inspect.py
+  master    master.glb + asset.json, checked against the M9 contract   stages/export/master/
+  sbox, unreal, roblox   one folder per engine, from the master only   stages/export/<engine>/
+  verify    the independent checker (setting verify)                   stages/export/verify/verify.py
+
+Writes into --out (default ASSET_DIR/out): paint_clean.glb, paint_unlit.glb, paint_parts.glb, cut.glb, cut_uv.glb,
+<stem>.glb, <stem>_full.glb, <stem>_flat.glb, maps/, work/ and export/<stem>/ (master.glb, asset.json, sbox/,
+unreal/, roblox/). --start-at reuses what an earlier run left in --out.
+
+Tools, from the environment (machine settings, not asset settings):
+  PY              Python with numpy, scipy, Pillow, opencv (requirements.txt); default: the Python running this
+  SCULTA          the sculta binary; default: target/release/sculta in this repo (bin/build-sculta)
+  MARIGOLD_PY     Python with torch + diffusers (requirements-marigold.txt), only when delight is on
+  MARIGOLD_MODELS folder with the Marigold weights (stages/bake/delight/get_weights.py), only when delight is on
+  PIPELINE_MIKK   optional MikkTSpace library for the master check (tools/mikktspace/build.sh)
+  SOURCE_DATE_EPOCH  optional: fixes asset.json's "made" time, for byte-for-byte comparisons
+This file replaces pipeline-assets a1/make.sh (milestone A1) and runs the same commands with the same arguments.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+ST = ROOT / "stages"
+STEPS = ["unspill", "delight", "parts", "reduce", "unwrap", "bake", "inspect", "master", "sbox", "unreal", "roblox", "verify"]
+
+
+def settings(asset: Path, sets: list[str]) -> dict:
+    s = {k: v for k, v in json.loads((ST / "flow.json").read_text()).items() if not k.startswith("_")}
+    f = asset / "settings.json"
+    if f.is_file():
+        s.update({k: v for k, v in json.loads(f.read_text()).items() if not k.startswith("_")})
+    for kv in sets:
+        k, _, v = kv.partition("=")
+        if k not in s:
+            raise SystemExit(f"--set {k}: no such setting (see stages/flow.json)")
+        try:
+            s[k] = json.loads(v)
+        except json.JSONDecodeError:
+            s[k] = v
+    return s
+
+
+def num(x) -> str:
+    """a setting as make.sh passed it on the command line"""
+    return x if isinstance(x, str) else json.dumps(x)
+
+
+def run(cmd: list, env: dict | None = None, **kw) -> subprocess.CompletedProcess:
+    print("+", " ".join(str(c) for c in cmd), flush=True)
+    p = subprocess.run([str(c) for c in cmd], env={**os.environ, **(env or {})}, **kw)
+    if p.returncode:
+        raise SystemExit(f"step failed ({p.returncode}): {cmd[0]} {cmd[1] if len(cmd) > 1 else ''}")
+    return p
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("asset", type=Path)
+    ap.add_argument("--out", type=Path)
+    ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
+    ap.add_argument("--start-at", choices=STEPS, default=STEPS[0])
+    ap.add_argument("--stop-after", choices=STEPS, default=STEPS[-1])
+    a = ap.parse_args(argv)
+    asset = a.asset.resolve()
+    S = settings(asset, a.set)
+    OUT = (a.out or asset / "out").resolve()
+    stem = S["stem"] or asset.name
+    py = os.environ.get("PY") or sys.executable
+    sculta = os.environ.get("SCULTA") or str(ROOT / "target" / "release" / "sculta")
+    inp = lambda k: (asset / S[k]).resolve() if S.get(k) else None
+    SHAPE, PAINT, PHOTO, PARTS = inp("shape"), inp("paint"), inp("photo"), inp("parts")
+    first, last = STEPS.index(a.start_at), STEPS.index(a.stop_after)
+    on = lambda step: first <= STEPS.index(step) <= last
+
+    delight = float(S["delight"] or 0)
+    if not 0 <= delight <= 1:
+        raise SystemExit("delight must be a number from 0 to 1")
+    for f, what in ((SHAPE, "shape"), (PAINT, "paint"), (PHOTO, "photo")):
+        if not f or not f.is_file():
+            raise SystemExit(f"no {what}: {f}")
+    if PARTS and not PARTS.is_file():
+        raise SystemExit(f"no parts file: {PARTS}")
+    if not Path(sculta).is_file() and first <= STEPS.index("bake"):
+        raise SystemExit(f"no sculta at {sculta}: run bin/build-sculta or set SCULTA")
+    maps = OUT / "maps"
+    maps.mkdir(parents=True, exist_ok=True)
+
+    # the paint is cleaned, delit and given parts in turn; each later step reads the last one made
+    if S["unspill"]:
+        if on("unspill"):
+            run([py, "-B", ST / "bake/unspill.py", "--in", PAINT, "--photo", PHOTO, "--out", OUT / "paint_clean.glb",
+                 "--report", maps / "unspill.json"], stdout=subprocess.DEVNULL)
+            r = json.loads((maps / "unspill.json").read_text())
+            print(f"unspill: changed_share {r['changed_share']}, rebuilt {r['rebuilt']}")
+        PAINT = OUT / "paint_clean.glb"
+    CLEAN = PAINT
+    if delight:
+        work = OUT / "work" / "light"
+        if on("delight"):
+            env = {"STRENGTH": num(S["delight"]), "PY": py, **{k: num(v) for k, v in S["delight_settings"].items()}}
+            run(["sh", ST / "bake/delight/delit.sh", PAINT, OUT / "paint_unlit.glb", work], env=env)
+            shutil.copyfile(work / "finish.json", maps / "light.json")
+        PAINT = OUT / "paint_unlit.glb"
+    mapcheck = []
+    if PARTS:   # the parts are read from the paint before the light came out, so they do not move with delight
+        if on("parts"):
+            run([py, "-B", ST / "bake/parts.py", "--in", PAINT, "--labels-from", CLEAN, "--photo", PHOTO, "--classes", PARTS,
+                 "--metallic", num(S["parts_metallic"]), "--out", OUT / "paint_parts.glb", "--labels", maps / "parts.png",
+                 "--report", maps / "parts.json"], stdout=subprocess.DEVNULL)
+            missing = json.loads((maps / "parts.json").read_text()).get("missing")
+            if missing:
+                raise SystemExit("parts not found on this model: " + str(missing))
+        PAINT = OUT / "paint_parts.glb"
+        mapcheck = ["--roughness-map"]
+
+    if on("reduce"):
+        run([sculta, "reduce", "--in", SHAPE, "--faces", num(S["faces"]), "--dent", num(S["dent"]), "--dent-sky", num(S["dent_sky"]),
+             "--slit", num(S["slit"]), "--out", OUT / "cut.glb", "--report", maps / "reduce.json"])
+    if on("unwrap"):
+        run([sculta, "unwrap", "--in", OUT / "cut.glb", "--out", OUT / "cut_uv.glb", "--size", num(S["size"]), "--shading", S["shading"],
+             "--report", maps / "unwrap.json"])
+    names = ((S["relief"], stem, "half"), (1, f"{stem}_full", "full"), (0, f"{stem}_flat", "flat"))
+    if on("bake"):
+        for relief, name, folder in names:
+            cmd = [sculta, "bake", "--low", OUT / "cut_uv.glb", "--high", PAINT, "--size", num(S["size"]), "--ray", num(S["ray"]),
+                   "--colour-bits", num(S["colour_bits"]), "--edge", S["edge"], "--layer", S["layer"], "--samples", num(S["samples"]),
+                   "--colour-pick", S["colour_pick"]]
+            if S["metallic"] != "source":
+                cmd += ["--metallic", num(S["metallic"])]
+            if S["roughness"] != "source":
+                cmd += ["--roughness", num(S["roughness"])]
+            run(cmd + ["--relief", num(relief), "--out", OUT / f"{name}.glb", "--maps", maps / folder])
+    if on("inspect"):
+        for _, name, _ in names:
+            run([py, "-B", ST / "judge/inspect.py", OUT / f"{name}.glb", "--max-tris", num(S["faces"]), "--size", num(S["size"]), *mapcheck])
+
+    export = OUT / "export"
+    folder = export / stem
+    if on("master"):
+        cmd = [py, "-B", ST / "export/master/master.py", OUT / f"{stem}.glb", stem, "--out", export, "--no-check", f"--front={S['front']}"]
+        if PARTS:
+            cmd += ["--parts", maps / "parts.json"]
+        cmd += ["--delit-report", maps / "light.json"] if delight else ["--delit", "no"]
+        for k in ("source", "licence", "author"):
+            if S.get(k) is not None:
+                cmd += [f"--{k}", S[k]]
+        run(cmd)
+        run([py, "-B", ST / "export/master/check_master.py", folder / "master.glb", "--max-tris", num(S["faces"]), "--size", num(S["size"])])
+    for eng, tool in (("sbox", "export_sbox.py"), ("unreal", "export_unreal.py"), ("roblox", "export_roblox.py")):
+        if on(eng) and eng in S["exporters"]:
+            sets = [x for k, v in S["export_settings"].get(eng, {}).items() for x in ("--set", f"{k}={json.dumps(v) if eng == 'unreal' else num(v)}")]
+            run([py, "-B", ST / f"export/{eng}/{tool}", folder, *sets], stdout=subprocess.DEVNULL)
+            print(f"{eng}: {folder / eng}")
+    if on("verify") and S["verify"]:
+        run([py, "-B", ST / "export/verify/verify.py", folder, OUT / f"{stem}.glb"])
+    print(f"done: {folder}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

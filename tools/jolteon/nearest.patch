@@ -1,0 +1,104 @@
+diff --git a/crates/jolteon-cpu/src/loaders.rs b/crates/jolteon-cpu/src/loaders.rs
+index d22e974..304498d 100644
+--- a/crates/jolteon-cpu/src/loaders.rs
++++ b/crates/jolteon-cpu/src/loaders.rs
+@@ -615,6 +615,9 @@ fn load_gltf_core<'a>(
+         let id = scene.add_texture(Texture2D::from_shared_rgba8(
+             format!("{alias}_tex{tex_idx}"), *tw, *th, std::sync::Arc::clone(rgba_arc), is_srgb,
+         ));
++        let nearest = textures_j[tex_idx].get("sampler").and_then(|v| v.as_usize())
++            .and_then(|s| root.get("samplers")?.as_arr()?.get(s)?.get("magFilter")?.as_usize()) == Some(9728);
++        scene.textures[id as usize].nearest = nearest;
+         if src_i < cache.len() {
+             cache[src_i] = Some(id);
+         }
+diff --git a/crates/jolteon-dsl/src/lib.rs b/crates/jolteon-dsl/src/lib.rs
+index 05d3355..fc70b23 100644
+--- a/crates/jolteon-dsl/src/lib.rs
++++ b/crates/jolteon-dsl/src/lib.rs
+@@ -1290,6 +1290,12 @@ impl Session {
+                 if let Some(p_ao) = args.str_kw("ao_map") {
+                     mat.textures.occlusion = Some(self.load_image_texture(p_ao, false)?);
+                 }
++                if args.str_kw("filter") == Some("nearest") {
++                    let t = &mat.textures;
++                    for id in [t.base_color, t.normal, t.metallic_roughness, t.occlusion, t.emissive].into_iter().flatten() {
++                        self.scene.textures[id as usize].nearest = true;
++                    }
++                }
+                 let mut auto_disp_tex: Option<u32> = None;
+                 if let Some(p_disp) = args.str_kw("disp_map") {
+                     let tid = self.load_image_texture(p_disp, false)?;
+diff --git a/crates/jolteon-gpu/src/shaders.metal b/crates/jolteon-gpu/src/shaders.metal
+index cf77ef9..1613e1c 100644
+--- a/crates/jolteon-gpu/src/shaders.metal
++++ b/crates/jolteon-gpu/src/shaders.metal
+@@ -343,6 +343,10 @@ inline float4 sample_tex_bilinear(
+     if (tex_id < 0) return float4(1.0f);
+     GpuTexDesc d = descs[tex_id];
+     if (d.width == 0u || d.height == 0u) return float4(1.0f);
++    if ((d.is_srgb & 2u) != 0u) { // nearest
++        float2 p = (uv - floor(uv)) * float2(d.width, d.height);
++        return fetch_texel(d.offset, d.width, min(uint(p.x), d.width - 1u), min(uint(p.y), d.height - 1u), d.is_srgb & 1u, pixels);
++    }
+     uint is_srgb = d.is_srgb & 1u;
+     uint w = d.width, h = d.height;
+     uint base = d.offset;
+diff --git a/crates/jolteon-gpu/src/upload.rs b/crates/jolteon-gpu/src/upload.rs
+index 5576c18..74a1a17 100644
+--- a/crates/jolteon-gpu/src/upload.rs
++++ b/crates/jolteon-gpu/src/upload.rs
+@@ -737,7 +737,7 @@ pub fn plan_texture_heap(scene: &Scene) -> TextureHeapPlan {
+             offset: offset as u32,
+             width: tex.width,
+             height: tex.height,
+-            is_srgb: u32::from(tex.is_srgb),
++            is_srgb: u32::from(tex.is_srgb) | (u32::from(tex.nearest) << 1),
+         });
+         offset += byte_len;
+     }
+diff --git a/crates/jolteon-ir/src/texture.rs b/crates/jolteon-ir/src/texture.rs
+index 2d60320..b70200c 100644
+--- a/crates/jolteon-ir/src/texture.rs
++++ b/crates/jolteon-ir/src/texture.rs
+@@ -25,6 +25,8 @@ pub struct Texture2D {
+     pub width: u32,
+     pub height: u32,
+     pub is_srgb: bool,
++    /// glTF sampler magFilter 9728: sample the closest texel, no blending.
++    pub nearest: bool,
+     /// Interleaved RGBA8 (`width * height * 4`), shared via `Arc` for O(1) scene snapshots & dedup.
+     pub rgba8: Arc<Vec<u8>>,
+     /// Optional HDR linear f32 RGBA (`width * height * 4`). When non-empty, overrides `rgba8`.
+@@ -38,6 +40,7 @@ impl Texture2D {
+             width,
+             height,
+             is_srgb,
++            nearest: false,
+             rgba8: Arc::new(rgba8),
+             rgba32f: Arc::new(Vec::new()),
+         }
+@@ -55,6 +58,7 @@ impl Texture2D {
+             width,
+             height,
+             is_srgb,
++            nearest: false,
+             rgba8,
+             rgba32f: Arc::new(Vec::new()),
+         }
+@@ -66,6 +70,7 @@ impl Texture2D {
+             width,
+             height,
+             is_srgb: false,
++            nearest: false,
+             rgba8: Arc::new(Vec::new()),
+             rgba32f: Arc::new(rgba32f),
+         }
+@@ -115,6 +120,7 @@ impl Texture2D {
+     /// Bilinear repeat sample in `[0, 1] × [0, 1]`.
+     #[inline]
+     pub fn sample_bilinear(&self, u: f32, v: f32) -> Vec4 {
++        if self.nearest { return self.sample_nearest(u, v); }
+         if self.width == 0 || self.height == 0 {
+             return Vec4::new(1.0, 1.0, 1.0, 1.0);
+         }

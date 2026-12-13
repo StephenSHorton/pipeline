@@ -1,0 +1,17 @@
+#!/bin/sh
+# Runs every Python test suite (one pytest run per folder, as each was written) and, with --rust, the sculta fork's
+# cargo tests. Suites that need the hen skip when PIPELINE_ASSETS (default: ../pipeline-assets) is not there.
+#   PY=python-with-requirements.txt bin/test [--rust]
+set -eu
+ROOT=$(cd "$(dirname "$0")/.." && pwd); PY=${PY:-python3}; code=0
+export PYTHONDONTWRITEBYTECODE=1
+for d in stages/export/master stages/export/sbox stages/export/unreal stages/export/roblox .; do
+  echo "== $d/tests"
+  tmp="$ROOT/target/pytest/$(echo "$d" | tr ./ _x)"; rm -rf "$tmp"; mkdir -p "$ROOT/target/pytest"
+  (cd "$ROOT/$d" && "$PY" -B -m pytest -p no:cacheprovider -q --basetemp "$tmp" tests) || code=1
+done
+if [ "${1:-}" = --rust ]; then
+  echo "== sculta (cargo test)"
+  (cd "$ROOT/sculta" && CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$ROOT/target} cargo test --locked -p sculta-core -p sculta-cli) || code=1
+fi
+exit $code

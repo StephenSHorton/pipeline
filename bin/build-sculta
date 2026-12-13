@@ -1,0 +1,7 @@
+#!/bin/sh
+# Builds the sculta fork (sculta/) into target/ at the repo root: target/release/sculta. Needs Rust (cargo).
+set -eu
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+cd "$ROOT/sculta"
+CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$ROOT/target} cargo build --release --locked -p sculta-cli
+echo "${CARGO_TARGET_DIR:-$ROOT/target}/release/sculta"

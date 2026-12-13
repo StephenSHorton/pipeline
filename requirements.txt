@@ -1,0 +1,7 @@
+# Python for the flow's stages and tests (Python 3.14 measured). Pinned to the versions the hen proof ran with:
+# PNG bytes depend on Pillow and zlib, so another version can change output bytes, not the pictures.
+numpy==2.5.4
+scipy==1.18.1
+pillow==12.3.0
+opencv-python==4.14.0.94
+pytest==9.1.1

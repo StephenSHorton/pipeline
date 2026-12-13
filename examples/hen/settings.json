@@ -1,0 +1,22 @@
+{
+  "_about": "The hen (pipeline-legacy out/a-ps1-style-graphics-of-a-chicken-2), the first proof asset. Settings only: the inputs are not in git (the dense meshes are Hunyuan output, licence-restricted). Put them beside this file under these names, or point the names at them. bin/make-asset with this folder gives the milestone A1-A3 hen.",
+  "stem": "hen",
+  "shape": "shape.glb",
+  "_shape_note": "pipeline-assets trials/hullyeah/input/mesh_hero_placed.glb: the Hunyuan dense mesh, unpainted, placed on the ground",
+  "paint": "paint.glb",
+  "_paint_note": "pipeline-assets trials/hullyeah/input/textured_photo_placed.glb: the same mesh painted",
+  "photo": "photo.png",
+  "_photo_note": "pipeline-assets hen/a-ps1-style-graphics-of-a-chicken-2/input.png: the picture on its magenta key",
+  "unspill": 1,
+  "delight": 1,
+  "_delight_note": "opted in for this hen's paint only; tuned on it",
+  "parts": "parts.json",
+  "metallic": 0,
+  "_metallic_note": "This hen's dense file says metallic 1 and roughness 1, which look like export defaults, not measurements. A hen is not metal, so metallic is CHOSEN here, not measured. Roughness passes through (the parts map gives it).",
+  "faces": 1107,
+  "_faces_note": "pipeline-legacy's shipped psx.glb has 1,107 triangles: the new cut may not have more",
+  "size": 256,
+  "front": "-z",
+  "_front_note": "declared: the hen's beak points to -z (measured by verify.py's landmarks). Exporters turn their copies to each engine's front.",
+  "verify": true
+}

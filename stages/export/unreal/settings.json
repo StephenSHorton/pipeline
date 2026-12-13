@@ -1,0 +1,43 @@
+{
+  "_about": "Defaults for export_unreal.py. Every value is a setting; nothing here is specific to one asset. Override any of them with --set key=value (JSON value) or a whole file with --settings.",
+
+  "content_root": "/Game/Pipeline",
+  "_content_root_note": "Unreal content folder; each asset goes to <content_root>/<stem>.",
+
+  "turn": "declared",
+  "_turn_note": "declared: turn the exported copy about the up axis so asset.json's axes.front ends up on front_ue. none: leave the mesh exactly as the master has it. The turn is a lossless 90-degree step (sign swaps of x and z); the master is never changed.",
+  "front_ue": "+x",
+  "_front_ue_note": "Which Unreal axis the asset should face after import. +x is Unreal's actor forward; +y is how Epic's mannequin faces.",
+
+  "gltf_to_ue": [[1, 0, 0], [0, 0, 1], [0, 1, 0]],
+  "_gltf_to_ue_note": "ASSUMED, not confirmed from Epic docs: Unreal (x, y, z) = this matrix times glTF (x, y, z), before the x100 metres-to-centimetres. It swaps Y and Z (Y-up right-handed to Z-up left-handed), so glTF +Z (front) lands on Unreal +Y. Source: a third-party guide (https://bake3d.ai/guides/animated-glb-unreal) saying glTF +Z content faces +Y in Unreal; Epic's GLTFCore FAccessor::GetCoordArray doc says only 'right-handed Y-up to left-handed Z-up'. Used only to pick the turn and the expected bounds that import_unreal.py checks in the engine.",
+  "metres_to_ue": 100.0,
+  "_metres_note": "Interchange's glTF translator scales metres to centimetres itself (third-party guide, unconfirmed). The GLB stays in metres, as glTF requires; import_offset_uniform_scale stays 1 so the scale is not applied twice. import_unreal.py checks the imported bounds against size x this.",
+  "import_offset_uniform_scale": 1.0,
+
+  "upscale": 1,
+  "_upscale_note": "Nearest-upscale factor for every PNG (each texel becomes upscale x upscale texels). Unreal can point-sample (Texture Filter = Nearest), so 1 is enough; raise it only if nearest sampling turns out not to hold.",
+
+  "maps": {
+    "colour": {"suffix": "BaseColor", "srgb": true, "compression": "TC_EDITOR_ICON"},
+    "normal": {"suffix": "Normal", "srgb": false, "compression": "TC_NORMALMAP"},
+    "orm": {"suffix": "ORM", "srgb": false, "compression": "TC_VECTOR_DISPLACEMENTMAP"}
+  },
+  "_maps_note": "Compression is a look choice. Defaults: colour and ORM uncompressed 8-bit (TC_EDITOR_ICON = UserInterface2D RGBA, sRGB; TC_VECTOR_DISPLACEMENTMAP = linear RGBA8), because block compression (BC1/BC7 4x4 blocks) blends neighbouring pixel-art texels. Normal: TC_NORMALMAP (BC5) so Unreal unpacks it as a normal; the exporter reports the worst BC5-style error on this map. Allowed: TC_DEFAULT, TC_BC7, TC_MASKS, TC_EDITOR_ICON, TC_VECTOR_DISPLACEMENTMAP for colour/ORM; TC_NORMALMAP or TC_VECTOR_DISPLACEMENTMAP (uncompressed, unpacked in the material) for normal.",
+
+  "filter": "TF_NEAREST",
+  "mips": "TMGS_NO_MIPMAPS",
+  "lod_group": "TEXTUREGROUP_PIXELS2D",
+  "never_stream": true,
+  "_texture_note": "Applied to every texture by import_unreal.py: point sampling, no mips, the 'non-filtered' texture group, no streaming. Wrap mode comes from the master's sampler (glTF clamp -> TA_CLAMP).",
+
+  "specular": null,
+  "_specular_note": "Lean PBR: null leaves Unreal's Specular input unconnected (engine default). A number wires a constant.",
+
+  "collision": "box",
+  "_collision_note": "box: one simple box from the mesh bounds (StaticMeshEditorSubsystem.add_simple_collisions). none: no simple collision. asset.json's hull suggestion is not written yet.",
+
+  "build_nanite": false,
+  "generate_lightmap_uvs": false,
+  "parent_material": "M_PipelinePSX"
+}
