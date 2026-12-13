@@ -83,7 +83,7 @@ def stub_sheet(seed: int, size: int, background: tuple[int, int, int], flaw: str
     """A known synthetic sheet on the asked-for ground: front | right | back | left, row by row, one creature-ish
     shape per panel (head toward the RIGHT edge in the right panel, the LEFT in the left one). flaw breaks one
     check on purpose: 'empty:<view>', 'small:<view>', 'pieces:<view>', 'colour:<view>', 'side' (left drawn
-    head-on), 'touch' (the views run into each other across the grid lines)."""
+    head-on), 'same' (left drawn facing right, like the right view), 'touch' (the views run into each other across the grid lines)."""
     from PIL import Image, ImageDraw
 
     from sheet_prompt import PANELS
@@ -107,7 +107,8 @@ def stub_sheet(seed: int, size: int, background: tuple[int, int, int], flaw: str
             bw = cw // 2 + 4
         r = int(bh * 0.3)
         d.ellipse((cx - bw, cy - bh // 2, cx + bw, cy + bh // 2), fill=fill)
-        hx = cx + bw - r if (side and pid == "right") else cx - bw + r if side else cx
+        head_right = pid == "right" or (kind == "same" and pid == "left")
+        hx = cx + bw - r if (side and head_right) else cx - bw + r if side else cx
         d.ellipse((hx - r, cy - bh // 2 - r, hx + r, cy - bh // 2 + r), fill=fill)
         d.rectangle((cx - 6, cy + bh // 2 - 2, cx + 6, cy + bh // 2 + int(bh * 0.2)), fill=fill)
         if kind == "pieces" and target == pid:

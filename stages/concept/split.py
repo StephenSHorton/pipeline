@@ -8,7 +8,8 @@ with thin full-width lines dropped and holes filled: on a light grey ground a wh
 the key, and without the fill they read as holes that break it into pieces. Legacy cut panels out with Apple Vision;
 Pipeline does not (Generate cuts each view with BiRefNet, generator.md 7.5).
 
-Hard flaws (a new seed may fix them): empty:<view>, pieces:<view>, small:<view>, colour, side.
+Hard flaws (a new seed may fix them): empty:<view>, pieces:<view>, small:<view>, colour, side (the side views are
+not mirror images, or they face the same way).
 Notes only: height, quarters, cloudy, shadow.
 Not checked (no vision model in the registry): facing, likeness, caption.
 """
@@ -27,7 +28,8 @@ AREA_MIN = 0.02  # empty: under this share of the cell is subject
 FILL_MIN = 0.50  # small: subject box under this share of the cell (architecture.md fill gate; it aims for 70%)
 FILL_AIM = 0.70
 COLOUR_DE = 18.0  # colour: a view's mean Lab colour farther than this from the views' median
-SIDE_IOU = 0.6  # side: right against mirrored left silhouette IoU under this
+SIDE_IOU = 0.6  # side: right against mirrored left silhouette IoU under this ...
+SIDE_SAME = 0.05  # ... or right against the left NOT mirrored beating it by more than this: both face one way
 PIECE_SHARE = 0.15  # a second blob this big next to the largest is a second subject ...
 PIECE_GAP = 0.02  # ... unless it sits within this share of the cell height of the rest (one subject's parts)
 HEIGHT_SPREAD = 0.06  # note: views drawn at different heights (Generate frames each view on its own)
@@ -243,7 +245,9 @@ def check_sheet(image: Image.Image) -> dict:
             if d > COLOUR_DE:
                 view_flaws[p].append("colour")
     iou = round(side_iou(masks["right"], masks["left"]), 4)
-    if iou < SIDE_IOU:
+    # The second hen sheet drew both side views facing right: mirrored IoU 0.73 passed, the unmirrored one was 0.91.
+    same = round(side_iou(masks["right"], np.fliplr(masks["left"])), 4)
+    if iou < SIDE_IOU or same > iou + SIDE_SAME:
         flaws.append("side")
         view_flaws["left"].append("side")
     spread = round(max(heights.values()) - min(heights.values()), 4)
@@ -254,7 +258,7 @@ def check_sheet(image: Image.Image) -> dict:
     shadow = shadow_share(rgb, key, fg)
     if shadow > SHADOW_SHARE:
         notes.append("shadow")
-    checks = {"colour_de": de, "side_iou": iou, "height_spread": spread, "shadow_share": round(shadow, 4),
+    checks = {"colour_de": de, "side_iou": iou, "side_iou_same_way": same, "height_spread": spread, "shadow_share": round(shadow, 4),
               "areas": {v["id"]: v["area"] for v in views}, "fills": {v["id"]: v["fill"] for v in views}}
     return {"key": key, "split": split, "flaws": flaws, "view_flaws": view_flaws, "notes": notes, "checks": checks,
             "views": views, "masks": masks}

@@ -128,6 +128,7 @@ def test_ground_key_from_border():
     ("pieces:back", "pieces:back"),
     ("colour:back", "colour"),
     ("side", "side"),
+    ("same", "side"),
 ])
 def test_each_flaw_fires(flaw, expect):
     r = S.check_sheet(drawers.stub_sheet(7, 512, GREY, flaw))

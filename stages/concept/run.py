@@ -43,7 +43,7 @@ FLAW_TEXT = {
     "pieces": "the {v} view is in pieces (two subjects or a broken one)",
     "small": "the subject fills under 50% of the {v} view (aim 70%)",
     "colour": "the views' colours disagree",
-    "side": "the two side views are not mirror images",
+    "side": "the two side views are not mirror images (or face the same way)",
 }
 
 
