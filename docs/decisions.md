@@ -128,6 +128,18 @@ These follow from the decisions above and the corrections below.
   dark material (the cow, the melon). The replacement renders views, splits light from colour and fuses them
   with the view selection from `pipeline-legacy:scripts/seam_bake.py`. Rules out 2D-only delighting.
 
+## 2026-12-13 (Stephen)
+
+### D15. The desktop app is built on Tauri 2
+
+- **Decision:** the app shell is Tauri 2 (Rust), with the React UI from the M12 kit as its web front end
+  (roadmap M13).
+- **Reason:** Stephen already ships Hearth's app shell and Irori on Tauri, so signing and updates are known
+  ground; and the shell shares Rust with the sculta fork, so the app can call the 3D core directly. The Python
+  model steps run as child processes the shell starts and watches.
+- **Rules out:** Go + Wails v3 (pipeline-legacy's shell, still alpha) and Electrobun. pipeline-legacy's Go
+  desktop code does not carry over.
+
 ## Open (not decided)
 
 - **DINOv3 vs the default generator.** The planned stage-2 generator, TRELLIS.2 through trellis.cpp or
@@ -142,8 +154,6 @@ These follow from the decisions above and the corrections below.
 - **Bake: write our own, or adopt Hullyeah.** Decide after a measured trial on the hen.
 - **Judge renderer:** Jolteon, or extend pipeline-legacy's viewer.
 - **Nearest filtering per engine** (C10).
-- **App shell.** What the desktop app is built on is not decided. pipeline-legacy used Go + Wails v3 (alpha) +
-  React 19 (`pipeline-legacy:desktop/go.mod`); that does not carry over by default. Stephen decides (roadmap M13).
 - **skin-tokens.cpp licence.** `pipeline-legacy:NOTICE` says only "see their repos" for SkinTokens. Check it
   before rigging is ported.
 

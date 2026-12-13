@@ -32,7 +32,7 @@ M0 bootstrap (done)
  │                         M9 master GLB map set fixed ── M10 exporters ── M11 Proof A3: three engines
  │
  ├─ M12 UI kit (parallel, independent of the 3D core)
- ├─ M13 app shell decision (parallel; needs Stephen)
+ ├─ M13 app shell decision (done: Tauri 2)
  └─ M14 set consistency (parallel, concept side)
 ```
 
@@ -46,7 +46,7 @@ These lanes can run at the same time:
 | Generator | M8 | M0 only; runs alongside Proof A |
 | Export | M9 → M10 (three exporters in parallel) → M11 | M9 waits on M4 and M7 fixing the map set |
 | UI | M12 | M0 only |
-| App shell | M13 | Stephen's decision |
+| App shell | M13 (done: Tauri 2) | — |
 | Set consistency | M14 | M0 only |
 
 ## The Proof A pass criteria, and which milestone unlocks each
@@ -378,7 +378,7 @@ behaviour coming from the UI SDK. `docs/kit.md` lists them.
 **Dependencies.** M0. It does not depend on the shell choice (M13) if the lab pages run in a plain web dev server.
 Runs in parallel with everything else.
 
-## M13: App shell decision
+## M13: App shell decision — DONE (Tauri 2, 2026-12-13, decisions.md D15)
 
 **Goal.** Decide what the desktop app is built on. This is **open**: pipeline-legacy used Go + Wails v3 (alpha) +
 React 19, and that choice does not carry over by default.
@@ -435,5 +435,5 @@ with the 3D core.
 | Nearest filtering per engine | M10 |
 | FBX for rigs: keep Blender for that one step, or build FBX export into the fork? The skin-tokens.cpp licence also needs checking before rigging is ported. | Its own card, after M10 |
 | DINOv3 licence for the default generator | M8 |
-| App shell | M13 (Stephen) |
+| App shell | M13: decided, Tauri 2 (D15) |
 | skin-tokens.cpp licence (rigging port) | The FBX-for-rigs card, before rigging is ported |
