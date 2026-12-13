@@ -2,10 +2,16 @@
 Shared by master.py and check_master.py. Nothing asset-specific."""
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
 import numpy as np
 from PIL import Image, ImageDraw
 
 from glb import GLB, material_maps
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "common"))
+from metal import metal_from  # noqa: E402  the one metal rule (stages/common/metal.py)
 
 
 def triangle_ids(g: GLB, prim: dict, w: int, h: int) -> np.ndarray:
@@ -69,19 +75,22 @@ def green_convention(g: GLB, ratio: float = 1.5, min_signal: float = 0.002) -> d
 
 
 def metal_and_roughness(g: GLB, mat_index: int = 0) -> dict:
-    """Metal as the game sees it: metallicFactor times blue, roughness factor times green."""
+    """Metal as the game sees it (stages/common/metal.py's rule: metallicFactor times blue above 0), roughness factor
+    times green. "metal" is metal_from's whole answer, for metal_line()."""
     m = g.J["materials"][mat_index]
     pbr = m.get("pbrMetallicRoughness", {})
     mf, rf = pbr.get("metallicFactor", 1.0), pbr.get("roughnessFactor", 1.0)
     slot = pbr.get("metallicRoughnessTexture")
     if slot is None:
+        metal = metal_from(None, mf)
         return {"has_map": False, "metallicFactor": mf, "roughnessFactor": rf, "blue_max": None,
-                "metal_share": 1.0 if mf > 0 else 0.0}
+                "metal_share": metal["share"], "metal": metal}
     px = g.texture_pixels(slot["index"])
     blue, green = px[..., 2], px[..., 1]
+    metal = metal_from(blue, mf)
     return {
         "has_map": True, "metallicFactor": mf, "roughnessFactor": rf,
         "blue_max": int(blue.max()), "blue_zero_everywhere": bool(blue.max() == 0),
-        "metal_share": float(((blue.astype(float) / 255 * mf) > 0).mean()),
+        "metal_share": metal["share"], "metal": metal,
         "green": green, "texture": slot["index"],
     }

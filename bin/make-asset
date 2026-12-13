@@ -2,10 +2,14 @@
 """Run the whole 3D flow for one asset folder: dense source in, master GLB and three engine folders out.
 
     bin/make-asset ASSET_DIR [--out DIR] [--settings FILE] [--set key=value ...] [--start-at STEP] [--stop-after STEP]
+                   [--reuse-from DIR]
 
 ASSET_DIR holds the asset's inputs and its settings.json (see stages/flow.json for every setting and its default;
 examples/hen/ is a worked example). Paths in settings.json are relative to ASSET_DIR. The steps, in order:
 
+  concept   draw a four-view sheet from words and/or the reference     stages/concept/run.py      (generator set, concept 1)
+  generate  BiRefNet cut, clean, trellis.cpp builds the dense source   stages/generate/run.py     (generator set)
+  source    fail fast on a broken source; stand it on the ground       stages/generate/source.py  (always)
   unspill   key colour out of the paint, judged against the photo      stages/bake/unspill.py      (setting unspill)
   delight   painted-in light out of the paint, Marigold (opt-in)       stages/bake/delight/        (setting delight)
   parts     per-part roughness map onto the paint                      stages/bake/parts.py        (setting parts)
@@ -19,7 +23,11 @@ examples/hen/ is a worked example). Paths in settings.json are relative to ASSET
 
 Writes into --out (default ASSET_DIR/out): paint_clean.glb, paint_unlit.glb, paint_parts.glb, cut.glb, cut_uv.glb,
 <stem>.glb, <stem>_full.glb, <stem>_flat.glb, maps/, work/ and export/<stem>/ (master.glb, asset.json, sbox/,
-unreal/, roblox/). --start-at reuses what an earlier run left in --out.
+unreal/, roblox/). --start-at reuses what an earlier run left in --out. With a generator: concept/, generate/ and
+source/ too (docs/generator.md section 7).
+
+--reuse-from DIR (the base version's folder): when DIR/concept or DIR/generate was made with the same key (the
+settings, inputs, model files and tool that made it), it is hard-linked into --out instead of drawn or built again.
 
 --settings FILE reads the asset's settings from FILE instead of ASSET_DIR/settings.json (the app keeps one copy per
 version, in ASSET_DIR/takes/<n>/settings.json); paths in it are still relative to ASSET_DIR. The photo is needed only
@@ -32,6 +40,12 @@ Tools, from the environment (machine settings, not asset settings):
   MARIGOLD_MODELS folder with the Marigold weights (stages/bake/delight/get_weights.py), only when delight is on
   PIPELINE_MIKK   optional MikkTSpace library for the master check (tools/mikktspace/build.sh)
   SOURCE_DATE_EPOCH  optional: fixes asset.json's "made" time, for byte-for-byte comparisons
+  TRELLIS_CLI     the trellis-cli binary (bin/build-trellis), only with a generator
+  TRELLIS_MODELS  folder with trellis.cpp's GGUF files, only with a generator
+  CONCEPT_PY      Python with requirements-concept.txt (bin/setup-concept), only with concept on
+  QWEN_IMAGE, QWEN_IMAGE_LORA, QWEN_EDIT, QWEN_EDIT_LORA, PIPELINE_Q8   passed through to the concept step
+  PIPELINE_MODEL_LOCK  optional: every model process runs under /usr/bin/lockf -k on this file (one model at a time)
+By hand this runs no licence gate and finds nothing by itself: it uses only these paths and never downloads.
 This file replaces pipeline-assets a1/make.sh (milestone A1) and runs the same commands with the same arguments.
 """
 from __future__ import annotations
@@ -46,7 +60,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ST = ROOT / "stages"
-STEPS = ["unspill", "delight", "parts", "reduce", "unwrap", "bake", "inspect", "master", "sbox", "unreal", "roblox", "verify"]
+sys.path.insert(0, str(ST / "generate"))
+from models import key_of, registry_files, sha256_file, trellis_files  # noqa: E402
+
+SCULTA_MAX_FACES = 200000  # sculta's import limit; the source check holds every source to it
+CONCEPT_V, GENERATE_V = 1, 1  # raise when a step's code changes its output (the reuse keys carry them)
+STEPS = ["concept", "generate", "source", "unspill", "delight", "parts", "reduce", "unwrap", "bake", "inspect", "master", "sbox", "unreal", "roblox", "verify"]
 
 
 def settings(asset: Path, sets: list[str], file: Path | None = None) -> dict:
@@ -80,6 +99,51 @@ def run(cmd: list, env: dict | None = None, **kw) -> subprocess.CompletedProcess
     return p
 
 
+def locked(cmd: list) -> list:
+    lock = os.environ.get("PIPELINE_MODEL_LOCK")
+    return (["/usr/bin/lockf", "-k", lock] if lock else []) + cmd
+
+
+def brief_of(asset: Path) -> tuple[Path | None, str | None]:
+    """The set's style brief (D18): set.json "brief" in the folder that holds the asset."""
+    f = asset.parent / "set.json"
+    if not f.is_file():
+        return None, None
+    try:
+        return f, json.loads(f.read_text()).get("brief")
+    except ValueError:
+        return f, None
+
+
+def reuse(step: str, key: str, base: Path | None, dest: Path) -> bool:
+    """Hard-link base/<step> into dest when its record has the same key and every file it lists is there."""
+    if base is None:
+        return False
+    src = base / step
+    rec = src / f"{step}.json"
+    if not rec.is_file():
+        return False
+    doc = json.loads(rec.read_text())
+    files = doc.get("files") or ["sheet.png"] + [v["file"] for v in doc.get("views", [])]  # concept.json lists its views
+    if doc.get("key") != key or not all((src / f).is_file() for f in files):
+        return False
+    if src.resolve() != dest.resolve():
+        shutil.rmtree(dest, ignore_errors=True)
+        for f in src.rglob("*"):
+            t = dest / f.relative_to(src)
+            if f.is_dir():
+                t.mkdir(parents=True, exist_ok=True)
+                continue
+            t.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                os.link(f, t)
+            except OSError:
+                shutil.copy2(f, t)
+    name = base.name
+    print(f"{step}: reused from " + (f"Version {name}" if name.isdigit() else str(base)), flush=True)
+    return True
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("asset", type=Path)
@@ -88,6 +152,7 @@ def main(argv=None) -> int:
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
     ap.add_argument("--start-at", choices=STEPS, default=STEPS[0])
     ap.add_argument("--stop-after", choices=STEPS, default=STEPS[-1])
+    ap.add_argument("--reuse-from", type=Path)
     a = ap.parse_args(argv)
     asset = a.asset.resolve()
     S = settings(asset, a.set, a.settings.resolve() if a.settings else None)
@@ -103,7 +168,15 @@ def main(argv=None) -> int:
     delight = float(S["delight"] or 0)
     if not 0 <= delight <= 1:
         raise SystemExit("delight must be a number from 0 to 1")
-    need = [(SHAPE, "shape"), (PAINT, "paint")] + ([(PHOTO, "photo")] if S["unspill"] or PARTS else [])
+    gen = S.get("generator")
+    if gen not in (None, "trellis2"):
+        raise SystemExit(f"generator {gen!r}: the only generator is \"trellis2\" (or null: use shape and paint)")
+    if gen:
+        seed = S.get("seed")
+        if isinstance(seed, bool) or not isinstance(seed, int) or not 1 <= seed <= 2147483647:
+            raise SystemExit("seed must be a whole number from 1 to 2147483647")
+        SHAPE = PAINT = OUT / "generate" / "source.glb"
+    need = ([] if gen else [(SHAPE, "shape"), (PAINT, "paint")]) + ([(PHOTO, "photo")] if S["unspill"] or PARTS else [])
     for f, what in need:
         if not f or not f.is_file():
             raise SystemExit(f"no {what}: {f}")
@@ -113,6 +186,62 @@ def main(argv=None) -> int:
         raise SystemExit(f"no sculta at {sculta}: run bin/build-sculta or set SCULTA")
     maps = OUT / "maps"
     maps.mkdir(parents=True, exist_ok=True)
+    base = a.reuse_from.resolve() if a.reuse_from and a.reuse_from.is_dir() else None
+
+    if gen:
+        REF = inp("reference")
+        if REF and not REF.is_file():
+            raise SystemExit(f"no reference picture: {REF}")
+        concept_json = OUT / "concept" / "concept.json"
+        if int(S["concept"] or 0):
+            if not REF and not S.get("prompt"):
+                raise SystemExit("concept: nothing to draw from (no prompt and no reference picture)")
+            brief_file, brief = brief_of(asset)
+            model = "qwen-image-edit-2511" if REF else "qwen-image-2512"
+            ckey = key_of({"step": "concept", "v": CONCEPT_V, "prompt": S.get("prompt"), "reference_sha256": sha256_file(REF) if REF else None,
+                           "brief": brief, "seed": S["seed"], "sheet_size": S["sheet_size"], "sheet_background": S["sheet_background"],
+                           "concept_redraws": S["concept_redraws"], "model": model, "files": registry_files([model]) or {}})
+            if on("concept") and not reuse("concept", ckey, base, OUT / "concept"):
+                cpy = os.environ.get("CONCEPT_PY")
+                if not cpy or not Path(cpy).is_file():
+                    raise SystemExit(f"no Concept Python at {cpy!r}: run bin/setup-concept and set CONCEPT_PY")
+                cmd = [cpy, "-B", ST / "concept/run.py", "--out", OUT / "concept", "--key", ckey, "--seed", num(S["seed"]),
+                       "--size", num(S["sheet_size"]), "--background", S["sheet_background"], "--redraws", num(S["concept_redraws"])]
+                if S.get("prompt"):
+                    cmd += ["--prompt", S["prompt"]]
+                if REF:
+                    cmd += ["--reference", REF]
+                if brief_file:
+                    cmd += ["--brief-file", brief_file]
+                run(locked(cmd))
+            ginput = ckey
+        else:
+            if not REF:
+                raise SystemExit("concept is off and there is no picture")
+            ginput = sha256_file(REF)
+        cli = os.environ.get("TRELLIS_CLI")
+        gkey = key_of({"step": "generate", "v": GENERATE_V, "input": ginput, "views": S["views"], "generator": gen, "seed": S["seed"],
+                       "gen_faces": S["gen_faces"], "gen_res": S["gen_res"], "files": trellis_files(os.environ.get("TRELLIS_MODELS")),
+                       "trellis_cli_sha256": sha256_file(cli) if cli else None})
+        if on("generate") and not reuse("generate", gkey, base, OUT / "generate"):
+            cmd = [py, "-B", ST / "generate/run.py", "--out", OUT / "generate", "--key", gkey, "--seed", num(S["seed"]),
+                   "--faces", num(S["gen_faces"]), "--res", num(S["gen_res"])]
+            if int(S["concept"] or 0):
+                cmd += ["--concept", concept_json, "--views", ",".join(S["views"])]
+            else:
+                cmd += ["--picture", REF]
+            run(cmd)
+
+    if on("source"):
+        if not SHAPE or not SHAPE.is_file() or not PAINT or not PAINT.is_file():
+            raise SystemExit(f"no source to check: {SHAPE}")
+        cmd = [py, "-B", ST / "generate/source.py", "--shape", SHAPE, "--paint", PAINT, "--out", OUT / "source",
+               "--report", maps / "source.json", "--max-faces", num(SCULTA_MAX_FACES),
+               "--flat-ratio", num(S["flat_ratio"]), "--sheet-share", num(S["sheet_share"])]
+        cmd += (["--generated"] if gen else []) + (["--ground"] if S["ground"] else [])
+        run(cmd)
+    if S["ground"]:
+        SHAPE, PAINT = OUT / "source" / "shape.glb", OUT / "source" / "paint.glb"
 
     # the paint is cleaned, delit and given parts in turn; each later step reads the last one made
     if S["unspill"]:
@@ -127,7 +256,7 @@ def main(argv=None) -> int:
         work = OUT / "work" / "light"
         if on("delight"):
             env = {"STRENGTH": num(S["delight"]), "PY": py, **{k: num(v) for k, v in S["delight_settings"].items()}}
-            run(["sh", ST / "bake/delight/delit.sh", PAINT, OUT / "paint_unlit.glb", work], env=env)
+            run(locked(["sh", ST / "bake/delight/delit.sh", PAINT, OUT / "paint_unlit.glb", work]), env=env)
             shutil.copyfile(work / "finish.json", maps / "light.json")
         PAINT = OUT / "paint_unlit.glb"
     mapcheck = []

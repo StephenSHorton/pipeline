@@ -21,7 +21,11 @@ MAKE = ROOT / "bin" / "make-asset"
 FAKE = r'''#!/bin/sh
 # stand-in for python and sculta: log the command, write the reports the next step reads
 echo "$(basename "$0") $*" >> "$FLOW_LOG"
+for a; do [ "$prev" = --out ] && out=$a; [ "$prev" = --key ] && key=$a; [ "$prev" = --report ] && report=$a; prev=$a; done
 case "$*" in
+  *concept/run.py*) mkdir -p "$out"; echo x > "$out/sheet.png"; echo '{"key": "'"$key"'", "views": []}' > "$out/concept.json";;
+  *generate/run.py*) mkdir -p "$out"; echo x > "$out/source.glb"; echo '{"key": "'"$key"'", "files": ["source.glb"]}' > "$out/generate.json";;
+  *source.py*) echo '{}' > "$report"; case "$*" in *--ground*) mkdir -p "$out"; echo x > "$out/shape.glb"; echo x > "$out/paint.glb";; esac;;
   *unspill.py*) for a; do [ "$prev" = --report ] && echo '{"changed_share": 0.1, "rebuilt": 2}' > "$a"; prev=$a; done;;
   *parts.py*) for a; do [ "$prev" = --report ] && echo '{"missing": '"${FLOW_MISSING:-[]}"'}' > "$a"; prev=$a; done;;
   *delit.sh*) set -- $*; w=$4; mkdir -p "$w"; echo '{}' > "$w/finish.json";;
@@ -81,7 +85,7 @@ def test_defaults_leave_the_opt_in_steps_off(tmp_path, tools):
     """delight (Marigold weights, opt-in) and parts are off unless an asset turns them on."""
     p, lines = run(asset(tmp_path), tools)
     assert p.returncode == 0, p.stdout + p.stderr
-    assert steps(lines) == ["unspill.py", "reduce", "unwrap", "bake", "bake", "bake", "inspect.py", "inspect.py", "inspect.py",
+    assert steps(lines) == ["source.py", "unspill.py", "reduce", "unwrap", "bake", "bake", "bake", "inspect.py", "inspect.py", "inspect.py",
                             "master.py", "check_master.py", "export_sbox.py", "export_unreal.py", "export_roblox.py"]
     assert not any("--metallic" in l for l in lines if l.startswith("sculta bake")), "metallic is never assumed by default"
     assert any("--delit no" in l for l in lines)
@@ -94,7 +98,7 @@ def test_hen_settings_give_make_sh_commands(tmp_path, tools):
     a = asset(tmp_path, **hen)
     p, lines = run(a, tools)
     assert p.returncode == 0, p.stdout + p.stderr
-    assert steps(lines) == ["unspill.py", "delit.sh", "parts.py", "reduce", "unwrap", "bake", "bake", "bake",
+    assert steps(lines) == ["source.py", "unspill.py", "delit.sh", "parts.py", "reduce", "unwrap", "bake", "bake", "bake",
                             "inspect.py", "inspect.py", "inspect.py", "master.py", "check_master.py",
                             "export_sbox.py", "export_unreal.py", "export_roblox.py", "verify.py"]
     out = a / "out"
@@ -177,3 +181,140 @@ def test_photo_only_needed_by_unspill_and_parts(tmp_path, tools):
     (a / "photo.png").unlink()
     p, _ = run(a, tools, "--stop-after", "reduce")
     assert p.returncode == 0, p.stdout + p.stderr
+
+
+def test_source_check_runs_on_every_source(tmp_path, tools):
+    """A dropped model: source.py with the shape and paint, never --generated, never --ground by default."""
+    a = asset(tmp_path)
+    p, lines = run(a, tools, "--stop-after", "source")
+    assert p.returncode == 0, p.stdout + p.stderr
+    (l,) = lines
+    assert f"source.py --shape {a}/shape.glb --paint {a}/paint.glb --out {a}/out/source --report {a}/out/maps/source.json" in l
+    assert "--max-faces 200000 --flat-ratio 0.02 --sheet-share 0.03" in l and "--generated" not in l and "--ground" not in l
+
+
+def test_ground_feeds_the_moved_source_on(tmp_path, tools):
+    a = asset(tmp_path, ground=True)
+    p, lines = run(a, tools, "--stop-after", "reduce")
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert "--ground" in lines[0]
+    red = next(l for l in lines if l.startswith("sculta reduce"))
+    assert f"--in {a}/out/source/shape.glb" in red
+    assert f"--in {a}/out/source/paint.glb" in next(l for l in lines if "unspill.py" in l)
+
+
+# a generator (docs/generator.md section 7) --------------------------------------------------------------------------------
+GEN = {"generator": "trellis2", "concept": 1, "prompt": "a hen", "reference": "reference.png", "seed": 1418210377,
+       "metallic": 0, "ground": True, "photo": None, "unspill": 0}
+
+
+def gen_asset(tmp_path, brief="chunky PS1 farm", **over) -> Path:
+    s = {**GEN, **over}
+    a = tmp_path / "thing"
+    a.mkdir()
+    if s.get("reference"):
+        (a / s["reference"]).write_bytes(b"picture")
+    (a / "settings.json").write_text(json.dumps(s))
+    if brief is not None:
+        (tmp_path / "set.json").write_text(json.dumps({"brief": brief}))
+    return a
+
+
+def gen_run(a: Path, tools: Path, *args, **env):
+    return run(a, tools, *args, CONCEPT_PY=str(tools / "python"), TRELLIS_CLI=str(tools / "sculta"),
+               TRELLIS_MODELS=str(a.parent), **env)
+
+
+def version(a: Path, tools: Path, n: int, base: int | None = None, **settings):
+    v = a / "takes" / str(n)
+    v.mkdir(parents=True)
+    s = json.loads((a / "settings.json").read_text())
+    s.update(settings)
+    (v / "settings.json").write_text(json.dumps(s))
+    extra = ["--reuse-from", str(a / "takes" / str(base))] if base else []
+    return gen_run(a, tools, "--out", str(v), "--settings", str(v / "settings.json"), "--stop-after", "source", *extra)
+
+
+def test_generator_runs_concept_generate_source(tmp_path, tools):
+    a = gen_asset(tmp_path)
+    p, lines = gen_run(a, tools, "--stop-after", "reduce")
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert steps(lines) == ["run.py", "run.py", "source.py", "reduce"]
+    out = a / "out"
+    con, gen, src, red = lines
+    assert "concept/run.py" in con and f"--out {out}/concept --key " in con
+    assert "--seed 1418210377 --size 1152 --background #C8C8C8 --redraws 1 --prompt a hen" in con
+    assert f"--reference {a}/reference.png --brief-file {tmp_path}/set.json" in con
+    assert "generate/run.py" in gen and "--seed 1418210377 --faces 190000 --res 1024" in gen
+    assert f"--concept {out}/concept/concept.json --views front,right,back,left" in gen
+    assert f"--shape {out}/generate/source.glb --paint {out}/generate/source.glb" in src and "--generated --ground" in src
+    assert f"--in {out}/source/shape.glb" in red
+
+
+def test_words_only_and_escape_hatch(tmp_path, tools):
+    a = gen_asset(tmp_path, reference=None, brief=None)
+    p, lines = gen_run(a, tools, "--stop-after", "generate")
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert "--reference" not in lines[0] and "--brief-file" not in lines[0]
+    p, _ = gen_run(a, tools, "--set", "concept=0")
+    assert p.returncode != 0 and "concept is off and there is no picture" in p.stderr
+
+
+def test_escape_hatch_feeds_the_picture(tmp_path, tools):
+    a = gen_asset(tmp_path, concept=0)
+    p, lines = gen_run(a, tools, "--stop-after", "generate")
+    assert p.returncode == 0, p.stdout + p.stderr
+    (gen,) = lines
+    assert "generate/run.py" in gen and f"--picture {a}/reference.png" in gen and "--concept" not in gen
+
+
+def test_generator_settings_are_checked(tmp_path, tools):
+    a = gen_asset(tmp_path)
+    for bad, says in (("seed=0", "seed must be a whole number"), ("seed=null", "seed must be"), ('generator="hunyuan"', "the only generator")):
+        p, lines = gen_run(a, tools, "--set", bad)
+        assert p.returncode != 0 and says in p.stderr and not lines, bad
+    p, _ = gen_run(a, tools, "--set", "prompt=null", "--set", "reference=null")
+    assert p.returncode != 0 and "nothing to draw from" in p.stderr
+
+
+def test_reuse_when_only_later_settings_change(tmp_path, tools):
+    a = gen_asset(tmp_path)
+    p, lines = version(a, tools, 1)
+    assert p.returncode == 0 and steps(lines) == ["run.py", "run.py", "source.py"]
+    log = a.parent / "log.txt"
+    log.unlink()
+    p, lines = version(a, tools, 2, base=1, relief=0.8)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert steps(lines) == ["source.py"], "nothing drawn or built again"
+    assert "concept: reused from Version 1" in p.stdout and "generate: reused from Version 1" in p.stdout
+    one, two = a / "takes/1", a / "takes/2"
+    for f in ("concept/sheet.png", "concept/concept.json", "generate/source.glb"):
+        assert (two / f).stat().st_ino == (one / f).stat().st_ino and not (two / f).is_symlink(), f
+    assert f"--shape {two}/generate/source.glb" in lines[0]
+
+
+def test_seed_or_brief_change_draws_again(tmp_path, tools):
+    a = gen_asset(tmp_path)
+    version(a, tools, 1)
+    log = a.parent / "log.txt"
+    log.unlink()
+    p, lines = version(a, tools, 2, base=1, seed=7)
+    assert p.returncode == 0 and steps(lines) == ["run.py", "run.py", "source.py"] and "reused" not in p.stdout
+    log.unlink()
+    (tmp_path / "set.json").write_text(json.dumps({"brief": "a different look"}))
+    p, lines = version(a, tools, 3, base=1)
+    assert p.returncode == 0 and steps(lines) == ["run.py", "run.py", "source.py"]
+    log.unlink()
+    p, lines = version(a, tools, 4, base=3, gen_faces=150000)
+    assert "concept: reused" in p.stdout and steps(lines) == ["run.py", "source.py"], "only generate runs again"
+
+
+def test_model_lock_wraps_model_steps(tmp_path, tools):
+    a = gen_asset(tmp_path, delight=1)
+    lock = tmp_path / "model.lock"
+    p, _ = gen_run(a, tools, "--stop-after", "delight", PIPELINE_MODEL_LOCK=str(lock))
+    assert p.returncode == 0, p.stdout + p.stderr
+    plus = [l for l in p.stdout.splitlines() if l.startswith("+ ")]
+    assert plus[0].startswith(f"+ /usr/bin/lockf -k {lock} ") and "concept/run.py" in plus[0]
+    assert any(l.startswith(f"+ /usr/bin/lockf -k {lock} sh ") and "delit.sh" in l for l in plus)
+    assert not any("/usr/bin/lockf" in l for l in plus if "generate/run.py" in l), "run.py locks each trellis-cli call itself"

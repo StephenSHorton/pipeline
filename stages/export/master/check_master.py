@@ -24,7 +24,8 @@ check fails. The contract:
 
 Mesh checks come from stages/judge/inspect.py, run as it is (it cannot be imported: it shares its name
 with Python's own inspect module) and read line by line. Its lines outside the contract (one piece, closed
-surface, "nothing is metal", roughness spread, UV range) are shown as notes.
+surface, roughness spread, UV range) are shown as notes. Its metal line is left out: [metal] says it here, with the
+same rule and sentence (stages/common/metal.py).
 """
 from __future__ import annotations
 
@@ -44,6 +45,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from glb import GLB, GLBError, NEAREST, material_maps, mesh_positions, world_matrices  # noqa: E402
 from maps import green_convention, metal_and_roughness  # noqa: E402
+from metal import metal_line  # noqa: E402  (maps.py put stages/common on the path)
 
 INSPECT = HERE.parents[1] / "judge" / "inspect.py"
 MAPS = ("baseColor", "metallicRoughness", "normal", "occlusion")
@@ -64,7 +66,7 @@ INSPECT_LINES = [
     (r"^(\w+) texture is missing", "{0}", True),
     (r"^(\w+) texture \d+x\d+", "texture_size", True),
     (r"^(\w+) sampler is nearest", "nearest", False),  # check_master's own sampler check covers every texture
-    (r"^nothing is metal", "inspect_metal", False),
+    (r"^(no metal|metal on )", None, False),  # the same sentence as [metal] below: shown once, there
     (r"^roughness runs", "roughness_spread", False),
     (r"^same sampler and UVs", "mr_same_uvs", False),
 ]
@@ -115,7 +117,7 @@ def run_inspect(path: Path, S: dict, R: Report) -> None:
     cmd = [sys.executable, "-B", str(INSPECT), str(path), "--max-tris", str(S["max_triangles"]), "--size", str(S["texture_size"]), "--roughness-map"]
     p = subprocess.run(cmd, capture_output=True, text=True)
     for line in p.stdout.splitlines()[1:]:
-        m = re.match(r"^  (ok|FAIL|note)\s+(.*)$", line)
+        m = re.match(r"^  (ok|FAIL|warn|note)\s+(.*)$", line)
         if not m:
             continue
         status, text = m.groups()
@@ -124,6 +126,8 @@ def run_inspect(path: Path, S: dict, R: Report) -> None:
             continue
         for pat, cid, contract in INSPECT_LINES:
             mm = re.search(pat, text)
+            if mm and cid is None:
+                break
             if mm:
                 cid = cid.format(*mm.groups()) if "{" in cid else cid
                 if contract:
@@ -247,22 +251,23 @@ def check(path: Path, S: dict, asset: dict | None, asset_path: Path | None) -> R
         if "metallicRoughness" in slots:
             mr = metal_and_roughness(g)
             mf = mr["metallicFactor"]
+            said = metal_line(mr["metal"])
             if mr["blue_zero_everywhere"] and mf != 0:
                 R.add("FAIL", "metallic_factor", f"metallicFactor is {mf} but the map's blue (metal) channel is 0 everywhere: set the factor to 0 (master.py does); an engine that ignores the map shows metal")
             elif not mr["blue_zero_everywhere"] and mf == 0:
                 R.add("FAIL", "metallic_factor", f"the map has metal (blue up to {mr['blue_max']}) but metallicFactor 0 switches it off")
             else:
-                R.add("ok", "metallic_factor", f"metallicFactor {mf} agrees with the map (blue at most {mr['blue_max']})")
+                R.add("ok", "metallic_factor", f"metallicFactor {mf} agrees with the map: {said}")
             mode = S["metal"]
             if mode != "any" and mr["metal_share"] > 0:
                 metal_parts = [k for k, v in ((asset or {}).get("parts") or {}).get("parts", {}).items() if v.get("metal")]
                 if mode == "none" or not metal_parts:
-                    R.add("FAIL", "metal", f"{mr['metal_share']:.1%} of the map is metal (blue up to {mr['blue_max']}, factor {mf}) but no part is declared metal"
+                    R.add("FAIL", "metal", f"{said} but no part is declared metal"
                           + ("" if asset else " (no asset.json)") + ": metal only on metal parts")
                 else:
-                    R.add("ok", "metal", f"{mr['metal_share']:.1%} of the map is metal; parts declared metal: {metal_parts}")
+                    R.add("ok", "metal", f"{said}; parts declared metal: {metal_parts}")
             else:
-                R.add("ok", "metal", "no metal in the map" if mr["metal_share"] == 0 else "metal not checked (setting metal = any)")
+                R.add("ok", "metal", said if mr["metal_share"] == 0 else f"{said}: not checked (setting metal = any)")
         tex = J.get("textures", [])
         sizes = {}
         for name in MAPS:

@@ -1,5 +1,6 @@
 """Check a finished game GLB from the file alone.  inspect.py model.glb [--max-tris 1107] [--size 256]
-Prints one line per check and exits 1 if any fails."""
+Prints one line per check and exits 1 if any fails. Metal is always looked at, with the one rule in
+stages/common/metal.py: `ok no metal`, else a `warn` (inspect cannot see which parts are declared metal)."""
 import sys, os
 _here = os.path.dirname(os.path.abspath(__file__))
 if __name__ != '__main__':
@@ -9,9 +10,11 @@ if __name__ != '__main__':
     _m = importlib.util.module_from_spec(_s); sys.modules[__name__] = _m; _s.loader.exec_module(_m)
 else:
     sys.path = [p for p in sys.path if os.path.abspath(p or '.') != _here]
+    sys.path.insert(0, os.path.join(os.path.dirname(_here), 'common'))
     import argparse, io, json, struct
     import numpy as np
     from PIL import Image
+    from metal import metal_from, metal_line
     ap = argparse.ArgumentParser(); ap.add_argument('file'); ap.add_argument('--max-tris', type=int, default=1107); ap.add_argument('--size', type=int, default=256); ap.add_argument('--roughness-map', action='store_true', help='also ask for a roughness texture, and look at what is in it')
     a = ap.parse_args(); bad = 0
     def check(ok, what):
@@ -58,10 +61,13 @@ else:
         check(px.shape[:2] == (a.size, a.size), f'{name} texture {px.shape[1]}x{px.shape[0]}, {len(np.unique(px.reshape(-1, 3), axis=0))} different colours')
         check(s.get('magFilter') == 9728 and s.get('minFilter') == 9728, f"{name} sampler is nearest, no mipmaps ({s.get('magFilter')}, {s.get('minFilter')})")
         if name == 'metallicRoughness':
-            g = px[..., 1]/255*pbr.get('roughnessFactor', 1); me = px[..., 2]/255*pbr.get('metallicFactor', 1); v_, c_ = np.unique(px[..., 1], return_counts=True); top = c_.argsort()[::-1][:8]
-            check(me.max() == 0, f'nothing is metal (factor {pbr.get("metallicFactor", 1)} times blue, at most {me.max():.3f})')
+            g = px[..., 1]/255*pbr.get('roughnessFactor', 1); v_, c_ = np.unique(px[..., 1], return_counts=True); top = c_.argsort()[::-1][:8]
             check(g.max()-g.min() > .02 and g.min() >= .04, f'roughness runs from {g.min():.2f} to {g.max():.2f}: '+', '.join(f'{v_[q]/255*pbr.get("roughnessFactor", 1):.2f} on {c_[q]/g.size:.1%}' for q in sorted(top)))
             check(t['sampler'] == J['textures'][pbr['baseColorTexture']['index']].get('sampler') and slot.get('texCoord', 0) == 0, 'same sampler and UVs as the colour')
-            if pbr.get('metallicFactor', 1) != 0: print('  note  metallicFactor is not 0, the zero sits in the blue channel: valid, but a game that ignores the texture would show metal')
+            if pbr.get('metallicFactor', 1) != 0 and px[..., 2].max() == 0: print('  note  metallicFactor is not 0, the zero sits in the blue channel: valid, but a game that ignores the texture would show metal')
+    mr = pbr.get('metallicRoughnessTexture'); mt = J['textures'][mr['index']] if mr else None; mi = J['images'][mt['source']] if mt else None
+    if mi is not None and 'bufferView' in mi: v = J['bufferViews'][mi['bufferView']]; o = v.get('byteOffset', 0); blue = np.asarray(Image.open(io.BytesIO(B[o:o+v['byteLength']])).convert('RGB'))[..., 2]
+    else: blue = None
+    r = metal_from(blue, pbr.get('metallicFactor', 1)); print(('  ok    ' if r['share'] == 0 else '  warn  ') + metal_line(r))
     print(f"  note  metallicFactor {pbr.get('metallicFactor', 'absent (means 1)')}, roughnessFactor {pbr.get('roughnessFactor', 'absent (means 1)')}; bake settings {json.dumps(J['asset'].get('extras', {}).get('sculta_bake'))}")
     print(f'  {"FAILED "+str(bad)+" check(s)" if bad else "PASS"}'); sys.exit(bad > 0)

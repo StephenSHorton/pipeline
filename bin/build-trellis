@@ -1,0 +1,31 @@
+#!/bin/sh
+# Builds trellis.cpp (github.com/pwilkin/trellis.cpp, MIT; with its ggml fork, MIT) at a pinned commit into DIR
+# (default target/trellis-cpp at the repo root) and prints the path of DIR/build/trellis-cli. The app setting
+# trellis_cli holds that path; the core passes it to bin/make-asset as TRELLIS_CLI. docs/generator.md section 6.
+#   bin/build-trellis [DIR]
+# Needs git, cmake and ninja (Homebrew: cmake ninja) and the Xcode command-line tools. Metal on, WebP and the
+# Linux-only quad retopology off (the generate step passes --webp off). It never downloads model weights: the app's
+# licence step does, after the user accepts each licence.
+set -eu
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+REPO=https://github.com/pwilkin/trellis.cpp
+COMMIT=7c600c64b547fddb989c66df0b1cb045add788ed
+DIR=${1:-$ROOT/target/trellis-cpp}
+for t in git cmake ninja; do
+  command -v "$t" >/dev/null 2>&1 || { echo "build-trellis: $t is missing (brew install cmake ninja)" >&2; exit 1; }
+done
+if [ ! -d "$DIR/.git" ]; then
+  mkdir -p "$(dirname "$DIR")"
+  git clone --quiet "$REPO" "$DIR" >&2
+fi
+cd "$DIR"
+if [ "$(git rev-parse HEAD 2>/dev/null)" != "$COMMIT" ]; then
+  git fetch --quiet origin "$COMMIT" >&2 2>/dev/null || git fetch --quiet origin >&2
+  git -c advice.detachedHead=false checkout --quiet "$COMMIT" >&2
+fi
+git submodule update --init --recursive --quiet >&2
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTRELLIS_WEBP=OFF -DTRELLIS_RETOPO_MATCHING=OFF \
+  -DTRELLIS_RETOPO_COLLISION=OFF -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON >&2
+cmake --build build --target trellis-cli >&2
+test -x build/trellis-cli
+echo "$DIR/build/trellis-cli"
