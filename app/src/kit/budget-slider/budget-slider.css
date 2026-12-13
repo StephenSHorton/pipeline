@@ -1,0 +1,131 @@
+/* Triangle budget slider (design-ui.md, "Triangle budget slider"). */
+.bgs {
+  --tone: var(--accent);
+  width: 300px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.bgs[data-tone="over"] { --tone: var(--warn); }
+.bgs[data-tone="well-over"] { --tone: var(--bad); }
+
+.bgs-control {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: 96px;
+  padding-bottom: 16px;
+  cursor: pointer;
+  touch-action: none;
+  border-radius: var(--r);
+}
+.bgs-slider[data-dragging] .bgs-control,
+.bgs-slider[data-held] .bgs-control {
+  cursor: grabbing;
+}
+
+/* Focus lives on the thumb's hidden range input; ring the whole scale. */
+.bgs-control:has(:focus-visible),
+.bgs[data-force~="focus"] .bgs-control {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.bgs[data-force~="hover"] .bgs-control,
+.bgs-control:hover {
+  background: #ffffff05;
+}
+
+/* The UI SDK sets the track to position: relative inline; it sits in the control's flow. */
+.bgs-track {
+  height: 44px;
+  display: block;
+}
+
+.bgs-bars {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  pointer-events: none;
+}
+.bgs-bars span {
+  flex: none;
+  width: 4px;
+  height: var(--h-rest);
+  transition: height 160ms cubic-bezier(0.3, 1.4, 0.5, 1);
+  /* off: 25 % dither of #8a8983 on transparent */
+  background: conic-gradient(from 90deg at 1px 1px, transparent 75%, var(--bar-off) 0) 0 0/2px 2px;
+}
+.bgs-bars span[data-kind="on"] {
+  /* 75 % dither of the tone on body */
+  background: conic-gradient(from 90deg at 1px 1px, var(--tone) 75%, var(--body) 0) 0 0/2px 2px;
+}
+.bgs-bars span[data-kind="at"] {
+  background: var(--tone);
+}
+.bgs-slider[data-dragging] .bgs-bars span,
+.bgs-slider[data-held] .bgs-bars span {
+  height: var(--h-held);
+}
+
+/* The thumb is the whole height of the scale at the value, invisible: the bars and pill show where it is. */
+.bgs-thumb {
+  width: 8px;
+  height: 100%;
+  background: transparent;
+}
+
+.bgs-pill {
+  position: absolute;
+  top: 4px;
+  translate: -50% 0;
+  padding: 3px 8px;
+  border-radius: var(--r);
+  background: var(--tone);
+  color: var(--on-accent);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  transition: scale 220ms cubic-bezier(0.24, 1.34, 0.38, 1);
+}
+.bgs-slider[data-dragging] .bgs-pill,
+.bgs-slider[data-held] .bgs-pill {
+  scale: 1.08;
+}
+
+.bgs-mark {
+  position: absolute;
+  bottom: 3px;
+  width: 7px;
+  height: 7px;
+  translate: -50% 0;
+  rotate: 45deg;
+  background: var(--ink);
+}
+
+.bgs-status {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--tone);
+}
+
+.bgs[data-disabled] {
+  --tone: var(--ink-2);
+}
+.bgs[data-disabled] .bgs-control {
+  cursor: not-allowed;
+}
+.bgs[data-disabled] .bgs-status,
+.bgs[data-disabled] .bgs-bars {
+  opacity: 0.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bgs-bars span,
+  .bgs-pill {
+    transition: none;
+  }
+}

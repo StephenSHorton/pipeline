@@ -1,0 +1,56 @@
+// The UI kit lab: one page per part showing every state (docs/kit.md, "Lab page").
+// Plain hash routes so any shell can host it; open /#/budget-slider etc.
+import { type ComponentType, useEffect, useState } from "react";
+import { BudgetSliderLab } from "./pages/BudgetSliderLab";
+import { DitherLab } from "./pages/DitherLab";
+import { ImageCompareLab } from "./pages/ImageCompareLab";
+import { MapChipsLab } from "./pages/MapChipsLab";
+import { PixelLoaderLab } from "./pages/PixelLoaderLab";
+import { StagePickerLab } from "./pages/StagePickerLab";
+import { ViewportToolbarLab } from "./pages/ViewportToolbarLab";
+import "./lab.css";
+
+export const PAGES: { id: string; name: string; block: string; Page: ComponentType }[] = [
+  { id: "dither", name: "Dither tokens", block: "tokens", Page: DitherLab },
+  { id: "stage-picker", name: "Six-stage picker", block: "jelly-tabs", Page: StagePickerLab },
+  { id: "budget-slider", name: "Triangle budget", block: "budget-slider", Page: BudgetSliderLab },
+  { id: "image-compare", name: "Reference vs render", block: "image-compare", Page: ImageCompareLab },
+  { id: "map-chips", name: "Bake map chips", block: "filter-chips", Page: MapChipsLab },
+  { id: "pixel-loader", name: "Generating state", block: "pixel-loader", Page: PixelLoaderLab },
+  { id: "viewport-toolbar", name: "Viewport tools", block: "toolbar", Page: ViewportToolbarLab },
+];
+
+const route = () => window.location.hash.replace(/^#\/?/, "") || PAGES[0]!.id;
+
+export function Lab() {
+  const [id, setId] = useState(route);
+  useEffect(() => {
+    const on = () => setId(route());
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+  const page = PAGES.find((p) => p.id === id) ?? PAGES[0]!;
+  return (
+    <div className="lab">
+      <nav className="lab-nav" aria-label="Lab pages">
+        <div className="lab-brand">
+          <span className="lab-logo" aria-hidden="true" />
+          Pipeline <span className="mono lab-brand-sub">UI kit lab</span>
+        </div>
+        <ul>
+          {PAGES.map((p) => (
+            <li key={p.id}>
+              <a href={`#/${p.id}`} aria-current={p.id === page.id ? "page" : undefined}>
+                {p.name}
+                <span className="mono">{p.block}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <main className="lab-main">
+        <page.Page key={page.id} />
+      </main>
+    </div>
+  );
+}
