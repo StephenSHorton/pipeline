@@ -27,10 +27,9 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import numpy as np  # noqa: E402
-from PIL import Image, ImageOps  # noqa: E402
 
 import drawers  # noqa: E402
+import reference as REF  # noqa: E402
 import split as S  # noqa: E402
 from sheet_prompt import PANELS, full_prompt, ground_words, parse_hex  # noqa: E402
 
@@ -82,16 +81,6 @@ def read_brief(path: Path | None) -> str:
     except ValueError:
         raise SystemExit(f"--brief-file {path.name} is not JSON") from None
     return " ".join(str(doc.get("brief") or "").split()) if isinstance(doc, dict) else ""
-
-
-def flat_reference(src: Path, dst: Path, background: tuple[int, int, int]) -> None:
-    """The picture as the drawer sees it: upright (EXIF), RGB, any transparency laid on the sheet's own grey."""
-    im = ImageOps.exif_transpose(Image.open(src))
-    if im.mode in ("RGBA", "LA", "PA") or (im.mode == "P" and "transparency" in im.info):
-        im = im.convert("RGBA")
-        ground = Image.new("RGBA", im.size, (*background, 255))
-        im = Image.alpha_composite(ground, im)
-    im.convert("RGB").save(dst, format="PNG")
 
 
 def flaw_words(flaw: str) -> str:
@@ -158,8 +147,8 @@ def main(argv: list[str] | None = None) -> int:
     (out / "prompt.txt").write_text(prompt + "\n", encoding="utf-8")
     reference = None
     if picture:
-        flat_reference(a.reference, out / "reference_in.png", background)
-        reference = {"file": a.reference.name, "sha256": sha256_file(a.reference), "fed": "reference_in.png"}
+        fed = REF.prepare(a.reference, out / "reference_in.png", background)
+        reference = {"file": a.reference.name, "sha256": sha256_file(a.reference), "fed": "reference_in.png", **fed}
 
     tries = redraws + 1
 

@@ -285,3 +285,36 @@ def test_cli_as_make_asset_calls_it(tmp_path):
     assert p.returncode == 0, p.stderr
     doc = json.loads((tmp_path / "c/concept.json").read_text())
     assert doc["key"] == "abc" and doc["size"] == [384, 384]
+
+
+# ---------------------------------------------------------------- the reference picture
+
+def test_reference_on_a_colour_key_goes_grey(tmp_path):
+    """The hen photo is a cut-out on flat magenta; the first real draw carried the key into every view."""
+    import reference as REF
+
+    im = Image.new("RGB", (128, 128), (214, 0, 184))
+    d = ImageDraw.Draw(im)
+    d.ellipse((30, 30, 98, 98), fill=(245, 240, 225))
+    d.ellipse((60, 60, 70, 70), fill=(214, 0, 184))  # key colour enclosed by the subject: not the ground
+    im.putpixel((30, 64), (230, 120, 205))  # a fringe pixel leaning to the key
+    src, dst = tmp_path / "in.png", tmp_path / "out.png"
+    im.save(src)
+    info = REF.prepare(src, dst, (200, 200, 200))
+    out = Image.open(dst)
+    assert info["key"]["rgb"] == [214, 0, 184]
+    assert out.getpixel((0, 0)) == (200, 200, 200) and out.getpixel((64, 40)) == (245, 240, 225)
+    r, g, b = out.getpixel((30, 64))
+    assert max(r, g, b) - min(r, g, b) < 60  # its magenta lean taken out
+
+
+def test_reference_photo_with_a_real_background_is_left_alone(tmp_path):
+    import reference as REF
+
+    rng = np.random.default_rng(1)
+    im = Image.fromarray(rng.integers(0, 255, (96, 96, 3), dtype=np.uint8))
+    src, dst = tmp_path / "in.png", tmp_path / "out.png"
+    im.save(src)
+    info = REF.prepare(src, dst, (200, 200, 200))
+    assert info["key"] is None
+    assert np.array_equal(np.asarray(Image.open(dst)), np.asarray(im))

@@ -195,10 +195,14 @@ def build(model: str, progress: Progress):
         _free()
         shutil.rmtree(saved, ignore_errors=True)
         tmp.rename(saved)
+    # The LoRA is applied at run time, not baked: baked into the 8-bit weights only 64% of the Lightning update
+    # survived the rounding (mflux's own warning on the first hen draw), and that draw came back washed out.
     progress(0.0, "Loading the drawing model")
     if _complete(saved, model):
-        return Cls(quantize=None, model_path=str(saved), lora_paths=[str(lora)], lora_scales=[1.0])
-    return Cls(quantize=8, model_path=str(base), lora_paths=[str(lora)], lora_scales=[1.0])
+        return Cls(quantize=None, model_path=str(saved), lora_paths=[str(lora)], lora_scales=[1.0],
+                   bake_lora=False)
+    return Cls(quantize=8, model_path=str(base), lora_paths=[str(lora)], lora_scales=[1.0],
+                   bake_lora=False)
 
 
 def _txt2img_cfg1(model, seed: int, prompt: str, size: int, on_step: Callable[[int, int], None]):
