@@ -36,6 +36,9 @@ export class PsxStage {
   private pixel = 2;
   /** Where framing puts the camera: azimuth and elevation in degrees. */
   startView = { az: 30, el: 15 };
+  /** "row" layout: each piece turns this many degrees on its own spot, so a row seen square-on shows each piece
+   * three-quarter instead of end-on (the camera stays square to the row, so the row does not recede). */
+  rowTurn = 0;
   private raf = 0;
   private grey = new THREE.MeshStandardMaterial({ color: GREY, roughness: 0.9, metalness: 0 });
   private greyFlat = new THREE.MeshStandardMaterial({ color: GREY, roughness: 0.9, metalness: 0, flatShading: true });
@@ -100,6 +103,7 @@ export class PsxStage {
         if (k > 0) x += w;
         p.model.position.set(-c.x, -p.minY, -c.z);
         holder.position.set(x, 0, 0);
+        holder.rotation.y = (this.rowTurn * Math.PI) / 180;
         s.items.push({ p, holder, x });
         x += w + gap;
       } else {
