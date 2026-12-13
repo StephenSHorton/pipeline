@@ -140,6 +140,56 @@ These follow from the decisions above and the corrections below.
 - **Rules out:** Go + Wails v3 (pipeline-legacy's shell, still alpha) and Electrobun. pipeline-legacy's Go
   desktop code does not carry over.
 
+### D16. The app is a light table of versions, not a walk through stages
+
+- **Decision:** the Workbench is rebuilt as the "Light Table" layout from the 2026-12-13 UX round (concept C
+  with parts of A and B; spec in [design-ui.md](design-ui.md), "Workbench"). The main screen shows one asset as
+  two versions side by side, live, under one shared camera, light and turn. Versions run down the left, each
+  saying why it exists. One decision bar runs across the bottom: a note, "Make Version N+1 from this note", and
+  "Accept Version N". A make runs every step by itself; stages are never tabs.
+- **Reason:** Stephen, 2026-12-13: the old app "had a weird layout for controls and user experience", and the
+  rebuild should be designed from how the work goes, not from the old app. The planned Workbench (stage tabs,
+  inspector, floating toolbar, Run and Next in two places) repeated the old app's one-stage-at-a-time model.
+  The round's notes and mock-ups are outside the repo (they show the hen).
+- **Rules out:** the six-stage picker, the stage inspector and the floating viewport toolbar on the main path;
+  a separate "desk" home; more than one make at a time.
+
+### D17. A make does not wait for the drawing to be approved
+
+- **Decision:** once a make starts it carries on into 3D. The drawing shows as soon as it exists, with Stop and
+  "Redraw with this note" beside it.
+- **Reason:** one visit per asset instead of two. **Rules out:** a hold after the drawing by default.
+
+### D18. Each set has a written style brief, in plain text
+
+- **Decision:** a set may carry a short written brief (for example "1930s harbour town, chipped green-black
+  paint") that every drawing in the set is made from. Text only: no palette swatches, no colour pickers.
+- **Reason:** so a set's pieces match. This **reverses** Stephen's earlier ruling in the old app that projects
+  only group assets; he agreed to the reversal on 2026-12-13.
+
+### D19. The app opens by itself when an agent shows Stephen a model
+
+- **Decision:** an agent can ask the app to show an asset with two named versions side by side, and the app
+  comes forward with them. If Stephen is typing a note at that moment, the request waits as one line in the top
+  bar with a "Show me" button.
+- **Reason:** Stephen expects to be shown models in Pipeline, not sent image paths. This is what the app does
+  for him; it does not let build agents launch the app on his Mac while they test.
+
+### D20. Versions are kept on disk; a note becomes the next version through an agent
+
+- **Decision:** every make writes a new version inside the asset's own folder (`takes/<n>/` on disk; the app
+  always says "Version N", never "take"). A version holds the note or reason it was made for, the settings it
+  ran with, and its own outputs, so any two can be loaded side by side. Nothing overwrites an earlier version.
+  "Make Version N+1 from this note" saves the note on the new version and hands it to an agent (by default the
+  local Claude Code), which reads the note and the asset's settings and writes the settings change with a
+  one-line reason. The app shows that change on the version before the run starts. With no agent set up, the
+  version waits as "Waiting for an agent to read your note".
+- **Reason:** today `make-asset` overwrites `out/`, so there is nothing to compare. A note in plain words can't
+  be mapped to settings by fixed rules without guessing; an agent reading it can say what it changed and why.
+- **Limit, stated plainly:** drawing and generation (Concept, Generate) are not in `make-asset` yet. Until they
+  are, a note can change only what the flow runs (reduce, bake, export settings), and the Make field takes a
+  dense model file; a picture or words gets a plain "no generator is set up yet" answer.
+
 ## Open (not decided)
 
 - **DINOv3 vs the default generator.** The planned stage-2 generator, TRELLIS.2 through trellis.cpp or

@@ -15,7 +15,8 @@ repo README for the product). This file is the spec for how its app looks and be
 - **Where it lives:** the concepts canvas, https://claude.ai/artifact/74jNaCyk2ScZxfgysKU2en, artboard
   **"Dither · PSX technique (chosen)"**. Its source is a design-canvas file named `Dither.dc.html` (title
   "Pipeline · Workbench · Dither", previewed at 1440 x 900). It is not checked into this repo.
-- **What it shows:** the Workbench screen with the hen as the open asset, all six stages clickable.
+- **What it shows:** the Workbench screen with the hen as the open asset, all six stages clickable. Its look
+  (tokens, dither, type) is the spec; its layout is replaced by the 2026-12-13 rules under Screens (D16).
 - **Numbers in it are samples.** The mock's header says so ("all figures are samples, not measured"). Treat
   every count, score and percentage in it (source triangle count, light scores, the generating percentage)
   as placeholder copy. Behaviour, thresholds and styling in this file are what to build.
@@ -142,59 +143,88 @@ A "current row" (the open asset in the rail, the picked light in Judge) is quiet
 
 ## Screens
 
-### Workbench (main screen, from the reference)
+### Layout rules for every screen (D16)
 
-One asset, one stage at a time. Layout at 1440 x 900: 10px page padding and 10px gaps.
+Decided 2026-12-13 after a UX round (decisions.md D16 to D20). The look above stays; the reference screen's
+*layout* does not. The app shows **versions, not stages**.
 
-- **Header bar** (44px, panel, 4px corners):
-  - a 16px logo square in a 75 % accent dither;
-  - "Pipeline";
-  - a mono breadcrumb: set / asset / stage;
-  - a "Style brief v2" button (raised);
-  - the primary "Run <stage>" button (accent fill, on-accent text, 600).
-- **Set rail** (left, 220px, panel), a `nav` labelled "Set assets":
-  - label "<SET NAME> · <count>";
-  - one 38px row per asset: thumbnail 26px (the render, pixelated, or a letter on a 25 % dither), name, its
-    current stage in mono; the open asset is the current row (see Selected state above);
-  - the set's style brief as a small card;
-  - pinned at the bottom, the worker status: a dithered dot and "<generator> · this Mac · idle" or
-    "· <n>%".
-- **Stage bar** (above the viewport): the six-stage picker plus a one-line blurb for the stage.
-- **Viewport** (deep floor with the 16px grid, min 600px tall):
-  - top left, mono status: "PSX PREVIEW · <tex> PX · NEAREST · <light, map or WIRE>";
-  - top right, the triangle count;
-  - a 72px dithered band at the foot;
-  - the render tile in the middle with crop marks; it becomes the image compare in Judge;
-  - the floating toolbar at the bottom centre.
-- **Stage inspector** (right, 320 to 350px, panel), an `aside` labelled "Stage inspector":
-  - "STAGE 0N / 06" in accent mono, then the stage name as the heading;
-  - the stage's controls (below);
-  - at the foot, a Back button ("Back to <previous>", or "Open sheet" on Concept) and a primary Next
-    button ("Next: <stage>"; "Accept, export" on Judge; "Export master GLB" on Export).
+**Do not build** (the old app's patterns, and four details the round's judge rejected from its own mock-ups):
 
-The six stages and their blurbs in the reference:
+- stage tabs, a stage picker or a stage inspector on any main screen; boxed step cards that look like tabs;
+- a versions strip along the bottom of the window (versions go in a column on the left);
+- panels, cards or chips floating over the 3D view (Figma removed floating panels for the same reason);
+- palette swatches or colour pickers anywhere (D18: the style brief is text);
+- Run and Next buttons in two places; more than one yellow button visible at once;
+- a kind picker or hidden "Options" on Make; a second home screen (a "desk") between Stephen and the asset;
+- two makes at once, or "make all".
 
-| # | Stage | Blurb | Inspector in the reference |
-|---|---|---|---|
-| 1 | Concept | Four-view drawing sheet from the set's shared style brief. | Facts: sheet, brief, status |
-| 2 | Generate | Dense source mesh from the sheet, TRELLIS.2 on this Mac. | Pixel loader + percentage + dithered bar |
-| 3 | Reduce | Cut to the PSX triangle budget, keep the silhouette. | Budget slider, readouts, silhouette bar |
-| 4 | Bake | Albedo with light removed, roughness, normal, AO at 128 to 256 px. | Map chips, texture size, file list |
-| 5 | Judge | PSX look under three lights, against the reference. | Light rows with scores, verdict box |
-| 6 | Export | Master GLB, then s&box, Unreal and Roblox. | Facts: master file, one row per engine |
+The six M12 kit parts stay in the kit with their lab pages; only `image-compare`'s handle and the dither
+pieces are expected on the main path. The budget slider and map chips may return inside Settings or a
+"Shaded" menu, never as a stage panel.
 
-**Copy to fix:** the mock's Concept facts say the sheet is "front, side, back, 3/4". The real four-view sheet
-(pipeline-legacy:scripts/flat2d/views.py) is front | right | back | left. Use the real views.
+### Top bar (every screen)
 
-### Set view (not designed yet)
+44px, panel, three things and nothing else besides the logo and the set / asset breadcrumb:
 
-There is no artboard for it. The design page names only what it has to do:
+- **Make field:** drop a picture or a model file, or type words, then "Make". No kind picker, no options.
+  Starting a make while one runs is refused in words ("One make at a time: hen Version 5 is running").
+  Until a generator is wired (decisions.md D20), a picture or words answer "No generator is set up yet" and
+  only a dense model file starts a make.
+- **Status line** (mono) for the one make that is running: asset, version, current step, time so far.
+  Clicking it opens that asset.
+- **"Needs you"** with a count, a menu of what waits on Stephen (a finished version to judge, a note waiting
+  for an agent, an agent asking to show him something). It is a menu, never a page.
+- **Settings.**
 
-- review the set's concept sheets side by side before any 3D is made;
-- let Judge compare an asset with the rest of the set, not only with its reference;
-- show the set's shared style brief.
+### Asset screen: the light table (main screen)
 
-Design it in the Dither look, on a lab page first, before building it.
+One asset. Layout at 1440 x 900, 10px padding and gaps.
+
+- **Versions column** (left, about 240px, panel), a `nav` labelled "Versions":
+  - at the top, the reference picture (if any) small, and the checks for the shown version in one line
+    ("46 ok · 0 failed"); it opens a list only when something failed or warned;
+  - then one row per version, newest first: "Version 5", the time, and why it exists in Stephen's words
+    ("You said: tail tip missing") or the agent's ("Settings: reduce budget 900 to 1200, for the tail"),
+    or "First make, from hen_source.glb"; accepted versions carry an "Accepted" tag;
+  - click a row to make it the **before**; the newest is the **now** unless he picks otherwise. Keyboard: arrow
+    keys move, Enter sets before.
+- **Two views** (the rest of the width), side by side, each labelled "Version 4" and "Version 5" in mono at the
+  top edge of its tile (inside the tile border, not floating over the model):
+  - one camera, locked across both: orbit, pan or zoom in either moves both;
+  - nearest-sampled textures, PSX look, the 16px grid floor, triangle count under each tile;
+  - under the two views, docked (not floating): a **light slider** (sweeps the key light round the model),
+    a **turn slider** (turns both models), "Colour / Grey", and a small "Shaded" menu with Wire and Normals.
+- **Decision bar** (bottom, full width, panel): a text field "What's still wrong?", the plain button
+  "Make Version 6 from this note", and the only yellow button, "Accept Version 5". A pin button adds what he is
+  looking at to the note ("Light 72° · turn 105°"). Under the bar, in mono: "Engine files written 4:18 PM ·
+  Show in Finder" and any engine note, for example Roblox's "Set ResampleMode to Pixelated after import".
+  The engine files exist when a version finishes, so Accept is the last click.
+
+**While a make runs**, the same frame: the "now" tile shows the version being made as its steps finish
+(the reduced cut, then the baked model), the before tile stays. Above the tiles, one plain mono line of
+steps with ticks, only the steps that really run, for example
+"✓ Clean source · ✓ Cut to budget · Bake maps · Write engine files". Not boxes, not clickable. Stop sits at the
+end of that line. A drawing, once drawing is in the flow, shows in the "now" tile with "Redraw with this note".
+
+**A note waiting for an agent** (D20): the new version's row reads "Waiting for an agent to read your note"
+until the agent writes its settings change; then the row shows the change and the run starts.
+
+### Set screen: the lineup
+
+- The set's accepted versions stand together on one floor under the set's one key light, with one light
+  slider for all of them. Each piece is shown once.
+- Under each piece, its state in words: "Version 3 · accepted", "making · bake maps", "waiting for you".
+  Clicking a piece opens its light table.
+- The set's style brief (text) at the top, editable in place (D18).
+- A second tab, **Sheets**: every drawing in the set side by side with its checks in words, before any 3D.
+  Until drawing is in the flow it says so in one line.
+
+### Agents showing Stephen a model (D19)
+
+An agent runs `pipeline show <asset folder> [--before N] [--now M]`. If the app is open it comes forward on that
+asset with those two versions; if not, it opens. If Stephen is typing in the decision bar, nothing moves: the
+request waits as one line in the top bar ("Pipeline Lead wants to show you hen, Version 4 against 5 · Show
+me"). Build agents testing the app never run this against Stephen's own app.
 
 ### Settings (not designed yet)
 
@@ -208,6 +238,9 @@ There is no artboard for it. Put here only choices the design page already makes
 Add nothing beyond these without a design pass.
 
 ## Interaction details (from the reference)
+
+These parts stay in the kit. Under D16 the stage picker, budget slider, map chips and toolbar are off the main
+path; keep their behaviour notes for where they return (Settings, the "Shaded" menu).
 
 Each of these is behaviour to build with the UI SDK base named in [kit.md](kit.md). Timings and curves are
 the reference's.
