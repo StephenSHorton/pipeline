@@ -5,7 +5,7 @@
 // No bencho block draws a mesh (searched "two 3D views side by side synced camera compare": image-compare,
 // resizable-panels, pillars; none renders 3D). The canvas is labelled as an image; its keyboard controls are the
 // view controls docked under it. Listed in docs/kit.md under Hand-rolled parts.
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { parseGlb, type Prepared, prepareModel } from "../psx-viewport/prepare";
 import { triLabel } from "../psx-viewport/view";
 import type { Gesture } from "./camera";
@@ -20,6 +20,11 @@ export type TwinSide = {
   empty?: string;
   /** Marks the tile ("before" or "now") for assistive tech and the lab. */
   role: "before" | "now";
+  /**
+   * What the tile holds instead of a model while it has none (the generating state, the drawn sheet). It may hold
+   * controls, so the tile is then not an image and takes no orbit drag.
+   */
+  content?: ReactNode;
 };
 
 type Props = {
@@ -126,6 +131,17 @@ export function TwinView({ before, now, light, turn, shade, pixel = 2, frameKey 
       {[before, now].map((s, i) => (
         <figure key={s.role} className="twv-tile" data-side={s.role}>
           <figcaption className="twv-label mono">{s.label}</figcaption>
+          {!s.glb && s.content ? (
+            <div
+              ref={(el) => {
+                tiles.current[i] = el;
+                stage.current?.setSlotElement(i, el);
+              }}
+              className="twv-view twv-content"
+            >
+              {s.content}
+            </div>
+          ) : (
           <div
             ref={(el) => {
               tiles.current[i] = el;
@@ -156,6 +172,7 @@ export function TwinView({ before, now, light, turn, shade, pixel = 2, frameKey 
           >
             {!s.glb && <span className="twv-empty mono">{s.empty ?? "No model yet"}</span>}
           </div>
+          )}
           <p className="twv-tris mono">{info[i]!.loading ? "loading" : triLabel(info[i]!.tris).toLowerCase()}</p>
         </figure>
       ))}

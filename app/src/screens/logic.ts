@@ -8,6 +8,7 @@ import type { CheckItem } from "../kit/versions-column/VersionsColumn";
 export type Route =
   | { kind: "asset"; asset: string; before: number | null; now: number | null }
   | { kind: "set"; set: string }
+  | { kind: "settings"; need: string[]; model: string | null }
   | { kind: "home" };
 
 const num = (v: string | null) => (v != null && /^\d+$/.test(v) ? Number(v) : null);
@@ -20,6 +21,7 @@ export function parseRoute(hash: string): Route | null {
   const q = new URLSearchParams(query);
   if (path === "asset" && q.get("asset")) return { kind: "asset", asset: q.get("asset")!, before: num(q.get("before")), now: num(q.get("now")) };
   if (path === "set" && q.get("set")) return { kind: "set", set: q.get("set")! };
+  if (path === "settings") return { kind: "settings", need: (q.get("need") ?? "").split(",").filter(Boolean), model: q.get("model") || null };
   if (path === "asset" || path === "set") return { kind: "home" };
   return null;
 }
@@ -29,6 +31,15 @@ export function assetHash(asset: string, before?: number | null, now?: number | 
   if (before != null) q.set("before", String(before));
   if (now != null) q.set("now", String(now));
   return `#/asset?${q}`;
+}
+
+/** The Settings screen, Models section: `need` lists what a refused make waits on; `model` the one shown. */
+export function settingsHash(need: string[] = [], model: string | null = null): string {
+  const q = new URLSearchParams();
+  if (need.length) q.set("need", need.join(","));
+  if (model) q.set("model", model);
+  const t = q.toString().replace(/%2C/g, ",");
+  return t ? `#/settings?${t}` : "#/settings";
 }
 
 export function setHash(set: string): string {
@@ -66,10 +77,14 @@ export function pickPair(vs: { n: number }[], before: number | null, now: number
 // ---- the step line ----
 
 /**
- * The step line groups make-asset's twelve steps the way design-ui.md writes it ("Clean source · Cut to budget · Bake
- * maps · Write engine files"); a group shows only if one of its steps runs. Twelve labels do not fit one line.
+ * The step line groups make-asset's fifteen steps the way design-ui.md writes it ("Draw views · Build source · Check
+ * source · Clean source · Cut to budget · Bake maps · Write engine files"); a group shows only if one of its steps
+ * runs. Fifteen labels do not fit one line.
  */
 const STEP_GROUP: Record<string, string> = {
+  concept: "Draw views",
+  generate: "Build source",
+  source: "Check source",
   unspill: "Clean source",
   delight: "Clean source",
   parts: "Clean source",
@@ -86,6 +101,9 @@ const STEP_GROUP: Record<string, string> = {
 
 /** The top bar's status line names the exact step. */
 const STEP_DETAIL: Record<string, string> = {
+  concept: "Draw four views",
+  generate: "Build the source mesh",
+  source: "Check the source",
   unspill: "Clean the key colour",
   delight: "Take painted light out",
   parts: "Roughness by part",
@@ -140,9 +158,17 @@ export function secondsSince(iso: string, now = Date.now()): number {
 
 export type NeedItem = { id: string; text: string; sub?: string; asset: string; before: number | null; now: number | null };
 
-/** What waits on Stephen in the open set: finished versions to judge, notes waiting for an agent, agents' shows. */
-export function needsList(pieces: SetPiece[], shows: PendingShow[]): NeedItem[] {
+/** The Needs you item for model licences: its id carries the models it opens Settings on. */
+export const LICENCE_NEED = "licences";
+
+/**
+ * What waits on Stephen in the open set: model licences a refused make still waits on (one item), agents' shows,
+ * finished versions to judge, notes waiting for an agent.
+ */
+export function needsList(pieces: SetPiece[], shows: PendingShow[], licencesWaiting = 0): NeedItem[] {
   const out: NeedItem[] = [];
+  if (licencesWaiting > 0)
+    out.push({ id: LICENCE_NEED, text: `Model licences to review · ${licencesWaiting} waiting`, asset: "", before: null, now: null });
   for (const s of shows)
     out.push({ id: `show:${s.id}`, text: `${s.by} wants to show you ${s.name}`, sub: s.before != null ? `Version ${s.before} against ${s.now}` : `Version ${s.now}`, asset: s.asset, before: s.before, now: s.now });
   // Every version that waits, not only each piece's newest: an older version left waiting for an agent, or a
@@ -190,4 +216,31 @@ export function tileModel(v: VersionEntry, out: { model: { rel: string; error: s
   const reduce = out.steps.find((s) => s.step === "reduce");
   if (reduce?.done) return `${v.dir}/cut.glb`;
   return null;
+}
+
+// ---- the generating state (docs/generator.md 9.3) ----
+
+/** Steps that draw or build the source: the now tile shows the loader. Later steps show the sheet while it exists. */
+export function drawingStep(step: string, haveSheet: boolean): boolean {
+  if (step === "concept" || step === "generate") return true;
+  // after Generate, until the cut exists, the drawn sheet still says what is being made
+  return haveSheet && (step === "source" || step === "unspill" || step === "delight" || step === "parts" || step === "reduce");
+}
+
+/** The loader's words and percentage: the step's own progress line when it matches, else the step's plain name. */
+export function generatingWords(step: string, d: { step: string; done: number | null; what: string | null } | null): { doing: string; value: number | null } {
+  const plain: Record<string, string> = { concept: "Drawing four views", generate: "Building the source mesh" };
+  const mine = d && d.step === step ? d : null;
+  const value = mine?.done != null && Number.isFinite(mine.done) ? Math.max(0, Math.min(100, Math.round(mine.done * 100))) : null;
+  return { doing: mine?.what?.trim() || plain[step] || (STEP_DETAIL[step] ?? step), value };
+}
+
+/** Poll `making` until no make runs (after Stop), up to `ms`; refuses in words if it is still running. */
+export async function waitUntilIdle(making: () => Promise<unknown>, ms = 60_000, every = 400): Promise<void> {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if ((await making().catch(() => null)) == null) return;
+    await new Promise((r) => setTimeout(r, every));
+  }
+  throw new Error("The make is still stopping: press Redraw again in a moment");
 }

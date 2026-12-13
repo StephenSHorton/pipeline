@@ -7,6 +7,11 @@ export type Settings = {
   marigold_py?: string | null;
   marigold_models?: string | null;
   pipeline_mikk?: string | null;
+  models_dir?: string | null;
+  model_search?: string[] | null;
+  trellis_cli?: string | null;
+  concept_py?: string | null;
+  model_lock?: string | null;
   last_asset?: string | null;
 };
 
@@ -71,4 +76,5 @@ export type RunEvent =
   | { kind: "started"; run: number; commands: string[]; steps: string[] }
   | { kind: "log"; run: number; stream: "stdout" | "stderr"; line: string }
   | { kind: "progress"; run: number; step: string; index: number; total: number }
+  | { kind: "detail"; run: number; step: string; done: number | null; what: string | null; image: string | null }
   | { kind: "finished"; run: number; ok: boolean; code: number | null; cancelled: boolean; error: string | null };

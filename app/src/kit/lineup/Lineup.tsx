@@ -20,6 +20,9 @@ import "./lineup.css";
 
 export type LineupPiece = { key: string; name: string; glb: ArrayBuffer | null; words: string };
 
+/** A piece's newest drawing for the Sheets tab: the sheet (a URL the page can show) and its checks in words. */
+export type LineupSheet = { key: string; name: string; version: number; src: string; lines: string[] };
+
 type Props = {
   setName: string;
   pieces: LineupPiece[];
@@ -29,6 +32,8 @@ type Props = {
   brief: string;
   /** Called when the brief field loses focus with changed text. */
   onBriefCommit: (text: string) => void;
+  /** Each piece's newest drawn sheet; empty: no piece was drawn yet. */
+  sheets?: LineupSheet[];
   tab?: "lineup" | "sheets";
   onTabChange?: (t: "lineup" | "sheets") => void;
 };
@@ -79,7 +84,26 @@ export function Lineup(p: Props) {
           </div>
         </TabsPanel>
         <TabsPanel className="lnp-panel lnp-sheets" value="sheets">
-          <p className="mono">No drawings yet: drawing is not in the flow, so pieces start from a model file.</p>
+          {p.sheets?.length ? (
+            <ul className="lnp-sheet-list">
+              {p.sheets.map((sh) => (
+                <li key={sh.key} className="lnp-sheet">
+                  <img src={sh.src} alt={`${sh.name}, Version ${sh.version}: front, right, back and left`} />
+                  <Button className="lnp-piece lnp-sheet-name" onClick={() => p.onOpen(sh.key)}>
+                    <span className="lnp-name">{sh.name}</span>
+                    <span className="lnp-words mono">Version {sh.version}</span>
+                  </Button>
+                  <ul className="lnp-sheet-lines">
+                    {sh.lines.map((l) => (
+                      <li key={l}>{l}</li>
+                    ))}
+                  </ul>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mono">No drawings yet: a piece made from a picture or words shows its four-view sheet here.</p>
+          )}
         </TabsPanel>
       </Tabs>
     </section>

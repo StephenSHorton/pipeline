@@ -58,3 +58,11 @@ body,
 .app-empty p {
   margin: 0;
 }
+/* Settings, Models (docs/generator.md 9.2): the models list on the left, the licence panel on the right */
+.stg {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 10px;
+  min-height: 0;
+  min-width: 0;
+}

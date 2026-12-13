@@ -1,12 +1,17 @@
 import { useState } from "react";
-import { SAMPLE_PIECES } from "../../api/samples";
-import { Lineup, type LineupPiece } from "../../kit/lineup/Lineup";
-import { pieceWords } from "../../kit/words";
+import { SAMPLE_PIECES, sampleSheet } from "../../api/samples";
+import { Lineup, type LineupPiece, type LineupSheet } from "../../kit/lineup/Lineup";
+import { pieceWords, sheetLines } from "../../kit/words";
 import { Page, State } from "../State";
 import { useSampleModels } from "../useSampleModels";
 
 // Sample stand-ins: three of the open asset's outputs stand in for three pieces of a set.
 const FILES = ["out/hen.glb", "out/cut.glb", "out/hen_flat.glb"];
+// Sample drawings (synthetic shapes) with sample checks, for the Sheets tab.
+const SHEETS: LineupSheet[] = [
+  { key: "sample/lamp", name: "lamp", version: 1, src: sampleSheet(288), lines: sheetLines({ flaws: [], left_out: [], not_checked: ["facing", "likeness"], consistent: true }) },
+  { key: "sample/crate", name: "crate", version: 2, src: sampleSheet(288), lines: sheetLines({ flaws: ["colour"], left_out: [{ id: "back", flaw: "empty:back" }], not_checked: ["facing", "likeness"] }) },
+];
 
 export function LineupLab() {
   const m = useSampleModels(FILES);
@@ -29,7 +34,12 @@ export function LineupLab() {
           <Lineup setName="farm" pieces={pieces} light={light} onLightChange={setLight} onOpen={(k) => setLast(`open ${k}`)} brief={brief} onBriefCommit={(t) => { setBrief(t); setLast("brief saved"); }} />
         </div>
       </State>
-      <State name="Sheets tab" wide>
+      <State name="Sheets tab, two pieces drawn" note="Each piece's newest drawing with its checks in words; the name opens its light table." wide>
+        <div className="lab-lineup-sheets">
+          <Lineup setName="farm" pieces={[]} light={light} onLightChange={setLight} onOpen={(k) => setLast(`open ${k}`)} brief="" onBriefCommit={() => undefined} tab="sheets" sheets={SHEETS} />
+        </div>
+      </State>
+      <State name="Sheets tab, nothing drawn yet" wide>
         <div className="lab-lineup-short">
           <Lineup setName="farm" pieces={[]} light={light} onLightChange={setLight} onOpen={() => undefined} brief="" onBriefCommit={() => undefined} tab="sheets" />
         </div>

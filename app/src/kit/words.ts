@@ -43,8 +43,13 @@ export function whyText(v: Version): string {
   const c = v.settings_change[0];
   if (c) return `Settings: ${changeText(c)}`;
   if (v.why.kind === "first") return v.why.text;
-  if (v.why.by === "you") return `You said: ${v.why.text}`;
-  return `${v.why.by}: ${v.why.text}`;
+  if (v.why.kind === "note") return `${saidBy(v.why.by)} said: ${v.why.text}`;
+  return `${v.why.by === "you" ? "You" : v.why.by}: ${v.why.text}`;
+}
+
+/** Who wrote a note: "You" for Stephen's own, else the agent's name ("Pipeline Lead"). */
+export function saidBy(by: string | null | undefined): string {
+  return !by || by === "you" ? "You" : by;
 }
 
 /** The second and later settings changes of a version, one line each. */
@@ -81,7 +86,7 @@ export function numberRuns(text: string): { text: string; mono: boolean }[] {
 
 /** The note a "waiting" or "settings" row was made from, shown under the row's main line when it says something else. */
 export function noteLine(v: Version): string | null {
-  if (v.state === "waiting_for_agent" || v.settings_change.length) return v.note ? `You said: ${v.note}` : null;
+  if (v.state === "waiting_for_agent" || v.settings_change.length) return v.note ? `${saidBy(v.why.by)} said: ${v.note}` : null;
   return null;
 }
 
@@ -127,15 +132,67 @@ export function oneAtATime(asset: string, n: number): string {
   return `One make at a time: ${asset} Version ${n} is running`;
 }
 
-export const NO_GENERATOR = "No generator is set up yet";
-
 const MODEL_EXT = ["glb", "gltf", "obj", "ply", "stl", "fbx", "usdz"];
-const PICTURE_EXT = ["png", "jpg", "jpeg", "webp", "heic", "gif", "tif", "tiff"];
+/** Pictures the generator reads (docs/generator.md 9.1). */
+const PICTURE_EXT = ["png", "jpg", "jpeg", "webp"];
+/** Pictures it does not: the core answers "Save it as PNG or JPEG first". */
+const OTHER_PICTURE_EXT = ["heic", "heif", "gif", "tif", "tiff", "bmp", "avif"];
 
-/** What was dropped on the Make field: a dense model starts a make; a picture waits for a generator. */
-export function dropKind(name: string): "model" | "picture" | "other" {
+/**
+ * What was dropped on the Make field: a dense model or a picture starts a make (the core decides what each needs);
+ * a picture type the generator cannot read is refused in words before anything is sent.
+ */
+export function dropKind(name: string): "model" | "picture" | "other-picture" | "other" {
   const ext = name.split(".").pop()?.toLowerCase() ?? "";
   if (MODEL_EXT.includes(ext)) return "model";
   if (PICTURE_EXT.includes(ext)) return "picture";
+  if (OTHER_PICTURE_EXT.includes(ext)) return "other-picture";
   return "other";
+}
+
+export const SAVE_AS_PNG = "Save it as PNG or JPEG first";
+
+/** What a drawn sheet's concept.json says, as the Sheets tab shows it (docs/generator.md 8). */
+export type ConceptJson = {
+  views?: { id: string }[];
+  left_out?: (string | { id?: string; view?: string; flaw?: string })[];
+  flaws?: string[];
+  notes?: string[];
+  not_checked?: string[];
+  consistent?: boolean;
+  seed?: number;
+};
+
+const VIEW_FLAW: Record<string, string> = {
+  empty: "is empty",
+  pieces: "is in pieces",
+  small: "is too small in its panel",
+};
+
+/** One flaw code in words: "small:right" is "right view is too small in its panel", "side" the sides disagree. */
+export function flawWords(code: string): string {
+  const [kind, view] = code.split(":", 2) as [string, string?];
+  if (view && VIEW_FLAW[kind]) return `${view} view ${VIEW_FLAW[kind]}`;
+  if (kind === "colour") return "the views' colours disagree";
+  if (kind === "side") return "the left and right views do not match";
+  if (kind === "height") return "the views stand at different heights";
+  if (kind === "quarters") return "split in plain quarters (no clear gaps)";
+  if (kind === "cloudy") return "the ground is cloudy";
+  if (kind === "shadow") return "a shadow under the subject";
+  return code.replace(/[_:]/g, " ");
+}
+
+/** The Sheets tab's lines for one drawing: its flaws and what was left out, or that the four views agree. */
+export function sheetLines(c: ConceptJson | null): string[] {
+  if (!c) return [];
+  const out: string[] = [];
+  for (const l of c.left_out ?? []) {
+    if (typeof l === "string") out.push(`left out ${l}`);
+    else out.push(`left out ${l.id ?? l.view ?? "a view"}${l.flaw ? `: ${flawWords(l.flaw)}` : ""}`);
+  }
+  for (const f of c.flaws ?? []) out.push(flawWords(f));
+  for (const n of c.notes ?? []) out.push(`note: ${flawWords(n)}`);
+  if (!out.length) out.push(c.consistent === false ? "the views do not agree" : "four views agree");
+  if (c.not_checked?.length) out.push(`not checked: ${c.not_checked.join(", ")}`);
+  return out;
 }

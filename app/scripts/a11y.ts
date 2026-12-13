@@ -274,7 +274,9 @@ try {
   await page.keyboard.type("a rusty lantern");
   await page.keyboard.press("Enter");
   await wait(50);
-  check((await text(".lab-state:first-child .tpb-msg")) === "No generator is set up yet", "top bar: words get 'No generator is set up yet'");
+  check((await text(".lab-state:first-child .tpb-msg-text")).startsWith("Pipeline needs your OK"), "top bar: words get the licence line");
+  check((await page.evaluate(() => (document.querySelector(".lab-state:first-child .tpb-words") as HTMLInputElement).value)) === "a rusty lantern", "top bar: refused words stay in the field");
+  check(await tabTo(page, ".lab-state:first-child .tpb-msg-go", 5), "top bar: Tab reaches Review");
   check(await tabTo(page, ".tpb-needs", 10), "top bar: Tab reaches Needs you");
   await page.keyboard.press("Enter");
   await wait(150);
@@ -342,7 +344,9 @@ try {
       await wait(100);
       await (await page.$(".lab-state:first-child .tpb-go"))!.click();
       await wait(50);
-      check((await text(".lab-state:first-child .tpb-msg")) === "No generator is set up yet", "top bar: a picture gets 'No generator is set up yet'");
+      const pic = await text(".lab-state:first-child .tpb-msg");
+      check(pic.startsWith("Pipeline needs your OK on 4 model licences") && pic.endsWith("Review"), `top bar: a picture gets the licence line with Review (${pic})`);
+      check((await text(".lab-state:first-child .tpb-file")).startsWith("crate.png"), "top bar: the refused picture stays in the field for Make again");
     } else check(false, "top bar: file input present");
     check(await tabTo(page, ".tpb-needs", 15), "top bar: Tab reaches Needs you (again)");
     await page.keyboard.press("Enter");
@@ -389,6 +393,62 @@ try {
       .map((b) => b.textContent),
   );
   check(yellow.length === 1 && yellow[0] === "Accept Version 4", `light table: one yellow button (${JSON.stringify(yellow)})`);
+
+  // Settings, Models (docs/generator.md 9.2): the list, the licence text, the one yellow button, a fake install
+  await open("settings-models");
+  const firstLive = ".lab-state:first-of-type";
+  check(await tabTo(page, `${firstLive} .mdl-row`), "models: Tab reaches the rows");
+  check((await focused(page, "aria-selected")) === "true", "models: focus lands on the shown model");
+  check(ringOk(await ringOn(page, ".mdl-row")), "models: real focus ring on the row");
+  const shown = () => page.evaluate((f) => document.querySelector(`${f} .lcp-head h2`)?.textContent, firstLive);
+  check((await shown()) === "TRELLIS.2-4B", `models: opens on the first model the make waits on (${await shown()})`);
+  await page.keyboard.press("ArrowUp");
+  check((await page.evaluate(() => document.activeElement?.querySelector(".mdl-name")?.textContent)) === "DINOv3 ViT-L/16 image encoder", "models: ArrowUp moves to DINOv3");
+  check((await shown()) === "TRELLIS.2-4B", "models: moving does not change the panel");
+  await page.keyboard.press("Enter");
+  await wait(150);
+  check((await shown()) === "DINOv3 ViT-L/16 image encoder", "models: Enter shows DINOv3's licence");
+  check(await tabTo(page, `${firstLive} .lcp-link`, 5), "licence: Tab reaches the licence link");
+  check(await tabTo(page, `${firstLive} .lcp-viewport`, 5), "licence: Tab reaches the licence text");
+  check(ringOk(await ringOn(page, ".lcp-viewport")), "licence: real focus ring on the text");
+  const edgeH = (side: string) => page.evaluate((a) => (document.querySelector(`${a.f} .lcp-edge[data-side=${a.side}]`) as HTMLElement).getBoundingClientRect().height, { f: firstLive, side });
+  check((await edgeH("top")) === 0 && (await edgeH("bottom")) > 0, `licence: at the top only the bottom edge softens (${await edgeH("top")}, ${await edgeH("bottom")})`);
+  await page.evaluate((f) => {
+    const v = document.querySelector(`${f} .lcp-viewport`) as HTMLElement;
+    v.scrollTop = v.scrollHeight;
+  }, firstLive);
+  await wait(300);
+  check((await edgeH("top")) > 0 && (await edgeH("bottom")) === 0, `licence: at the end only the top edge softens (${await edgeH("top")}, ${await edgeH("bottom")})`);
+  const yellowIn = (scope: string) =>
+    page.evaluate((sc) =>
+      [...document.querySelectorAll(`${sc} button`)]
+        .filter((b) => {
+          const st = getComputedStyle(b);
+          const r = b.getBoundingClientRect();
+          return r.width > 0 && (st.backgroundImage + st.backgroundColor).includes("228, 240, 74");
+        })
+        .map((b) => b.textContent),
+    scope);
+  const y1 = await yellowIn(firstLive);
+  check(y1.length === 1 && y1[0] === "Agree and download (607 MB)", `settings: one yellow button (${JSON.stringify(y1)})`);
+  check(await tabTo(page, `${firstLive} .lcp-foot button`, 5), "licence: Tab reaches Agree");
+  check(ringOk(await ringOn(page, ".btn")), "licence: real focus ring on Agree");
+  await page.keyboard.press("Enter");
+  await wait(700);
+  const busy = await page.evaluate((f) => document.querySelector(`${f} .lcp-bytes`)?.textContent ?? "", firstLive);
+  check(/ of 607 MB$/.test(busy), `licence: Agree starts the (fake) download with bytes shown (${busy})`);
+  check((await page.evaluate((f) => document.querySelector(`${f} .mdl-row[data-selected] .mdl-state`)?.textContent ?? "", firstLive)).startsWith("Downloading"), "models: the row says Downloading");
+  check((await yellowIn(firstLive)).length === 0, "settings: no yellow button while downloading");
+  const cancel = await page.$(`${firstLive} .lcp-foot button`);
+  await cancel!.click();
+  await wait(200);
+  check((await page.evaluate((f) => document.querySelector(`${f} .lcp-foot button`)?.textContent ?? "", firstLive)).startsWith("Resume download"), "licence: Cancel keeps the part and offers Resume");
+
+  // Generating with the drawing: Redraw is reachable and waits for a note
+  await open("sheet-tile");
+  check(await tabTo(page, ".sht-redo button:not([disabled])"), "sheet: Tab reaches Redraw with this note");
+  check(ringOk(await ringOn(page, ".btn")), "sheet: real focus ring on Redraw");
+  check((await page.evaluate(() => document.querySelectorAll(".sht-redo button[disabled]").length)) >= 1, "sheet: Redraw is off with no note");
 
   // Lab nav links reachable
   await open("dither");

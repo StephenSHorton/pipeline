@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { SetPiece } from "../api/contract";
-import { AGENT_STEP, assetHash, makingStep, baseName, checkItems, engineNotes, needsList, parentDir, parseRoute, pickPair, samePath, setHash, stepLine, stepsDone, tileModel } from "./logic";
+import { AGENT_STEP, assetHash, drawingStep, generatingWords, LICENCE_NEED, makingStep, settingsHash, waitUntilIdle, baseName, checkItems, engineNotes, needsList, parentDir, parseRoute, pickPair, samePath, setHash, stepLine, stepsDone, tileModel } from "./logic";
 
 describe("routes", () => {
   test("asset and set routes round-trip; other hashes are the lab", () => {
@@ -91,5 +91,44 @@ describe("checks and engine notes", () => {
     expect(tileModel(v, { model: { rel: "takes/2/hen.glb", error: null }, steps: [] })).toBe("takes/2/hen.glb");
     expect(tileModel(v, { model: null, steps: [{ step: "reduce", done: true }] })).toBe("takes/2/cut.glb");
     expect(tileModel(v, { model: { rel: "takes/2/hen.glb", error: "half written" }, steps: [{ step: "reduce", done: false }] })).toBeNull();
+  });
+});
+
+describe("the generator in the screens (docs/generator.md 9)", () => {
+  test("the Settings route carries what a refused make needs", () => {
+    const h = settingsHash(["trellis2", "dinov3"]);
+    expect(h).toBe("#/settings?need=trellis2,dinov3");
+    expect(parseRoute(h)).toEqual({ kind: "settings", need: ["trellis2", "dinov3"], model: null });
+    expect(parseRoute(settingsHash(["dinov3"], "dinov3"))).toEqual({ kind: "settings", need: ["dinov3"], model: "dinov3" });
+    expect(parseRoute("#/settings")).toEqual({ kind: "settings", need: [], model: null });
+    expect(parseRoute("#settings?need=birefnet")).toEqual({ kind: "settings", need: ["birefnet"], model: null });
+  });
+  test("the three new steps have their groups and status words", () => {
+    const l = stepLine(["concept", "generate", "source", "unspill", "reduce", "bake", "master"], false);
+    expect(l.labels).toEqual(["Draw views", "Build source", "Check source", "Clean source", "Cut to budget", "Bake maps", "Write engine files"]);
+    expect(makingStep({ asset: "a", name: "a", n: 1, phase: "run", run: 1, step: "concept", started: "" })).toBe("Draw four views");
+    expect(makingStep({ asset: "a", name: "a", n: 1, phase: "run", run: 1, step: "generate", started: "" })).toBe("Build the source mesh");
+    expect(makingStep({ asset: "a", name: "a", n: 1, phase: "run", run: 1, step: "source", started: "" })).toBe("Check the source");
+  });
+  test("Needs you lists waiting licences as one item first", () => {
+    const n = needsList([], [], 3);
+    expect(n).toHaveLength(1);
+    expect(n[0]).toMatchObject({ id: LICENCE_NEED, text: "Model licences to review · 3 waiting" });
+    expect(needsList([], [], 0)).toEqual([]);
+  });
+  test("the generating tile's words and percentage", () => {
+    expect(generatingWords("concept", null)).toEqual({ doing: "Drawing four views", value: null });
+    expect(generatingWords("generate", { step: "generate", done: 0.42, what: "Building the source mesh" })).toEqual({ doing: "Building the source mesh", value: 42 });
+    expect(generatingWords("generate", { step: "concept", done: 0.9, what: "Drawing" })).toEqual({ doing: "Building the source mesh", value: null });
+    expect(drawingStep("concept", false)).toBe(true);
+    expect(drawingStep("source", false)).toBe(false);
+    expect(drawingStep("source", true)).toBe(true);
+    expect(drawingStep("bake", true)).toBe(false);
+  });
+  test("Redraw waits until the stopped make is gone", async () => {
+    let calls = 0;
+    await waitUntilIdle(async () => (++calls < 3 ? { n: 1 } : null), 2000, 1);
+    expect(calls).toBe(3);
+    await expect(waitUntilIdle(async () => ({ n: 1 }), 20, 5)).rejects.toThrow("still stopping");
   });
 });

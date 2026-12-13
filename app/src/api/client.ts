@@ -1,7 +1,11 @@
 // The versions commands over both transports: Tauri `invoke` in the window, the dev bridge (POST /api/<command>)
 // in a browser. Argument names are single words, so they are the same on both sides.
 import type {
+  AcceptRecord,
   AppEvent,
+  LicenceText,
+  MakeOptions,
+  ModelView,
   MakeFromFile,
   Making,
   PendingShow,
@@ -14,7 +18,7 @@ import type {
   VersionView,
 } from "./contract";
 
-type Call = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+export type Call = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
 
 export const inTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -32,7 +36,7 @@ const bridgeCall =
     return v as T;
   };
 
-const CHANNELS = ["run-event", "version-event", "show"] as const;
+const CHANNELS = ["run-event", "version-event", "show", "model-event"] as const;
 
 /** Tauri: one `listen` per event name. */
 function tauriListen(cb: (e: AppEvent) => void): () => void {
@@ -88,7 +92,13 @@ export function versionsApi(call: Call = inTauri() ? tauriCall : bridgeCall()): 
   return {
     list_versions: (asset) => call<VersionEntry[]>("list_versions", { asset }),
     read_version: (asset, n) => call<VersionView>("read_version", { asset, n }),
-    make_version: (asset, note, pins: Pin[], from) => call<number>("make_version", { asset, note, pins, from: from ?? null }),
+    make_version: (asset, note, pins: Pin[], opts) => {
+      const o: MakeOptions = typeof opts === "number" || opts == null ? { from: opts ?? null } : opts;
+      const args: Record<string, unknown> = { asset, note, pins, from: o.from ?? null };
+      if (o.by) args.by = o.by;
+      if (o.changes) args.changes = o.changes;
+      return call<number>("make_version", args);
+    },
     making: () => call<Making | null>("making"),
     stop_make: () => call<void>("stop_make"),
     accept_version: (asset, n) => call<VersionEntry>("accept_version", { asset, n }),
@@ -97,10 +107,16 @@ export function versionsApi(call: Call = inTauri() ? tauriCall : bridgeCall()): 
     list_set: (set) => call<SetPiece[]>("list_set", { set }),
     pending_show: () => call<PendingShow[]>("pending_show"),
     dismiss_show: (id) => call<void>("dismiss_show", { id }),
-    start_make_from_file: (path, set) => call<MakeFromFile>("start_make_from_file", { path, set: set ?? null }),
+    // an older core answers without `needs`
+    start_make_from_file: (path, set) => call<MakeFromFile>("start_make_from_file", { path, set: set ?? null }).then((r) => ({ ...r, needs: r.needs ?? [] })),
     set_typing: (typing) => call<void>("set_typing", { typing }),
     read_file: (rel, asset) => (tauri ? call<ArrayBuffer>("read_file", { rel, asset: asset ?? null }) : bridgeFile(rel, asset)),
     get_settings: () => call<{ last_asset?: string | null }>("get_settings"),
+    list_models: () => call<ModelView[]>("list_models"),
+    read_licence: (id) => call<LicenceText>("read_licence", { id }),
+    accept_licence: (id, sha256) => call<AcceptRecord>("accept_licence", { id, sha256 }),
+    install_models: (ids) => call<void>("install_models", { ids }),
+    cancel_install: (id) => call<void>("cancel_install", { id }),
     reveal: tauri ? (path) => call<void>("reveal", { path }) : null,
     listen: tauri ? tauriListen : bridgeListen(),
   };

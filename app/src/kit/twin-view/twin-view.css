@@ -71,3 +71,13 @@
   font-size: 11px;
   color: var(--ink-2);
 }
+/* a tile holding the generating state or the drawn sheet instead of a model: no orbit, no grab cursor */
+.twv-content {
+  cursor: default;
+  touch-action: auto;
+  padding: 12px;
+  overflow: hidden;
+}
+.twv-content:active {
+  cursor: default;
+}

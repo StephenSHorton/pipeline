@@ -163,3 +163,36 @@
 .lnp-controls .dgs {
   max-width: 520px;
 }
+/* Sheets: each piece's newest drawing side by side, its checks in words under it */
+.lnp-sheet-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  align-content: start;
+  align-items: start;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: auto;
+}
+.lnp-sheet {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+.lnp-sheet img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: contain;
+  border: 1px solid var(--hairline-em);
+  background: var(--raised);
+}
+.lnp-sheet-lines {
+  margin: 0;
+  padding: 0 0 0 2px;
+  list-style: none;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+.lnp-sheets { overflow: auto; }

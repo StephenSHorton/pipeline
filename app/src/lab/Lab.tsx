@@ -22,6 +22,10 @@ import { TopBarLab } from "./pages/TopBarLab";
 import { StepLineLab } from "./pages/StepLineLab";
 import { LineupLab } from "./pages/LineupLab";
 import { LightTableLab } from "./pages/LightTableLab";
+import { ModelListLab } from "./pages/ModelListLab";
+import { LicencePanelLab } from "./pages/LicencePanelLab";
+import { SettingsLab } from "./pages/SettingsLab";
+import { SheetTileLab } from "./pages/SheetTileLab";
 import "./lab.css";
 
 export const PAGES: { id: string; name: string; block: string; Page: ComponentType }[] = [
@@ -46,6 +50,10 @@ export const PAGES: { id: string; name: string; block: string; Page: ComponentTy
   { id: "step-line", name: "Step line", block: "hand-rolled", Page: StepLineLab },
   { id: "lineup", name: "Lineup", block: "hand-rolled (three.js)", Page: LineupLab },
   { id: "light-table", name: "Light table, together", block: "all of the above", Page: LightTableLab },
+  { id: "sheet-tile", name: "Generating, with the drawing", block: "image-gen (ref)", Page: SheetTileLab },
+  { id: "model-list", name: "Models list", block: "hand-rolled", Page: ModelListLab },
+  { id: "licence-panel", name: "Licence panel", block: "hand-rolled", Page: LicencePanelLab },
+  { id: "settings-models", name: "Settings, Models", block: "all of the above", Page: SettingsLab },
 ];
 
 const route = () => window.location.hash.replace(/^#\/?/, "") || PAGES[0]!.id;

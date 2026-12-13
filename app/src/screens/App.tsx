@@ -4,14 +4,16 @@
 // Tauri invoke in the window, the dev bridge in a browser.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api, inTauri } from "../api/client";
-import type { AppEvent, Making, PendingShow, SetPiece } from "../api/contract";
+import type { AppEvent, Making, ModelView, PendingShow, SetPiece } from "../api/contract";
 import { Button } from "../kit/button/Button";
 import { type MakeMessage, TopBar } from "../kit/top-bar/TopBar";
 import { statusLine } from "../kit/top-bar/top";
-import { dropKind, NO_GENERATOR, oneAtATime } from "../kit/words";
+import { stillWaiting } from "../kit/models/models";
+import { dropKind, oneAtATime, SAVE_AS_PNG } from "../kit/words";
 import { AssetScreen } from "./AssetScreen";
-import { assetHash, baseName, makingStep, needsList, parentDir, type Route, secondsSince, setHash } from "./logic";
+import { assetHash, baseName, LICENCE_NEED, makingStep, needsList, parentDir, type Route, secondsSince, setHash, settingsHash } from "./logic";
 import { SetScreen } from "./SetScreen";
+import { SettingsScreen } from "./SettingsScreen";
 import "./screens.css";
 
 type Listen = (cb: (e: AppEvent) => void) => () => void;
@@ -43,6 +45,11 @@ export function App({ route }: { route: Route }) {
   const [pieces, setPieces] = useState<SetPiece[]>([]);
   const [setName, setSetName] = useState<string | null>(null);
   const [msg, setMsg] = useState<MakeMessage | null>(null);
+  // the models the last refused make needed, the list as the core reports it, and what that make was sent with
+  const [needed, setNeeded] = useState<string[]>([]);
+  const [models, setModels] = useState<ModelView[]>([]);
+  const lastInput = useRef<string | null>(null);
+  const [clearField, setClearField] = useState(0);
   const [, setClock] = useState(0);
   const typing = useRef(false);
   // paths of files dropped on the window (Tauri gives paths; a browser File has none)
@@ -55,7 +62,11 @@ export function App({ route }: { route: Route }) {
     return () => subs.current.delete(cb);
   }, []);
 
-  const set = route.kind === "asset" ? parentDir(route.asset) : route.kind === "set" ? route.set : null;
+  // the set a make goes into: the open asset's or the open set; Settings keeps the one open before it
+  const lastSet = useRef<string | null>(null);
+  const here = route.kind === "asset" ? parentDir(route.asset) : route.kind === "set" ? route.set : null;
+  if (here) lastSet.current = here;
+  const set = here ?? (route.kind === "settings" ? lastSet.current : null);
 
   const refreshMaking = useCallback(() => a.making().then(setMaking).catch(() => undefined), [a]);
   const refreshShows = useCallback(() => a.pending_show().then(setShows).catch(() => undefined), [a]);
@@ -88,9 +99,14 @@ export function App({ route }: { route: Route }) {
       if (e.channel === "show") {
         if (e.event.held) void refreshShows();
         else take([e.event]);
+      } else if (e.channel === "model-event") {
+        // only the end of an install changes what a make waits on
+        if (e.event.state !== "downloading" && e.event.state !== "checking") void refreshModels();
       } else {
-        if (e.channel === "version-event" || e.event.kind !== "log") void refreshMaking();
-        if (e.channel === "version-event" || e.event.kind === "finished") refreshSet();
+        // a step's own progress (detail) comes many times a second: it changes nothing the shell shows
+        const kind = e.channel === "run-event" ? e.event.kind : null;
+        if (e.channel === "version-event" || (kind !== "log" && kind !== "detail")) void refreshMaking();
+        if (e.channel === "version-event" || kind === "finished") refreshSet();
       }
       for (const s of subs.current) s(e);
     });
@@ -98,6 +114,13 @@ export function App({ route }: { route: Route }) {
   }, [a, refreshMaking, refreshShows, refreshSet, take]);
 
   useEffect(refreshSet, [refreshSet]);
+
+  const refreshModels = useCallback(() => a.list_models().then(setModels).catch(() => undefined), [a]);
+  // the list is only needed while a refused make waits on it (Needs you, "Models ready")
+  useEffect(() => {
+    if (needed.length) void refreshModels();
+  }, [needed, refreshModels]);
+  const waiting = needed.length && models.length ? stillWaiting(models, needed).length : needed.length;
 
   // the status line's clock
   useEffect(() => {
@@ -128,24 +151,72 @@ export function App({ route }: { route: Route }) {
 
   const shell = useMemo<Shell>(() => ({ listen, making, setTyping, say: setMsg, go }), [listen, making, setTyping]);
 
-  const startFrom = async (what: string) => {
+  /** Send a picture's path, a model's path or words to the core; true once a make started. */
+  const startFrom = async (what: string): Promise<boolean> => {
     setMsg(null);
+    if (making) {
+      setMsg({ kind: "refused", text: oneAtATime(making.name, making.n) });
+      return false;
+    }
+    lastInput.current = what;
     try {
       const r = await a.start_make_from_file(what, set);
-      if (!r.ok) setMsg({ kind: "info", text: r.message ?? NO_GENERATOR });
-      else if (r.asset) go(assetHash(r.asset, null, r.n));
+      if (!r.ok) {
+        if (r.needs.length) {
+          // the licence step: one line with Review; the field keeps what was sent, so Make works again later
+          setNeeded(r.needs);
+          setMsg({ kind: "refused", text: r.message ?? "Pipeline needs your OK on model licences first", action: { label: "Review", onClick: () => go(settingsHash(r.needs)) } });
+        } else setMsg({ kind: "refused", text: r.message ?? "Pipeline could not start that make" });
+        return false;
+      }
+      setNeeded([]);
+      lastInput.current = null;
+      if (r.asset) go(assetHash(r.asset, null, r.n));
+      return true;
     } catch (e) {
       setMsg({ kind: "refused", text: String((e as Error).message ?? e) });
+      return false;
     }
   };
 
-  const onMakeFile = (f: File) => {
-    if (making) return setMsg({ kind: "refused", text: oneAtATime(making.name, making.n) });
-    if (dropKind(f.name) === "picture") return setMsg({ kind: "info", text: NO_GENERATOR });
+  const onMakeFile = (f: File): boolean | Promise<boolean> => {
+    if (making) {
+      setMsg({ kind: "refused", text: oneAtATime(making.name, making.n) });
+      return false;
+    }
+    if (dropKind(f.name) === "other-picture") {
+      setMsg({ kind: "refused", text: `${f.name}: ${SAVE_AS_PNG}` });
+      return false;
+    }
     const path = dropped.current.get(f.name) ?? (f as File & { path?: string }).path;
-    if (!path) return setMsg({ kind: "refused", text: `${f.name}: drop the file on the window so Pipeline knows where it is` });
-    void startFrom(path);
+    if (!path) {
+      setMsg({ kind: "refused", text: `${f.name}: drop the file on the window so Pipeline knows where it is` });
+      return false;
+    }
+    return startFrom(path);
   };
+
+  // every model the refused make needed is ready now: say so, with Make again (the field still holds the input)
+  const allReady = needed.length > 0 && models.length > 0 && waiting === 0;
+  useEffect(() => {
+    if (!allReady) return;
+    const input = lastInput.current;
+    setNeeded([]);
+    setMsg({
+      kind: "info",
+      text: "Models ready",
+      action: input
+        ? {
+            label: "Make again",
+            onClick: () =>
+              void startFrom(input).then((ok) => {
+                if (ok) setClearField((c) => c + 1);
+              }),
+          }
+        : undefined,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allReady]);
 
   const status = making
     ? {
@@ -153,7 +224,7 @@ export function App({ route }: { route: Route }) {
         onOpen: () => go(assetHash(making.asset, null, making.n)),
       }
     : null;
-  const needs = needsList(pieces, shows);
+  const needs = needsList(pieces, shows, needed.length ? waiting : 0);
   const held = [...shows].reverse().find((s) => s.held) ?? null;
 
   return (
@@ -163,25 +234,38 @@ export function App({ route }: { route: Route }) {
           setName={setName}
           assetName={route.kind === "asset" ? baseName(route.asset) : null}
           onOpenSet={set && route.kind === "asset" ? () => go(setHash(set)) : undefined}
-          onMakeWords={(w) => void startFrom(w)}
+          onMakeWords={(w) => startFrom(w)}
           onMakeFile={onMakeFile}
           makeMessage={msg}
           status={status}
           needs={needs}
           onNeed={(id) => {
+            if (id === LICENCE_NEED) return go(settingsHash(needed));
             const n = needs.find((x) => x.id === id);
             if (!n) return;
             const s = id.startsWith("show:") ? shows.find((x) => `show:${x.id}` === id) : null;
             if (s) open(s);
             else go(assetHash(n.asset, n.before, n.now));
           }}
-          onSettings={() => setMsg({ kind: "info", text: "Settings are not designed yet: edit the app's settings.json, then restart Pipeline (app/README.md)" })}
+          onSettings={() => go(settingsHash(needed))}
+          settingsOpen={route.kind === "settings"}
+          clearField={clearField}
           show={held}
           onShowMe={open}
           onDismissShow={(s) => void a.dismiss_show(s.id).then(refreshShows)}
         />
         {route.kind === "asset" && <AssetScreen key={route.asset} asset={route.asset} before={route.before} now={route.now} />}
         {route.kind === "set" && <SetScreen key={route.set} set={route.set} />}
+        {route.kind === "settings" && (
+          <SettingsScreen
+            api={a}
+            listen={listen}
+            need={route.need}
+            model={route.model}
+            onSelect={(id) => go(settingsHash(route.need, id), true)}
+            onModelsChange={setModels}
+          />
+        )}
         {route.kind === "home" && <Home />}
       </div>
     </ShellContext.Provider>
@@ -206,7 +290,7 @@ function Home() {
   if (!none) return <main className="app-empty" aria-busy="true" />;
   return (
     <main className="app-empty">
-      <p>No asset is open. Drop a dense model file on Make, or open an asset folder.</p>
+      <p>No asset is open. Drop a picture or a model file on Make, type words, or open an asset folder.</p>
       {inTauri() && (
         <Button
           onClick={async () => {

@@ -1,0 +1,52 @@
+/* Sheet tile (docs/generator.md 9.3). */
+.sht {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  justify-items: center;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+.sht:not([data-sheet]) {
+  grid-template-rows: 1fr;
+}
+.sht-figure {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  justify-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+}
+.sht-img {
+  max-width: 100%;
+  max-height: 100%;
+  min-height: 0;
+  object-fit: contain;
+  border: 1px solid var(--hairline-em);
+  background: var(--raised);
+}
+.sht-cap {
+  font-size: 11px;
+  color: var(--ink-2);
+}
+.sht-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px 24px;
+}
+.sht-redo {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+}
+.sht-hint {
+  font-size: 11px;
+  color: var(--ink-2);
+}

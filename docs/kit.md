@@ -71,6 +71,10 @@ Re-checked on 2026-12-13 against the installed 0.1.0-beta.25 (its bundled docs i
 | Step line | `thinking`, `progress-tracker` read (searched "step progress line ticks running steps"); both draw lists or checkboxes, which design-ui.md rules out, and are Bencho Pro | the line is display-only (listed below); Stop is the kit `Button` | built: `app/src/kit/step-line/` | `#/step-line` |
 | Lineup (set screen) | none: searched "gallery lineup of items on a floor with labels" (card-fan, photo-flow, orbit-cards, nearby; none stands models on a floor) | the twin view's stage for the 3D; `Tabs` (Lineup / Sheets), `Textarea` for the brief, a `Button` per piece | built: `app/src/kit/lineup/` | `#/lineup` |
 | All Light Table parts together | (composition only) | as above | lab only | `#/light-table` |
+| Generating state with the drawing (the now tile while a make draws or builds its source, D17) | `image-gen` read (searched "image generating preview with progress"; Bencho Pro, its grid, grain and upscale are another product's gestures: not used, only its "the picture is the whole reply" idea) | the kit pixel loader (display-only grid plus `Progress`) and the kit `Button` for "Redraw with this note"; the twin view's tile takes it as `content` instead of a model (then not `role="img"`, no orbit) | built: `app/src/kit/sheet-tile/` | `#/sheet-tile` |
+| Models list (Settings, Models) | none close: searched "settings list of items with status, select one to see details" (roster is a multi-select of people, status-picker a badge ring) and "sidebar navigation list rows keyboard select" (line-sidebar, collapsing-sidebar, magnet-select are motion pieces) | `Listbox activation="manual"` (arrows move, Enter shows the licence), the versions column's row recipe | built: `app/src/kit/model-list/` | `#/model-list` |
+| Licence panel (Settings, Models) | none close: searched "terms of service agreement scroll to read then accept" (slide-confirm, hold-delete are gestures), "download progress bar with cancel button" (progress-tracker is a task list, progress a scrubber), "long text scroll area fade at edges" (text-fade, text-blur animate text in) | `ScrollArea` (its `--scroll-area-overflow-y-start/end` size the soft edges), `Progress` for the 8px bar, kit `Button` for Agree (the screen's one yellow button), Cancel and Try again | built: `app/src/kit/licence-panel/` | `#/licence-panel` |
+| Settings screen, Models section | (composition only: the two parts above on `#/settings`, wired to `list_models`, `read_licence`, `accept_licence`, `install_models`, `cancel_install` and `model-event`) | as above | built: `app/src/screens/SettingsScreen.tsx` | the app's `#/settings?need=...`; lab `#/settings-models` against a fake core in page memory (`app/src/lab/fakeModels.ts`) |
 | App screens: top bar, Asset (light table), Set (lineup) | (composition only: no new part) | the parts above, wired to the core in `app/src/screens/` | built | the app's own routes (app/README.md) |
 | Working state with steps | `thinking-loader` | to choose; `Collapsible` likely (pressing it shows the steps, so it has behaviour) | planned | not built |
 | Small loader | `dot-loader` | none (display-only candidate, not listed yet) | planned | not built |
@@ -106,6 +110,7 @@ with why. A piece that is not listed here must have a UI SDK base.
 | Dither swatches on the dither lab page (`app/src/lab/pages/DitherLab.tsx`) | Colour and pattern samples, nothing to press. |
 | Fact rows (`Facts` and `Section` in `app/src/kit/readouts/`) | A `dl` of labels and values: no focus, no input, no state. The bars beside them are a UI SDK `Meter`. |
 | Step line's steps (`StepLine` in `app/src/kit/step-line/`) | An ordered list with `aria-current="step"` on the running step: not focusable, not clickable (design-ui.md). Its Stop is a UI SDK `Button`. |
+| Soft edges of the licence text (`Edge` in `app/src/kit/licence-panel/`) | Four 6px dither bands (solid, 75, 50, 25 %), `aria-hidden`, no input. Their height comes from the UI SDK `ScrollArea`'s edge variables, so an edge shows only where there is more to read. Dither bands instead of a blur or gradient fade, to stay in the Dither look. |
 
 ## Hand-rolled parts
 
@@ -134,6 +139,9 @@ still takes its behaviour from the UI SDK and still gets a lab page.
 | Top bar (`app/src/kit/top-bar/`) | The drop blocks are Bencho Pro and big gestures; design-ui.md asks for a plain field. | `FileInput`, `Input`, `Menu`, `Button` |
 | Step line (`app/src/kit/step-line/`) | design-ui.md asks for a plain line, not the list or checkboxes of the bencho matches. | `Button` (line display-only) |
 | Lineup (`app/src/kit/lineup/`) | Nothing in bencho stands models on a floor. | `Tabs`, `Textarea`, `Button` |
+| Generating with the drawing (`app/src/kit/sheet-tile/`) | `image-gen` is the match but Bencho Pro and a different gesture; the tile is the kit pixel loader plus the sheet. | `Progress` (via the pixel loader), `Button` |
+| Models list (`app/src/kit/model-list/`) | Nothing close (searches above). | `Listbox` |
+| Licence panel (`app/src/kit/licence-panel/`) | Nothing close (searches above). | `ScrollArea`, `Progress`, `Button` |
 
 These five follow design-ui.md, whose motion numbers (the jelly keyframes, the swell formula, the curves and
 timings) were themselves taken from the bencho blocks on the reference screen. No bencho Pro file or code is
@@ -198,3 +206,29 @@ line in design-ui.md is left unchanged until Stephen picks.
 
 **Disabled look.** The reference does not show one. The kit uses ink-2 at reduced strength, a raised fill with a
 strong hairline for a selected-but-disabled item, and `cursor: not-allowed`. Open for a design pass.
+
+### Licence step and generating state: notes (2026-12-13, docs/generator.md 9)
+
+- **Where.** Settings is a screen at `#/settings` (the top bar's Settings button), one section, Models: the models list
+  left (240px, like the versions column), the licence panel right. `#/settings?need=a,b` comes from the Make field's
+  "Review" and from the Needs you item "Model licences to review · N waiting"; the first model still waiting is
+  pinned as `&model=` so the panel does not jump when it becomes ready.
+- **The accept is the user's click.** The panel shows the text `read_licence` returned and sends back that text's
+  sha256; with the text not loaded (or its hash wrong) Agree is off. Agree then `install_models` in one press.
+- **Sizes** are decimal, as Finder counts: DINOv3's 606,773,440 bytes read "607 MB" (generator.md writes "579 MB",
+  a binary count).
+- **"Found on this Mac".** `ModelView` has no adopted flag, so the list says "Ready · found on this Mac" when
+  `found_at` lies outside `models_dir` (or, with the setting empty, is not shaped `.../models/<folder>`). The core
+  fills `found_at` only after the accept, so the pre-accept wording "Agree and check the files on this Mac" shows
+  only when a core sets it earlier.
+- **One yellow button.** Settings has one (Agree, or Download / Resume once agreed); none while installing; failed
+  shows a plain Try again. `bun test` and `bun run a11y` (`#/settings-models`) check it.
+- **Generating.** While the now version's step is `concept` or `generate`, the now tile shows the pixel loader
+  (words and percentage from `RunEvent` `detail`), then the sheet (`<version>/concept/sheet.png`, read when a detail
+  names it, at most every two seconds, and once when the screen opens mid-make) with the loader under it. The sheet
+  stays until the cut exists. "Redraw with this note" is plain and off until the decision bar's note has words; it
+  stops the make, waits until none runs, then makes the next version from that note (no core command does both).
+  Stop stays on the step line only.
+- **Sheets tab** reads each piece's newest `takes/<n>/concept/sheet.png` and `concept.json` and says its flaws in
+  words.
+

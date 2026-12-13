@@ -120,14 +120,39 @@ button.tpb-crumb:hover {
   flex: none;
 }
 .tpb-msg {
+  display: flex;
+  align-items: baseline;
+  gap: 0 4px;
   flex: 0 1 auto;
   min-width: 0;
   margin: 0;
-  overflow: hidden;
   font-size: 12px;
   white-space: nowrap;
-  text-overflow: ellipsis;
   color: var(--ink-2);
+}
+.tpb-msg-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tpb-msg-go {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--hairline-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.tpb-msg-go:hover {
+  text-decoration-color: var(--ink);
+}
+.tpb-msg-go:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .tpb-msg[data-kind="refused"] {
   color: var(--warn);

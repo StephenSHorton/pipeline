@@ -7,7 +7,7 @@ CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 OUT="$(cd "$(dirname "$0")/.." && pwd)/shots"
 mkdir -p "$OUT"
 PROFILE="$(mktemp -d)"
-for page in dither stage-picker budget-slider image-compare map-chips pixel-loader viewport-toolbar buttons readouts set-rail run-log light-rows psx-viewport view-controls versions-column decision-bar top-bar step-line; do
+for page in dither stage-picker budget-slider image-compare map-chips pixel-loader viewport-toolbar buttons readouts set-rail run-log light-rows psx-viewport view-controls versions-column decision-bar top-bar step-line sheet-tile model-list licence-panel settings-models; do
   "$CHROME" --headless=new --disable-gpu --hide-scrollbars --user-data-dir="$PROFILE" \
     --force-prefers-reduced-motion --virtual-time-budget=4000 \
     --window-size=1440,1400 --screenshot="$OUT/$page.png" "$BASE/#/$page" >/dev/null 2>&1

@@ -1,10 +1,11 @@
 // The Asset screen, the light table (docs/design-ui.md, "Asset screen"): versions down the left, two versions side by
 // side under one camera, light and turn, the step line while a make runs, and the decision bar. Every number and
 // model comes from the core (list_versions, read_version, read_file); nothing here is a sample.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
-import type { Pin, VersionEntry, VersionView } from "../api/contract";
+import type { Pin, RunDetail, VersionEntry, VersionView } from "../api/contract";
 import { DecisionBar } from "../kit/decision-bar/DecisionBar";
+import { SheetTile } from "../kit/sheet-tile/SheetTile";
 import { StepLine } from "../kit/step-line/StepLine";
 import { TwinView, type TwinSide } from "../kit/twin-view/TwinView";
 import type { Look } from "../kit/twin-view/stage";
@@ -13,7 +14,7 @@ import { VersionsColumn } from "../kit/versions-column/VersionsColumn";
 import { ViewControls } from "../kit/view-controls/ViewControls";
 import { checksOpenable, makePin } from "../kit/words";
 import { useShell } from "./App";
-import { assetHash, checkItems, engineNotes, nextNumber, pickPair, samePath, stepLine, stepsDone, tileModel } from "./logic";
+import { assetHash, checkItems, drawingStep, engineNotes, generatingWords, nextNumber, pickPair, samePath, stepLine, stepsDone, tileModel, waitUntilIdle } from "./logic";
 
 type Loaded = { view: VersionView; model: string | null; key: string };
 
@@ -71,6 +72,9 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
   const [photo, setPhoto] = useState<string | null>(null);
   const [items, setItems] = useState<CheckItem[]>([]);
   const [notes, setNotes] = useState<string[]>([]);
+  const [detail, setDetail] = useState<RunDetail | null>(null);
+  const [sheet, setSheet] = useState<{ n: number; url: string } | null>(null);
+  const [redrawing, setRedrawing] = useState(false);
 
   // the core's open asset follows the screen (the Make field's default set, the lab's sample files)
   useEffect(() => {
@@ -96,7 +100,14 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
     () =>
       shell.listen((e) => {
         if (e.channel === "version-event" && samePath(e.event.asset, asset)) setRev((r) => r + 1);
-        if (e.channel === "run-event" && e.event.kind !== "log" && e.event.n != null && shell.making && samePath(shell.making.asset, asset)) setRev((r) => r + 1);
+        if (e.channel !== "run-event" || !shell.making || !samePath(shell.making.asset, asset)) return;
+        const ev = e.event;
+        // a step's own progress: the generating tile's percentage and words, and the sheet once it exists
+        if (ev.kind === "detail") {
+          if (ev.n == null || ev.n === shell.making.n) setDetail({ ...ev, n: ev.n ?? shell.making.n });
+          return;
+        }
+        if (ev.kind !== "log" && ev.n != null) setRev((r) => r + 1);
       }),
     [shell, asset],
   );
@@ -124,8 +135,10 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
   const nowGlb = useModel(asset, now != null ? (loaded[now] ?? null) : null);
   const nowOut = now != null ? loaded[now]?.view.outputs : undefined;
 
-  // the reference picture, small, at the top of the versions column
-  const photoRel = nowOut?.inputs.find((i) => i.key === "photo" && i.exists)?.rel ?? null;
+  // the reference picture, small, at the top of the versions column: the old photo input, or a picture made from
+  // (settings "reference", relative to the asset folder)
+  const refSetting = nowOut?.settings?.reference;
+  const photoRel = nowOut?.inputs.find((i) => i.key === "photo" && i.exists)?.rel ?? (typeof refSetting === "string" && refSetting ? refSetting : null);
   useEffect(() => {
     if (!photoRel) return setPhoto(null);
     let url: string | null = null;
@@ -180,6 +193,52 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
   }, [a, asset, mk?.n]);
   const line = runSteps ? stepLine(runSteps.steps, runSteps.agent) : null;
 
+  // the drawing (D17): shown as soon as concept/sheet.png exists. Read when a progress line names it, and once when
+  // the screen opens mid-make (the events before it opened are gone); at most every two seconds while it changes.
+  const mkStep = mk?.step ?? null;
+  const mkN = mk?.n ?? null;
+  const runDir = mkN != null ? byN.get(mkN)?.dir : undefined;
+  const sheetImage = detail && detail.n === mkN ? detail.image : null;
+  const [sheetTick, setSheetTick] = useState(0);
+  const lastRead = useRef(0);
+  const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (!sheetImage || pending.current) return;
+    const wait = Math.max(0, lastRead.current + 2000 - Date.now());
+    pending.current = setTimeout(() => {
+      pending.current = null;
+      lastRead.current = Date.now();
+      setSheetTick((k) => k + 1);
+    }, wait);
+  }, [sheetImage, detail]);
+  useEffect(() => () => {
+    if (pending.current) clearTimeout(pending.current);
+  }, []);
+  useEffect(() => {
+    if (mkN == null || !runDir || !mkStep || !drawingStep(mkStep, true)) return;
+    let gone = false;
+    let url: string | null = null;
+    a.read_file(`${runDir}/${sheetImage ?? "concept/sheet.png"}`, asset)
+      .then((b) => {
+        if (gone) return;
+        url = URL.createObjectURL(new Blob([b], { type: "image/png" }));
+        setSheet((old) => {
+          if (old) URL.revokeObjectURL(old.url);
+          return { n: mkN, url: url! };
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      gone = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [a, asset, mkN, runDir, mkStep, sheetTick]);
+  useEffect(() => {
+    if (mk) return;
+    setDetail(null);
+    setRedrawing(false);
+  }, [mk]);
+
   const go = useCallback((b: number | null, n: number | null) => shell.go(assetHash(asset, b, n), true), [shell, asset]);
 
   if (error) {
@@ -197,6 +256,43 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
     glb,
     empty: n == null ? (versions.length > 1 ? "Pick a version on the left to compare" : "Only one version so far") : emptyText(v),
   });
+
+  // the now tile while this version draws or builds its source (D17): the loader, then the sheet with the loader under it
+  const generating = mk && now === mk.n && mkStep && drawingStep(mkStep, !!(sheet && sheet.n === mk.n)) ? mk : null;
+  const words = generating ? generatingWords(mkStep!, detail && detail.n === generating.n ? detail : null) : null;
+  const redraw = async () => {
+    if (!generating) return;
+    const text = note.trim();
+    const from = generating.n;
+    setRedrawing(true);
+    try {
+      await a.stop_make();
+      await waitUntilIdle(() => a.making());
+      const n = await a.make_version(asset, text, pins, { from });
+      setNote("");
+      setPins([]);
+      go(from, n);
+      setRev((r) => r + 1);
+    } catch (e) {
+      shell.say({ kind: "refused", text: String((e as Error)?.message ?? e) });
+    } finally {
+      setRedrawing(false);
+    }
+  };
+  const nowSide: TwinSide = {
+    ...side("now", now, nowV, nowGlb),
+    content:
+      generating && words ? (
+        <SheetTile
+          value={words.value}
+          doing={words.doing}
+          sheet={sheet && sheet.n === generating.n ? sheet.url : null}
+          onRedraw={mkStep === "concept" || mkStep === "generate" ? redraw : undefined}
+          noteReady={!!note.trim()}
+          redrawing={redrawing}
+        />
+      ) : undefined,
+  };
 
   return (
     <main className="asc" aria-label="Light table">
@@ -219,7 +315,7 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
           )}
           <TwinView
             before={side("before", before, beforeV, beforeGlb)}
-            now={side("now", now, nowV, nowGlb)}
+            now={nowSide}
             light={light}
             turn={turn}
             shade={{ look, wire, normals }}

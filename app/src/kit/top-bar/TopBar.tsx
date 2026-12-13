@@ -10,7 +10,7 @@ import { FileInput, FileInputDropzone, FileInputTrigger } from "@ui-sdk/react/fi
 import { Input } from "@ui-sdk/react/input";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { ChevronDown, Paperclip, Settings, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { PendingShow } from "../../api/contract";
 import { Button } from "../button/Button";
 import { showLine } from "./top";
@@ -18,23 +18,31 @@ import "../menu.css";
 import "./top-bar.css";
 
 export type Need = { id: string; text: string; sub?: string };
-export type MakeMessage = { kind: "refused" | "info"; text: string };
+/** A plain line in the top bar; `action` adds one plain link after it ("· Review", "· Make again"). */
+export type MakeMessage = { kind: "refused" | "info"; text: string; action?: { label: string; onClick: () => void } };
+
+/** A make's answer to the field: true when the make started, so the field empties; anything else keeps what is in it. */
+type Sent = boolean | void | Promise<boolean | void>;
 
 type Props = {
   setName: string | null;
   assetName: string | null;
   onOpenSet?: () => void;
-  /** Words typed in the Make field. */
-  onMakeWords: (text: string) => void;
-  /** A file dropped on the Make field or chosen with the picker. */
-  onMakeFile: (file: File) => void;
-  /** The answer to the last make: a refusal ("One make at a time: ...") or "No generator is set up yet". */
+  /** Words typed in the Make field. Return true once the make started; a refusal keeps the words for Make again. */
+  onMakeWords: (text: string) => Sent;
+  /** A file dropped on the Make field or chosen with the picker. Return true once the make started. */
+  onMakeFile: (file: File) => Sent;
+  /** The answer to the last make: a refusal ("One make at a time: ..."), or the licence step's line with "Review". */
   makeMessage?: MakeMessage | null;
   /** The one running make: "hen · Version 5 · bake maps · 2:14". */
   status?: { line: string; onOpen: () => void } | null;
   needs: Need[];
   onNeed: (id: string) => void;
   onSettings: () => void;
+  /** The Settings screen is open: its button says so. */
+  settingsOpen?: boolean;
+  /** Change it to empty the field (a make started from outside it, "Make again"). */
+  clearField?: number;
   /** An agent's show request queued while Stephen typed. */
   show?: PendingShow | null;
   onShowMe?: (s: PendingShow) => void;
@@ -49,14 +57,22 @@ export function TopBar(p: Props) {
   // a dropped or picked file waits in the field as a chip until Make is pressed
   const [file, setFile] = useState<File | null>(null);
   const ready = !!file || !!words.trim();
-  const send = () => {
+  const cleared = useRef(p.clearField);
+  useEffect(() => {
+    if (p.clearField === cleared.current) return;
+    cleared.current = p.clearField;
+    setWords("");
+    setFile(null);
+  }, [p.clearField]);
+  // the field keeps what it holds until the make starts, so a refused make can be sent again as it is
+  const send = async () => {
     if (file) {
-      p.onMakeFile(file);
-      setFile(null);
+      const f = file;
+      if ((await p.onMakeFile(f)) === true) setFile((cur) => (cur === f ? null : cur));
       return;
     }
     const t = words.trim();
-    if (t) p.onMakeWords(t);
+    if (t && (await p.onMakeWords(t)) === true) setWords((cur) => (cur.trim() === t ? "" : cur));
   };
   return (
     <header className="tpb">
@@ -101,7 +117,7 @@ export function TopBar(p: Props) {
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault();
-                  send();
+                  void send();
                 }
               }}
             />
@@ -113,13 +129,21 @@ export function TopBar(p: Props) {
             Drop to make
           </span>
         </FileInputDropzone>
-        <Button className="tpb-go" disabled={!ready} onClick={send}>
+        <Button className="tpb-go" disabled={!ready} onClick={() => void send()}>
           Make
         </Button>
       </FileInput>
       {p.makeMessage && (
-        <p className="tpb-msg" role="status" data-kind={p.makeMessage.kind}>
-          {p.makeMessage.text}
+        <p className="tpb-msg" role="status" data-kind={p.makeMessage.kind} title={p.makeMessage.text}>
+          <span className="tpb-msg-text">{p.makeMessage.text}</span>
+          {p.makeMessage.action && (
+            <>
+              <span aria-hidden="true"> · </span>
+              <SdkButton className="tpb-msg-go" onClick={p.makeMessage.action.onClick}>
+                {p.makeMessage.action.label}
+              </SdkButton>
+            </>
+          )}
         </p>
       )}
       <div className="tpb-mid">
@@ -163,7 +187,7 @@ export function TopBar(p: Props) {
           )}
         </MenuContent>
       </Menu>
-      <Button variant="quiet" className="tpb-settings" aria-label="Settings" onClick={p.onSettings}>
+      <Button variant="quiet" className="tpb-settings" aria-label="Settings" aria-current={p.settingsOpen ? "page" : undefined} onClick={p.onSettings}>
         <Settings size={16} strokeWidth={2} aria-hidden="true" />
       </Button>
     </header>

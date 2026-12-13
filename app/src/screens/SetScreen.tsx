@@ -4,8 +4,8 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { SetPiece } from "../api/contract";
-import { Lineup, type LineupPiece } from "../kit/lineup/Lineup";
-import { pieceWords } from "../kit/words";
+import { Lineup, type LineupPiece, type LineupSheet } from "../kit/lineup/Lineup";
+import { type ConceptJson, pieceWords, sheetLines } from "../kit/words";
 import { useShell } from "./App";
 import { assetHash, baseName } from "./logic";
 
@@ -58,6 +58,38 @@ export function SetScreen({ set }: { set: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [a, want.join("|")]);
 
+  // Sheets: each piece's newest version's drawing, if it has one (concept/sheet.png and its concept.json)
+  const [sheets, setSheets] = useState<Record<string, LineupSheet | null>>({});
+  const sheetWant = (pieces ?? []).filter((p) => p.latest != null).map((p) => `${p.asset}\n${p.latest}`);
+  useEffect(() => {
+    let gone = false;
+    const urls: string[] = [];
+    for (const k of sheetWant) {
+      if (k in sheets) continue;
+      const [asset, n] = k.split("\n") as [string, string];
+      const piece = (pieces ?? []).find((p) => p.asset === asset);
+      const dir = `takes/${n}/concept`;
+      Promise.all([a.read_file(`${dir}/sheet.png`, asset), a.read_file(`${dir}/concept.json`, asset).catch(() => null)])
+        .then(([png, json]) => {
+          if (gone) return;
+          let c: ConceptJson | null = null;
+          try {
+            c = json ? (JSON.parse(new TextDecoder().decode(json)) as ConceptJson) : null;
+          } catch {
+            c = null;
+          }
+          const src = URL.createObjectURL(new Blob([png], { type: "image/png" }));
+          urls.push(src);
+          setSheets((m) => ({ ...m, [k]: { key: asset, name: piece?.name ?? baseName(asset), version: Number(n), src, lines: sheetLines(c) } }));
+        })
+        .catch(() => !gone && setSheets((m) => ({ ...m, [k]: null })));
+    }
+    return () => {
+      gone = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [a, sheetWant.join("|")]);
+
   if (error) {
     return (
       <main className="app-empty">
@@ -80,6 +112,7 @@ export function SetScreen({ set }: { set: string }) {
         onLightChange={setLight}
         onOpen={(k) => shell.go(assetHash(k))}
         brief={brief}
+        sheets={sheetWant.map((k) => sheets[k]).filter((x): x is LineupSheet => !!x)}
         onBriefCommit={(t) =>
           void a
             .set_brief(set, t)

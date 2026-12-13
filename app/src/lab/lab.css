@@ -186,3 +186,31 @@
   gap: 8px;
   min-height: 0;
 }
+/* Settings, Models: the parts at their app sizes */
+.lab-models {
+  width: 240px;
+  height: 560px;
+}
+.lab-licence {
+  height: 520px;
+}
+.lab-settings {
+  display: grid;
+  height: 640px;
+}
+.lab-sheet-tile {
+  display: grid;
+  width: 520px;
+  height: 460px;
+  padding: 12px;
+  border: 1px solid var(--hairline-em);
+  background: var(--deep);
+}
+.lab-twin-short {
+  height: 520px;
+}
+.lab-lineup-sheets {
+  width: 100%;
+  display: grid;
+  height: 560px;
+}

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { SAMPLE_SHOW } from "../../api/samples";
 import { type MakeMessage, type Need, TopBar } from "../../kit/top-bar/TopBar";
 import { statusLine } from "../../kit/top-bar/top";
-import { dropKind, NO_GENERATOR, oneAtATime } from "../../kit/words";
+import { dropKind, oneAtATime, SAVE_AS_PNG } from "../../kit/words";
 import { Page, State } from "../State";
 
 const noop = () => undefined;
@@ -12,6 +12,7 @@ const NEEDS: Need[] = [
   { id: "show", text: "Pipeline Lead wants to show you lamp", sub: "Version 1 against 2" },
 ];
 const RUNNING = statusLine("hen", 5, "Bake maps", 134);
+const LICENCES = "Pipeline needs your OK on 4 model licences before it can make from a picture";
 
 function Live() {
   const [msg, setMsg] = useState<MakeMessage | null>(null);
@@ -22,10 +23,16 @@ function Live() {
         setName="farm"
         assetName="hen"
         onOpenSet={() => setLast("open set")}
-        onMakeWords={() => setMsg({ kind: "info", text: NO_GENERATOR })}
+        onMakeWords={() => {
+          setMsg({ kind: "refused", text: LICENCES, action: { label: "Review", onClick: () => setLast("review: #/settings?need=...") } });
+          return false;
+        }}
         onMakeFile={(f) => {
           const k = dropKind(f.name);
-          setMsg(k === "model" ? { kind: "refused", text: oneAtATime("hen", 5) } : { kind: "info", text: NO_GENERATOR });
+          if (k === "model") setMsg({ kind: "refused", text: oneAtATime("hen", 5) });
+          else if (k === "other-picture") setMsg({ kind: "refused", text: `${f.name}: ${SAVE_AS_PNG}` });
+          else setMsg({ kind: "refused", text: LICENCES, action: { label: "Review", onClick: () => setLast("review: #/settings?need=...") } });
+          return false;
         }}
         makeMessage={msg}
         status={{ line: RUNNING, onOpen: () => setLast("open running asset") }}
@@ -42,10 +49,16 @@ export function TopBarLab() {
   return (
     <Page
       title="Top bar"
-      intro="44px on every screen: logo, set / asset, the Make field (drop a picture or model file, or type words; no kind picker), the running make's status line, Needs you (a menu), Settings, and an agent's queued show. Every asset, version and step here is a sample; in the lab a model file is answered with the one-at-a-time refusal because a sample make is running."
+      intro="44px on every screen: logo, set / asset, the Make field (drop a picture or model file, or type words; no kind picker), the running make's status line, Needs you (a menu), Settings, and an agent's queued show. Every asset, version and step here is a sample; in the lab words and pictures are answered with the licence step, and a model file with the one-at-a-time refusal because a sample make is running."
     >
-      <State name="Live, a make running" note="Type words and press Make or Enter: no generator yet. Drop or pick a file: it waits in the field until Make. The status line opens the running asset." wide>
+      <State name="Live, a make running" note="Type words and press Make or Enter: refused until the model licences are agreed to, and the words stay. Drop or pick a file: it waits in the field until Make. The status line opens the running asset." wide>
         <Live />
+      </State>
+      <State name="Refused: model licences first" note="A picture or words before the models are agreed to: one line with Review, which opens Settings on the first model waiting. The field keeps the words, so Make works again later." wide>
+        <TopBar setName="farm" assetName="hen" onMakeWords={noop} onMakeFile={noop} makeMessage={{ kind: "refused", text: LICENCES, action: { label: "Review", onClick: noop } }} needs={[{ id: "licences", text: "Model licences to review · 3 waiting" }]} onNeed={noop} onSettings={noop} />
+      </State>
+      <State name="Models ready" note="Every model the refused make needed is ready." wide>
+        <TopBar setName="farm" assetName="hen" onMakeWords={noop} onMakeFile={noop} makeMessage={{ kind: "info", text: "Models ready", action: { label: "Make again", onClick: noop } }} needs={[]} onNeed={noop} onSettings={noop} />
       </State>
       <State name="Refused: one make at a time" wide>
         <TopBar setName="farm" assetName="crate" onMakeWords={noop} onMakeFile={noop} makeMessage={{ kind: "refused", text: oneAtATime("hen", 5) }} status={{ line: RUNNING, onOpen: noop }} needs={NEEDS} onNeed={noop} onSettings={noop} />

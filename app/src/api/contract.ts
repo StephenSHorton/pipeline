@@ -103,15 +103,70 @@ export type PendingShow = {
   held?: boolean;
 };
 
-/** The Make field's answer: a new asset and its first version, or a plain message ("No generator is set up yet"). */
-export type MakeFromFile = { ok: boolean; message: string | null; asset: string | null; n: number | null };
+/**
+ * The Make field's answer: a new asset and its first version, or a plain message. `needs` lists the models (registry
+ * ids) whose licence is not accepted or whose files are not ready; the core refuses before it creates anything
+ * (docs/generator.md 5.2, 9.1).
+ */
+export type MakeFromFile = { ok: boolean; message: string | null; asset: string | null; n: number | null; needs: string[] };
+
+// ---- models and their licences (docs/generator.md section 5.5) ----
+
+export type ModelState = "missing" | "checking" | "downloading" | "ready" | "failed" | "cancelled";
+
+/** One line of licences-accepted.json: the user accepted this model's licence text (by its sha256). */
+export type AcceptRecord = { model: string; licence_sha256: string; accepted_at: string };
+
+/** A model in stages/models.json, as list_models returns it. */
+export type ModelView = {
+  id: string;
+  name: string;
+  /** What the model is for, in words ("Reads each drawn view for TRELLIS.2"). */
+  for: string;
+  steps: string[];
+  licence: { name: string; url: string; text: string; sha256: string };
+  size_bytes: number;
+  /** The record, even if stale. */
+  accepted: AcceptRecord | null;
+  /** The record matches the current licence text. */
+  accept_valid: boolean;
+  state: ModelState;
+  /** During checking or downloading. */
+  done_bytes: number;
+  /** A failure in one line. */
+  message: string | null;
+  /** Root folder of the adopted or installed files. */
+  found_at: string | null;
+};
+
+/** read_licence: the bundled text the user reads and accepts, with the hash to send back. */
+export type LicenceText = { id: string; name: string; url: string; text: string; sha256: string };
+
+/** Sent on `model-event` at most every 250 ms per model, and on every state change. */
+export type ModelEvent = {
+  model: string;
+  state: ModelState;
+  file: string | null;
+  done_bytes: number;
+  total_bytes: number;
+  message: string | null;
+};
+
+/** A settings change an agent asks for directly (make_version `changes`): the core records `from` itself. */
+export type ChangeRequest = { path: string; to: unknown; reason: string };
+
+/** make_version's extra fields (docs/generator.md 9.4). */
+export type MakeOptions = { from?: number | null; by?: string | null; changes?: ChangeRequest[] | null };
 
 /** Commands, the same names over Tauri and the dev bridge. */
 export interface VersionsApi {
   list_versions(asset: string): Promise<VersionEntry[]>;
   read_version(asset: string, n: number): Promise<VersionView>;
-  /** Refuses with a plain message when a make is running anywhere: one make at a time. */
-  make_version(asset: string, note: string | null, pins: Pin[], from?: number | null): Promise<number>;
+  /**
+   * Refuses with a plain message when a make is running anywhere (one make at a time), or when a model the make
+   * needs is not accepted and ready. `by` names who asked (default "you"); `changes` skips the note agent.
+   */
+  make_version(asset: string, note: string | null, pins: Pin[], opts?: MakeOptions | number | null): Promise<number>;
   /** The one running make, or null. */
   making(): Promise<Making | null>;
   stop_make(): Promise<void>;
@@ -122,8 +177,9 @@ export interface VersionsApi {
   pending_show(): Promise<PendingShow[]>;
   dismiss_show(id: string): Promise<void>;
   /**
-   * The Make field: a dense model file's path starts a new asset in `set` (default: the open asset's set); a picture
-   * or typed words answer {ok:false, message:"No generator is set up yet"}.
+   * The Make field: a dense model file, a picture (png, jpg, jpeg, webp) or typed words start a new asset in `set`
+   * (default: the open asset's set). A picture or words first need the generator's models accepted and ready:
+   * otherwise {ok:false, message, needs}, and nothing is created.
    */
   start_make_from_file(path: string, set?: string | null): Promise<MakeFromFile>;
   /** The decision bar's typing state (D19): while true, `pipeline show` requests wait in the top bar. */
@@ -134,19 +190,36 @@ export interface VersionsApi {
   get_settings(): Promise<{ last_asset?: string | null }>;
   /** Reveal a file in Finder. Only in the app window: null in a browser (the bridge never opens windows). */
   reveal: ((path: string) => Promise<void>) | null;
-  /** Every event (run-event, version-event, show) on both transports. Returns a function that stops listening. */
+  /** Every model in the registry with its licence, accept record and install state. */
+  list_models(): Promise<ModelView[]>;
+  /** The bundled licence text; an error when its hash is wrong. */
+  read_licence(id: string): Promise<LicenceText>;
+  /** Record the user's own click on "Agree": `sha256` is the hash of the text shown. Never called by an agent. */
+  accept_licence(id: string, sha256: string): Promise<AcceptRecord>;
+  /** Adopt files already on this Mac, else download; progress comes as model-event. Refused without an accept. */
+  install_models(ids: string[]): Promise<void>;
+  cancel_install(id: string): Promise<void>;
+  /** Every event (run-event, version-event, show, model-event) on both transports. Returns a function that stops listening. */
   listen(cb: (e: AppEvent) => void): () => void;
 }
 
 export type AppEvent =
   | { channel: "run-event"; event: VersionRunEvent }
   | { channel: "version-event"; event: VersionEvent }
-  | { channel: "show"; event: PendingShow };
+  | { channel: "show"; event: PendingShow }
+  | { channel: "model-event"; event: ModelEvent };
 
 /** The run event as today, plus the version it belongs to. */
 export type VersionRunEvent = { n?: number } & (
   | { kind: "started"; run: number; commands: string[]; steps: string[] }
   | { kind: "log"; run: number; stream: "stdout" | "stderr"; line: string }
   | { kind: "progress"; run: number; step: string; index: number; total: number }
+  | RunDetail
   | { kind: "finished"; run: number; ok: boolean; code: number | null; cancelled: boolean; error: string | null }
 );
+
+/**
+ * A step's own progress (`@progress` lines, docs/generator.md 7.8): `done` 0 to 1, what it is doing, and optionally a
+ * picture relative to the version folder (`concept/sheet.png`), shown as soon as it exists (D17).
+ */
+export type RunDetail = { kind: "detail"; run: number; n?: number; step: string; done: number | null; what: string | null; image: string | null };
