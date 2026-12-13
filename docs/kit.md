@@ -71,6 +71,7 @@ Re-checked on 2026-12-13 against the installed 0.1.0-beta.25 (its bundled docs i
 | Step line | `thinking`, `progress-tracker` read (searched "step progress line ticks running steps"); both draw lists or checkboxes, which design-ui.md rules out, and are Bencho Pro | the line is display-only (listed below); Stop is the kit `Button` | built: `app/src/kit/step-line/` | `#/step-line` |
 | Lineup (set screen) | none: searched "gallery lineup of items on a floor with labels" (card-fan, photo-flow, orbit-cards, nearby; none stands models on a floor) | the twin view's stage for the 3D; `Tabs` (Lineup / Sheets), `Textarea` for the brief, a `Button` per piece | built: `app/src/kit/lineup/` | `#/lineup` |
 | All Light Table parts together | (composition only) | as above | lab only | `#/light-table` |
+| App screens: top bar, Asset (light table), Set (lineup) | (composition only: no new part) | the parts above, wired to the core in `app/src/screens/` | built | the app's own routes (app/README.md) |
 | Working state with steps | `thinking-loader` | to choose; `Collapsible` likely (pressing it shows the steps, so it has behaviour) | planned | not built |
 | Small loader | `dot-loader` | none (display-only candidate, not listed yet) | planned | not built |
 | Drop a picture to start an asset | `file-wheel` | to choose; `FileInput` (`FileInputDropzone`) likely for the drop, plus a menu base for the wheel's slices | planned | not built |
@@ -188,7 +189,7 @@ every Pro block. It is listed under "Open" in [decisions.md](decisions.md) for S
 ## Lab
 
 The lab lives in the app's web front end in `app/` (the Tauri 2 shell, D15, hosts the same front end). The app opens
-on the Workbench; lab pages are at `#/<part>`. See [app/README.md](../app/README.md) to run it. Each page shows its part at rest and forced into hover, focus and
+on its screens (`#/asset?...`, `#/set?...`); lab pages are at `#/<part>`. See [app/README.md](../app/README.md) to run it. Each page shows its part at rest and forced into hover, focus and
 pressed (the `data-force` attribute, so still screenshots can show them), disabled, and its own states.
 
 **Large-plane texture (open point in design-ui.md).** The dither lab page shows both candidates at their real

@@ -1,7 +1,7 @@
 // Lab pages that draw 3D need real model files: they read the open asset's outputs through the dev bridge (never
 // from the repo, which holds no models). Which file stands in for which version is a sample choice, said on the page.
 import { useEffect, useState } from "react";
-import { backend } from "../app/backend";
+import { backend } from "../api/backend";
 
 export type SampleModels = { files: Record<string, ArrayBuffer | null>; error: string | null; asset: string | null };
 

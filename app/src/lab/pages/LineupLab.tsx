@@ -13,7 +13,7 @@ export function LineupLab() {
   const [light, setLight] = useState(40);
   const [brief, setBrief] = useState("1930s harbour town, chipped green-black paint");
   const [last, setLast] = useState("—");
-  const pieces: LineupPiece[] = SAMPLE_PIECES.map((p, i) => ({ key: p.path, name: p.name, glb: m.files[FILES[i]!] ?? null, words: pieceWords(p) }));
+  const pieces: LineupPiece[] = SAMPLE_PIECES.map((p, i) => ({ key: p.asset, name: p.name, glb: m.files[FILES[i]!] ?? null, words: pieceWords(p) }));
   return (
     <Page
       title="Lineup"

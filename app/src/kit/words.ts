@@ -90,12 +90,12 @@ export function newestFirst(vs: Version[]): Version[] {
 
 /** Under each piece of the lineup: "Version 3 · accepted", "making · bake maps", "waiting for you". */
 export function pieceWords(p: SetPiece): string {
-  if (p.making || p.latest_state === "running") return p.making_step ? `making · ${p.making_step.toLowerCase()}` : "making";
-  if (p.latest_state === "waiting_for_agent") return "waiting for an agent";
-  if (p.latest_state === "done" && p.latest != null && p.latest !== p.accepted) return "waiting for you";
+  if (p.making || p.state === "running") return p.making_step ? `making · ${p.making_step.toLowerCase()}` : "making";
+  if (p.state === "waiting_for_agent") return "waiting for an agent";
+  if (p.state === "done" && p.latest != null && p.latest !== p.accepted) return "waiting for you";
   if (p.accepted != null) return `Version ${p.accepted} · accepted`;
-  if (p.latest_state === "failed") return "failed";
-  if (p.latest_state === "stopped") return "stopped";
+  if (p.state === "failed") return "failed";
+  if (p.state === "stopped") return "stopped";
   return "no versions yet";
 }
 

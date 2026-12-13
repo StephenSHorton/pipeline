@@ -1,3 +1,4 @@
+/* Hover and press apply to enabled buttons only: a hovered disabled primary must not turn yellow again. */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -14,11 +15,11 @@
   cursor: pointer;
   transition: background-color 120ms, scale 120ms;
 }
-.btn:hover,
+.btn:not(:disabled, [data-disabled]):hover,
 .btn[data-force~="hover"] {
   background: #34353a;
 }
-.btn:active,
+.btn:not(:disabled, [data-disabled]):active,
 .btn[data-force~="pressed"] {
   scale: 0.97;
 }
@@ -32,7 +33,7 @@
   color: var(--on-accent);
   font-weight: 600;
 }
-.btn[data-variant="primary"]:hover,
+.btn[data-variant="primary"]:not(:disabled, [data-disabled]):hover,
 .btn[data-variant="primary"][data-force~="hover"] {
   background: linear-gradient(#eef77a, #eef77a) padding-box, var(--d50-accent) border-box;
 }
@@ -41,7 +42,7 @@
   background: transparent;
   color: var(--ink-2);
 }
-.btn[data-variant="quiet"]:hover,
+.btn[data-variant="quiet"]:not(:disabled, [data-disabled]):hover,
 .btn[data-variant="quiet"][data-force~="hover"] {
   background: var(--raised);
   color: var(--ink);

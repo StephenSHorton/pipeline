@@ -1,0 +1,217 @@
+// The app (docs/design-ui.md, "Screens"): the top bar on every screen, then the Asset screen (the light table) or the
+// Set screen (the lineup). Routes: #/asset?asset=<folder>&before=N&now=M and #/set?set=<folder>; an empty hash opens
+// the last asset (no home screen in between, D16). Everything is read from the core through src/api/client.ts:
+// Tauri invoke in the window, the dev bridge in a browser.
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { api, inTauri } from "../api/client";
+import type { AppEvent, Making, PendingShow, SetPiece } from "../api/contract";
+import { Button } from "../kit/button/Button";
+import { type MakeMessage, TopBar } from "../kit/top-bar/TopBar";
+import { statusLine } from "../kit/top-bar/top";
+import { dropKind, NO_GENERATOR, oneAtATime } from "../kit/words";
+import { AssetScreen } from "./AssetScreen";
+import { assetHash, baseName, makingStep, needsList, parentDir, type Route, secondsSince, setHash } from "./logic";
+import { SetScreen } from "./SetScreen";
+import "./screens.css";
+
+type Listen = (cb: (e: AppEvent) => void) => () => void;
+
+/** What every screen shares: the core's events, the running make, and the typing hold (D19). */
+export type Shell = {
+  listen: Listen;
+  making: Making | null;
+  setTyping: (t: boolean) => void;
+  /** A plain line in the top bar (a refusal, an error). */
+  say: (m: MakeMessage | null) => void;
+  go: (hash: string, replace?: boolean) => void;
+};
+
+const ShellContext = createContext<Shell | null>(null);
+export const useShell = () => useContext(ShellContext)!;
+
+function go(hash: string, replace = false) {
+  if (window.location.hash === hash) return;
+  if (replace) window.history.replaceState(null, "", hash);
+  else window.history.pushState(null, "", hash);
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
+}
+
+export function App({ route }: { route: Route }) {
+  const a = api();
+  const [making, setMaking] = useState<Making | null>(null);
+  const [shows, setShows] = useState<PendingShow[]>([]);
+  const [pieces, setPieces] = useState<SetPiece[]>([]);
+  const [setName, setSetName] = useState<string | null>(null);
+  const [msg, setMsg] = useState<MakeMessage | null>(null);
+  const [, setClock] = useState(0);
+  const typing = useRef(false);
+  // paths of files dropped on the window (Tauri gives paths; a browser File has none)
+  const dropped = useRef(new Map<string, string>());
+
+  // one subscription to the core's events, fanned out to the screens
+  const subs = useRef(new Set<(e: AppEvent) => void>());
+  const listen = useCallback<Listen>((cb) => {
+    subs.current.add(cb);
+    return () => subs.current.delete(cb);
+  }, []);
+
+  const set = route.kind === "asset" ? parentDir(route.asset) : route.kind === "set" ? route.set : null;
+
+  const refreshMaking = useCallback(() => a.making().then(setMaking).catch(() => undefined), [a]);
+  const refreshShows = useCallback(() => a.pending_show().then(setShows).catch(() => undefined), [a]);
+  const refreshSet = useCallback(() => {
+    if (!set) return;
+    a.list_set(set).then(setPieces).catch(() => setPieces([]));
+    a.read_set(set).then((s) => setSetName(s.name)).catch(() => setSetName(baseName(set)));
+  }, [a, set]);
+
+  const open = useCallback((s: PendingShow) => {
+    go(assetHash(s.asset, s.before, s.now));
+    void a.dismiss_show(s.id).then(refreshShows);
+  }, [a, refreshShows]);
+
+  // a show that is not held came forward: open it at once (D19); a held one waits in the top bar
+  const take = useCallback((list: PendingShow[]) => {
+    const forward = list.filter((s) => !s.held);
+    const last = forward[forward.length - 1];
+    if (last) open(last);
+    for (const s of forward.slice(0, -1)) void a.dismiss_show(s.id);
+  }, [a, open]);
+
+  useEffect(() => {
+    void refreshMaking();
+    a.pending_show().then((l) => {
+      setShows(l);
+      take(l);
+    }).catch(() => undefined);
+    const stop = a.listen((e) => {
+      if (e.channel === "show") {
+        if (e.event.held) void refreshShows();
+        else take([e.event]);
+      } else {
+        if (e.channel === "version-event" || e.event.kind !== "log") void refreshMaking();
+        if (e.channel === "version-event" || e.event.kind === "finished") refreshSet();
+      }
+      for (const s of subs.current) s(e);
+    });
+    return stop;
+  }, [a, refreshMaking, refreshShows, refreshSet, take]);
+
+  useEffect(refreshSet, [refreshSet]);
+
+  // the status line's clock
+  useEffect(() => {
+    if (!making) return;
+    const t = setInterval(() => setClock((c) => c + 1), 1000);
+    return () => clearInterval(t);
+  }, [making]);
+
+  // Tauri: a file dropped on the window comes with its path
+  useEffect(() => {
+    if (!inTauri()) return;
+    let stop: (() => void) | null = null;
+    void import("@tauri-apps/api/webview").then(({ getCurrentWebview }) =>
+      getCurrentWebview()
+        .onDragDropEvent((e) => {
+          if (e.payload.type === "drop") for (const p of e.payload.paths) dropped.current.set(baseName(p), p);
+        })
+        .then((un) => (stop = un)),
+    );
+    return () => stop?.();
+  }, []);
+
+  const setTyping = useCallback((t: boolean) => {
+    if (typing.current === t) return;
+    typing.current = t;
+    void a.set_typing(t);
+  }, [a]);
+
+  const shell = useMemo<Shell>(() => ({ listen, making, setTyping, say: setMsg, go }), [listen, making, setTyping]);
+
+  const startFrom = async (what: string) => {
+    setMsg(null);
+    try {
+      const r = await a.start_make_from_file(what, set);
+      if (!r.ok) setMsg({ kind: "info", text: r.message ?? NO_GENERATOR });
+      else if (r.asset) go(assetHash(r.asset, null, r.n));
+    } catch (e) {
+      setMsg({ kind: "refused", text: String((e as Error).message ?? e) });
+    }
+  };
+
+  const onMakeFile = (f: File) => {
+    if (making) return setMsg({ kind: "refused", text: oneAtATime(making.name, making.n) });
+    if (dropKind(f.name) === "picture") return setMsg({ kind: "info", text: NO_GENERATOR });
+    const path = dropped.current.get(f.name) ?? (f as File & { path?: string }).path;
+    if (!path) return setMsg({ kind: "refused", text: `${f.name}: drop the file on the window so Pipeline knows where it is` });
+    void startFrom(path);
+  };
+
+  const status = making
+    ? {
+        line: statusLine(making.name, making.n, makingStep(making), secondsSince(making.started)),
+        onOpen: () => go(assetHash(making.asset, null, making.n)),
+      }
+    : null;
+  const needs = needsList(pieces, shows);
+  const held = [...shows].reverse().find((s) => s.held) ?? null;
+
+  return (
+    <ShellContext.Provider value={shell}>
+      <div className="app">
+        <TopBar
+          setName={setName}
+          assetName={route.kind === "asset" ? baseName(route.asset) : null}
+          onOpenSet={set && route.kind === "asset" ? () => go(setHash(set)) : undefined}
+          onMakeWords={(w) => void startFrom(w)}
+          onMakeFile={onMakeFile}
+          makeMessage={msg}
+          status={status}
+          needs={needs}
+          onNeed={(id) => {
+            const n = needs.find((x) => x.id === id);
+            if (!n) return;
+            const s = id.startsWith("show:") ? shows.find((x) => `show:${x.id}` === id) : null;
+            if (s) open(s);
+            else go(assetHash(n.asset, n.before, n.now));
+          }}
+          onSettings={() => setMsg({ kind: "info", text: "Settings are not designed yet: edit the app's settings.json (app/README.md)" })}
+          show={held}
+          onShowMe={open}
+          onDismissShow={(s) => void a.dismiss_show(s.id).then(refreshShows)}
+        />
+        {route.kind === "asset" && <AssetScreen key={route.asset} asset={route.asset} before={route.before} now={route.now} />}
+        {route.kind === "set" && <SetScreen key={route.set} set={route.set} />}
+        {route.kind === "home" && <Home />}
+      </div>
+    </ShellContext.Provider>
+  );
+}
+
+/** An empty hash opens the last asset; with none, one plain line and the folder picker (in the window). */
+function Home() {
+  const a = api();
+  const [none, setNone] = useState(false);
+  useEffect(() => {
+    a.get_settings()
+      .then((s) => (s.last_asset ? go(assetHash(s.last_asset), true) : setNone(true)))
+      .catch(() => setNone(true));
+  }, [a]);
+  if (!none) return <main className="app-empty" aria-busy="true" />;
+  return (
+    <main className="app-empty">
+      <p>No asset is open. Drop a dense model file on Make, or open an asset folder.</p>
+      {inTauri() && (
+        <Button
+          onClick={async () => {
+            const { open } = await import("@tauri-apps/plugin-dialog");
+            const p = await open({ directory: true, multiple: false, title: "Open an asset folder" });
+            if (typeof p === "string") go(assetHash(p));
+          }}
+        >
+          Open an asset folder
+        </Button>
+      )}
+    </main>
+  );
+}

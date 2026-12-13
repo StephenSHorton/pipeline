@@ -1,0 +1,190 @@
+// The app screens' rules (docs/design-ui.md, "Screens"), kept free of React so bun tests cover them: the routes, the
+// step line's words, which two versions are shown, the "Needs you" menu and the check lines of a run log.
+import type { Making, PendingShow, SetPiece, Version, VersionEntry } from "../api/contract";
+import type { CheckItem } from "../kit/versions-column/VersionsColumn";
+
+// ---- routes: #/asset?asset=<folder>&before=N&now=M and #/set?set=<folder> ----
+
+export type Route =
+  | { kind: "asset"; asset: string; before: number | null; now: number | null }
+  | { kind: "set"; set: string }
+  | { kind: "home" };
+
+const num = (v: string | null) => (v != null && /^\d+$/.test(v) ? Number(v) : null);
+
+/** The app's own routes; anything else (`#/twin-view`, ...) is the kit lab. */
+export function parseRoute(hash: string): Route | null {
+  const h = hash.replace(/^#\/?/, "");
+  if (h === "") return { kind: "home" };
+  const [path, query = ""] = h.split("?", 2) as [string, string?];
+  const q = new URLSearchParams(query);
+  if (path === "asset" && q.get("asset")) return { kind: "asset", asset: q.get("asset")!, before: num(q.get("before")), now: num(q.get("now")) };
+  if (path === "set" && q.get("set")) return { kind: "set", set: q.get("set")! };
+  if (path === "asset" || path === "set") return { kind: "home" };
+  return null;
+}
+
+export function assetHash(asset: string, before?: number | null, now?: number | null): string {
+  const q = new URLSearchParams({ asset });
+  if (before != null) q.set("before", String(before));
+  if (now != null) q.set("now", String(now));
+  return `#/asset?${q}`;
+}
+
+export function setHash(set: string): string {
+  return `#/set?${new URLSearchParams({ set })}`;
+}
+
+/** The folder a path sits in (an asset's set). */
+export function parentDir(p: string): string {
+  const t = p.replace(/\/+$/, "");
+  const i = t.lastIndexOf("/");
+  return i > 0 ? t.slice(0, i) : "/";
+}
+
+export function baseName(p: string): string {
+  const t = p.replace(/\/+$/, "");
+  return t.slice(t.lastIndexOf("/") + 1);
+}
+
+/** Two spellings of one folder (a trailing slash) are the same asset. */
+export function samePath(a: string | null | undefined, b: string | null | undefined): boolean {
+  return !!a && !!b && a.replace(/\/+$/, "") === b.replace(/\/+$/, "");
+}
+
+// ---- which two versions are shown ----
+
+/** The now is the newest unless the route picks one; the before is the route's, else the one before the now. */
+export function pickPair(vs: { n: number }[], before: number | null, now: number | null): { before: number | null; now: number | null } {
+  const ns = vs.map((v) => v.n).sort((a, b) => a - b);
+  if (!ns.length) return { before: null, now: null };
+  const n = now != null && ns.includes(now) ? now : ns[ns.length - 1]!;
+  const b = before != null && ns.includes(before) && before !== n ? before : ([...ns].reverse().find((x) => x < n) ?? null);
+  return { before: b, now: n };
+}
+
+// ---- the step line ----
+
+/**
+ * The step line groups make-asset's twelve steps the way design-ui.md writes it ("Clean source · Cut to budget · Bake
+ * maps · Write engine files"); a group shows only if one of its steps runs. Twelve labels do not fit one line.
+ */
+const STEP_GROUP: Record<string, string> = {
+  unspill: "Clean source",
+  delight: "Clean source",
+  parts: "Clean source",
+  reduce: "Cut to budget",
+  unwrap: "Cut to budget",
+  bake: "Bake maps",
+  inspect: "Bake maps",
+  master: "Write engine files",
+  sbox: "Write engine files",
+  unreal: "Write engine files",
+  roblox: "Write engine files",
+  verify: "Write engine files",
+};
+
+/** The top bar's status line names the exact step. */
+const STEP_DETAIL: Record<string, string> = {
+  unspill: "Clean the key colour",
+  delight: "Take painted light out",
+  parts: "Roughness by part",
+  reduce: "Cut to budget",
+  unwrap: "Unwrap",
+  bake: "Bake maps",
+  inspect: "Check the models",
+  master: "Write the master",
+  sbox: "Write s&box files",
+  unreal: "Write Unreal files",
+  roblox: "Write Roblox files",
+  verify: "Verify",
+};
+
+export const AGENT_STEP = "Agent reads the note";
+
+export function stepWord(step: string): string {
+  return STEP_GROUP[step] ?? step;
+}
+
+/** The step line for a make: only the steps that really run, in words, neighbours with the same words merged. */
+export function stepLine(steps: string[], withAgent: boolean): { labels: string[]; groupOf: Map<string, number> } {
+  const labels: string[] = withAgent ? [AGENT_STEP] : [];
+  const groupOf = new Map<string, number>();
+  for (const s of steps) {
+    const w = stepWord(s);
+    if (labels[labels.length - 1] !== w) labels.push(w);
+    groupOf.set(s, labels.length - 1);
+  }
+  return { labels, groupOf };
+}
+
+/** How many of the step line's labels are finished while `making` runs `step`. */
+export function stepsDone(groupOf: Map<string, number>, making: Pick<Making, "phase" | "step"> | null): number {
+  if (!making || making.phase === "agent") return 0;
+  if (!making.step) return groupOf.size ? Math.min(...groupOf.values()) : 0;
+  return groupOf.get(making.step) ?? 0;
+}
+
+/** The top bar's status line: "hen · Version 2 · bake maps · 2:14". */
+export function makingStep(m: Making): string | null {
+  if (m.phase === "agent") return AGENT_STEP;
+  return m.step ? (STEP_DETAIL[m.step] ?? m.step) : null;
+}
+
+export function secondsSince(iso: string, now = Date.now()): number {
+  const t = Date.parse(iso);
+  return Number.isFinite(t) ? Math.max(0, (now - t) / 1000) : 0;
+}
+
+// ---- Needs you ----
+
+export type NeedItem = { id: string; text: string; sub?: string; asset: string; before: number | null; now: number | null };
+
+/** What waits on Stephen in the open set: finished versions to judge, notes waiting for an agent, agents' shows. */
+export function needsList(pieces: SetPiece[], shows: PendingShow[]): NeedItem[] {
+  const out: NeedItem[] = [];
+  for (const s of shows)
+    out.push({ id: `show:${s.id}`, text: `${s.by} wants to show you ${s.name}`, sub: s.before != null ? `Version ${s.before} against ${s.now}` : `Version ${s.now}`, asset: s.asset, before: s.before, now: s.now });
+  for (const p of pieces) {
+    if (p.latest == null || p.making) continue;
+    if (p.state === "done" && p.latest !== p.accepted)
+      out.push({ id: `judge:${p.asset}:${p.latest}`, text: `${p.name} Version ${p.latest} is finished`, sub: "judge it", asset: p.asset, before: p.accepted, now: p.latest });
+    else if (p.state === "waiting_for_agent")
+      out.push({ id: `agent:${p.asset}:${p.latest}`, text: `${p.name} Version ${p.latest} waits for an agent`, sub: "no agent read the note", asset: p.asset, before: null, now: p.latest });
+  }
+  return out;
+}
+
+// ---- checks ----
+
+/** The warn and FAIL lines of a run log (make-asset's checkers start each check with ok, warn or FAIL). */
+export function checkItems(log: string): CheckItem[] {
+  const out: CheckItem[] = [];
+  for (const raw of log.split("\n")) {
+    const line = raw.trim();
+    const w = line.split(/\s+/, 1)[0];
+    if (w === "warn") out.push({ level: "warn", text: line.slice(4).trim() });
+    else if (w === "FAIL") out.push({ level: "fail", text: line.slice(4).trim() });
+  }
+  return out;
+}
+
+// ---- the decision bar ----
+
+export function nextNumber(vs: Version[]): number {
+  return vs.reduce((m, v) => Math.max(m, v.n), 0) + 1;
+}
+
+/** Engine notes from the Roblox manifest: its resample mode has to be set by hand after import. */
+export function engineNotes(robloxManifest: { settings?: { resample_mode?: string } } | null): string[] {
+  const m = robloxManifest?.settings?.resample_mode;
+  return m ? [`Roblox: set ResampleMode to ${m} after import`] : [];
+}
+
+/** The model a version tile shows: the finished model, else the cut once reduce has written it. */
+export function tileModel(v: VersionEntry, out: { model: { rel: string; error: string | null } | null; steps: { step: string; done: boolean }[] }): string | null {
+  if (out.model && !out.model.error) return out.model.rel;
+  const reduce = out.steps.find((s) => s.step === "reduce");
+  if (reduce?.done) return `${v.dir}/cut.glb`;
+  return null;
+}

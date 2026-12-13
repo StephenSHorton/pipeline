@@ -193,6 +193,26 @@ fn set_typing(svc: State<'_, Service>, typing: bool) {
     svc.set_typing(typing)
 }
 
+/// "Show in Finder" under the decision bar: reveal a version's engine files. Only the window has this; the dev bridge
+/// never opens windows.
+#[tauri::command]
+fn reveal(path: String) -> Result<(), String> {
+    let p = Path::new(&path);
+    if !p.exists() {
+        return Err(format!("no such file or folder: {path}"));
+    }
+    std::process::Command::new("open")
+        .arg("-R")
+        .arg(p)
+        .status()
+        .map_err(|e| e.to_string())
+        .and_then(|s| {
+            s.success()
+                .then_some(())
+                .ok_or_else(|| "Finder could not show it".to_string())
+        })
+}
+
 /// A launch's `pipeline show ...` arguments, from this launch or handed over by a second one.
 fn take_show(app: &AppHandle, argv: &[String], cwd: &Path) {
     let svc = app.state::<Service>();
@@ -242,7 +262,8 @@ pub fn start() {
             start_make_from_file,
             pending_show,
             dismiss_show,
-            set_typing
+            set_typing,
+            reveal
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Pipeline app");

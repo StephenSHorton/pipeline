@@ -1,34 +1,53 @@
 # Pipeline app
 
-Pipeline's desktop app: the Workbench screen (docs/design-ui.md, "Workbench") in the "Dither" look, inside a Tauri 2
-shell (docs/decisions.md D15), plus the UI kit's lab pages. macOS first; nothing here needs the Windows PC.
+Pipeline's desktop app: the screens of docs/design-ui.md, "Screens" (the top bar, the Asset screen or light table, the Set
+screen or lineup) in the "Dither" look, inside a Tauri 2 shell (docs/decisions.md D15), plus the UI kit's lab pages.
+macOS first; nothing here needs the Windows PC.
 
 ## Layout
 
 | Path | What it holds |
 |---|---|
-| `src/app/` | The Workbench: `Workbench.tsx` (state and layout), `ViewportPane.tsx`, `Inspector.tsx`, `stages.ts` (six stages onto the flow, the URL route), `facts.ts` (every inspector number, read from the asset's reports), `backend.ts` (Tauri or dev bridge), `types.ts`. |
-| `src/api/` | The versions contract with the core (D16 to D20): `contract.ts` (types mirrored from `core/src/versions.rs`, `sets.rs`, `show.rs`, `make.rs`), `client.ts` (the commands over Tauri or the dev bridge), `samples.ts` (made-up data for lab pages only). |
+| `src/screens/` | The app screens: `App.tsx` (the top bar on every screen, the running make, `pipeline show` requests, Needs you, the routes), `AssetScreen.tsx` (the light table), `SetScreen.tsx` (the lineup and Sheets), `logic.ts` (routes, the step line's words, which two versions show, Needs you, check lines; covered by `screens.test.ts`). Built only from the kit parts. |
+| `src/api/` | The versions contract with the core (D16 to D20): `contract.ts` (types mirrored from `core/src/versions.rs`, `sets.rs`, `show.rs`, `make.rs`), `client.ts` (the commands and the three events over Tauri or the dev bridge), `samples.ts` (made-up data for lab pages only); `backend.ts` and `types.ts`, the asset-state commands the lab's 3D pages use. |
 | `src/kit/` | The parts. Each folder has the component, its CSS and a plain `.ts` file with the logic the tests cover. `tokens.css` holds the Dither tokens. |
 | `src/lab/` | The lab: one page per part, at `#/<part>`. |
 | `core/` | Rust crate `pipeline-app-core`: every command the app serves, with no Tauri types (settings, flow mapping and make-asset arguments, asset state, files, the runner, versions, the note agent, the make gate, sets, `pipeline show`). `src/bin/bridge.rs` is the dev bridge. |
-| `src-tauri/` | The Tauri 2 shell: one `#[tauri::command]` per core command, the `run-event` event, the folder picker. |
-| `scripts/` | `shot.ts` (one headless shot once the page is ready), `shots.sh` (every lab page), `a11y.ts` (keyboard pass). |
+| `src-tauri/` | The Tauri 2 shell: one `#[tauri::command]` per core command, the `run-event`, `version-event` and `show` events, the folder picker, `reveal` (Show in Finder; the window only). |
+| `scripts/` | `shot.ts` (one headless shot once the page is ready), `shots.sh` (every lab page), `a11y.ts` (keyboard pass), `prove-screens.ts` (the screens end to end on a copy of an asset). |
 
-## How it runs a stage
+## Screens and routes
 
-The Workbench maps its six stages onto `bin/make-asset`'s twelve steps:
+- `#/asset?asset=<folder>&before=N&now=M`: the light table. Without `now` the newest version is the now; without
+  `before`, the one before it. Clicking a version row sets the before.
+- `#/set?set=<folder>`: the lineup (each piece's accepted version under one light, its state in words, the style brief)
+  and the Sheets tab.
+- An empty hash opens the last asset (`last_asset` in the settings); there is no home screen between (D16). Any other
+  hash is the kit lab.
+
+The top bar's Make field sends words or a file path to `start_make_from_file`. A browser `File` has no path, so in the
+window the path comes from Tauri's drag-and-drop event (a file dropped on the window); a file chosen with the picker
+gets a plain line asking to drop it instead. A make, Stop, Accept, the note and its pins go to `make_version`,
+`stop_make`, `accept_version`. The screens listen to `version-event` and run events and read the core again; nothing is
+cached across a change, because the first make moves an old `out/` to `takes/1/`. While the decision bar is being
+typed in (focus in it and words in the note) the app calls `set_typing(true)`, so `pipeline show` requests wait in
+the top bar; one that does not wait opens at once and is dismissed.
+
+## Stage runs (core only)
+
+The M13 Workbench screen that used these is gone (D16); the core still has `run` / `plan_run` / `cancel_run` for a
+stage's range of `bin/make-asset`'s twelve steps, and they are refused while a make runs:
 
 | Stage | make-asset run(s) |
 |---|---|
-| Concept, Generate | none: not in the flow yet (Run is disabled and the inspector says so) |
+| Concept, Generate | none: not in the flow yet |
 | Reduce | `--start-at reduce --stop-after unwrap` (with `--set faces=N` when the budget slider moved) |
 | Bake | `--start-at unspill --stop-after parts`, then `--start-at bake --stop-after bake` (reduce and unwrap are not re-run). With delight on this loads the Marigold model. |
 | Judge | `--start-at inspect --stop-after inspect` (inspect prints its checks; the judge pictures from `stages/judge/hens.py` are shown if `render/` has them, not made) |
 | Export | `--start-at master --stop-after verify` |
 
-make-asset runs as a child process group: every output line streams to the run log, the `+ command` lines it prints
-give the progress, and Cancel sends SIGTERM to the whole group (then SIGKILL), so sculta and Python children stop too.
+make-asset runs as a child process group: every output line streams out as a run event, the `+ command` lines it prints
+give the progress, and Stop sends SIGTERM to the whole group (then SIGKILL), so sculta and Python children stop too.
 One run at a time. When a run ends the asset folder is read again.
 
 ## Versions (docs/decisions.md D16 to D20)
@@ -123,7 +142,7 @@ Stephen's own app: test it through the dev bridge (`POST /api/show`) and the uni
 Events: `run-event` (as before, each now with `n`: the version its run makes, null for a stage run),
 `version-event` (`{asset, name, n, state, message}` whenever a version.json changes) and `show` (a ShowRequest). The
 dev bridge's `GET /api/events` gives `{seq, channel, event}` with `channel` the Tauri event name; it sends only run
-events unless asked with `&channels=all` (or a comma list), so the M13 Workbench's listener is unchanged.
+events unless asked with `&channels=all` (or a comma list), as the lab's run-log page expects; the screens ask for `channels=all`.
 
 ## Settings
 
@@ -165,10 +184,12 @@ The dev bridge serves the same Rust commands over HTTP on loopback; Vite proxies
 CARGO_TARGET_DIR=$PWD/../target cargo build -p pipeline-app-core --bin pipeline-bridge
 ../target/debug/pipeline-bridge --port 5288 --settings /tmp/pipeline-settings.json --asset /path/to/asset-folder &
 PIPELINE_BRIDGE=5288 bun run dev -- --port 5287 &          # pick free ports; then http://localhost:5287/
-bun scripts/shot.ts "http://localhost:5287/#/workbench?stage=bake&map=normal" shots/bake.png --wait ".wb-viewport[data-shot-ready]"
+bun scripts/shot.ts "http://localhost:5287/#/asset?asset=%2Fpath%2Fto%2Fasset-folder" shots/asset.png --wait ".twv[data-ready]"
 ```
 
-Workbench URL: `#/workbench?stage=<concept|generate|reduce|bake|judge|export>&tool=<orbit|frame|wire|light|compare>&light=<noon|lantern|overcast>&map=<albedo|roughness|normal|ao|metallic>&asset=<folder>`.
+Work on a `cp -R` copy of an asset folder (symlinks stay links): a make writes `takes/<n>/` into it and the first one
+moves its `out/`. The bridge never opens a window, and `reveal` (Show in Finder) is not served by it.
+
 Lab pages: `#/dither`, `#/stage-picker`, `#/budget-slider`, `#/image-compare`, `#/map-chips`, `#/pixel-loader`,
 `#/viewport-toolbar`, `#/buttons`, `#/readouts`, `#/set-rail`, `#/run-log`, `#/light-rows`, `#/psx-viewport`, and the
 Light Table parts: `#/twin-view`, `#/view-controls`, `#/versions-column`, `#/decision-bar`, `#/top-bar`, `#/step-line`,
@@ -179,11 +200,12 @@ of the bridge's open asset as sample stand-ins; without a bridge they say so.
 
 ```sh
 bun run typecheck                                     # TypeScript
-bun test src                                          # UI logic: stages, facts, run log, viewport, kit parts
+bun test src                                          # UI logic: screens, kit parts, run log, viewport
 CARGO_TARGET_DIR=$PWD/../target cargo test --workspace   # Rust: state, arguments, runner with a fake make-asset
 CARGO_TARGET_DIR=$PWD/../target cargo clippy --workspace --all-targets
 bun run a11y http://localhost:5287                    # keyboard pass over the lab (dev server up)
 bun run shots http://localhost:5287                   # lab screenshots into app/shots/ (git-ignored)
-bun scripts/run-stage.ts "http://localhost:5287/#/workbench?stage=export" shots/run-export
-                                                      # presses Run Export headless; before/after/log shots
+bun scripts/prove-screens.ts http://localhost:5287 /path/to/COPY/of/asset shots/screens open|make|judge|set|hold
+                                                      # the screens end to end, headless; `make` runs the whole flow
+                                                      # (with delight on it loads Marigold: one heavy job at a time)
 ```

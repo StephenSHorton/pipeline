@@ -1,0 +1,269 @@
+// The Asset screen, the light table (docs/design-ui.md, "Asset screen"): versions down the left, two versions side by
+// side under one camera, light and turn, the step line while a make runs, and the decision bar. Every number and
+// model comes from the core (list_versions, read_version, read_file); nothing here is a sample.
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api } from "../api/client";
+import type { Pin, VersionEntry, VersionView } from "../api/contract";
+import { DecisionBar } from "../kit/decision-bar/DecisionBar";
+import { StepLine } from "../kit/step-line/StepLine";
+import { TwinView, type TwinSide } from "../kit/twin-view/TwinView";
+import type { Look } from "../kit/twin-view/stage";
+import type { CheckItem } from "../kit/versions-column/VersionsColumn";
+import { VersionsColumn } from "../kit/versions-column/VersionsColumn";
+import { ViewControls } from "../kit/view-controls/ViewControls";
+import { checksOpenable, makePin } from "../kit/words";
+import { useShell } from "./App";
+import { assetHash, checkItems, engineNotes, nextNumber, pickPair, samePath, stepLine, stepsDone, tileModel } from "./logic";
+
+type Loaded = { view: VersionView; model: string | null; key: string };
+
+/** Read one version and where its model is; `key` changes when the model file does. */
+async function loadVersion(asset: string, n: number): Promise<Loaded> {
+  const view = await api().read_version(asset, n);
+  const model = tileModel(view, view.outputs);
+  const mod = view.outputs.steps.filter((s) => s.step === "reduce" || s.step === "bake").map((s) => s.modified ?? 0);
+  return { view, model, key: `${model}@${mod.join(",")}` };
+}
+
+/** A model file's bytes, read once per key. */
+function useModel(asset: string, l: Loaded | null): ArrayBuffer | null {
+  const [buf, setBuf] = useState<{ key: string; buf: ArrayBuffer | null } | null>(null);
+  useEffect(() => {
+    if (!l?.model) return setBuf(null);
+    if (buf?.key === l.key) return;
+    let gone = false;
+    api()
+      .read_file(l.model, asset)
+      .then((b) => !gone && setBuf({ key: l.key, buf: b }))
+      .catch(() => !gone && setBuf({ key: l.key, buf: null }));
+    return () => {
+      gone = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asset, l?.key]);
+  return l?.model ? (buf?.buf ?? null) : null;
+}
+
+function emptyText(v: VersionEntry | undefined): string {
+  if (!v) return "No version";
+  if (v.state === "waiting_for_agent") return "Waiting for an agent to read your note";
+  if (v.state === "running") return "The cut shows here once it is reduced";
+  if (v.state === "failed") return `Version ${v.n} failed before it had a model`;
+  if (v.state === "stopped") return `Version ${v.n} was stopped before it had a model`;
+  return "No model in this version";
+}
+
+export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: string; before: number | null; now: number | null }) {
+  const shell = useShell();
+  const a = api();
+  const [versions, setVersions] = useState<VersionEntry[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [rev, setRev] = useState(0);
+  const [loaded, setLoaded] = useState<Record<number, Loaded>>({});
+  const [light, setLight] = useState(72);
+  const [turn, setTurn] = useState(0);
+  const [look, setLook] = useState<Look>("colour");
+  const [wire, setWire] = useState(false);
+  const [normals, setNormals] = useState(false);
+  const [note, setNote] = useState("");
+  const [pins, setPins] = useState<Pin[]>([]);
+  const [stopping, setStopping] = useState(false);
+  const [photo, setPhoto] = useState<string | null>(null);
+  const [items, setItems] = useState<CheckItem[]>([]);
+  const [notes, setNotes] = useState<string[]>([]);
+
+  // the core's open asset follows the screen (the Make field's default set, the lab's sample files)
+  useEffect(() => {
+    void import("../api/backend").then(({ backend }) => backend().openAsset(asset).catch(() => undefined));
+  }, [asset]);
+
+  useEffect(() => {
+    let gone = false;
+    a.list_versions(asset)
+      .then((v) => {
+        if (gone) return;
+        setVersions(v);
+        setError(null);
+      })
+      .catch((e) => !gone && setError(String(e?.message ?? e)));
+    return () => {
+      gone = true;
+    };
+  }, [a, asset, rev]);
+
+  // a version changed, or a step of this asset's make finished: read again
+  useEffect(
+    () =>
+      shell.listen((e) => {
+        if (e.channel === "version-event" && samePath(e.event.asset, asset)) setRev((r) => r + 1);
+        if (e.channel === "run-event" && e.event.kind !== "log" && e.event.n != null && shell.making && samePath(shell.making.asset, asset)) setRev((r) => r + 1);
+      }),
+    [shell, asset],
+  );
+
+  const { before, now } = pickPair(versions ?? [], rBefore, rNow);
+  const byN = useMemo(() => new Map((versions ?? []).map((v) => [v.n, v])), [versions]);
+  const nowV = now != null ? byN.get(now) : undefined;
+  const beforeV = before != null ? byN.get(before) : undefined;
+
+  // read the two shown versions (again on every change)
+  useEffect(() => {
+    let gone = false;
+    for (const n of [before, now]) {
+      if (n == null || !byN.has(n)) continue;
+      loadVersion(asset, n)
+        .then((l) => !gone && setLoaded((m) => ({ ...m, [n]: l })))
+        .catch(() => undefined);
+    }
+    return () => {
+      gone = true;
+    };
+  }, [asset, before, now, byN]);
+
+  const beforeGlb = useModel(asset, before != null ? (loaded[before] ?? null) : null);
+  const nowGlb = useModel(asset, now != null ? (loaded[now] ?? null) : null);
+  const nowOut = now != null ? loaded[now]?.view.outputs : undefined;
+
+  // the reference picture, small, at the top of the versions column
+  const photoRel = nowOut?.inputs.find((i) => i.key === "photo" && i.exists)?.rel ?? null;
+  useEffect(() => {
+    if (!photoRel) return setPhoto(null);
+    let url: string | null = null;
+    let gone = false;
+    a.read_file(photoRel, asset)
+      .then((b) => {
+        if (gone) return;
+        url = URL.createObjectURL(new Blob([b]));
+        setPhoto(url);
+      })
+      .catch(() => setPhoto(null));
+    return () => {
+      gone = true;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [a, asset, photoRel]);
+
+  // the warn and FAIL lines, only when the checks line opens; and the engine notes, once engine files exist
+  const nowDir = nowV?.dir;
+  const nowChecks = nowV?.checks ?? null;
+  useEffect(() => {
+    setItems([]);
+    if (!nowDir || !checksOpenable(nowChecks) || nowV?.legacy) return;
+    a.read_file(`${nowDir}/run.log`, asset)
+      .then((b) => setItems(checkItems(new TextDecoder().decode(b))))
+      .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [a, asset, nowDir, nowChecks?.ok, nowChecks?.warn, nowChecks?.fail]);
+  const stem = nowOut?.stem;
+  const engineAt = nowV?.engine_files_at ?? null;
+  useEffect(() => {
+    setNotes([]);
+    if (!nowDir || !stem || !engineAt) return;
+    a.read_file(`${nowDir}/export/${stem}/roblox/manifest.json`, asset)
+      .then((b) => setNotes(engineNotes(JSON.parse(new TextDecoder().decode(b)))))
+      .catch(() => undefined);
+  }, [a, asset, nowDir, stem, engineAt]);
+
+  // the step line: only while this asset's make runs
+  const mk = shell.making && samePath(shell.making.asset, asset) ? shell.making : null;
+  const [runSteps, setRunSteps] = useState<{ n: number; steps: string[]; agent: boolean } | null>(null);
+  useEffect(() => {
+    if (!mk) {
+      setStopping(false);
+      return setRunSteps(null);
+    }
+    if (runSteps?.n === mk.n) return;
+    a.read_version(asset, mk.n)
+      .then((v) => setRunSteps({ n: mk.n, steps: v.outputs.steps.filter((s) => s.on).map((s) => s.step), agent: !!v.note }))
+      .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [a, asset, mk?.n]);
+  const line = runSteps ? stepLine(runSteps.steps, runSteps.agent) : null;
+
+  const go = useCallback((b: number | null, n: number | null) => shell.go(assetHash(asset, b, n), true), [shell, asset]);
+
+  if (error) {
+    return (
+      <main className="app-empty">
+        <p>{error}</p>
+      </main>
+    );
+  }
+  if (!versions) return <main className="app-empty" aria-busy="true" />;
+
+  const side = (role: "before" | "now", n: number | null, v: VersionEntry | undefined, glb: ArrayBuffer | null): TwinSide => ({
+    role,
+    label: n != null ? `Version ${n}` : "No earlier version",
+    glb,
+    empty: n == null ? "Only one version so far" : emptyText(v),
+  });
+
+  return (
+    <main className="asc" aria-label="Light table">
+      <div className="asc-body">
+        <VersionsColumn
+          versions={versions}
+          before={before}
+          now={now}
+          onBeforeChange={(b) => go(b, now)}
+          reference={photo ? { src: photo, alt: "Reference picture" } : null}
+          checks={nowChecks}
+          checkItems={items}
+        />
+        <div className="asc-main" data-running={(mk && line) ? true : undefined}>
+          {mk && line && (
+            <StepLine n={mk.n} steps={line.labels} done={stepsDone(line.groupOf, mk)} state={stopping ? "stopping" : "running"} onStop={() => {
+              setStopping(true);
+              a.stop_make().catch((e) => shell.say({ kind: "refused", text: String(e?.message ?? e) }));
+            }} />
+          )}
+          <TwinView
+            before={side("before", before, beforeV, beforeGlb)}
+            now={side("now", now, nowV, nowGlb)}
+            light={light}
+            turn={turn}
+            shade={{ look, wire, normals }}
+          />
+          <ViewControls light={light} turn={turn} onLightChange={setLight} onTurnChange={setTurn} look={look} onLookChange={setLook} wire={wire} normals={normals} onWireChange={setWire} onNormalsChange={setNormals} />
+        </div>
+      </div>
+      {now != null && (
+        <DecisionBar
+          now={now}
+          nowState={nowV?.state ?? null}
+          nowAccepted={!!nowV?.accepted}
+          next={nextNumber(versions)}
+          note={note}
+          onNoteChange={setNote}
+          pins={pins}
+          onPinsChange={setPins}
+          pinNow={() => makePin(light, turn)}
+          onMake={async (text, ps) => {
+            try {
+              const n = await a.make_version(asset, text, ps, now);
+              setNote("");
+              setPins([]);
+              go(now, n);
+              setRev((r) => r + 1);
+            } catch (e) {
+              shell.say({ kind: "refused", text: String((e as Error)?.message ?? e) });
+            }
+          }}
+          onAccept={async () => {
+            try {
+              await a.accept_version(asset, now);
+              setRev((r) => r + 1);
+            } catch (e) {
+              shell.say({ kind: "refused", text: String((e as Error)?.message ?? e) });
+            }
+          }}
+          makeRunning={!!shell.making}
+          engineFilesAt={engineAt}
+          onShowInFinder={a.reveal && nowDir && stem && engineAt ? () => void a.reveal!(`${asset}/${nowDir}/export/${stem}`) : undefined}
+          engineNotes={notes}
+          onTypingChange={shell.setTyping}
+        />
+      )}
+    </main>
+  );
+}

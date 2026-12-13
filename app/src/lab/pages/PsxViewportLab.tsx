@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { backend } from "../../app/backend";
+import { backend } from "../../api/backend";
 import { PsxViewport } from "../../kit/psx-viewport/PsxViewport";
 import { LIGHT_START, statusLine, type ViewMode } from "../../kit/psx-viewport/view";
 import type { Light } from "../../kit/viewport-toolbar/tools";

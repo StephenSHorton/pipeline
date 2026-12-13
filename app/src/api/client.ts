@@ -1,10 +1,22 @@
 // The versions commands over both transports: Tauri `invoke` in the window, the dev bridge (POST /api/<command>)
 // in a browser. Argument names are single words, so they are the same on both sides.
-import type { MakeFromFile, PendingShow, Pin, SetInfo, SetLineup, VersionEntry, VersionsApi, VersionView } from "./contract";
+import type {
+  AppEvent,
+  MakeFromFile,
+  Making,
+  PendingShow,
+  Pin,
+  SetInfo,
+  SetPiece,
+  SetView,
+  VersionEntry,
+  VersionsApi,
+  VersionView,
+} from "./contract";
 
 type Call = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
 
-const inTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+export const inTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 const tauriCall: Call = async (cmd, args) => {
   const { invoke } = await import("@tauri-apps/api/core");
@@ -20,19 +32,83 @@ const bridgeCall =
     return v as T;
   };
 
+const CHANNELS = ["run-event", "version-event", "show"] as const;
+
+/** Tauri: one `listen` per event name. */
+function tauriListen(cb: (e: AppEvent) => void): () => void {
+  let gone = false;
+  const stops: (() => void)[] = [];
+  void import("@tauri-apps/api/event").then(({ listen }) => {
+    for (const c of CHANNELS)
+      void listen(c, (e) => cb({ channel: c, event: e.payload } as AppEvent)).then((un) => (gone ? un() : stops.push(un)));
+  });
+  return () => {
+    gone = true;
+    for (const s of stops) s();
+  };
+}
+
+/**
+ * The dev bridge: long-poll /api/events with every channel. The first poll only learns where the queue stands, so
+ * old events are not replayed; callers read the current state (list_versions, making, pending_show) on mount.
+ */
+function bridgeListen(base = "/api") {
+  return (cb: (e: AppEvent) => void): (() => void) => {
+    let gone = false;
+    let after = -1;
+    const loop = async () => {
+      while (!gone) {
+        try {
+          const first = after < 0;
+          const r = await fetch(`${base}/events?after=${Math.max(0, after)}&channels=all${first ? "&wait=0" : ""}`);
+          const v = (await r.json()) as { events: { seq: number; channel: AppEvent["channel"]; event: never }[]; next: number };
+          if (!first) for (const e of v.events) if (!gone) cb({ channel: e.channel, event: e.event } as AppEvent);
+          after = v.next;
+        } catch {
+          await new Promise((res) => setTimeout(res, 1000));
+        }
+      }
+    };
+    void loop();
+    return () => {
+      gone = true;
+    };
+  };
+}
+
+async function bridgeFile(rel: string, asset?: string | null, base = "/api"): Promise<ArrayBuffer> {
+  const q = `rel=${encodeURIComponent(rel)}${asset ? `&asset=${encodeURIComponent(asset)}` : ""}`;
+  const r = await fetch(`${base}/file?${q}`);
+  if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? `${rel}: ${r.status}`);
+  return r.arrayBuffer();
+}
+
 export function versionsApi(call: Call = inTauri() ? tauriCall : bridgeCall()): VersionsApi {
+  const tauri = inTauri() && call === tauriCall;
   return {
     list_versions: (asset) => call<VersionEntry[]>("list_versions", { asset }),
     read_version: (asset, n) => call<VersionView>("read_version", { asset, n }),
     make_version: (asset, note, pins: Pin[], from) => call<number>("make_version", { asset, note, pins, from: from ?? null }),
-    making: () => call<unknown | null>("making"),
+    making: () => call<Making | null>("making"),
     stop_make: () => call<void>("stop_make"),
-    accept_version: (asset, n) => call<void>("accept_version", { asset, n }),
+    accept_version: (asset, n) => call<VersionEntry>("accept_version", { asset, n }),
     set_brief: (set, text) => call<SetInfo>("set_brief", { set, text }),
-    list_set: (set) => call<SetLineup>("list_set", { set }),
+    read_set: (set) => call<SetView>("read_set", { set }),
+    list_set: (set) => call<SetPiece[]>("list_set", { set }),
     pending_show: () => call<PendingShow[]>("pending_show"),
     dismiss_show: (id) => call<void>("dismiss_show", { id }),
     start_make_from_file: (path, set) => call<MakeFromFile>("start_make_from_file", { path, set: set ?? null }),
     set_typing: (typing) => call<void>("set_typing", { typing }),
+    read_file: (rel, asset) => (tauri ? call<ArrayBuffer>("read_file", { rel, asset: asset ?? null }) : bridgeFile(rel, asset)),
+    get_settings: () => call<{ last_asset?: string | null }>("get_settings"),
+    reveal: tauri ? (path) => call<void>("reveal", { path }) : null,
+    listen: tauri ? tauriListen : bridgeListen(),
   };
+}
+
+let shared: VersionsApi | null = null;
+/** The one client the app screens share. */
+export function api(): VersionsApi {
+  shared ??= versionsApi();
+  return shared;
 }

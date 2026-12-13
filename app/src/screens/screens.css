@@ -1,0 +1,60 @@
+/* The app screens (docs/design-ui.md, "Layout rules for every screen"): 10px padding and gaps, the top bar on every
+   screen, nothing floating over a 3D view. Tokens: src/kit/tokens.css. */
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+.app {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 10px;
+  height: 100vh;
+  padding: 10px;
+  box-sizing: border-box;
+  background: var(--body);
+  overflow: hidden;
+}
+.asc {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 10px;
+  min-height: 0;
+  min-width: 0;
+}
+.asc-body {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 10px;
+  min-height: 0;
+}
+.asc-main {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 8px;
+  min-height: 0;
+  min-width: 0;
+}
+.asc-main[data-running] {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.ssc {
+  display: grid;
+  min-height: 0;
+  min-width: 0;
+}
+.app-empty {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  min-height: 0;
+  border: 1px solid var(--hairline);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--ink-2);
+}
+.app-empty p {
+  margin: 0;
+}
