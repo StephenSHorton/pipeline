@@ -115,11 +115,13 @@ try {
   await open("image-compare");
   const cb = (await (await page.$(".cmp-control"))!.boundingBox())!;
   const y = cb.y + cb.height / 2;
-  // headless Chrome spaces moves ~50 ms apart, so a flick here is 20 % per move (over 0.0025 of the width per ms)
+  // headless Chrome spaces moves 50 to 90 ms apart, so a flick here is two 35 % moves (well over 0.0025 of the
+  // width per ms)
   await page.mouse.move(cb.x + cb.width * 0.1, y);
   await page.mouse.down();
-  for (let i = 1; i <= 3; i++) await page.mouse.move(cb.x + cb.width * (0.1 + i * 0.2), y);
-  await page.mouse.up();
+  await page.mouse.move(cb.x + cb.width * 0.45, y);
+  // send the last move and the release together, so the release lands within the 90 ms rule
+  await Promise.all([page.mouse.move(cb.x + cb.width * 0.8, y), page.mouse.up()]);
   await new Promise((r) => setTimeout(r, 600));
   const flung = await page.evaluate(() => (document.querySelector(".cmp-thumb input") as HTMLInputElement | null)?.value);
   check(Number(flung) === 100, `image compare: a fast flick right glides to 100 (${flung})`);

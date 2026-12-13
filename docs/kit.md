@@ -105,7 +105,7 @@ Small pieces of behaviour that the UI SDK does not provide, added on top of a UI
 - **Image compare, arrow keys 5 %.** The `Slider` steps by its drag `step` (0.1 so dragging is smooth). In
   `onValueChange`, a `step-key` change of one fine step is widened to ±5 % (`keyValue` in `compare.ts`). Home,
   End, PageUp and PageDown pass through unchanged.
-- **Image compare, flick glide.** The bencho block's own: the part watches the `Slider`'s drag values and, on
+- **Image compare, flick glide.** The bencho block's own: the part watches the pointer's speed over the `Slider`'s control and, on
   pointer up, sets the value to 0 or 100 when the last speed was over 0.0025 of the width per ms and the last move
   under 90 ms ago (`flickTarget`). The glide itself is a CSS transition, off while `data-dragging`.
 - **Viewport toolbar, one tool always on.** Each tool is a `Toggle`; pressing the active one again is refused with

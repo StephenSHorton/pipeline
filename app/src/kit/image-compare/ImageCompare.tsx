@@ -1,7 +1,7 @@
 // Judge: reference against render. Look and structure: bencho `image-compare` (MIT, see NOTICE), restyled
 // to Dither and changed to the reference screen (straight ink line, square grip, Home/End, 5 % keys,
 // 90 ms flick rule). Behaviour: UI SDK Slider (pointer press/drag with capture, keys, ARIA). The flick
-// glide is the block's own and sits on top: it only watches the slider's drag and sets the value after.
+// glide is the block's own and sits on top: it only watches the pointer's speed and sets the value after.
 import { Slider, SliderControl, SliderThumb, SliderTrack } from "@ui-sdk/react/slider";
 import { type CSSProperties, useRef, useState } from "react";
 import { flickTarget, keyValue, tagsShown } from "./compare";
@@ -46,7 +46,11 @@ export function ImageCompare({
 }: Props) {
   const [inner, setInner] = useState(defaultValue);
   const p = value ?? inner;
-  const last = useRef({ v: p, t: 0, speed: 0 });
+  const last = useRef({ x: 0, t: 0, speed: 0 });
+  const at = (e: { clientX: number; currentTarget: Element }) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return (e.clientX - r.left) / r.width;
+  };
   const set = (n: number) => {
     setInner(n);
     onValueChange?.(n);
@@ -80,23 +84,28 @@ export function ImageCompare({
           set(keyValue(p, next, FINE));
           return;
         }
-        const now = performance.now();
-        const l = last.current;
-        if (l.t) l.speed = (next - l.v) / 100 / Math.max(1, now - l.t);
-        l.v = next;
-        l.t = now;
         set(next);
       }}
     >
       <SliderControl
         className="cmp-control"
-        onPointerDown={() => {
-          last.current = { v: p, t: performance.now(), speed: 0 };
+        // The pointer's own speed, in widths per ms, from the moves the slider is already handling.
+        onPointerDown={(e) => {
+          last.current = { x: at(e), t: performance.now(), speed: 0 };
+        }}
+        onPointerMove={(e) => {
+          const l = last.current;
+          if (!l.t || e.buttons === 0) return;
+          const now = performance.now();
+          const x = at(e);
+          l.speed = (x - l.x) / Math.max(1, now - l.t);
+          l.x = x;
+          l.t = now;
         }}
         onPointerUp={() => {
           const l = last.current;
-          const to = flickTarget(l.speed, performance.now() - l.t);
-          last.current = { v: p, t: 0, speed: 0 };
+          const to = l.t ? flickTarget(l.speed, performance.now() - l.t) : null;
+          last.current = { x: 0, t: 0, speed: 0 };
           // after the slider's own release has run, so the glide is not cut short
           if (to !== null) requestAnimationFrame(() => set(to));
         }}
