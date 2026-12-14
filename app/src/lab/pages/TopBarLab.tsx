@@ -57,6 +57,12 @@ export function TopBarLab() {
       <State name="Refused: model licences first" note="A picture or words before the models are agreed to: one line with Review, which opens Settings on the first model waiting. The field keeps the words, so Make works again later." wide>
         <TopBar setName="farm" assetName="hen" onMakeWords={noop} onMakeFile={noop} makeMessage={{ kind: "refused", text: LICENCES, action: { label: "Review", onClick: noop } }} needs={[{ id: "licences", text: "Model licences to review · 3 waiting" }]} onNeed={noop} onSettings={noop} />
       </State>
+      <State name="Refused, with a long asset name" note="The name gives way first (its full text is in the tooltip), so the field and the answer stay readable." wide>
+        <TopBar setName="farm" assetName="a-ps1-style-graphics-of-a-lantern-2" onOpenSet={noop} onMakeWords={noop} onMakeFile={noop} makeMessage={{ kind: "refused", text: LICENCES, action: { label: "Review", onClick: noop } }} needs={[]} onNeed={noop} onSettings={noop} />
+      </State>
+      <State name="On Settings" note="The breadcrumb says Settings and leads back to the set; the gear is now Close Settings. No Review here: this is where it leads." wide>
+        <TopBar setName="farm" assetName="Settings" settingsOpen onOpenSet={noop} onMakeWords={noop} onMakeFile={noop} makeMessage={{ kind: "refused", text: "2 of 4 models still to get ready" }} needs={[]} onNeed={noop} onSettings={noop} />
+      </State>
       <State name="Models ready" note="Every model the refused make needed is ready." wide>
         <TopBar setName="farm" assetName="hen" onMakeWords={noop} onMakeFile={noop} makeMessage={{ kind: "info", text: "Models ready", action: { label: "Make again", onClick: noop } }} needs={[]} onNeed={noop} onSettings={noop} />
       </State>

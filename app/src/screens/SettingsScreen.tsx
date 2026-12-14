@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { AppEvent, LicenceText, ModelView, VersionsApi } from "../api/contract";
 import { LicencePanel } from "../kit/licence-panel/LicencePanel";
 import { ModelList } from "../kit/model-list/ModelList";
-import { applyModelEvent, firstSelected } from "../kit/models/models";
+import { applyModelEvent, firstSelected, modelName, nextToAgree, settingsIntro, waitsBehind } from "../kit/models/models";
 
 type Props = {
   api: VersionsApi;
@@ -93,6 +93,8 @@ export function SettingsScreen({ api: a, listen, need, model, onSelect, onModels
   const t = selected ? texts[selected] : undefined;
   const licence = t && !("error" in t) ? t : null;
   const licenceError = t && "error" in t ? t.error : null;
+  const next = nextToAgree(models, need, selected);
+  const behind = cur ? waitsBehind(cur, models) : null;
 
   const guard = (p: Promise<unknown>) =>
     p.then(
@@ -106,6 +108,7 @@ export function SettingsScreen({ api: a, listen, need, model, onSelect, onModels
   return (
     <main className="stg" aria-label="Settings">
       <ModelList models={models} selected={selected} onSelect={onSelect} need={need} modelsDir={modelsDir} />
+      <p className="stg-intro">{settingsIntro(models, need)}</p>
       {cur ? (
         <LicencePanel
           key={cur.id}
@@ -113,6 +116,9 @@ export function SettingsScreen({ api: a, listen, need, model, onSelect, onModels
           licence={licence}
           licenceError={licenceError}
           error={panelError}
+          modelsDir={modelsDir}
+          next={next ? { name: modelName(next), onGo: () => onSelect(next.id) } : null}
+          waitsFor={behind ? modelName(behind) : null}
           onAgree={(sha) => {
             setPanelError(null);
             return guard(a.accept_licence(cur.id, sha).then(() => a.install_models([cur.id])));

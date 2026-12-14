@@ -1,5 +1,6 @@
 /* Sheet tile (docs/generator.md 9.3). */
 .sht {
+  container-type: inline-size;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
   justify-items: center;
@@ -49,4 +50,20 @@
 .sht-hint {
   font-size: 11px;
   color: var(--ink-2);
+}
+/* a narrow tile: the loader and Redraw stay on one row, so the sheet keeps the height */
+@container (width < 500px) {
+  .sht[data-sheet] .sht-foot,
+  .sht-foot {
+    flex-wrap: nowrap;
+    gap: 16px;
+  }
+  .sht-foot .pxl-state {
+    width: auto;
+    flex: 1 1 200px;
+    min-width: 0;
+  }
+  .sht-redo {
+    flex: 0 0 162px;
+  }
 }

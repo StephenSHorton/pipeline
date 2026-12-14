@@ -96,3 +96,6 @@
 .dcb-engine-note {
   white-space: normal;
 }
+.dcb-engine-note > span {
+  white-space: pre;
+}

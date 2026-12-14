@@ -5,9 +5,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { LicenceText, ModelView } from "../api/contract";
 import { SAMPLE_AGENT_VERSION, SAMPLE_MODELS, SAMPLE_MODELS_DIR, SAMPLE_PICTURE_NEEDS, SAMPLE_VERSIONS, sampleSheet } from "../api/samples";
 import { DecisionBar } from "./decision-bar/DecisionBar";
+import { isWrapped, LicenceBody, licenceLines } from "./licence-panel/LicenceBody";
 import { LicencePanel } from "./licence-panel/LicencePanel";
 import { ModelList } from "./model-list/ModelList";
-import { applyModelEvent, bytes, firstSelected, foundOnMac, isReady, licenceLead, panelAction, percent, progressBytes, stateText, stillWaiting } from "./models/models";
+import { agreeSays, applyModelEvent, bytes, filesText, firstSelected, foundOnMac, isReady, licenceLead, modelName, modelWhat, nextToAgree, panelAction, percent, progressBytes, rowFiles, settingsIntro, shortPath, stateText, stillWaiting, waitsBehind } from "./models/models";
 import { SheetTile } from "./sheet-tile/SheetTile";
 import { TopBar } from "./top-bar/TopBar";
 import { TwinView } from "./twin-view/TwinView";
@@ -38,7 +39,7 @@ describe("model states in words", () => {
     expect(stateText({ ...byId("birefnet"), state: "checking", done_bytes: 362_000_000 }, DIR)).toBe("Checking 41%");
     expect(stateText(byId("qwen-image-edit-2511"), DIR)).toBe("Ready · found on this Mac");
     expect(stateText({ ...byId("qwen-image-edit-2511"), found_at: `${DIR}/qwen-image-edit-2511` }, DIR)).toBe("Ready");
-    expect(stateText(byId("qwen-image-2512"), DIR)).toBe("Failed: Qwen-Image-2512: the downloaded file did not match (sha256); try again");
+    expect(stateText(byId("qwen-image-2512"), DIR)).toBe("Failed: the downloaded file did not match (sha256); try again");
     expect(stateText(byId("marigold-iid"), DIR)).toBe("Needs your OK again");
   });
   test("found on this Mac: outside the models folder", () => {
@@ -55,9 +56,61 @@ describe("model states in words", () => {
     expect(isReady(byId("marigold-iid"))).toBe(false);
     expect(isReady(byId("trellis2"))).toBe(false);
   });
-  test("DINOv3 has its one plain line; MIT has none", () => {
+  test("every licence is summed up in plain words; DINOv3's and Marigold's say what they forbid", () => {
+    for (const m of SAMPLE_MODELS) expect(licenceLead(m)!.length).toBeGreaterThan(40);
     expect(licenceLead(byId("dinov3"))).toContain("forbids military, weapons, nuclear and espionage uses");
-    expect(licenceLead(byId("birefnet"))).toBeNull();
+    expect(licenceLead(byId("marigold-iid"))).toContain("no medical advice");
+    expect(licenceLead({ id: "not-in-the-list" })).toBeNull();
+  });
+  test("no builder's words: every model of the registry has a plain name and purpose", async () => {
+    const reg = (await Bun.file(new URL("../../../stages/models.json", import.meta.url)).json()) as { models: { id: string; name: string; for: string }[] };
+    for (const m of reg.models) {
+      expect(licenceLead(m)).not.toBeNull();
+      expect(`${modelName(m)} ${modelWhat(m)}`).not.toMatch(/Generate|Concept|Delight|D\d\d|flows|LoRA|encoder/);
+    }
+  });
+  test("what is on this Mac and what would download, said before the OK", () => {
+    expect(rowFiles(byId("dinov3"))).toBe("607 MB to download");
+    expect(rowFiles(byId("birefnet"))).toBe("already on this Mac");
+    expect(rowFiles(byId("trellis2"))).toBeNull();
+    expect(filesText(byId("dinov3"), DIR)).toBe("not on this Mac yet");
+    expect(filesText(byId("birefnet"), DIR)).toBe("already on this Mac, not checked yet");
+    expect(agreeSays(byId("dinov3"))).toContain("downloads 607 MB from Hugging Face");
+    expect(agreeSays(byId("birefnet"))).toContain("uses them where they are");
+    const home = ["", "Users", "x"].join("/");
+    expect(shortPath(`${home}/.cache/huggingface/hub/models--Qwen--Qwen-Image-2512/snapshots/25468b98e3276ca6700de15c6628e51b7de54a26`)).toBe("~/.cache/huggingface/hub/models--Qwen--Qwen-Image-2512");
+    expect(shortPath("/sample/marigold")).toBe("/sample/marigold");
+  });
+  test("what comes next: the next licence, the line, and the words over the screen", () => {
+    const need = SAMPLE_PICTURE_NEEDS;
+    expect(nextToAgree(SAMPLE_MODELS, need, "trellis2")?.id).toBe("dinov3");
+    expect(nextToAgree(SAMPLE_MODELS, need, "dinov3")?.id).toBe("birefnet");
+    expect(nextToAgree(SAMPLE_MODELS, need, "birefnet")?.id).toBe("dinov3");
+    expect(nextToAgree(SAMPLE_MODELS, ["qwen-image-edit-2511"], null)).toBeNull();
+    const queued = { ...byId("birefnet"), state: "checking" as const, done_bytes: 0 };
+    expect(waitsBehind(queued, SAMPLE_MODELS)?.id).toBe("trellis2");
+    expect(waitsBehind({ ...queued, done_bytes: 5 }, SAMPLE_MODELS)).toBeNull();
+    expect(waitsBehind(queued, [queued])).toBeNull();
+    expect(settingsIntro(SAMPLE_MODELS, [])).toContain("only after you agree");
+    expect(settingsIntro(SAMPLE_MODELS, need)).toContain("Your make needs 4 models");
+    expect(settingsIntro(SAMPLE_MODELS, need)).toContain("the 2 left");
+    expect(settingsIntro(SAMPLE_MODELS, ["trellis2", "dinov3"])).toContain("agree to the last one;");
+    expect(settingsIntro(SAMPLE_MODELS, ["trellis2"])).toContain("getting the files ready");
+    expect(settingsIntro(SAMPLE_MODELS, ["qwen-image-edit-2511"])).toContain("is ready");
+  });
+  test("the licence text is laid out, never changed", async () => {
+    const dir = new URL("../../../licences/", import.meta.url);
+    for (const f of ["dinov3.txt", "mit-trellis2.txt", "mit-birefnet.txt", "apache-2.0.txt", "openrail-plus-plus-m.txt"]) {
+      const text = await Bun.file(new URL(f, dir)).text();
+      const shown = licenceLines(text).map((l) => l.runs.map((r) => r.text).join("")).join("\n");
+      expect(isWrapped(text)).toBe(/^(mit|apache)/.test(f));
+      // only the Markdown marks themselves are gone, and only DINOv3's text has any
+      if (f === "dinov3.txt") expect(shown.replaceAll("#", "").replaceAll("*", "").replaceAll(" ", "")).toBe(text.replaceAll("#", "").replaceAll("*", "").replaceAll(" ", ""));
+      else expect(shown).toBe(text);
+    }
+    const h = renderToStaticMarkup(<LicenceBody text={`# Title\n\n**“Agreement”** means ${"the terms ".repeat(20)}`} />);
+    expect(h).toContain("<strong>“Agreement”</strong> means");
+    expect(h).not.toContain("**");
   });
 });
 
@@ -180,6 +233,8 @@ describe("who said it (why.by)", () => {
     // a change with no note names its agent in the row, and a seed is an identifier, not an amount
     const seed = { ...SAMPLE_AGENT_VERSION, note: null, settings_change: [{ path: "seed", from: 661518944, to: 4242, reason: "another draw" }] };
     expect(whyText(seed)).toBe("Settings, by Pipeline Lead: seed 661518944 to 4242, another draw");
+    // a reason written as a sentence starts one
+    expect(whyText({ ...seed, settings_change: [{ path: "relief", from: 0.5, to: 0.8, reason: "Raises the relief." }] })).toBe("Settings, by Pipeline Lead: relief 0.5 to 0.8. Raises the relief.");
     expect(whyText({ ...seed, why: { ...seed.why, by: "you" } })).toBe("Settings: seed 661518944 to 4242, another draw");
     expect(whyText({ ...seed, settings_change: [{ path: "gen_faces", from: 190000, to: 150000, reason: "lighter" }] })).toContain("gen_faces 190,000 to 150,000");
     expect(noteLine(SAMPLE_VERSIONS[1]!)).toBe("You said: tail tip missing");
@@ -199,7 +254,7 @@ describe("Make field and sheets", () => {
   test("a sheet's checks in words", () => {
     expect(flawWords("small:right")).toBe("right view is too small in its panel");
     expect(flawWords("side")).toBe("the left and right views do not match");
-    expect(sheetLines({ flaws: [], left_out: [], not_checked: ["facing", "likeness"], consistent: true })).toEqual(["four views agree", "not checked: facing, likeness"]);
+    expect(sheetLines({ flaws: [], left_out: [], not_checked: ["facing", "likeness"], consistent: true })).toEqual(["four views agree", "not checked: which way it faces, likeness to the picture"]);
     // the shape stages/concept/run.py writes: a left-out view keeps its record and its own list of flaws
     const back = { id: "back", file: "views/back.png", azimuth: 180, cell: [0, 574, 522, 1152], bbox: [0, 0, 0, 0], fill: 0, area: 0, flaws: ["empty:back"] };
     expect(sheetLines({ views: [{ id: "front" }], flaws: ["empty:back", "colour"], left_out: [back], mirrored: null, notes: [], consistent: false })).toEqual([
@@ -209,7 +264,7 @@ describe("Make field and sheets", () => {
     // the proof's first hen: both side views drawn facing one way
     expect(
       sheetLines({ views: [{ id: "front" }, { id: "right" }, { id: "back" }, { id: "left", mirrored_from: "right" }], left_out: [], mirrored: "left", flaws: ["side"], notes: ["shadow"], not_checked: ["facing", "likeness"], consistent: false }),
-    ).toEqual(["the left and right views do not match", "left view is the right one mirrored", "note: a shadow under the subject", "not checked: facing, likeness"]);
+    ).toEqual(["the left and right views do not match", "left view is the right one mirrored", "note: a shadow under the subject", "not checked: which way it faces, likeness to the picture"]);
     expect(sheetLines(null)).toEqual([]);
   });
 });

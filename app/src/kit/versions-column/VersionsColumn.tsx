@@ -12,6 +12,7 @@ import { ChevronDown } from "lucide-react";
 import { useId } from "react";
 import type { CheckCounts, Version } from "../../api/contract";
 import { checksLine, checksOpenable, messageLine, moreChanges, newestFirst, noteLine, numberRuns, rowTime, whyText } from "../words";
+import { SoftScroll } from "../soft-scroll/SoftScroll";
 import "./versions-column.css";
 
 export type CheckItem = { level: "warn" | "fail"; text: string };
@@ -82,6 +83,7 @@ export function VersionsColumn({ versions, before, now, onBeforeChange, referenc
       <p className="section-label vcol-head" id={`${id}-head`}>
         Versions · {versions.length}
       </p>
+      <SoftScroll className="vcol-scroll">
       <Listbox
         className="vcol-list"
         aria-labelledby={`${id}-head`}
@@ -108,7 +110,7 @@ export function VersionsColumn({ versions, before, now, onBeforeChange, referenc
                 <span className="vcol-name mono">Version {v.n}</span>
                 <span className="vcol-time mono">{t}</span>
               </span>
-              <span className="vcol-why">
+              <span className="vcol-why" title={whyText(v)}>
                 <Words text={whyText(v)} />
               </span>
               {more.map((m) => (
@@ -135,6 +137,7 @@ export function VersionsColumn({ versions, before, now, onBeforeChange, referenc
           );
         })}
       </Listbox>
+      </SoftScroll>
       <p className="vcol-hint" id={`${id}-hint`}>
         Arrow keys move, Enter makes it the before.
       </p>

@@ -39,7 +39,7 @@ type Props = {
   needs: Need[];
   onNeed: (id: string) => void;
   onSettings: () => void;
-  /** The Settings screen is open: its button says so. */
+  /** The Settings screen is open: the breadcrumb says so and its button becomes the way back. */
   settingsOpen?: boolean;
   /** Change it to empty the field (a make started from outside it, "Make again"). */
   clearField?: number;
@@ -85,7 +85,7 @@ export function TopBar(p: Props) {
         )}
         {p.setName && p.assetName && <span aria-hidden="true">/</span>}
         {p.assetName && (
-          <span className="tpb-crumb" aria-current="page">
+          <span className="tpb-crumb" aria-current="page" title={p.assetName}>
             {p.assetName}
           </span>
         )}
@@ -102,7 +102,9 @@ export function TopBar(p: Props) {
           <div className="tpb-field" data-force={p.force?.field}>
             {file && (
               <span className="tpb-file mono">
-                {file.name}
+                <span className="tpb-file-name" title={file.name}>
+                  {file.name}
+                </span>
                 <SdkButton className="tpb-file-x" aria-label={`Remove ${file.name}`} onClick={() => setFile(null)}>
                   <X size={12} strokeWidth={2} aria-hidden="true" />
                 </SdkButton>
@@ -187,8 +189,8 @@ export function TopBar(p: Props) {
           )}
         </MenuContent>
       </Menu>
-      <Button variant="quiet" className="tpb-settings" aria-label="Settings" aria-current={p.settingsOpen ? "page" : undefined} onClick={p.onSettings}>
-        <Settings size={16} strokeWidth={2} aria-hidden="true" />
+      <Button variant="quiet" className="tpb-settings" aria-label={p.settingsOpen ? "Close Settings" : "Settings"} title={p.settingsOpen ? "Close Settings" : "Settings"} onClick={p.onSettings}>
+        {p.settingsOpen ? <X size={16} strokeWidth={2} aria-hidden="true" /> : <Settings size={16} strokeWidth={2} aria-hidden="true" />}
       </Button>
     </header>
   );

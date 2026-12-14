@@ -84,7 +84,7 @@ export const SAMPLE_CHECK_ITEMS = [
 ];
 
 export const SAMPLE_PIECES: SetPiece[] = [
-  { asset: "sample/hen", name: "hen", stem: "hen", accepted: 3, accepted_model: "takes/3/hen.glb", latest: 3, state: "done", making: false, making_step: null, waiting: [], to_judge: null },
+  { asset: "sample/barrel", name: "barrel", stem: "barrel", accepted: 3, accepted_model: "takes/3/barrel.glb", latest: 3, state: "done", making: false, making_step: null, waiting: [], to_judge: null },
   { asset: "sample/crate", name: "crate", stem: "crate", accepted: 1, accepted_model: "takes/1/crate.glb", latest: 2, state: "running", making: true, making_step: "Bake maps", waiting: [], to_judge: null },
   { asset: "sample/lamp", name: "lamp", stem: "lamp", accepted: null, accepted_model: null, latest: 1, state: "done", making: false, making_step: null, waiting: [], to_judge: 1 },
 ];

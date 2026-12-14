@@ -73,7 +73,8 @@ Re-checked on 2026-12-13 against the installed 0.1.0-beta.25 (its bundled docs i
 | All Light Table parts together | (composition only) | as above | lab only | `#/light-table` |
 | Generating state with the drawing (the now tile while a make draws or builds its source, D17) | `image-gen` read (searched "image generating preview with progress"; Bencho Pro, its grid, grain and upscale are another product's gestures: not used, only its "the picture is the whole reply" idea) | the kit pixel loader (display-only grid plus `Progress`) and the kit `Button` for "Redraw with this note"; the twin view's tile takes it as `content` instead of a model (then not `role="img"`, no orbit) | built: `app/src/kit/sheet-tile/` | `#/sheet-tile` |
 | Models list (Settings, Models) | none close: searched "settings list of items with status, select one to see details" (roster is a multi-select of people, status-picker a badge ring) and "sidebar navigation list rows keyboard select" (line-sidebar, collapsing-sidebar, magnet-select are motion pieces) | `Listbox activation="manual"` (arrows move, Enter shows the licence), the versions column's row recipe | built: `app/src/kit/model-list/` | `#/model-list` |
-| Licence panel (Settings, Models) | none close: searched "terms of service agreement scroll to read then accept" (slide-confirm, hold-delete are gestures), "download progress bar with cancel button" (progress-tracker is a task list, progress a scrubber), "long text scroll area fade at edges" (text-fade, text-blur animate text in) | `ScrollArea` (its `--scroll-area-overflow-y-start/end` size the soft edges), `Progress` for the 8px bar, kit `Button` for Agree (the screen's one yellow button), Cancel and Try again | built: `app/src/kit/licence-panel/` | `#/licence-panel` |
+| Soft scroll (the edges of the licence text, models list and versions list) | none close: searched "long text scroll area fade at edges" and "scroll area with soft faded edges only where there is more content" (text-fade and text-blur animate text in) | `ScrollArea` (its edge overflow variables size the bands) | built: `app/src/kit/soft-scroll/` | `#/soft-scroll` |
+| Licence panel (Settings, Models) | none close: searched "terms of service agreement scroll to read then accept" (slide-confirm, hold-delete are gestures), "download progress bar with cancel button" (progress-tracker is a task list, progress a scrubber), "long text scroll area fade at edges" (text-fade, text-blur animate text in) | the kit soft scroll, `Progress` for the 8px bar, kit `Button` for Agree (the screen's one yellow button), Cancel and Try again | built: `app/src/kit/licence-panel/` | `#/licence-panel` |
 | Settings screen, Models section | (composition only: the two parts above on `#/settings`, wired to `list_models`, `read_licence`, `accept_licence`, `install_models`, `cancel_install` and `model-event`) | as above | built: `app/src/screens/SettingsScreen.tsx` | the app's `#/settings?need=...`; lab `#/settings-models` against a fake core in page memory (`app/src/lab/fakeModels.ts`) |
 | App screens: top bar, Asset (light table), Set (lineup) | (composition only: no new part) | the parts above, wired to the core in `app/src/screens/` | built | the app's own routes (app/README.md) |
 | Working state with steps | `thinking-loader` | to choose; `Collapsible` likely (pressing it shows the steps, so it has behaviour) | planned | not built |
@@ -110,7 +111,7 @@ with why. A piece that is not listed here must have a UI SDK base.
 | Dither swatches on the dither lab page (`app/src/lab/pages/DitherLab.tsx`) | Colour and pattern samples, nothing to press. |
 | Fact rows (`Facts` and `Section` in `app/src/kit/readouts/`) | A `dl` of labels and values: no focus, no input, no state. The bars beside them are a UI SDK `Meter`. |
 | Step line's steps (`StepLine` in `app/src/kit/step-line/`) | An ordered list with `aria-current="step"` on the running step: not focusable, not clickable (design-ui.md). Its Stop is a UI SDK `Button`. |
-| Soft edges of the licence text (`Edge` in `app/src/kit/licence-panel/`) | Four 6px dither bands (solid, 75, 50, 25 %), `aria-hidden`, no input. Their height comes from the UI SDK `ScrollArea`'s edge variables, so an edge shows only where there is more to read. Dither bands instead of a blur or gradient fade, to stay in the Dither look. |
+| Soft edges (`Edge` in `app/src/kit/soft-scroll/`) | Four 6px dither bands (solid, 75, 50, 25 %), `aria-hidden`, no input. Their height comes from the UI SDK `ScrollArea`'s edge variables, so an edge shows only where there is more to read. Dither bands instead of a blur or gradient fade, to stay in the Dither look. |
 
 ## Hand-rolled parts
 
@@ -141,7 +142,8 @@ still takes its behaviour from the UI SDK and still gets a lab page.
 | Lineup (`app/src/kit/lineup/`) | Nothing in bencho stands models on a floor. | `Tabs`, `Textarea`, `Button` |
 | Generating with the drawing (`app/src/kit/sheet-tile/`) | `image-gen` is the match but Bencho Pro and a different gesture; the tile is the kit pixel loader plus the sheet. | `Progress` (via the pixel loader), `Button` |
 | Models list (`app/src/kit/model-list/`) | Nothing close (searches above). | `Listbox` |
-| Licence panel (`app/src/kit/licence-panel/`) | Nothing close (searches above). | `ScrollArea`, `Progress`, `Button` |
+| Soft scroll (`app/src/kit/soft-scroll/`) | Nothing close (searches above). | `ScrollArea` |
+| Licence panel (`app/src/kit/licence-panel/`) | Nothing close (searches above). | soft scroll, `Progress`, `Button` |
 
 These five follow design-ui.md, whose motion numbers (the jelly keyframes, the swell formula, the curves and
 timings) were themselves taken from the bencho blocks on the reference screen. No bencho Pro file or code is
@@ -233,3 +235,19 @@ strong hairline for a selected-but-disabled item, and `cursor: not-allowed`. Ope
 - **Sheets tab** reads each piece's newest `takes/<n>/concept/sheet.png` and `concept.json` and says its flaws in
   words.
 
+### The licence step and the new screens read as a first user: notes (2026-12-13)
+
+- **Plain names.** `kit/models/models.ts` gives every model in the registry a plain name, a purpose and a short summary
+  of its licence. The registry's own `for` text is written for builders and is not shown. The summary sits above the
+  full text and says that the full text is what is agreed to. A model added to `stages/models.json` needs a line there
+  (a test fails without it).
+- **Before, during, after.** The list says per model whether it would download or is already on this Mac; the bar says
+  what the button does; while one model downloads, Next opens the next licence. Models are fetched one at a time, so
+  one that waits says which it is in line after.
+- **The licence text is never changed.** Hard-wrapped texts (MIT, Apache) keep their line breaks in mono; long lines wrap
+  in the body font; the Markdown marks in Meta's text become bold and headings. A test compares the words with the file.
+- **Top bar under pressure.** A long asset name shrinks first, then the Make field. On Settings the gear becomes Close
+  Settings and goes back to where it was opened from.
+- **Lab models are code.** The twin view, lineup, versions column and light table pages draw meshes built in
+  `app/src/lab/sampleMeshes.ts`; `a11y.ts` fails if a lab page it opens asks the dev bridge for anything, or if the
+  samples do not draw.

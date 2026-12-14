@@ -17,9 +17,18 @@
   display: grid;
   align-content: start;
   gap: 2px;
-  min-height: 0;
-  overflow: auto;
   outline: none;
+}
+.mdl-group {
+  display: grid;
+  gap: 2px;
+}
+.mdl-group + .mdl-group {
+  margin-top: 14px;
+}
+.mdl-group .mdl-head {
+  display: block;
+  margin-bottom: 6px;
 }
 .mdl-row {
   position: relative;
@@ -75,9 +84,15 @@
 .mdl-row[data-tone="ready"] .mdl-state {
   color: var(--ink-2);
 }
-.mdl-need {
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+.mdl-files {
+  font-size: 11px;
   color: var(--ink-2);
+}
+
+/* the scrollbar sits in the panel's own padding, clear of the rows */
+.mdl-scroll {
+  margin-right: -8px;
+}
+.mdl-scroll .sfs-content {
+  padding-right: 8px;
 }

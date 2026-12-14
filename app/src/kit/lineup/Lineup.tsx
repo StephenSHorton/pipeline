@@ -102,7 +102,7 @@ export function Lineup(p: Props) {
               ))}
             </ul>
           ) : (
-            <p className="mono">No drawings yet: a piece made from a picture or words shows its four-view sheet here.</p>
+            <p className="lnp-none">No drawings yet: a piece made from a picture or words shows its four-view sheet here.</p>
           )}
         </TabsPanel>
       </Tabs>
@@ -182,8 +182,10 @@ function Floor({ pieces, light, onOpen }: { pieces: LineupPiece[]; light: number
           drag.current = null;
         }}
         onWheel={(e) => stage.current?.gesture({ kind: "zoom", deltaY: e.deltaY }, e.currentTarget.clientHeight)}
-      />
-      <ul className="lnp-labels">
+      >
+        {!onFloor.length && <span className="lnp-empty">{pieces.length ? "A piece stands here once you accept one of its versions" : "Nothing in this set yet: drop a picture or a model on Make, or type words"}</span>}
+      </div>
+      <ul className="lnp-labels" hidden={!onFloor.length}>
         {onFloor.map((x, i) => (
           <li key={x.key} style={{ left: xs[i] != null && placed.current[i] === x.key ? `${xs[i]}px` : `${((i + 0.5) / onFloor.length) * 100}%` }}>
             <Button className="lnp-piece" onClick={() => onOpen(x.key)}>
@@ -195,7 +197,7 @@ function Floor({ pieces, light, onOpen }: { pieces: LineupPiece[]; light: number
       </ul>
       {off.length > 0 && (
         <p className="lnp-off">
-          <span className="mono">Not on the floor yet:</span>
+          <span className="mono">{onFloor.length ? "Not on the floor yet:" : "In this set:"}</span>
           {off.map((x) => (
             <Button key={x.key} className="lnp-piece lnp-piece-inline" onClick={() => onOpen(x.key)}>
               <span className="lnp-name">{x.name}</span>

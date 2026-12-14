@@ -4,15 +4,15 @@ import { TwinView } from "../../kit/twin-view/TwinView";
 import type { Look } from "../../kit/twin-view/stage";
 import { ViewControls } from "../../kit/view-controls/ViewControls";
 import { Page, State } from "../State";
-import { useSampleModels } from "../useSampleModels";
+import { SAMPLE_GLB } from "../sampleMeshes";
 
-// Sample stand-ins: the open asset's reduce cut (no materials: grey clay) as the "before", its finished model as
-// the "now". The version numbers are samples.
-const BEFORE = "out/cut.glb";
-const NOW = "out/hen.glb";
-const OTHER = "out/hen_flat.glb";
+// A street lamp built in code (sampleMeshes.ts): its bare cut (grey clay) as the "before", the textured one as the
+// "now", an older build as another "before". The version numbers are samples; nothing is read from an asset.
+const before = SAMPLE_GLB.lampCut;
+const now = SAMPLE_GLB.lamp;
+const other = SAMPLE_GLB.lampOld;
 
-function Live({ before, other, now }: { before: ArrayBuffer | null; other: ArrayBuffer | null; now: ArrayBuffer | null }) {
+function Live() {
   const [swapped, setSwapped] = useState(false);
   const [light, setLight] = useState(72);
   const [turn, setTurn] = useState(0);
@@ -55,21 +55,13 @@ function Live({ before, other, now }: { before: ArrayBuffer | null; other: Array
 }
 
 export function TwinViewLab() {
-  const m = useSampleModels([BEFORE, NOW, OTHER]);
-  const before = m.files[BEFORE] ?? null;
-  const now = m.files[NOW] ?? null;
   return (
     <Page
       title="Twin view"
-      intro={`Two versions under one camera, one key light and one turn. Drag in either tile to orbit both, Shift-drag to pan, wheel to zoom. Sample stand-ins from the open asset${m.asset ? ` (${m.asset})` : ""}: ${BEFORE} as "Version 4" (no materials, so grey clay), ${OTHER} as "Version 3" and ${NOW} as "Version 5". Version numbers are samples. Picking another before keeps the camera where it was.`}
+      intro='Two versions under one camera, one key light and one turn. Drag in either tile to orbit both, Shift-drag to pan, wheel to zoom. The models are a street lamp built in code: its bare cut as "Version 4" (no materials, so grey clay), an older build as "Version 3" and the textured one as "Version 5". Version numbers are samples. Picking another before keeps the camera where it was.'
     >
-      {m.error && (
-        <State name="No asset" note={m.error} wide>
-          <span />
-        </State>
-      )}
       <State name="Live, with the view controls docked under it" note="Light 72°, turn 0°, Colour." wide>
-        <Live before={before} other={m.files[OTHER] ?? null} now={now} />
+        <Live />
       </State>
       <State name="Grey, wire" note="Both tiles in grey clay with the wireframe on." wide>
         <div className="lab-twin-views lab-twin-short">

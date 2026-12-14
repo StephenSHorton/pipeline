@@ -105,6 +105,20 @@
   touch-action: none;
   user-select: none;
 }
+.lnp-view:has(> .lnp-empty) {
+  display: grid;
+  place-items: center;
+  cursor: default;
+}
+.lnp-empty {
+  padding: 12px;
+  font-size: 13px;
+  text-align: center;
+  color: var(--ink-2);
+}
+.lnp-labels[hidden] {
+  display: none;
+}
 .lnp-labels {
   position: relative;
   height: 52px;
@@ -166,7 +180,7 @@
 /* Sheets: each piece's newest drawing side by side, its checks in words under it */
 .lnp-sheet-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
   align-content: start;
   align-items: start;
   gap: 14px;
@@ -186,6 +200,11 @@
   object-fit: contain;
   border: 1px solid var(--hairline-em);
   background: var(--raised);
+}
+/* name, version and checks share one left edge */
+.lnp-sheet .lnp-sheet-name {
+  justify-items: start;
+  padding: 5px 2px;
 }
 .lnp-sheet-lines {
   margin: 0;

@@ -11,17 +11,14 @@ import { VersionsColumn } from "../../kit/versions-column/VersionsColumn";
 import { ViewControls } from "../../kit/view-controls/ViewControls";
 import { makePin } from "../../kit/words";
 import { Page, State } from "../State";
-import { useSampleModels } from "../useSampleModels";
+import { SAMPLE_GLB } from "../sampleMeshes";
 
 // All the Light Table parts together, as a check of how they sit side by side (one yellow button, nothing floating
-// over the views). Not the app screen: versions, steps and times are samples; the models are the open asset's
-// out/cut.glb and out/hen.glb standing in for Version 2 and Version 4.
-const BEFORE = "out/cut.glb";
-const NOW = "out/hen.glb";
+// over the views). Not the app screen: versions, steps and times are samples; the models are built in
+// code (sampleMeshes.ts), standing in for Version 2 and Version 4.
 const noop = () => undefined;
 
 export function LightTableLab() {
-  const m = useSampleModels([BEFORE, NOW]);
   const [before, setBefore] = useState(2);
   const [light, setLight] = useState(72);
   const [turn, setTurn] = useState(0);
@@ -51,8 +48,8 @@ export function LightTableLab() {
             <div className="lab-lt-main">
               <StepLine n={5} steps={SAMPLE_STEPS} done={2} state="running" onStop={noop} />
               <TwinView
-                before={{ role: "before", label: `Version ${before}`, glb: m.files[BEFORE] ?? null }}
-                now={{ role: "now", label: "Version 4", glb: m.files[NOW] ?? null }}
+                before={{ role: "before", label: `Version ${before}`, glb: SAMPLE_GLB.lampCut }}
+                now={{ role: "now", label: "Version 4", glb: SAMPLE_GLB.lamp }}
                 light={light}
                 turn={turn}
                 shade={{ look, wire, normals }}

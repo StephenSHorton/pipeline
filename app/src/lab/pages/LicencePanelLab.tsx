@@ -41,6 +41,12 @@ export function LicencePanelLab() {
       <State name="Downloading" wide>
         <Box m={byId("trellis2")} long={false} />
       </State>
+      <State name="Downloading, another licence still to agree to" note="Next opens the next licence the make needs; the download goes on." wide>
+        <Box m={byId("trellis2")} long={false} next={{ name: "DINOv3", onGo: noop }} />
+      </State>
+      <State name="Agreed, in line behind another model" note="One model at a time: the bar stays empty and says what it waits for." wide>
+        <Box m={{ ...dino, accepted, accept_valid: true, state: "checking", done_bytes: 0 }} waitsFor="TRELLIS.2" />
+      </State>
       <State name="Checking the files on this Mac" wide>
         <Box m={{ ...byId("birefnet"), accepted, accept_valid: true, state: "checking", done_bytes: 362_000_000 }} long={false} />
       </State>

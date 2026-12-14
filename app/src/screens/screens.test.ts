@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { SetPiece } from "../api/contract";
-import { AGENT_STEP, assetHash, drawingStep, generatingWords, LICENCE_NEED, makingStep, settingsHash, waitUntilIdle, baseName, checkItems, engineNotes, needsList, parentDir, parseRoute, pickPair, samePath, setHash, stepLine, stepsDone, tileModel } from "./logic";
+import { AGENT_STEP, assetHash, drawingStep, generatingWords, LICENCE_NEED, licenceRefusal, makingStep, settingsHash, waitUntilIdle, baseName, checkItems, engineNotes, needsList, parentDir, parseRoute, pickPair, samePath, setHash, stepLine, stepsDone, tileModel } from "./logic";
 
 describe("routes", () => {
   test("asset and set routes round-trip; other hashes are the lab", () => {
@@ -19,6 +19,13 @@ describe("routes", () => {
     expect(baseName("/a/farm/hen")).toBe("hen");
     expect(samePath("/a/hen/", "/a/hen")).toBe(true);
     expect(samePath(null, "/a/hen")).toBe(false);
+  });
+});
+
+describe("the licence refusal in the top bar", () => {
+  test("the core's words until one is ready, then how many are left", () => {
+    expect(licenceRefusal("Pipeline needs your OK", 4, 4)).toBe("Pipeline needs your OK");
+    expect(licenceRefusal("Pipeline needs your OK", 3, 4)).toBe("3 of 4 models still to get ready");
   });
 });
 

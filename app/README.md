@@ -227,9 +227,9 @@ moves its `out/`. The bridge never opens a window, and `reveal` (Show in Finder)
 Lab pages: `#/dither`, `#/stage-picker`, `#/budget-slider`, `#/image-compare`, `#/map-chips`, `#/pixel-loader`,
 `#/viewport-toolbar`, `#/buttons`, `#/readouts`, `#/set-rail`, `#/run-log`, `#/light-rows`, `#/psx-viewport`, and the
 Light Table parts: `#/twin-view`, `#/view-controls`, `#/versions-column`, `#/decision-bar`, `#/top-bar`, `#/step-line`,
-`#/lineup`, `#/light-table` (all of them together). The 3D pages read `out/cut.glb`, `out/hen.glb` and `out/hen_flat.glb`
-of the bridge's open asset as sample stand-ins (from `takes/1/` once a make has moved `out/` there); without a bridge
-they say so.
+`#/lineup`, `#/soft-scroll`, `#/light-table` (all of them together). The models on the twin view, lineup, versions column
+and light table pages are built in code (`src/lab/sampleMeshes.ts`: a lamp, a crate, a barrel), so those pages look the
+same with or without a bridge. Only `#/psx-viewport` reads the bridge's open asset.
 
 ## Checks
 
@@ -238,7 +238,7 @@ bun run typecheck                                     # TypeScript
 bun test src                                          # UI logic: screens, kit parts, run log, viewport
 CARGO_TARGET_DIR=$PWD/../target cargo test --workspace   # Rust: state, arguments, runner with a fake make-asset
 CARGO_TARGET_DIR=$PWD/../target cargo clippy --workspace --all-targets
-bun run a11y http://localhost:5287                    # keyboard pass over the lab (dev server up)
+bun run a11y http://localhost:5287                    # keyboard pass over the lab (dev server up, no bridge needed)
 bun run shots http://localhost:5287                   # lab screenshots into app/shots/ (git-ignored)
 bun scripts/prove-screens.ts http://localhost:5287 /path/to/COPY/of/asset shots/screens open|make|judge|set|hold
                                                       # the screens end to end, headless; `make` runs the whole flow

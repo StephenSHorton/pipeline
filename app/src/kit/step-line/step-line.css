@@ -23,7 +23,8 @@
 }
 .stl-steps li + li::before {
   content: "·";
-  margin: 0 8px;
+  /* the li's own gap adds 5px on the right */
+  margin: 0 3px 0 8px;
   color: var(--ink-2);
 }
 .stl-steps li[data-step="done"] {

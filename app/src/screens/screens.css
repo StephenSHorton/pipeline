@@ -58,11 +58,24 @@ body,
 .app-empty p {
   margin: 0;
 }
-/* Settings, Models (docs/generator.md 9.2): the models list on the left, the licence panel on the right */
+/* Settings, Models (docs/generator.md 9.2): the models list on the left; on the right one line saying why they are
+   here, then the licence panel */
 .stg {
   display: grid;
   grid-template-columns: 240px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   gap: 10px;
   min-height: 0;
   min-width: 0;
+}
+.stg > .mdl {
+  grid-row: 1 / -1;
+}
+.stg-intro {
+  margin: 0;
+  padding: 10px 16px;
+  border-radius: var(--r-panel);
+  background: var(--panel);
+  font-size: 13px;
+  line-height: 1.5;
 }

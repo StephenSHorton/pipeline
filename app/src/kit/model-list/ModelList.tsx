@@ -5,17 +5,18 @@
 // details": roster is a multi-select of people, status-picker a badge ring; "sidebar navigation list rows keyboard
 // select": line-sidebar, collapsing-sidebar, magnet-select are motion pieces). Rows use the kit's "current row"
 // recipe, as the versions column does. Behaviour: UI SDK Listbox with activation="manual".
-import { Listbox, ListboxItem } from "@ui-sdk/react/listbox";
-import { useId } from "react";
+import { Listbox, ListboxGroup, ListboxGroupLabel, ListboxItem } from "@ui-sdk/react/listbox";
+import { useEffect, useId, useRef } from "react";
 import type { ModelView } from "../../api/contract";
-import { stateText, stateTone } from "../models/models";
+import { isReady, modelName, modelWhat, rowFiles, stateText, stateTone, waitsBehind } from "../models/models";
+import { SoftScroll } from "../soft-scroll/SoftScroll";
 import "./model-list.css";
 
 type Props = {
   models: ModelView[];
   selected: string | null;
   onSelect: (id: string) => void;
-  /** Models a refused make waits on: marked "needed for your make". */
+  /** Models a refused make waits on: first in the list, under "For your make · 1 of 4 ready". */
   need?: string[];
   /** The app's models folder, to tell files found on this Mac from downloaded ones. */
   modelsDir?: string | null;
@@ -25,27 +26,67 @@ type Props = {
 
 export function ModelList({ models, selected, onSelect, need = [], modelsDir, force }: Props) {
   const id = useId();
+  const nav = useRef<HTMLElement>(null);
+  // the shown model's row stays in sight (Next moves down a list that may scroll); only this list scrolls, never the page
+  useEffect(() => {
+    const row = nav.current?.querySelector<HTMLElement>("[data-selected]");
+    const view = row?.closest<HTMLElement>(".sfs-viewport");
+    if (!row || !view) return;
+    const r = row.getBoundingClientRect();
+    const v = view.getBoundingClientRect();
+    if (r.top < v.top + 24) view.scrollTop += r.top - v.top - 24;
+    else if (r.bottom > v.bottom - 24) view.scrollTop += r.bottom - v.bottom + 24;
+  }, [selected]);
+  const row = (m: ModelView) => {
+    const files = rowFiles(m);
+    const behind = waitsBehind(m, models);
+    return (
+      <ListboxItem key={m.id} value={m.id} className="mdl-row" data-tone={stateTone(m)} data-need={need.includes(m.id) || undefined} data-force={force?.[m.id]}>
+        <span className="mdl-name">{modelName(m)}</span>
+        <span className="mdl-for">{modelWhat(m)}</span>
+        <span className="mdl-state mono">{behind ? `In line after ${modelName(behind)}` : stateText(m, modelsDir)}</span>
+        {files && <span className="mdl-files mono">{files}</span>}
+      </ListboxItem>
+    );
+  };
+  // what a refused make waits on comes first, under its own heading with how far along it is
+  const needed = models.filter((m) => need.includes(m.id));
+  const rest = models.filter((m) => !need.includes(m.id));
   return (
-    <nav className="mdl" aria-label="Models">
-      <p className="section-label mdl-head" id={`${id}-head`}>
-        Models · {models.length}
-      </p>
-      <Listbox
-        className="mdl-list"
-        aria-labelledby={`${id}-head`}
-        activation="manual"
-        value={selected}
-        onValueChange={(v) => v != null && onSelect(String(v))}
-      >
-        {models.map((m) => (
-          <ListboxItem key={m.id} value={m.id} className="mdl-row" data-tone={stateTone(m)} data-need={need.includes(m.id) || undefined} data-force={force?.[m.id]}>
-            <span className="mdl-name">{m.name}</span>
-            <span className="mdl-for">{m.for}</span>
-            <span className="mdl-state mono">{stateText(m, modelsDir)}</span>
-            {need.includes(m.id) && <span className="mdl-need mono">needed for your make</span>}
-          </ListboxItem>
-        ))}
-      </Listbox>
+    <nav className="mdl" aria-label="Models" ref={nav}>
+      {!needed.length && (
+        <p className="section-label mdl-head" id={`${id}-head`}>
+          Models · {models.length}
+        </p>
+      )}
+      <SoftScroll className="mdl-scroll">
+        <Listbox
+          className="mdl-list"
+          {...(needed.length ? { "aria-label": "Models" } : { "aria-labelledby": `${id}-head` })}
+          activation="manual"
+          value={selected}
+          onValueChange={(v) => v != null && onSelect(String(v))}
+        >
+          {needed.length ? (
+            <>
+              <ListboxGroup className="mdl-group">
+                <ListboxGroupLabel className="section-label mdl-head">
+                  For your make · {needed.filter(isReady).length} of {needed.length} ready
+                </ListboxGroupLabel>
+                {needed.map(row)}
+              </ListboxGroup>
+              {rest.length > 0 && (
+                <ListboxGroup className="mdl-group">
+                  <ListboxGroupLabel className="section-label mdl-head">Not needed now · {rest.length}</ListboxGroupLabel>
+                  {rest.map(row)}
+                </ListboxGroup>
+              )}
+            </>
+          ) : (
+            models.map(row)
+          )}
+        </Listbox>
+      </SoftScroll>
     </nav>
   );
 }

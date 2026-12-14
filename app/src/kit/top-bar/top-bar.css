@@ -19,9 +19,24 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  flex: none;
+  /* a long asset name gives way before the Make field and its answer do */
+  flex: 0 100 auto;
+  min-width: 96px;
   font-size: 12px;
+  white-space: nowrap;
   color: var(--ink-2);
+}
+.tpb-crumbs:empty {
+  display: none;
+}
+.tpb-crumb {
+  flex: none;
+}
+.tpb-crumb[aria-current] {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .tpb-crumb {
   padding: 3px 4px;
@@ -47,7 +62,7 @@ button.tpb-crumb:hover {
   align-items: center;
   gap: 6px;
   flex: 1 1 200px;
-  min-width: 180px;
+  min-width: 212px;
   max-width: 460px;
 }
 .tpb-drop {
@@ -261,8 +276,9 @@ button.tpb-crumb:hover {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  flex: none;
-  max-width: 60%;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 75%;
   height: 22px;
   margin-right: 6px;
   padding: 0 2px 0 6px;
@@ -270,11 +286,15 @@ button.tpb-crumb:hover {
   border-radius: var(--r);
   background: var(--raised);
   font-size: 11px;
+}
+.tpb-file-name {
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 .tpb-file-x {
+  flex: none;
   display: grid;
   place-items: center;
   width: 18px;

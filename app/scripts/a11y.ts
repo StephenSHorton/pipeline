@@ -51,6 +51,12 @@ const browser = await puppeteer.launch({ executablePath: CHROME, headless: true,
 try {
   const page = await browser.newPage();
   await page.setViewport({ width: 1440, height: 900 });
+  // the 3D pages' models are built in code: none of them may ask the dev bridge for anything
+  const asked: string[] = [];
+  page.on("request", (r) => {
+    if (new URL(r.url()).pathname.startsWith("/api/")) asked.push(`${page.url().split("#/")[1]}: ${r.url()}`);
+  });
+  const drawn = async (sel: string, what: string) => check(!!(await page.waitForSelector(sel, { timeout: 30000 }).catch(() => null)), what);
   const open = async (id: string) => {
     await page.goto(`${BASE}/#/${id}`, { waitUntil: "networkidle0" });
     await page.focus("body");
@@ -291,16 +297,20 @@ try {
 
   // Lineup
   await open("lineup");
+  await drawn(".lnp-floor[data-ready]", "lineup: its sample pieces are drawn");
+  check((await page.$$(".lab-lineup .lnp-labels .lnp-piece")).length === 3, "lineup: three pieces stand on the floor");
   check(await tabTo(page, ".lnp-brief-text"), "lineup: Tab reaches the brief");
   check(await tabTo(page, ".lnp-tab", 5), "lineup: Tab reaches the tabs");
   check(await tabTo(page, ".lnp-piece", 10), "lineup: Tab reaches a piece");
   await page.keyboard.press("Enter");
   await wait(50);
-  check((await page.evaluate(() => document.querySelector(".lab-state .lab-note")?.textContent)) === "last: open sample/hen", "lineup: Enter on a piece opens it");
+  check((await page.evaluate(() => document.querySelector(".lab-state .lab-note")?.textContent)) === "last: open sample/barrel", "lineup: Enter on a piece opens it");
 
   // Twin view: one camera. A drag on the left tile changes both tiles' pictures.
   await open("twin-view");
-  await page.waitForSelector(".twv[data-ready]", { timeout: 30000 }).catch(() => null);
+  await drawn(".lab-twin .twv[data-ready]", "twin view: its sample models are drawn");
+  const tris = await page.$$eval(".lab-twin .twv-tris", (els) => els.map((e) => e.textContent ?? ""));
+  check(tris.length === 2 && tris.every((x) => /^[0-9]/.test(x)), `twin view: a model in each tile (${tris.join(", ")})`);
   const tiles = await page.$$(".lab-twin .twv-view");
   if (tiles.length === 2) {
     const boxes = await Promise.all(tiles.map((t) => t.boundingBox()));
@@ -359,7 +369,7 @@ try {
   // Twin view: picking another before keeps the camera (the now tile does not move)
   {
     await open("twin-view");
-    await page.waitForSelector(".twv[data-ready]", { timeout: 30000 }).catch(() => null);
+    await drawn(".lab-twin .twv[data-ready]", "twin view: drawn again");
     const tiles2 = await page.$$(".lab-twin .twv-view");
     const boxes2 = await Promise.all(tiles2.map((t) => t.boundingBox()));
     const shot2 = async (i: number) => Buffer.from(await page.screenshot({ clip: boxes2[i]!, encoding: "binary" })).toString("base64");
@@ -401,20 +411,20 @@ try {
   check((await focused(page, "aria-selected")) === "true", "models: focus lands on the shown model");
   check(ringOk(await ringOn(page, ".mdl-row")), "models: real focus ring on the row");
   const shown = () => page.evaluate((f) => document.querySelector(`${f} .lcp-head h2`)?.textContent, firstLive);
-  check((await shown()) === "TRELLIS.2-4B", `models: opens on the first model the make waits on (${await shown()})`);
+  check((await shown()) === "TRELLIS.2", `models: opens on the first model the make waits on (${await shown()})`);
   await page.keyboard.press("ArrowUp");
-  check((await page.evaluate(() => document.activeElement?.querySelector(".mdl-name")?.textContent)) === "DINOv3 ViT-L/16 image encoder", "models: ArrowUp moves to DINOv3");
-  check((await shown()) === "TRELLIS.2-4B", "models: moving does not change the panel");
+  check((await page.evaluate(() => document.activeElement?.querySelector(".mdl-name")?.textContent)) === "DINOv3", "models: ArrowUp moves to DINOv3");
+  check((await shown()) === "TRELLIS.2", "models: moving does not change the panel");
   await page.keyboard.press("Enter");
   await wait(150);
-  check((await shown()) === "DINOv3 ViT-L/16 image encoder", "models: Enter shows DINOv3's licence");
+  check((await shown()) === "DINOv3", "models: Enter shows DINOv3's licence");
   check(await tabTo(page, `${firstLive} .lcp-link`, 5), "licence: Tab reaches the licence link");
-  check(await tabTo(page, `${firstLive} .lcp-viewport`, 5), "licence: Tab reaches the licence text");
-  check(ringOk(await ringOn(page, ".lcp-viewport")), "licence: real focus ring on the text");
-  const edgeH = (side: string) => page.evaluate((a) => (document.querySelector(`${a.f} .lcp-edge[data-side=${a.side}]`) as HTMLElement).getBoundingClientRect().height, { f: firstLive, side });
+  check(await tabTo(page, `${firstLive} .lcp .sfs-viewport`, 5), "licence: Tab reaches the licence text");
+  check(ringOk(await ringOn(page, ".lcp .sfs-viewport")), "licence: real focus ring on the text");
+  const edgeH = (side: string) => page.evaluate((a) => (document.querySelector(`${a.f} .lcp .sfs-edge[data-side=${a.side}]`) as HTMLElement).getBoundingClientRect().height, { f: firstLive, side });
   check((await edgeH("top")) === 0 && (await edgeH("bottom")) > 0, `licence: at the top only the bottom edge softens (${await edgeH("top")}, ${await edgeH("bottom")})`);
   await page.evaluate((f) => {
-    const v = document.querySelector(`${f} .lcp-viewport`) as HTMLElement;
+    const v = document.querySelector(`${f} .lcp .sfs-viewport`) as HTMLElement;
     v.scrollTop = v.scrollHeight;
   }, firstLive);
   await wait(300);
@@ -449,6 +459,8 @@ try {
   check(await tabTo(page, ".sht-redo button:not([disabled])"), "sheet: Tab reaches Redraw with this note");
   check(ringOk(await ringOn(page, ".btn")), "sheet: real focus ring on Redraw");
   check((await page.evaluate(() => document.querySelectorAll(".sht-redo button[disabled]").length)) >= 1, "sheet: Redraw is off with no note");
+
+  check(asked.length === 0, `lab pages: nothing asked of the dev bridge (${asked.join(", ") || "none"})`);
 
   // Lab nav links reachable
   await open("dither");

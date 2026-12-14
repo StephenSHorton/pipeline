@@ -11,7 +11,7 @@ import { statusLine } from "../kit/top-bar/top";
 import { stillWaiting } from "../kit/models/models";
 import { dropKind, oneAtATime, SAVE_AS_PNG } from "../kit/words";
 import { AssetScreen } from "./AssetScreen";
-import { assetHash, baseName, LICENCE_NEED, makingStep, needsList, parentDir, type Route, secondsSince, setHash, settingsHash } from "./logic";
+import { assetHash, baseName, LICENCE_NEED, licenceRefusal, makingStep, needsList, parentDir, type Route, secondsSince, setHash, settingsHash } from "./logic";
 import { SetScreen } from "./SetScreen";
 import { SettingsScreen } from "./SettingsScreen";
 import "./screens.css";
@@ -67,6 +67,9 @@ export function App({ route }: { route: Route }) {
   const here = route.kind === "asset" ? parentDir(route.asset) : route.kind === "set" ? route.set : null;
   if (here) lastSet.current = here;
   const set = here ?? (route.kind === "settings" ? lastSet.current : null);
+  // where Settings was opened from: closing it goes back there (the window has no back button)
+  const cameFrom = useRef("#/");
+  if (route.kind !== "settings") cameFrom.current = window.location.hash || "#/";
 
   const refreshMaking = useCallback(() => a.making().then(setMaking).catch(() => undefined), [a]);
   const refreshShows = useCallback(() => a.pending_show().then(setShows).catch(() => undefined), [a]);
@@ -225,6 +228,11 @@ export function App({ route }: { route: Route }) {
       }
     : null;
   const needs = needsList(pieces, shows, needed.length ? waiting : 0);
+  // the licence refusal stays true as models get ready, and needs no "Review" where Review leads
+  const shown: MakeMessage | null =
+    msg && msg.kind === "refused" && needed.length > 0 && msg.action
+      ? { kind: "refused", text: licenceRefusal(msg.text, waiting, needed.length), action: route.kind === "settings" ? undefined : msg.action }
+      : msg;
   const held = [...shows].reverse().find((s) => s.held) ?? null;
 
   return (
@@ -232,11 +240,11 @@ export function App({ route }: { route: Route }) {
       <div className="app">
         <TopBar
           setName={setName}
-          assetName={route.kind === "asset" ? baseName(route.asset) : null}
-          onOpenSet={set && route.kind === "asset" ? () => go(setHash(set)) : undefined}
+          assetName={route.kind === "asset" ? baseName(route.asset) : route.kind === "settings" ? "Settings" : null}
+          onOpenSet={set && route.kind !== "set" ? () => go(setHash(set)) : undefined}
           onMakeWords={(w) => startFrom(w)}
           onMakeFile={onMakeFile}
-          makeMessage={msg}
+          makeMessage={shown}
           status={status}
           needs={needs}
           onNeed={(id) => {
@@ -247,7 +255,7 @@ export function App({ route }: { route: Route }) {
             if (s) open(s);
             else go(assetHash(n.asset, n.before, n.now));
           }}
-          onSettings={() => go(settingsHash(needed))}
+          onSettings={() => go(route.kind === "settings" ? cameFrom.current : settingsHash(needed))}
           settingsOpen={route.kind === "settings"}
           clearField={clearField}
           show={held}

@@ -158,6 +158,14 @@ export function secondsSince(iso: string, now = Date.now()): number {
 
 export type NeedItem = { id: string; text: string; sub?: string; asset: string; before: number | null; now: number | null };
 
+/**
+ * The refusal line of a make that waits on models, kept true while they get ready: the core's words first, then how
+ * many are left. On the Settings screen it has no "Review": that is where it leads.
+ */
+export function licenceRefusal(text: string, waiting: number, needed: number): string {
+  return waiting >= needed ? text : `${waiting} of ${needed} models still to get ready`;
+}
+
 /** The Needs you item for model licences: its id carries the models it opens Settings on. */
 export const LICENCE_NEED = "licences";
 
@@ -168,7 +176,7 @@ export const LICENCE_NEED = "licences";
 export function needsList(pieces: SetPiece[], shows: PendingShow[], licencesWaiting = 0): NeedItem[] {
   const out: NeedItem[] = [];
   if (licencesWaiting > 0)
-    out.push({ id: LICENCE_NEED, text: `Model licences to review · ${licencesWaiting} waiting`, asset: "", before: null, now: null });
+    out.push({ id: LICENCE_NEED, text: `Model licences to review · ${licencesWaiting} waiting`, sub: "your make needs them", asset: "", before: null, now: null });
   for (const s of shows)
     out.push({ id: `show:${s.id}`, text: `${s.by} wants to show you ${s.name}`, sub: s.before != null ? `Version ${s.before} against ${s.now}` : `Version ${s.now}`, asset: s.asset, before: s.before, now: s.now });
   // Every version that waits, not only each piece's newest: an older version left waiting for an agent, or a

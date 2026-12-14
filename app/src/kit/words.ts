@@ -29,6 +29,11 @@ export function time12(at: Date | string): string {
   return `${h % 12 === 0 ? 12 : h % 12}:${m} ${h < 12 ? "AM" : "PM"}`;
 }
 
+/** "Dec 13, 4:18 PM". */
+export function dayTime(at: string): string {
+  return `${new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${time12(at)}`;
+}
+
 function value(v: unknown): string {
   return typeof v === "number" ? v.toLocaleString("en-US") : typeof v === "string" ? v : JSON.stringify(v);
 }
@@ -38,7 +43,8 @@ const PLAIN_NUMBER = new Set(["seed"]);
 
 function changeText(c: Version["settings_change"][number]): string {
   const show = PLAIN_NUMBER.has(c.path) ? (v: unknown) => (typeof v === "number" ? String(v) : value(v)) : value;
-  return `${c.path} ${show(c.from)} to ${show(c.to)}, ${c.reason}`;
+  // a reason written as a sentence ("Raises the ...") starts a new one; a phrase ("for the tail") follows a comma
+  return `${c.path} ${show(c.from)} to ${show(c.to)}${/^[A-Z][a-z]/.test(c.reason) ? "." : ","} ${c.reason}`;
 }
 
 /** Why a version exists, in Stephen's words or the agent's. */
@@ -68,7 +74,9 @@ export function moreChanges(v: Version): string[] {
  */
 export function messageLine(v: Version): string | null {
   if (v.state === "running" || v.state === "done") return null;
-  return v.message?.trim() ? v.message.trim() : null;
+  // the row's time already says "failed" or "stopped"
+  const m = (v.message ?? "").trim().replace(/^FAIL\s+/, "");
+  return m && m.toLowerCase() !== v.state ? m : null;
 }
 
 /**
@@ -176,6 +184,8 @@ const VIEW_FLAW: Record<string, string> = {
   small: "is too small in its panel",
 };
 
+const NOT_CHECKED: Record<string, string> = { facing: "which way it faces", likeness: "likeness to the picture" };
+
 /** One flaw code in words: "small:right" is "right view is too small in its panel", "side" the sides disagree. */
 export function flawWords(code: string): string {
   const [kind, view] = code.split(":", 2) as [string, string?];
@@ -203,6 +213,6 @@ export function sheetLines(c: ConceptJson | null): string[] {
   if (c.mirrored) out.push(`${c.mirrored} view is the ${c.mirrored === "left" ? "right" : "left"} one mirrored`);
   for (const n of c.notes ?? []) out.push(`note: ${flawWords(n)}`);
   if (!out.length) out.push(c.consistent === false ? "the views do not agree" : "four views agree");
-  if (c.not_checked?.length) out.push(`not checked: ${c.not_checked.join(", ")}`);
+  if (c.not_checked?.length) out.push(`not checked: ${c.not_checked.map((n) => NOT_CHECKED[n] ?? n).join(", ")}`);
   return out;
 }

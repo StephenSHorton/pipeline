@@ -23,6 +23,7 @@ import { StepLineLab } from "./pages/StepLineLab";
 import { LineupLab } from "./pages/LineupLab";
 import { LightTableLab } from "./pages/LightTableLab";
 import { ModelListLab } from "./pages/ModelListLab";
+import { SoftScrollLab } from "./pages/SoftScrollLab";
 import { LicencePanelLab } from "./pages/LicencePanelLab";
 import { SettingsLab } from "./pages/SettingsLab";
 import { SheetTileLab } from "./pages/SheetTileLab";
@@ -52,6 +53,7 @@ export const PAGES: { id: string; name: string; block: string; Page: ComponentTy
   { id: "light-table", name: "Light table, together", block: "all of the above", Page: LightTableLab },
   { id: "sheet-tile", name: "Generating, with the drawing", block: "image-gen (ref)", Page: SheetTileLab },
   { id: "model-list", name: "Models list", block: "hand-rolled", Page: ModelListLab },
+  { id: "soft-scroll", name: "Soft scroll", block: "hand-rolled", Page: SoftScrollLab },
   { id: "licence-panel", name: "Licence panel", block: "hand-rolled", Page: LicencePanelLab },
   { id: "settings-models", name: "Settings, Models", block: "all of the above", Page: SettingsLab },
 ];

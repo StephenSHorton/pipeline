@@ -107,7 +107,8 @@ describe("words", () => {
     // an agent's free text on a running or finished version is not a row line
     expect(messageLine({ ...v2, state: "running", message: "ok" })).toBeNull();
     expect(messageLine({ ...v2, state: "done", message: "ok" })).toBeNull();
-    expect(messageLine({ ...v2, state: "failed", message: "FAIL  z" })).toBe("FAIL  z");
+    expect(messageLine({ ...v2, state: "failed", message: "FAIL  z" })).toBe("z");
+    expect(messageLine({ ...v2, state: "stopped", message: "Stopped" })).toBeNull();
     expect(numberRuns("relief 0.5 to 0.8, colour_bits 6 to 1,200, hen_v2").filter((r) => r.mono).map((r) => r.text)).toEqual(["0.5", "0.8", "6", "1,200"]);
     expect(rowTime(SAMPLE_VERSIONS_RUNNING[4]!)).toBe("making");
   });
