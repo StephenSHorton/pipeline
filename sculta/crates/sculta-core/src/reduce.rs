@@ -671,19 +671,24 @@ fn gather(mesh: &PolyMesh) -> Work {
     Work::new(mesh.verts.clone(), tris, src)
 }
 
-fn clean_up(mut w: Work, diag: f64, opts: &ReduceOptions, rep: &mut ReduceReport) -> Work {
-    // Crumbs. Many small pieces that make up the model are not crumbs, hence the area limit.
+/// Drops loose pieces smaller than `crumb`. Many small pieces that make up the model are not crumbs, hence the area
+/// limit.
+fn drop_crumbs(w: &mut Work, diag: f64, opts: &ReduceOptions, rep: &mut ReduceReport) {
     let pieces = w.pieces();
     let total: f64 = w.live_tris().map(|i| w.area(i)).sum();
     let small: Vec<&Vec<usize>> = pieces.iter().filter(|p| w.piece_size(p) < opts.crumb * diag).collect();
     let small_area: f64 = small.iter().flat_map(|p| p.iter()).map(|&i| w.area(i)).sum();
     if small.len() < pieces.len() && small_area < 0.01 * total {
-        rep.crumbs_dropped = small.len();
-        rep.crumb_triangles = small.iter().map(|p| p.len()).sum();
+        rep.crumbs_dropped += small.len();
+        rep.crumb_triangles += small.iter().map(|p| p.len()).sum::<usize>();
         for &i in small.into_iter().flatten() {
             w.kill(i);
         }
     }
+}
+
+fn clean_up(mut w: Work, diag: f64, opts: &ReduceOptions, rep: &mut ReduceReport) -> Work {
+    drop_crumbs(&mut w, diag, opts, rep);
 
     // An edge may hold two triangles that run opposite ways. Keep the largest such pair.
     for (a, b) in w.edges() {
@@ -2056,6 +2061,9 @@ pub fn reduce_mesh(mesh: &PolyMesh, opts: &ReduceOptions, op_id: u32) -> Result<
     }
 
     part_touching(&mut w, diag);
+    // Cutting bumps, closing tunnels and parting sheets can leave bits of their own: the first four-view hen came out
+    // with four pieces of two triangles and no area.
+    drop_crumbs(&mut w, diag, opts, &mut rep);
     pieces = w.pieces();
     rep.pieces = pieces.len();
     rep.floor = pieces.iter().map(|p| w.piece_floor(p)).sum();
@@ -2093,4 +2101,27 @@ pub fn reduce_mesh(mesh: &PolyMesh, opts: &ReduceOptions, op_id: u32) -> Result<
         out.ensure_outward_winding();
     }
     Ok((out, rep))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A box and a two-triangle pillow with no area (two triangles back to back), as cutting bumps can leave one.
+    #[test]
+    fn a_pillow_left_by_the_collapse_is_a_crumb() {
+        let mut v: Vec<Vec3> = (0..8).map(|i| Vec3::new((i & 1) as f64, (i >> 1 & 1) as f64, (i >> 2) as f64)).collect();
+        let mut t = vec![
+            [0, 2, 1], [1, 2, 3], [4, 5, 6], [5, 7, 6], [0, 1, 4], [1, 5, 4], [2, 6, 3], [3, 6, 7], [0, 4, 2], [2, 4, 6], [1, 3, 5], [3, 7, 5],
+        ];
+        v.extend([Vec3::new(0.5, 0.5, 0.5), Vec3::new(0.502, 0.5, 0.5), Vec3::new(0.5, 0.502, 0.5)]);
+        t.extend([[8, 9, 10], [8, 10, 9]]);
+        let src = vec![0; t.len()];
+        let mut w = Work::new(v, t, src);
+        assert_eq!(w.pieces().len(), 2);
+        let mut rep = ReduceReport::default();
+        drop_crumbs(&mut w, 3f64.sqrt(), &ReduceOptions::default(), &mut rep);
+        assert_eq!((w.pieces().len(), w.count), (1, 12));
+        assert_eq!((rep.crumbs_dropped, rep.crumb_triangles), (1, 2));
+    }
 }
