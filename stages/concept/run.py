@@ -202,8 +202,10 @@ def main(argv: list[str] | None = None) -> int:
         own = result["view_flaws"][pid]
         if pid == "left" and own == ["side"] and result.get("side_same_way") and not result["view_flaws"]["right"]:
             # Both side views face one way (two of three real hen sheets). For a subject that is the same on both
-            # sides, the right view mirrored is its left view, and four views that agree beat three; if it was the
-            # right view that faced the wrong way, the whole set is the subject mirrored, which still agrees.
+            # sides, the right view mirrored is its left view, and four views beat three. But nothing here can tell
+            # which of the two faces the wrong way: if it was the right one, both side views are now reversed while
+            # the front and back are not, and the set contradicts itself. The source step catches that on the built
+            # mesh (generate/facing.py): its front and back colours then disagree with the side views, and it warns.
             r = cells["right"]
             rx0, ry0, rx1, ry1 = r["cell"]
             image.crop((rx0, ry0, rx1, ry1)).transpose(Image.Transpose.FLIP_LEFT_RIGHT).save(out / rel, format="PNG")

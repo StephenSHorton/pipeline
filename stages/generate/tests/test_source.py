@@ -2,6 +2,7 @@
 PIPELINE_ASSETS has them (docs/generator.md section 2)."""
 from __future__ import annotations
 
+import importlib.util
 import io
 import json
 import os
@@ -43,10 +44,57 @@ def test_card_fails_flat(tmp_path):
     assert p.returncode == 1 and status(rep, "flat card") == "FAIL" and rep["box_ratio"] < 0.01
 
 
-def test_inner_plane_fails_sheet(tmp_path):
+def with_sheet():
+    """The real fault on a block animal: an upright double-sided sheet on its middle plane, through the body and out of it."""
+    V, F = meshes.plane((1.2, 0.8))
+    return meshes.join(meshes.long_animal(), (np.c_[V[:, 2], V[:, 1] + 0.6, V[:, 0]], F))
+
+
+def test_the_sheet_fails_against_the_drawn_views(tmp_path):
+    p, rep, _ = check(tmp_path, meshes.glb(*with_sheet()), "--generated", "--views", str(views(tmp_path)))
+    assert p.returncode == 1 and status(rep, "a sheet through the middle") == "FAIL", p.stdout
+    assert rep["sheet"]["through"] > 0.3 and rep["sheet"]["undrawn"] > 0.2 and "facing not checked: the source is broken" in p.stdout
+
+
+def test_the_sheet_warns_without_drawn_views(tmp_path):
+    for flags in (("--generated",), ()):
+        p, rep, _ = check(tmp_path, meshes.glb(*with_sheet()), *flags)
+        assert p.returncode == 0 and status(rep, "a sheet through the middle") == "warn" and "no drawn views to check it against" in p.stdout
+
+
+def test_a_dropped_model_never_fails_on_a_sheet(tmp_path):
+    p, rep, _ = check(tmp_path, meshes.glb(*with_sheet()), "--views", str(views(tmp_path)))
+    assert p.returncode == 0 and status(rep, "a sheet through the middle") == "warn"
+
+
+def test_a_sheet_wholly_inside_is_not_this_fault(tmp_path):
+    """It is never seen, and a thin box part measures the same."""
     p, rep, _ = check(tmp_path, meshes.glb(*meshes.join(meshes.box((0.4, 0.5, 0.6)), meshes.plane())), "--generated")
-    assert p.returncode == 1 and status(rep, "a sheet inside") == "FAIL" and rep["slab"]["share"] > 0.03
-    assert status(rep, "not flat") == "ok"
+    assert p.returncode == 0 and rep["slab"]["share"] > 0.03 and rep["sheet"]["out"] == 0 and status(rep, "no sheet through") == "ok"
+
+
+def prop_views(tmp_path, mesh) -> Path:
+    az = {"front": 0, "left": 90, "back": 180, "right": 270}
+    return views(tmp_path, draw=lambda v: meshes.prop_view(mesh, az[v]))
+
+
+@pytest.mark.parametrize("prop", meshes.PROPS, ids=lambda f: f.__name__)
+def test_props_have_no_sheet(tmp_path, prop):
+    """Each has more than the 3% that used to fail it. Alone, dropped, and with its drawing."""
+    mesh = prop()
+    glb = meshes.glb(*mesh)
+    for name, flags in (("alone", ("--generated",)), ("dropped", ()), ("drawn", ("--generated", "--views", str(prop_views(tmp_path, mesh))))):
+        p, rep, _ = check(tmp_path, glb, *flags, name=name)
+        assert p.returncode == 0 and status(rep, "no sheet through the middle") == "ok", p.stdout
+        assert rep["slab"]["share"] > 0.03
+
+
+def test_a_blade_like_the_sheet_is_settled_by_the_drawing(tmp_path):
+    mesh = meshes.saw_table()
+    _, rep, _ = check(tmp_path, meshes.glb(*mesh), "--generated", name="alone")
+    assert status(rep, "a sheet through the middle") == "warn"
+    p, rep, _ = check(tmp_path, meshes.glb(*mesh), "--generated", "--views", str(prop_views(tmp_path, mesh)), name="drawn")
+    assert p.returncode == 0 and status(rep, "as it does in the drawn views") == "ok", p.stdout
 
 
 @pytest.mark.parametrize("mesh", ["box", "sphere", "crate"])
@@ -54,7 +102,7 @@ def test_solids_pass(tmp_path, mesh):
     V, F = {"box": meshes.box((0.4, 0.5, 0.6)), "sphere": meshes.sphere(), "crate": meshes.crate()}[mesh]
     p, rep, out = check(tmp_path, meshes.glb(V, F), "--generated")
     assert p.returncode == 0, p.stdout
-    assert status(rep, "not flat") == "ok" and status(rep, "no sheet inside") == "ok"
+    assert status(rep, "not flat") == "ok" and status(rep, "no sheet through") == "ok"
     assert "note  [source] facing not checked: longest axis" in p.stdout
     assert not out.exists(), "without --ground nothing is written"
 
@@ -72,7 +120,7 @@ def test_faces_over_the_limit_always_fail(tmp_path):
 
 def test_null_turns_the_checks_off(tmp_path):
     p, rep, _ = check(tmp_path, meshes.glb(*meshes.card()), "--generated", "--flat-ratio", "null", "--sheet-share", "null")
-    assert p.returncode == 0 and "flat not checked" in p.stdout and "sheet not checked" in p.stdout
+    assert p.returncode == 0 and "flat not checked" in p.stdout and "sheet through the middle not checked" in p.stdout
 
 
 def test_ground_moves_the_vertices(tmp_path):
@@ -102,8 +150,7 @@ def test_ground_under_a_node_transform(tmp_path):
 
 
 # facing (docs/generator.md section 7.6) -------------------------------------------------------------------------------------
-# the block animal's flat back is a large flat face inside the model's height, which the sheet check takes for a sheet
-GEN = ("--generated", "--sheet-share", "null")
+GEN = ("--generated",)
 TURNED = {0: lambda V: V, 90: lambda V: np.c_[V[:, 2], V[:, 1], -V[:, 0]], 180: lambda V: np.c_[-V[:, 0], V[:, 1], -V[:, 2]],
           270: lambda V: np.c_[-V[:, 2], V[:, 1], V[:, 0]]}  # written out: +Z goes to +X, -Z, -X
 
@@ -119,11 +166,17 @@ def views(tmp_path, ids=("front", "left", "back", "right"), draw=meshes.animal_v
     return rec
 
 
+def animal(built=0, plain=False):
+    """(the +Z animal's vertices, it as a GLB built facing `built`), painted unless plain."""
+    V, F = meshes.long_animal()
+    return V, meshes.glb(TURNED[built](V), F, paint=None if plain else meshes.animal_paint(V))
+
+
 @pytest.mark.parametrize("built", [0, 90, 180, 270])
 def test_a_sideways_mesh_is_turned_to_the_drawn_front(tmp_path, built):
-    V, F = meshes.long_animal()
-    p, rep, out = check(tmp_path, meshes.glb(TURNED[built](V), F), *GEN, "--views", str(views(tmp_path)))
-    assert p.returncode == 0, p.stdout
+    V, made = animal(built)
+    p, rep, out = check(tmp_path, made, *GEN, "--views", str(views(tmp_path)))
+    assert p.returncode == 0 and "warn" not in p.stdout, p.stdout
     assert status(rep, "faces +z") == "ok" and rep["facing"]["turned"] == (360 - built) % 360, rep["facing"]
     for f in ("shape.glb", "paint.glb"):
         g = source.GLB.load(out / f)
@@ -133,22 +186,126 @@ def test_a_sideways_mesh_is_turned_to_the_drawn_front(tmp_path, built):
 
 
 def test_the_declared_front_is_where_it_ends_up(tmp_path):
-    V, F = meshes.long_animal()
-    p, rep, out = check(tmp_path, meshes.glb(TURNED[90](V), F), *GEN, "--ground", "--views", str(views(tmp_path)), "--front=-z")
+    V, made = animal(90)
+    p, rep, out = check(tmp_path, made, *GEN, "--ground", "--views", str(views(tmp_path)), "--front=-z")
     assert p.returncode == 0 and status(rep, "faces -z") == "ok" and rep["facing"]["turned"] == 90
     assert np.allclose(source.GLB.load(out / "shape.glb").accessor(0), TURNED[180](V), atol=1e-6)
 
 
 def test_one_side_view_is_enough(tmp_path):
+    _, rep, _ = check(tmp_path, animal(270)[1], *GEN, "--views", str(views(tmp_path, ("front", "right"))))
+    assert rep["facing"]["turned"] == 90 and status(rep, "faces +z") == "ok", rep["facing"]
+
+
+SWAP = {"right": "left", "left": "right"}
+
+
+@pytest.mark.parametrize("built", [0, 90, 180, 270])
+def test_swapped_side_views_do_not_turn_it_backwards(tmp_path, built):
+    """Outline and colour of both side views say the tail is the front; the front and back views know better."""
+    V, made = animal(built)
+    p, rep, out = check(tmp_path, made, *GEN, "--views", str(views(tmp_path, draw=lambda v: meshes.animal_view(SWAP.get(v, v)))))
+    assert p.returncode == 0 and status(rep, "facing unclear") == "warn" and "say the opposite end is the front" in p.stdout, p.stdout
+    assert np.allclose(source.GLB.load(out / "shape.glb").accessor(0), V, atol=1e-6), rep["facing"]
+    right = (360 - built) % 360
+    assert rep["facing"]["end"][str((right + 180) % 360)] > rep["facing"]["end"][str(right)] + 0.05, "the side outlines alone are wrong"
+
+
+def concept_views(tmp_path, monkeypatch, draw) -> tuple[dict, Path]:
+    """draw's four pictures through the real concept step (no model: its stub drawer hands over this sheet), and what it
+    leaves cut off the grey as generate would: (concept.json, generate.json)."""
+    monkeypatch.setenv("CONCEPT_DRAWER", "stub")
+    spec = importlib.util.spec_from_file_location("concept_run", SRC.parents[1] / "concept" / "run.py")
+    run = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(run)
+
+    def sheet(seed, size, background, flaw=""):
+        im, half = Image.new("RGB", (size, size), background), size // 2
+        for i, v in enumerate(("front", "right", "back", "left")):
+            view = Image.fromarray(draw(v)).resize((half, half), Image.NEAREST)
+            im.paste(view, (i % 2 * half, i // 2 * half), view)
+        return im
+    monkeypatch.setattr(run.drawers, "stub_sheet", sheet)
+    out = tmp_path / "concept"
+    assert run.main(["--out", str(out), "--key", "k", "--seed", "1", "--size", "512", "--redraws", "0", "--prompt", "a cow"]) == 0
+    doc = json.loads((out / "concept.json").read_text())
+
+    def cut(v):
+        px = np.asarray(Image.open(out / "views" / f"{v}.png").convert("RGBA")).copy()
+        px[(abs(px[..., :3].astype(int) - 200).sum(-1) < 12)] = 0
+        return px
+    return doc, views(tmp_path, [v["id"] for v in doc["views"]], cut)
+
+
+@pytest.mark.parametrize("both, says", [("left", "warn"), ("right", "ok")])
+def test_both_side_views_drawn_facing_one_way(tmp_path, monkeypatch, both, says):
+    """The concept step mirrors the right view into the left one whichever was wrong. Both facing left: the set ends up
+    reversed, the mesh must still come out facing front, and the line must not say ok. Both facing right: all is well."""
+    doc, rec = concept_views(tmp_path, monkeypatch, lambda v: meshes.animal_view(both if v in SWAP else v))
+    assert doc["mirrored"] == "left"
+    V, made = animal(180)
+    p, rep, out = check(tmp_path, made, *GEN, "--views", str(rec))
+    assert status(rep, "facing unclear" if says == "warn" else "faces +z") == says, p.stdout
+    assert rep["facing"]["turned"] == 180 and np.allclose(source.GLB.load(out / "shape.glb").accessor(0), V, atol=1e-6)
+
+
+def test_alike_front_and_back_goes_by_the_sides_and_says_so(tmp_path):
+    """One colour all over: front and back say nothing, the side outlines do. The best guess, and a warn."""
+    V, made = animal(90, plain=True)
+    rec = views(tmp_path, draw=lambda v: meshes.animal_view(v, plain=True))
+    p, rep, _ = check(tmp_path, made, *GEN, "--views", str(rec))
+    assert rep["facing"]["turned"] == 270 and rep["facing"]["colour"]["front_back"] is None
+    assert status(rep, "facing unclear") == "warn" and "went by the side views alone" in p.stdout
+
+
+def test_a_back_drawn_as_a_second_front_warns(tmp_path):
+    rec = views(tmp_path, draw=lambda v: meshes.animal_view("front" if v == "back" else v))
+    p, rep, _ = check(tmp_path, animal(180)[1], *GEN, "--views", str(rec))
+    assert rep["facing"]["turned"] == 180 and status(rep, "facing unclear") == "warn", p.stdout
+
+
+def test_front_and_back_colours_are_enough(tmp_path):
+    """A long box with a red front and a brown back, alike at both ends from the side: the sides say nothing, and that is sure."""
+    V, F = meshes.box((0.28, 0.5, 1.08))
+    made = meshes.glb(TURNED[180](V), F, paint=(np.where(V[:, 2] > 0.5, 2, np.where(V[:, 2] < -0.5, 1, 0)), (meshes.PLAIN, meshes.DARK, meshes.RED)))
+
+    def draw(v):
+        px = np.zeros((128, 128, 4), np.uint8)
+        wide = v in ("left", "right")
+        px[40:90, (10 if wide else 50):(118 if wide else 78)] = (*{"front": meshes.RED, "back": meshes.DARK}.get(v, meshes.PLAIN), 255)
+        return px
+    p, rep, _ = check(tmp_path, made, *GEN, "--views", str(views(tmp_path, draw=draw)))
+    assert rep["facing"]["turned"] == 180 and status(rep, "faces +z") == "ok", p.stdout
+
+
+@pytest.mark.parametrize("strip", ["material", "image", "uv"])
+def test_a_paint_without_readable_colours_still_answers(tmp_path, strip):
+    _, made = animal(180)
+    g = source.GLB.read(made)
+    J = g.J
+    if strip == "material":
+        del J["materials"], J["meshes"][0]["primitives"][0]["material"]
+    elif strip == "image":
+        J["images"][0] = {"uri": "elsewhere.png"}
+    else:
+        del J["meshes"][0]["primitives"][0]["attributes"]["TEXCOORD_0"]
+    p, rep, _ = check(tmp_path, source.GLB.from_json(J, g.bin).to_bytes(), *GEN, "--views", str(views(tmp_path)))
+    assert rep["facing"]["turned"] == 180 and status(rep, "have no colours to tell them apart") == "warn", p.stdout
+
+
+@pytest.mark.parametrize("stretch, off", [((1, 1, 1), None), ((1, 1, 1.35), "length"), ((1, 1, 0.7), "length"), ((1.4, 1, 1), "width"), ((1, 1.3, 1), "length")])
+def test_proportions_against_the_drawing(tmp_path, stretch, off):
     V, F = meshes.long_animal()
-    _, rep, _ = check(tmp_path, meshes.glb(TURNED[270](V), F), *GEN, "--views", str(views(tmp_path, ("front", "right"))))
-    assert rep["facing"]["turned"] == 90
+    made = meshes.glb(TURNED[90](V * stretch), F, paint=meshes.animal_paint(V))
+    p, rep, _ = check(tmp_path, made, *GEN, "--views", str(views(tmp_path)))
+    assert rep["facing"]["turned"] == 270 and status(rep, "proportions") == ("warn" if off else "ok"), p.stdout
+    assert (source.facing.off(rep["facing"]["proportions"]) or [None])[-1] == off
 
 
 @pytest.mark.parametrize("ids, says", [(("front", "back"), "a drawn side view"), (("front",), "one picture")])
 def test_unclear_without_a_side_view_warns(tmp_path, ids, says):
-    V, F = meshes.long_animal()
-    p, rep, out = check(tmp_path, meshes.glb(TURNED[90](V), F), *GEN, "--views", str(views(tmp_path, ids)))
+    V, made = animal(90)
+    p, rep, out = check(tmp_path, made, *GEN, "--views", str(views(tmp_path, ids)))
     assert p.returncode == 0 and status(rep, "facing unclear") == "warn" and says in p.stdout and rep["facing"]["turned"] == 0
     assert np.allclose(source.GLB.load(out / "shape.glb").accessor(0), TURNED[90](V)), "left as built, still written for the next steps"
 
@@ -158,6 +315,7 @@ def test_a_subject_alike_all_round_warns(tmp_path):
     square[20:76, 20:76] = 255
     p, rep, _ = check(tmp_path, meshes.glb(*meshes.box((0.5, 0.5, 0.5))), *GEN, "--views", str(views(tmp_path, draw=lambda v: square)))
     assert p.returncode == 0 and status(rep, "facing unclear") == "warn" and "alike from the front and the side" in p.stdout
+    assert "proportions not checked" in p.stdout
 
 
 def test_two_ends_alike_warns(tmp_path):
@@ -216,7 +374,9 @@ def test_the_proof_hens_face_front(tmp_path, n, turned):
     rec = proof(n)
     p, rep, out = check(tmp_path, rec.parent / "source.glb", "--generated", "--ground", "--views", str(rec))
     assert p.returncode == 0, p.stdout
-    assert rep["facing"]["turned"] == turned, rep["facing"]
+    assert rep["facing"]["turned"] == turned and status(rep, "faces +z") == "ok", p.stdout
+    # Version 3 is a third too long for its height; nothing else measures like it
+    assert status(rep, "proportions") == ("warn" if n == 3 else "ok") and rep["sheet"] is None
     g = source.GLB.load(out / "paint.glb")
     at = g.J["meshes"][0]["primitives"][0]["attributes"]
     P, UV = g.accessor(at["POSITION"]), g.accessor(at["TEXCOORD_0"])
@@ -225,6 +385,14 @@ def test_the_proof_hens_face_front(tmp_path, n, turned):
     red = (c[:, 0] > 120) & (c[:, 1] < 60) & (c[:, 2] < 80)  # the comb and the wattles, whatever the outline says
     size = P.max(0) - P.min(0)
     assert red.sum() > 500 and size[2] > 1.5 * size[0] and np.median(P[red][:, 2]) > 0.25 * size[2]
+
+
+@pytest.mark.parametrize("n, turned", [(1, 0), (3, 270)])
+def test_the_proof_hens_with_their_side_views_swapped(tmp_path, n, turned):
+    rec = proof(n)
+    drawn = lambda v: np.asarray(Image.open(rec.parent / "in" / f"{SWAP.get(v, v)}.png").convert("RGBA"))
+    p, rep, _ = check(tmp_path, rec.parent / "source.glb", "--generated", "--views", str(views(tmp_path, draw=drawn)))
+    assert rep["facing"]["turned"] == turned and status(rep, "facing unclear") == "warn", p.stdout
 
 
 # the trial hens (docs/generator.md section 2) -------------------------------------------------------------------------------
@@ -247,11 +415,14 @@ def test_trial_good_hen_passes_and_stands_up(tmp_path):
     assert rep["grounded"]["moved_up"] == pytest.approx(0.408, abs=0.001) and rep["longest_axis"] == "Z"
 
 
-def test_trial_random_seed_is_measured(tmp_path):
-    """The unconfirmed sheet sample: measured and reported, not required to fail."""
-    p, rep, _ = check(tmp_path, trial("hen"), "--generated", "--max-faces", "400000")
-    print(f"random-seed trial: box ratio {rep['box_ratio']:.3f}, slab share {rep['slab']['share']:.4f} -> {[r['status'] for r in rep['rows']]}")
-    assert rep["slab"]["share"] == pytest.approx(0.061, abs=0.005)
+def test_trial_sheet_hen_is_caught(tmp_path):
+    """The real fault (its preview shows the black sheet): a warn alone, as it was built from one picture, and a FAIL
+    against the proof's drawn views of the same hen."""
+    p, rep, _ = check(tmp_path, trial("hen"), "--generated", "--max-faces", "400000", name="alone")
+    assert p.returncode == 0 and status(rep, "a sheet through the middle") == "warn", p.stdout
+    assert rep["sheet"]["through"] == pytest.approx(0.47, abs=0.02) and rep["sheet"]["out"] == pytest.approx(0.73, abs=0.02)
+    p, rep, _ = check(tmp_path, trial("hen"), "--generated", "--max-faces", "400000", "--views", str(proof(1)), name="drawn")
+    assert p.returncode == 1 and status(rep, "a sheet through the middle") == "FAIL", p.stdout
 
 
 def test_trial_dropped_card_only_warns(tmp_path):

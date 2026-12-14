@@ -31,7 +31,7 @@ Make field: picture or words
   -> bin/make-asset:
        concept   Qwen draws the sheet (front, right, back, left) on light grey          stages/concept/run.py
        generate  BiRefNet cuts each view, clean the edge, trellis-cli builds the mesh  stages/generate/run.py
-       source    fail fast: faces, flat card, sheet through the middle; stand it on 0  stages/generate/source.py
+       source    fail fast: faces, flat card, sheet through the middle; face it, stand it on 0  stages/generate/source.py
        unspill, delight, parts, reduce, unwrap, bake, inspect, master, sbox, unreal, roblox, verify (as today)
 ```
 
@@ -60,10 +60,15 @@ All on the M5 Max (128 GB), 2026-12-13, on a busy machine. Anything else here is
   | Trial output | Triangles | Box ratio | Slab share | Longest axis | What it is |
   |---|---|---|---|---|---|
   | raw cut-out, seed 42 | 291,292 | 0.004 | 0.0001 | X | flat card |
-  | raw cut-out, random seed | 277,664 | 0.37 | 0.061 | X | taken to be the sheet through the middle (not confirmed by a render) |
+  | raw cut-out, random seed | 277,664 | 0.37 | 0.061 | X | the sheet through the middle (its preview render shows it: black, along the middle plane, over the back and under the belly) |
   | hard alpha, seed 42, 190k | 183,510 | 0.49 | 0.004 | Z | good hen |
 
   Three samples, all hens: the thresholds below are starting values, not proven limits.
+- The slab share alone does not tell that sheet from an ordinary prop: block-built ones measure 0.19 (chair), 0.32
+  (table), 0.14 (cart), 0.24 (house), 0.10 (lantern). Two more measurements on the slab do (section 7.6): **through**,
+  the share of it with body on both sides, and **out**, how far it sticks out past the rest of the model. The sheet hen:
+  0.47 and 0.73. The eleven block props in the tests: never both over their limits (0.2 and 0.1). The good hens: no
+  upright slab large enough to look at.
 - Facing is not fixed: the good hen's long axis is Z, the raw ones' is X. trellis.cpp's own notes say it follows
   the model's pose prior. The `source` step now checks it and turns the mesh (section 7.6).
 
@@ -86,7 +91,7 @@ peaks are `/usr/bin/time -l` memory footprints). Version 2 reused Version 1's dr
   repo, a knight at res 512) found four views cut colour error by about 30% but made the outline slimmer (front
   silhouette match 0.94 single, 0.86 four views).
 - `delight` 1 on Version 3 took real colour out with the light: the slate-grey tail of the paint came out cream. At 0.5
-  much of the grey stays. The default is not changed; it is Stephen's pick from the renders.
+  much of the grey stays. So a picture or words now starts at 0.5 (section 9.1).
 
 ## 3. Model registry: `stages/models.json` (owner: core)
 
@@ -432,7 +437,7 @@ default stays `null`; `metallic` stays `"source"`.
 | `gen_res` | `1024` | trellis.cpp `--res`; 1024 is the measured cascade |
 | `ground` | `false` | true: move the source so its lowest point is at y = 0 |
 | `flat_ratio` | `0.02` | flag a source whose thinnest side is under this share of its longest (null: off). The card measured 0.004, good hens 0.37 to 0.49; 0.02 leaves room for a sword or a door |
-| `sheet_share` | `0.03` | flag a source with this share of its surface in one thin interior slab (null: off). Sheet 0.061, good hen 0.004 |
+| `sheet_share` | `0.03` | how much of the surface one thin upright slab must hold before it is looked at as a sheet through the middle (null: off). Not a fault by itself; section 7.6 has the rest of the test |
 
 ### 7.4 Step `concept`
 
@@ -507,25 +512,49 @@ Check lines (the run counts them, the app shows them):
   "reduce it to 200,000 faces first".
 - `ok/FAIL [source] not flat: thinnest side 0.49 of the longest (limit 0.02; setting flat_ratio, null turns it
   off)` (principal axes of the vertices).
-- `ok/FAIL [source] no sheet inside: 0.4% of the surface in one slab (limit 3%; setting sheet_share, null turns it
-  off)`. Slab test: for each of the
-  three principal axes and the three world axes, faces whose normal is within 18 degrees of the axis are binned by
-  centroid into 200 slabs across the model's extent; the largest bin's area share counts, **ignoring the outer
-  5% of the extent at both ends** so a crate's outer faces are not a "sheet". Thresholds come from three hen
-  outputs only (section 2); untested on hard-surface props, so both are settings.
+- `ok/warn/FAIL [source] no sheet through the middle` / `a sheet through the middle: 23.1% of the surface lies in one
+  upright slab; it runs through the body and sticks out past the rest of the model by 73% of its outline, where none of
+  the drawn views has anything` (setting sheet_share, null turns it off). `stages/generate/sheet.py`:
+  1. A place to look: faces whose normal is within 18 degrees of an upright slab's normal (world X and Z, and any
+     principal axis that lies near level) are binned by centroid into 200 slabs across the extent, **ignoring the outer
+     5% at both ends**. Slabs holding `sheet_share` of the surface or more, joined when within 10 of each other. None:
+     `ok`. Having one is no fault; a chair, a table and a house all do.
+  2. Looking along that normal: **through** at least 0.2 and **out** at least 0.1 (section 2). Both, or it is `ok`: a
+     chair's back has body on one side only, a box's face has the rest of the box behind it, a flag has nothing on either side.
+  3. The drawn views settle it, because a real part can measure the same (a saw blade in its table). What sticks out is
+     laid over every drawn outline, both ways round, holes filled; the most forgiving fit counts. Still at least 0.1
+     outside them all: `FAIL`. Inside one: `ok`. No drawn views (concept off, a dropped model): `warn`.
+     A flat part that only sticks out where nothing is drawn, without running through the body, is a `warn`.
+  - **Not judged:** a level sheet (a lantern's plates and a lid measure the same, and no drawn view looks down on them;
+    the fault has not been seen lying level) and a sheet wholly inside the body (never seen, and any thin box part
+    measures the same). The limits come from one bad output and block shapes.
 - The flat and sheet checks are `FAIL` only for a generated source (`--generated`, set when `generator` is set);
-  for a dropped model they print `warn` (a shelf or a floored building may trip them, and the user chose that
-  model). The face limit is always `FAIL`. A FAIL stops the make here: nothing is reduced or baked from a broken
+  for a dropped model they print `warn` (the user chose that model). The face limit is always `FAIL`. A FAIL stops the make here: nothing is reduced or baked from a broken
   source.
 - **Facing, generated sources** (`--views`, which `make-asset` passes with the asset's `front`): `stages/generate/facing.py`
-  compares the mesh's outline with the drawn views at the four quarter turns, with no model. First which line the front
-  lies on, Z or X (outlines at one height, so proportions count; every drawn view); then which end is the front, from
-  the side views only, since front and back outlines are mirror twins (boxes stretched onto each other, so a mesh with
-  wrong proportions still counts). Each answer must win by 0.05 in shared-over-joined area, and the match be at least
-  0.6. Clear: `ok [source] faces +z: turned 270 degrees to match the drawn views`, positions, normals and tangents
-  rewritten. Not clear (a barrel, two ends alike, no side view, concept off): `warn [source] facing unclear: ...`, left
-  as built. On the two proof hens the line won by 0.45 and 0.43, the end by 0.17 and 0.10. It trusts the drawn side
-  views: if both are drawn the wrong way round, so is the answer. Two hens and block shapes tested, nothing else.
+  compares the mesh with the drawn views at the four quarter turns, with no model.
+  1. Which line the front lies on, Z or X: outlines at one height, so proportions count, over every drawn view. It must
+     win by 0.05 in shared-over-joined area and the match be at least 0.6. The proof hens: won by 0.45 and 0.43.
+  2. Which end is the front, from **two witnesses**. *Front and back*: the colours of those two drawings (their outlines
+     are mirror twins). *Side*: the side views' outlines, boxes stretched onto each other, must win by 0.05 (the hens:
+     0.17 and 0.10), and their colours. The side views are one witness however many ways they are read: the drawer often
+     turns one the wrong way, and after the mirrored view (section 8) both can be reversed and agree with each other.
+     Colours are compared as differences, drawn front minus drawn back against the mesh's one end minus its other, as a
+     correlation in Lab; under 0.2, or two ends that look alike, says nothing. The hens: 0.37 to 0.53 at the right end.
+  - Both agree, or front and back are clear and the sides have nothing to say (a fridge): `ok [source] faces +z: turned
+    270 degrees to match the drawn views`.
+  - They disagree: turned by the **front and back**, and `warn [source] facing unclear: the drawn side views say the
+    opposite end is the front; went by the front and back views; turned 180 degrees. Check that it faces +z`.
+  - Only the side views speak (a subject alike front and back, or a paint with no colours to read): turned by them, and
+    `warn [source] facing unclear: ...` says so.
+  - Nothing clear (a barrel, no side view, concept off): the same `warn`, left as built. That includes a subject as wide
+    as it is long, such as a square crate with a door: the line is asked of outlines only.
+  A turn rewrites positions, normals and tangents. Tested on the two proof hens, the same with their side views swapped,
+  and block shapes.
+- **Proportions, generated sources:** the mesh's width and length over its height against the drawn ones, once the line
+  is known. `ok [source] proportions as drawn: width 0.44 of the height (drawn 0.49), length 1.02 of the height (drawn
+  0.98)`, or `warn [source] proportions differ from the drawing: ...` when either is over 20% off (Version 3: length 1.31
+  against 0.97). Nothing is rescaled.
 - **Facing, dropped models**: `note [source] facing not checked: longest axis Z`. Nothing turns them; `front` is as
   declared.
 - With `--ground` (setting `ground` true): translate both meshes by the same `-min y` (taken from the shape) by
@@ -599,7 +628,9 @@ Port **by reading and re-writing** (CLAUDE.md section 7), citing each source as 
 - **The mirrored view:** when both side views face the same way (and are otherwise alike), the left view is replaced by
   the right one mirrored: `mirrored: "left"` in `concept.json`, `mirrored_from: "right"` on the view, and a `warn` line.
   Right for a subject that is the same on both sides; a one-sided mark (a satchel, a scar) then shows on both. It takes
-  the right panel as the one drawn correctly; nothing checks that.
+  the right panel as the one drawn correctly, and nothing in the drawing can check that. If the right one was wrong, both
+  side views are now reversed while the front and back are not; the `source` step sees that on the mesh and warns
+  (section 7.6), but the mesh was still built from views that contradict each other.
 - **Not checked, said so** (in the drawing; the mesh's facing is section 7.6)**:** facing, likeness to the photo and captioning. Legacy did these with a local vision
   model through Ollama (`pipeline-legacy:scripts/facing.py`); no vision model is in the registry, so
   `concept.json` lists them under `not_checked` and the log prints `note [concept] facing and likeness not
@@ -648,15 +679,17 @@ the picture copied in as `reference.<ext>` byte for byte, and first settings:
 ```json
 {"_about": "Made by the Pipeline app from hen.png",
  "generator": "trellis2", "concept": 1, "prompt": "<the words, or null>", "reference": "reference.png",
- "seed": 1418210377, "metallic": 0, "ground": true, "photo": null, "unspill": 0, "delight": 1}
+ "seed": 1418210377, "metallic": 0, "ground": true, "photo": null, "unspill": 0, "delight": 0.5}
 ```
 
 `prompt`: the typed words; with none, the picture's original file stem with `-` and `_` turned into spaces when it
 has letters (`a-ps1-style-graphics-of-a-chicken-2` becomes "a ps1 style graphics of a chicken 2"), else null.
 `seed`: random, 1 to 2147483647. `metallic` 0 is written into **this asset's own** settings, the way D21 writes
 delight (TRELLIS.2 paints metal everywhere; `flow.json` keeps `"source"`). `unspill` 0 because `unspill.py` stops
-on a grey border; fringe is cleaned in 2D (7.5). `delight` follows D21's rule, now needing the `marigold-iid`
-accept. Version 1's why: "First make, from hen.png" or "First make, from words: a rusty lantern".
+on a grey border; fringe is cleaned in 2D (7.5). `delight` is on by D21's rule, now needing the `marigold-iid`
+accept, but at **0.5**, not 1: the sheet is drawn in flat light already, so there is little light to take out, and at 1
+the hen's grey tail came out cream. A dropped model keeps 1 (D21). The 0.5 is the Pipeline Lead's pick from renders of
+one hen under three lights, waiting for Stephen's word. Version 1's why: "First make, from hen.png" or "First make, from words: a rusty lantern".
 
 ### 9.2 The licence step: in Settings (ui)
 
@@ -794,10 +827,12 @@ refuses without accept; first settings for a picture and for words (nonzero seed
 `front:0 left:90 back:180 right:270`, `--seed`, `--faces 190000`, `--res 1024`, `--webp off`,
 `--bg-removal threshold`; the cut call with `--bg-only --bg-removal birefnet`); clean on a synthetic blue square
 with a soft magenta fringe leaves no fringe colour and hard alpha; source check on synthetic meshes (a card fails
-flat, a box with an inner plane fails sheet, a closed box and a sphere pass, a crate's outer faces do not count);
+flat; a block animal with the real fault's sheet FAILs against its drawn views and warns without them; eleven block props
+pass alone, dropped and drawn; a sheet wholly inside a box, a closed box and a sphere pass; facing with the side views
+swapped, both drawn facing one way through the real concept step, a subject alike front and back, a stretched mesh);
 hen-gated (skips without `PIPELINE_ASSETS`): the flat-card output fails `flat`, the good 190k output passes both,
-and grounding moves the good one up 0.408; the random-seed output is **measured and reported** (expected about
-0.061 slab share, a FAIL), not required to fail: it is the unconfirmed sheet sample; a dropped model with a
+and grounding moves the good one up 0.408; the random-seed output (the real sheet) warns alone and FAILs against the proof's drawn
+views of the same hen; a dropped model with a
 FAIL-level ratio prints `warn`, not `FAIL`; reuse: same key links the folder,
 a changed `seed` or brief does not, a changed `relief` does; the shared metal rule on the existing master test
 GLBs plus a TRELLIS-like 51%-metal GLB (inspect `warn`, check_master FAIL, same sentence); the existing suites
@@ -850,6 +885,6 @@ bridge started with `--allow-accept` on the scratch settings, `model_search` lis
 `sculta reduce`); Version 2 is the same source with no check failed. Step 4 (four views against one) was not run.
 
 Still untested: four views against one, a words-only sheet taken through to 3D, why some meshes come out turned,
-anything but the hen, a quiet machine, and Qwen download times. The flat and sheet thresholds are untested on real
-hard-surface props; a block-built test animal's flat back did trip the sheet check (13.6% of its surface in one slab),
-so expect false alarms there (`sheet_share` null turns it off).
+anything but the hen, a quiet machine, and Qwen download times. The flat, sheet and
+proportion limits are untested on real generated hard-surface props (block-built ones pass); a false alarm can be turned off
+(`sheet_share` null turns it off).

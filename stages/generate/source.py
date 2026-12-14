@@ -9,17 +9,20 @@ Every source runs this: a generated one (--generated) and a dropped one. Check l
 
   faces      sculta imports at most --max-faces triangles. Always FAIL when over.
   not flat   thinnest side over longest side on the principal axes of the vertices, against --flat-ratio.
-  no sheet   the largest share of the surface lying in one thin interior slab, against --sheet-share: for each of the
-             three principal axes and the three world axes, faces whose normal is within 18 degrees of the axis are
-             binned by centroid into 200 slabs across the model's extent; the outer 5% at both ends is ignored, so a
-             crate's own outer faces are not a sheet.
-  facing     generated sources with --views: the mesh's outline against the drawn views at the four quarter turns
-             (facing.py). A clear match that is not --front already turns the mesh (below); an unclear one prints
-             `warn` and leaves it. A dropped model faces as its file says: a note with the longest axis.
+  no sheet   a thin upright sheet through the middle, sticking out of the body (sheet.py). An upright interior slab with
+             --sheet-share of the surface or more is a place to look, not a fault: a chair, a table or a house has one.
+             FAIL only when it runs through the body, sticks out past it, and the drawn views have nothing there. With
+             no drawn views to ask it warns.
+  facing     generated sources with --views: the mesh's outline and colours against the drawn views at the four
+             quarter turns (facing.py). An answer that is not --front already turns the mesh (below). `warn facing unclear`
+             when the front and back views and the side views disagree, when only the side views can tell (the mesh is
+             turned by the better evidence, and the line says which), or when nothing can (left as built). A dropped
+             model faces as its file says: a note with the longest axis.
+  proportions  with --views: the mesh's width and length over its height against the drawn ones; warn over 20% off.
 
-The flat and sheet checks FAIL only for a generated source; for a dropped model they warn (a shelf or a floored
-building may trip them, and the user chose that model). A FAIL exits 1: nothing is reduced or baked from a broken
-source. Thresholds come from three hen outputs only (docs/generator.md section 2): settings, null turns each off.
+The flat and sheet checks FAIL only for a generated source; for a dropped model they warn (the user chose that model).
+A FAIL exits 1: nothing is reduced or baked from a broken source. Thresholds come from a few hen outputs and block shapes
+(docs/generator.md section 2); --flat-ratio and --sheet-share are settings, null turns each off.
 
 With --ground both meshes are moved by the same -min y (the shape's lowest point, in world space). A turn and that move
 are written into the vertex data (POSITION, and NORMAL and TANGENT for a turn), never as a node transform, into
@@ -36,14 +39,11 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "export" / "master"))
-from glb import COMPONENTS, TYPES, GLB, world_matrices  # noqa: E402
+from glb import COMPONENTS, TYPES, GLB, GLBError, world_matrices  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import facing  # noqa: E402
-
-SLABS = 200
-EDGE = 0.05
-NORMAL_DEG = 18.0
+import sheet  # noqa: E402
 
 
 def triangles(g: GLB) -> np.ndarray:
@@ -61,6 +61,35 @@ def triangles(g: GLB) -> np.ndarray:
             I = g.accessor(p["indices"]).ravel().astype(np.int64) if "indices" in p else np.arange(len(P))
             out.append(P[I[: len(I) // 3 * 3]].reshape(-1, 3, 3))
     return np.concatenate(out) if out else np.zeros((0, 3, 3))
+
+
+def painted(g: GLB) -> np.ndarray | None:
+    """(F, 3) sRGB 0-255: each triangle's base colour at its middle, in the order of triangles(). None when the file
+    has no colours this can read (no material, an image that is not inside the file)."""
+    out = []
+    for n in g.J.get("nodes", []):
+        if "mesh" not in n:
+            continue
+        for p in g.J["meshes"][n["mesh"]]["primitives"]:
+            if p.get("mode", 4) != 4:
+                continue
+            count = (g.J["accessors"][p["indices"] if "indices" in p else p["attributes"]["POSITION"]]["count"]) // 3
+            try:
+                pbr = g.J["materials"][p["material"]].get("pbrMetallicRoughness", {})
+                c = np.ones((count, 3))
+                if "baseColorTexture" in pbr:
+                    info = pbr["baseColorTexture"]
+                    uv = g.accessor(p["attributes"][f"TEXCOORD_{info.get('texCoord', 0)}"])
+                    I = g.accessor(p["indices"]).ravel().astype(np.int64) if "indices" in p else np.arange(len(uv))
+                    uv = uv[I[: count * 3]].reshape(-1, 3, 2).mean(1)
+                    px = g.texture_pixels(info["index"])
+                    h, w = px.shape[:2]
+                    c = px[(uv[:, 1] * h).astype(np.int64) % h, (uv[:, 0] * w).astype(np.int64) % w, :3] / 255.0
+                factor = np.asarray(pbr.get("baseColorFactor", [1, 1, 1, 1])[:3], float)  # linear; the texture is sRGB
+                out.append(c * factor ** (1 / 2.2) * 255)
+            except (KeyError, IndexError, GLBError, OSError):
+                return None
+    return np.concatenate(out).clip(0, 255) if out else None
 
 
 def face_count(g: GLB) -> int:
@@ -90,35 +119,15 @@ def box_ratio(T: np.ndarray) -> tuple[float, np.ndarray]:
 
 
 def slab_share(T: np.ndarray) -> dict:
-    """The largest share of the surface in one interior slab, over the 3 principal and 3 world axes."""
-    e1, e2 = T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]
-    cr = np.cross(e1, e2)
-    two_a = np.linalg.norm(cr, axis=1)
-    total = two_a.sum()
-    if total <= 0:
-        return {"share": 0.0, "axis": None}
-    nrm = cr / np.maximum(two_a, 1e-30)[:, None]
-    cen = T.mean(1)
-    cos_lim = np.cos(np.radians(NORMAL_DEG))
+    """The largest share of the surface in one interior slab, over the 3 principal and 3 world axes (for the report)."""
+    nrm, size = sheet.normals(T)
     best = {"share": 0.0, "axis": None}
-    axes = [("principal", a) for a in principal_axes(T)] + [("world", a) for a in np.eye(3)]
-    lo_bin, hi_bin = int(round(EDGE * SLABS)), SLABS - int(round(EDGE * SLABS))
-    for kind, a in axes:
-        along = np.abs(nrm @ a) >= cos_lim
-        if not along.any():
-            continue
-        d_all = T.reshape(-1, 3) @ a
-        lo, hi = d_all.min(), d_all.max()
-        if hi - lo <= 0:
-            continue
-        b = np.clip(((cen[along] @ a - lo) / (hi - lo) * SLABS).astype(np.int64), 0, SLABS - 1)
-        area = np.bincount(b, weights=two_a[along], minlength=SLABS)[lo_bin:hi_bin]
-        if not len(area):
-            continue
-        k = int(area.argmax())
-        s = float(area[k] / total)
-        if s > best["share"]:
-            best = {"share": s, "axis": [round(float(v), 4) for v in a], "kind": kind, "slab": k + lo_bin}
+    for kind, axes in (("principal", principal_axes(T)), ("world", np.eye(3))):
+        for a in axes:
+            share = sheet.inner(sheet.slabs(T, nrm, size, a)[2])
+            i = int(share.argmax())
+            if share[i] > best["share"]:
+                best = {"share": float(share[i]), "axis": [round(float(v), 4) for v in a], "kind": kind, "slab": i}
     return best
 
 
@@ -206,7 +215,7 @@ def main(argv=None) -> int:
     ap.add_argument("--sheet-share", type=lambda v: None if v == "null" else float(v), default=0.03)
     ap.add_argument("--generated", action="store_true")
     ap.add_argument("--ground", action="store_true")
-    ap.add_argument("--views", type=Path, help="generate.json: turn the mesh to face --front, by the drawn views' outlines")
+    ap.add_argument("--views", type=Path, help="generate.json: turn the mesh to face --front, by the drawn views")
     ap.add_argument("--front", choices=tuple(facing.FRONT_AZ), default="+z")
     a = ap.parse_args(argv)
 
@@ -234,29 +243,46 @@ def main(argv=None) -> int:
         ok = m["box_ratio"] >= a.flat_ratio
         line("ok" if ok else hard, f"{'not flat' if ok else 'flat card'}: thinnest side {m['box_ratio']:.3f} of the longest "
              f"(limit {a.flat_ratio}; setting flat_ratio, null turns it off)")
-    s = m["slab"]["share"]
+    views, drawn = drawn_views(a.views) if a.views else ({}, False)
+    T = triangles(shape)
+    found = None
     if a.sheet_share is None:
-        line("note", f"sheet not checked (setting sheet_share is null): {s:.1%} of the surface in one slab")
+        line("note", "sheet through the middle not checked (setting sheet_share is null)")
     else:
-        ok = s < a.sheet_share
-        line("ok" if ok else hard, f"{'no sheet inside' if ok else 'a sheet inside'}: {s:.1%} of the surface in one slab "
-             f"(limit {a.sheet_share:.0%}; setting sheet_share, null turns it off)")
+        found = sheet.look(T, principal_axes(T), a.sheet_share, views if drawn else None)
+        is_, words = sheet.verdict(found)
+        line(hard if is_ == "FAIL" else is_, ("no sheet through the middle: " if is_ == "ok" else "a sheet through the middle: ") + words
+             + ("" if is_ == "ok" else " (setting sheet_share, null turns this check off)"))
     turn, seen = 0, None
     if a.views is None:
         line("note", f"facing not checked: longest axis {m['longest_axis']}")
     elif any(r["status"] == "FAIL" for r in rows):
         line("note", "facing not checked: the source is broken")
     else:
-        views, drawn = drawn_views(a.views)
-        seen = facing.match(triangles(shape), views) if drawn else {"turn": None, "why": "it was built from one picture, not from drawn views"}
+        if drawn:
+            C = painted(paint)
+            seen = facing.match(T, views, None if C is None else (T if paint is shape else triangles(paint), C))
+        else:
+            seen = {"turn": None, "why": "it was built from one picture, not from drawn views", "proportions": None}
         if seen["turn"] is None:
             line("warn", f"facing unclear: {seen['why']}; left as built, longest axis {m['longest_axis']}. Check that it faces {a.front}")
         else:
             turn = (seen["turn"] + facing.FRONT_AZ[a.front]) % 360
-            line("ok", f"faces {a.front}" + (f": turned {turn} degrees to match the drawn views" if turn else ", as the drawn views do"))
+            if seen["why"]:
+                line("warn", f"facing unclear: {seen['why']}; " + (f"turned {turn} degrees" if turn else "left as built")
+                     + f". Check that it faces {a.front}")
+            else:
+                line("ok", f"faces {a.front}" + (f": turned {turn} degrees to match the drawn views" if turn else ", as the drawn views do"))
+        if seen["proportions"]:
+            wrong = facing.off(seen["proportions"])
+            line("warn" if wrong else "ok", ("proportions differ from the drawing: " if wrong else "proportions as drawn: ")
+                 + ", ".join(f"{k} {v['mesh']:.2f} of the height (drawn {v['drawn']:.2f})" for k, v in seen["proportions"].items())
+                 + (f"; more than {facing.PROPORTION:.0%} off" if wrong else ""))
+        elif drawn:
+            line("note", "proportions not checked: which side is which is unclear")
 
     report = {"version": 1, "shape": str(a.shape), "paint": str(a.paint), "generated": a.generated, **m,
-              "paint_faces": paint_faces, "max_faces": a.max_faces, "flat_ratio": a.flat_ratio, "sheet_share": a.sheet_share,
+              "paint_faces": paint_faces, "max_faces": a.max_faces, "flat_ratio": a.flat_ratio, "sheet_share": a.sheet_share, "sheet": found,
               "facing": seen and {**seen, "front": a.front, "turned": turn}, "grounded": None, "rows": rows}
     failed = any(r["status"] == "FAIL" for r in rows)
     if (a.ground or a.views) and not failed:

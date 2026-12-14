@@ -31,7 +31,7 @@
   "flat_ratio": 0.02,
   "_flat_ratio_note": "flag a source whose thinnest side is under this share of its longest (null: off). A flat-card output measured 0.004, good hens 0.37 to 0.49; 0.02 leaves room for a sword or a door. FAIL for a generated source, warn for a dropped one. From three hen outputs only.",
   "sheet_share": 0.03,
-  "_sheet_share_note": "flag a source with this share of its surface in one thin interior slab (null: off). A sheet-through-the-middle output measured 0.061, a good hen 0.005. FAIL for a generated source, warn for a dropped one. From three hen outputs only.",
+  "_sheet_share_note": "how much of the surface one thin upright slab must hold before it is looked at as a sheet through the middle (null: off). Holding more is no fault by itself (a chair has 0.19): it must also run through the body and stick out past it. Then FAIL for a generated source whose drawn views have nothing there, warn without drawn views or for a dropped model. The one real sheet measured 0.061 in its largest slab, good hens 0.004.",
 
   "shape": "shape.glb",
   "_shape_note": "the dense, unpainted source mesh that is reduced. Paths are relative to the asset folder.",
