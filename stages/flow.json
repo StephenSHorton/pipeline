@@ -85,7 +85,7 @@
   "_roughness_note": "source: the dense file's roughness (or the parts map) passes through. A number sets it.",
 
   "front": "+z",
-  "_front_note": "which way the asset faces, declared (glTF and the master contract say +z). Nothing is rotated in the master; exporters turn their copies.",
+  "_front_note": "which way the asset faces, declared (glTF and the master contract say +z). A generated source is turned to face this way when the drawn views make it clear (source step); a dropped model is left as it is. Nothing is rotated in the master; exporters turn their copies.",
   "source": null,
   "licence": null,
   "author": null,

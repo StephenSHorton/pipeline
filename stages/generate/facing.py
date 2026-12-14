@@ -10,7 +10,7 @@ questions, in order:
      long, a front view narrow), averaged over every drawn view and the two turns of each line.
   2. Which end is the front? Front and back outlines are mirror twins, so only a side view with two different ends (a
      hen's head and tail) can tell. Here the boxes are stretched onto each other, because a mesh built a quarter turn
-     off also comes out with the wrong proportions (the second hen is 1.3 times too long for its height).
+     off also comes out with the wrong proportions (the second hen is a third too long for its height).
 
 Either answer too close to call (a barrel, a crate, a loaf), or no side view: "unclear", and the mesh is left as it is.
 """

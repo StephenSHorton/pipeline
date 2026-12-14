@@ -80,7 +80,7 @@ peaks are `/usr/bin/time -l` memory footprints). Version 2 reused Version 1's dr
 
 - BiRefNet inside trellis.cpp does run on this Mac, although the GGUF repo's README calls it "CUDA only".
 - The 90/270 mapping of section 7.5 held on Version 1. Version 3 used the same mapping and came out a quarter turn off
-  and too long for its height (length over height about 0.8 in the drawn side view, 1.3 in the mesh). Cause not found.
+  and too long for its height (length over height 0.97 in the drawn side views, 1.31 in the mesh). Cause not found.
 - Version 1's two tries both drew the side views facing the same way; the mirrored-view rule (section 8) stood in.
 - Four views against one on the same hen is **not run**. trellis.cpp's own test (`docs/spec/30-multiview.md` in its
   repo, a knight at res 512) found four views cut colour error by about 30% but made the outline slimmer (front
@@ -600,7 +600,7 @@ Port **by reading and re-writing** (CLAUDE.md section 7), citing each source as 
   the right one mirrored: `mirrored: "left"` in `concept.json`, `mirrored_from: "right"` on the view, and a `warn` line.
   Right for a subject that is the same on both sides; a one-sided mark (a satchel, a scar) then shows on both. It takes
   the right panel as the one drawn correctly; nothing checks that.
-- **Not checked, said so:** facing, likeness to the photo and captioning. Legacy did these with a local vision
+- **Not checked, said so** (in the drawing; the mesh's facing is section 7.6)**:** facing, likeness to the photo and captioning. Legacy did these with a local vision
   model through Ollama (`pipeline-legacy:scripts/facing.py`); no vision model is in the registry, so
   `concept.json` lists them under `not_checked` and the log prints `note [concept] facing and likeness not
   checked: no vision model`.
@@ -835,8 +835,8 @@ bridge started with `--allow-accept` on the scratch settings, `model_search` lis
 2. `list_models` shows all six; accepting the needed ones in scratch and `install_models` **adopt** the 15 GB GGUF
    set and the Qwen cache by hash, with `model-event` progress, downloading nothing large.
 3. The hen picture makes Version 1: concept (picture route), generate (four views), source, the whole flow, every
-   check `ok` (no `metal` FAIL), the model standing on y = 0. Recorded: which way the beak points (facing is
-   unchecked by the flow, section 7.6), for this route and the next, time and peak memory of
+   check `ok` (no `metal` FAIL), the model standing on y = 0. Recorded: which way the beak points (the
+   source step now turns it, section 7.6), for this route and the next, time and peak memory of
    the Qwen step and the trellis step, the seed, the face count.
 4. The same picture with `"concept": 0` (escape hatch) as Version 2, for a four-view against one-view comparison
    on the PSX judge sheets under the same three lights (CLAUDE.md section 8).
