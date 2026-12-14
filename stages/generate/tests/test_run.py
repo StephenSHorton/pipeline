@@ -87,6 +87,14 @@ def test_opaque_picture_is_cut_with_birefnet(tmp_path, fake_cli):
     assert doc["ground"] == "#FF00FF" and doc["ground_from"] == "border median"
 
 
+def test_the_painted_ground_is_used_not_the_asked_for_one(tmp_path, fake_cli):
+    cj = write_concept(tmp_path / "concept")
+    cj.write_text(json.dumps({**json.loads(cj.read_text()), "ground_key": {"rgb": [157, 162, 165], "tol": 96}}))
+    p = run("--out", tmp_path / "gen", "--key", "k", "--seed", 3, "--concept", cj)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert json.loads((tmp_path / "gen" / "generate.json").read_text())["ground"] == "#9DA2A5"
+
+
 def test_left_out_view_is_skipped(tmp_path, fake_cli):
     cj = write_concept(tmp_path / "concept", views=("front", "back", "left"))
     p = run("--out", tmp_path / "gen", "--key", "k", "--seed", 3, "--concept", cj)

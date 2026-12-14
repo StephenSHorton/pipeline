@@ -94,15 +94,17 @@ peaks are `/usr/bin/time -l` memory footprints). Version 2 reused Version 1's dr
   | Fed to the build | Sheet of Version 1 (length drawn 0.98) | Sheet of Version 3 (length drawn 0.97) |
   |---|---|---|
   | four views | match 0.83, colour 16, length 1.02 | match 0.74, colour 23, length 1.31, a quarter turn off |
-  | front + right | match 0.77, colour 15, length 1.15 | **flat card** (box ratio 0.004), nonsense paint |
+  | front + right | match 0.77, colour 15, length 1.15; the fullest body, one clean comb, dark tail | **flat card** (box ratio 0.004), nonsense paint |
   | front only | match 0.74, colour 22, length 1.16, an invented brown tail | **flat card** (0.022) |
   | right only | match 0.86, colour 19, length 1.03, one clean comb, grey tail | a hen with **a sheet through the middle** |
 
   So `views` stays at four: it is the only choice that gave a whole hen from both sheets. A drawn view is flat, level and
   evenly lit, and from one or two of those the model sometimes builds a picture on a card; that is its first stage (the
-  coarse shape): four views with `--mv-stages tex`, which shapes from the front view alone, gave the same card. Right only
-  was the better hen when it worked, with a cleaner comb and tail than the blend of four; building both and keeping the
-  one that matches the drawing better is not built.
+  coarse shape): four views with `--mv-stages tex`, which shapes from the front view alone, gave the same card. But when
+  one or two views worked, by eye the hen was **better** than the blend of four (front + right best of all): a fuller
+  body, one comb instead of two crossed ones, a tail with feathers. The source check catches the broken ones, so "build
+  from front and right, fall back to four when it FAILs" is the next thing to try; not built, and two sheets are too few
+  to know how often it would fall back.
 - **Why a four-view hen can be too long.** Not noise: the same build run twice measures the same. Not the facing: with
   Version 3's views turned to where its mesh really faced (`--yaw-offset 90`) the length stayed 1.31 (the colours got
   closer, 18 against 23, the tail got worse). trellis.cpp says as much (`docs/spec/30-multiview.md`): the views cannot

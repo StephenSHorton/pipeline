@@ -147,8 +147,10 @@ def views_from_concept(path: Path, wanted: list[str]) -> tuple[list[dict], tuple
             print(f"  note  [generate] {vid} is not in the sheet's views (left out by concept)", flush=True)
             continue
         out.append({"id": vid, "src": (base / have[vid]["file"]).resolve()})
-    bg = doc.get("background")
-    return out, (cleaning.parse_colour(bg) if bg else None)
+    # the grey the model really painted, not the one it was asked for (a cart's sheet came back 45 levels darker, and its
+    # chalky paint was then reported as ground left on the edge)
+    key, bg = (doc.get("ground_key") or {}).get("rgb"), doc.get("background")
+    return out, (tuple(int(v) for v in key) if key else cleaning.parse_colour(bg) if bg else None)
 
 
 def triangles(glb: Path) -> int | None:
