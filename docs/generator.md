@@ -104,7 +104,8 @@ peaks are `/usr/bin/time -l` memory footprints). Version 2 reused Version 1's dr
   one or two views worked, by eye the hen was **better** than the blend of four (front + right best of all): a fuller
   body, one comb instead of two crossed ones, a tail with feathers. The source check catches the broken ones, so "build
   from front and right, fall back to four when it FAILs" is the next thing to try; not built, and two sheets are too few
-  to know how often it would fall back.
+  to know how often it would fall back. A sharper blend (`--blend-temp 4`, Version 1's sheet) gave one comb instead of
+  two and nothing else better (match 0.82, colour 18), so the default 2 stays.
 - **Why a four-view hen can be too long.** Not noise: the same build run twice measures the same. Not the facing: with
   Version 3's views turned to where its mesh really faced (`--yaw-offset 90`) the length stayed 1.31 (the colours got
   closer, 18 against 23, the tail got worse). trellis.cpp says as much (`docs/spec/30-multiview.md`): the views cannot
