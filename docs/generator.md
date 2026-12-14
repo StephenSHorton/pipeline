@@ -616,10 +616,17 @@ Port **by reading and re-writing** (CLAUDE.md section 7), citing each source as 
   venv there. Models load from `QWEN_IMAGE`/`QWEN_EDIT` (local folders, never a repo id) and the LoRA paths; the
   8-bit copy is saved once into `PIPELINE_Q8/<folder>-q8/` and loaded from there afterwards. One drawer per
   process; the process exits before Generate starts (one big model at a time).
-- **Prompt:** `Style: <brief>.` (when the set has one) + the words + the ported sheet prompt, with every "magenta
-  #FF00FF" replaced by the `sheet_background` colour named in words ("plain flat light grey #C8C8C8"). Side panels
-  are worded as legacy found works: "View 2 (top right): turned so its front points to the RIGHT edge of the
-  picture"; "View 4 (bottom right): ... to the LEFT edge". The words also pick the creature pose through
+- **Prompt:** for a creature, `Style: <brief>.` (when the set has one) + the words + the ported sheet prompt, with every
+  "magenta #FF00FF" replaced by the `sheet_background` colour named in words ("plain flat light grey #C8C8C8"). Side
+  panels: "View 2 (top right): the creature turned to face RIGHT, its head at the right and its tail at the left"; "View 4
+  (bottom right): ... LEFT". For a **thing** (measured on a milk cart from words, two seeds each):
+  - the words come first, then the brief, then the sheet wording;
+  - clauses of the brief that name living things are left out, with a `note` (`brief_left_out` in `concept.json`): the set
+    brief "Farmyard animals, chalky whites and barn reds, ..." put a cow in the cart both times, and without that clause
+    it did not;
+  - the panels are asked for as square-on elevations ("straight side elevation of its right side, its front pointing at
+    the RIGHT edge of the picture"). Legacy's "turned so its front points to the RIGHT edge" drew three-quarter views.
+  The words also pick the creature pose through
   `pose_for` (the core fills them from the picture's file name when none are typed, 9.1).
 - **Split and checks** (no model): ground key from the sheet's border median; split at the empty bands nearest
   the grid lines (else in quarters, a note); per panel mask = pixels farther than the ground tolerance from the

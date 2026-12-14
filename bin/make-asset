@@ -65,7 +65,7 @@ sys.path.insert(0, str(ST / "generate"))
 from models import key_of, registry_files, sha256_file, trellis_files  # noqa: E402
 
 SCULTA_MAX_FACES = 200000  # sculta's import limit; the source check holds every source to it
-CONCEPT_V, GENERATE_V = 2, 1  # raise when a step's code changes its output (the reuse keys carry them)
+CONCEPT_V, GENERATE_V = 3, 1  # raise when a step's code changes its output (the reuse keys carry them)
 STEPS = ["concept", "generate", "source", "unspill", "delight", "parts", "reduce", "unwrap", "bake", "inspect", "master", "sbox", "unreal", "roblox", "verify"]
 
 

@@ -16,7 +16,7 @@ sys.path.insert(0, str(HERE))
 import drawers  # noqa: E402
 import run as R  # noqa: E402
 import split as S  # noqa: E402
-from sheet_prompt import PANELS, full_prompt, ground_words, pose_for, sheet_prompt  # noqa: E402
+from sheet_prompt import look_for, PANELS, full_prompt, ground_words, pose_for, sheet_prompt  # noqa: E402
 
 GREY = (200, 200, 200)
 
@@ -40,12 +40,24 @@ def run(tmp_path: Path, *extra: str, seed: int = 123, capsys=None) -> tuple[int,
 
 def test_prompt_has_brief_side_wording_grey_and_no_magenta():
     p, kind = full_prompt("a rusty lantern", "1930s harbour town, chipped green-black paint", "#C8C8C8", False)
-    assert p.startswith("Style: 1930s harbour town, chipped green-black paint. a rusty lantern.")
+    assert p.startswith("a rusty lantern. Style: 1930s harbour town, chipped green-black paint. Orthographic model sheet")
     assert kind is None
-    assert "View 2 (top right): turned so its front points to the RIGHT edge of the picture" in p
-    assert "View 4 (bottom right): turned so its front points to the LEFT edge of the picture" in p
+    assert "View 2 (top right): straight side elevation of its right side, its front pointing at the RIGHT edge of the picture" in p
+    assert "View 4 (bottom right): straight side elevation of its left side, its front pointing at the LEFT edge of the picture" in p
     assert "light grey #C8C8C8" in p
     assert "magenta" not in p.lower() and "FF00FF" not in p.upper()
+
+
+def test_a_thing_is_not_drawn_with_the_creatures_its_brief_names():
+    """A milk cart in the set "Farmyard animals, ..." came back twice with a cow in it."""
+    brief = "Farmyard animals, chalky whites and barn reds, worn by weather"
+    assert look_for(brief, None) == ("chalky whites and barn reds, worn by weather", ["Farmyard animals"])
+    assert look_for(brief, "avian") == (brief, [])
+    assert look_for("dove grey paint; robin egg blue doors", None) == ("dove grey paint; robin egg blue doors", [])
+    assert look_for("A row of cows.", None) == ("", ["A row of cows"])
+    p, kind = full_prompt("a horse cart", brief, "#C8C8C8", False)
+    assert kind is None and "animals" not in p and p.startswith("a horse cart. Style: chalky whites")
+    assert "Farmyard animals" in full_prompt("a hen", brief, "#C8C8C8", False)[0]
 
 
 def test_prompt_creature_pose_and_picture_lead():
@@ -80,7 +92,7 @@ def test_sheet_prompt_lists_four_views_in_order():
     p = sheet_prompt("a crate", None, "#C8C8C8")
     idx = [p.index(f"View {i} (") for i in range(1, 5)]
     assert idx == sorted(idx)
-    assert "(top left): front" in p and "(bottom left): back" in p
+    assert "(top left): straight front" in p and "(bottom left): straight back" in p
 
 
 # ---------------------------------------------------------------- split
@@ -165,7 +177,7 @@ def test_clean_run_writes_concept_json(tmp_path, capsys):
         assert v.mode == "RGB"  # on the ground, not cut out: Generate cuts with BiRefNet
     assert doc["version"] == 1 and doc["key"] == "k1" and doc["route"] == "words"
     assert doc["words"] == "a rusty lantern" and doc["brief"] == "chipped green-black paint"
-    assert doc["prompt"].startswith("Style: chipped green-black paint.")
+    assert doc["prompt"].startswith("a rusty lantern. Style: chipped green-black paint.") and doc["brief_left_out"] == []
     assert doc["reference"] is None
     assert doc["model"] == {"id": "qwen-image-2512", "lora": "", "steps": 8}
     assert doc["seed"] == 123 and doc["seeds_tried"] == [123]

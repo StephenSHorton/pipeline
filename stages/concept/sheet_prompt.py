@@ -7,7 +7,8 @@ Ported by reading and re-writing:
 
 Changes from legacy: the ground is a neutral grey named in words (never magenta); the creature pose is chosen from
 the words alone (legacy also read an intent record, which Pipeline does not have, so a humanoid pose is never
-picked); a prop's side panels say which way its front points (generator.md section 8).
+picked); a prop's panels are asked for as square-on elevations that say which way its front points, its words come
+before the brief, and the brief's clauses about living things are left out (generator.md section 8).
 """
 from __future__ import annotations
 
@@ -33,7 +34,13 @@ QUADRUPED = ("horse", "pony", "foal", "cow", "bull", "calf", "ox", "cattle", "do
 # A creature word next to one of these is a thing, not the creature ("a chicken drumstick", "a farmer's hat").
 PROP = ("hat", "cap", "helmet", "mask", "costume", "saddle", "drumstick", "nugget", "egg", "feather", "skull",
         "bone", "statue", "figurine", "plush", "sign", "logo", "icon", "collar", "leash", "bowl", "kennel",
-        "coop", "barn", "cage", "trophy", "toy", "badge", "emblem", "weathervane")
+        "coop", "barn", "cage", "trophy", "toy", "badge", "emblem", "weathervane", "cart", "wagon", "trough", "shed",
+        "stable", "hutch", "feeder", "trailer", "bell", "house")
+# What else a set's brief may call living things by; for a thing those clauses are left out (look_for).
+LIVING = ("animal", "creature", "livestock", "poultry", "wildlife", "beast", "pet", "monster", "people", "person",
+          "villager", "farmer", "character")
+SHADES = ("white", "black", "grey", "gray", "red", "brown", "blue", "green", "yellow", "orange", "pink", "gold",
+          "egg")  # "dove grey", "robin egg blue": a colour, not a creature
 
 _WORD = re.compile(r"[a-z]+")
 
@@ -98,9 +105,8 @@ SHEET_POSE = {
 # shoulders). Asked for on every creature sheet.
 SHEET_HEAD = ("The head points straight along the body in every view, never turned toward the viewer: in the two side "
               "views it is a strict profile, only the near eye and the near ear visible.")
-SHEET_FLOAT = "The object floats in the air in every view, upright, not standing on anything."
 SHEET_TAIL = ("Exactly four views, no more, one in each quarter of the picture, each whole and separate, the same "
-              "size, with wide empty gaps between them. Plain flat uniform {ground} background with no gradient, no "
+              "size, with wide empty gaps between them. {ground} background with no gradient, no "
               "vignette and no floor. Flat even lighting, every view lit the same, no highlights and no shading. No "
               "shadow, no text, no labels, no borders.")
 CELLS = (" (top left)", " (top right)", " (bottom left)", " (bottom right)")
@@ -115,15 +121,16 @@ def sheet_views(kind: str | None) -> dict[str, str]:
                 "right": "the creature turned to face RIGHT, its head at the right and its tail at the left",
                 "back": "back, facing away from the viewer",
                 "left": "the creature turned to face LEFT, its head at the left and its tail at the right"}
-    return {"front": "front, facing the viewer",
-            "right": "turned so its front points to the RIGHT edge of the picture, its right side toward the viewer",
-            "back": "back, facing away from the viewer",
-            "left": "turned so its front points to the LEFT edge of the picture, its left side toward the viewer"}
+    return {"front": "straight front elevation, facing the viewer",
+            "right": "straight side elevation of its right side, its front pointing at the RIGHT edge of the picture",
+            "back": "straight back elevation, facing away from the viewer",
+            "left": "straight side elevation of its left side, its front pointing at the LEFT edge of the picture"}
 
 
-def sheet_prompt(text: str, kind: str | None, background: str) -> str:
+def sheet_prompt(text: str, kind: str | None, background: str, look: str = "") -> str:
     """One picture holding four orthographic views of the subject in PANELS order, row by row in a 2 x 2 grid, on a
-    plain neutral grey ground. kind is pose_for's answer (the pose clause) or None (the floating-object clause)."""
+    plain neutral grey ground. kind is pose_for's answer (the pose clause) or None (a thing: square-on elevations). look is said
+    right after the words."""
     v = sheet_views(kind)
     listing = " ".join(f"View {i + 1}{CELLS[i]}: {v[pid]}." for i, pid in enumerate(PANELS))
     if kind:
@@ -132,11 +139,16 @@ def sheet_prompt(text: str, kind: str | None, background: str) -> str:
         same = ("The two side views are mirror images of each other and face in opposite directions. "
                 + SHEET_POSE[kind] + " " + SHEET_HEAD)
     else:
-        head = ("Product turnaround sheet in a 2 by 2 grid, read row by row, the same single object turning in "
-                "place, four orthographic views.")
-        same = "One object in each view, the same size, proportions and colours. " + SHEET_FLOAT
+        # "Turned so its front points to the right" drew both sides of a cart as three-quarter views. Asked for as
+        # elevations, seen square-on, both seeds tried gave straight sides.
+        head = ("Orthographic model sheet in a 2 by 2 grid, read row by row, the same single object turning in place "
+                "by a quarter turn, four flat elevations.")
+        same = ("One object in each view, the same size, proportions and colours. Every view is seen square-on from eye "
+                "level with no perspective: in a side view the near side hides the far side, and neither the front nor "
+                "the back can be seen; never a three-quarter view.")
     words = " ".join((text or "").split()).rstrip(".")
-    return " ".join([words + ".", head, listing, same, SHEET_TAIL.format(ground=ground_words(background))])
+    return " ".join([words + "."] + ([look] if look else []) + [head, listing, same, SHEET_TAIL.format(
+        ground=("Plain flat uniform " if kind else "Each view is cut out on one solid ") + ground_words(background))])
 
 
 # The picture route's lead (Qwen-Image-Edit-2511): the picture is a reference, never a view. A photo's writing
@@ -145,6 +157,22 @@ PHOTO_LEAD = ("Redraw the subject of this picture as a clean game-asset turnarou
               "shape, parts, markings and colours, without the picture's background, lighting or grain, and without "
               "any writing, signature, watermark, frame or border that is in the picture. ")
 NO_WORDS = "the subject of the picture"
+
+
+def look_for(brief: str | None, kind: str | None) -> tuple[str, list[str]]:
+    """(the brief to draw from, the clauses left out). A brief often says what the set holds ("Farmyard animals, chalky
+    whites and barn reds, worn by weather"), and Qwen-Image draws that too: a milk cart from words came back twice as a
+    cart with a cow in it. So when the subject is a thing, the clauses that name living things are left out."""
+    brief = " ".join(str(brief or "").split())
+    if kind or not brief:
+        return brief, []
+    living = set(AVIAN) | set(QUADRUPED) | set(LIVING)
+    keep, out = [], []
+    for clause in re.split(r"(?<=[,;.])\s+", brief):
+        w = _WORD.findall(clause.lower())
+        names = any(set(_words(x)) & living and (i + 1 == len(w) or w[i + 1] not in SHADES) for i, x in enumerate(w))
+        (out if names else keep).append(clause)
+    return " ".join(keep).rstrip(" ,;."), [c.rstrip(" ,;.") for c in out]
 
 
 def styled(brief: str | None, text: str) -> str:
@@ -163,5 +191,9 @@ def full_prompt(words: str | None, brief: str | None, background: str, picture: 
             raise ValueError("nothing to draw from: no words and no picture")
         text = NO_WORDS
     kind = pose_for(text)
-    body = styled(brief, sheet_prompt(text, kind, background))
+    look = look_for(brief, kind)[0]
+    if kind:
+        body = styled(look, sheet_prompt(text, kind, background))
+    else:  # a thing: what it is comes first (the cart's four views agreed best that way round)
+        body = sheet_prompt(text, kind, background, styled(look, "") if look else "")
     return (PHOTO_LEAD + body if picture else body), kind

@@ -33,7 +33,7 @@ if str(HERE) not in sys.path:
 import drawers  # noqa: E402
 import reference as REF  # noqa: E402
 import split as S  # noqa: E402
-from sheet_prompt import PANELS, full_prompt, ground_words, parse_hex  # noqa: E402
+from sheet_prompt import PANELS, full_prompt, ground_words, look_for, parse_hex  # noqa: E402
 
 VERSION = 1
 SEED_MAX = 2147483647
@@ -146,6 +146,9 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as e:
         print(f"concept: {e}", file=sys.stderr)
         return 2
+    brief_left_out = look_for(brief, kind)[1]
+    if brief_left_out:
+        check("note", f"left out of the set's brief, the subject is a thing: {', '.join(brief_left_out)}")
 
     out = a.out
     out.mkdir(parents=True, exist_ok=True)
@@ -220,7 +223,7 @@ def main(argv: list[str] | None = None) -> int:
 
     doc = {
         "version": VERSION, "key": a.key, "route": "picture" if picture else "words", "words": words or None,
-        "prompt": prompt, "reference": reference, "brief": brief or None,
+        "prompt": prompt, "reference": reference, "brief": brief or None, "brief_left_out": brief_left_out,
         "model": {"id": d.id, "lora": drawers.lora_name(d.id), "steps": drawers.STEPS},
         "drawer": "stub" if isinstance(d, drawers.StubDrawer) else "mflux",
         "kind": kind, "seed": best["seed"], "seeds_tried": [t["seed"] for t in attempts], "size": [size, size],
