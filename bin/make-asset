@@ -9,7 +9,7 @@ examples/hen/ is a worked example). Paths in settings.json are relative to ASSET
 
   concept   draw a four-view sheet from words and/or the reference     stages/concept/run.py      (generator set, concept 1)
   generate  BiRefNet cut, clean, trellis.cpp builds the dense source   stages/generate/run.py     (generator set)
-  source    fail fast on a broken source; stand it on the ground       stages/generate/source.py  (always)
+  source    fail fast on a broken source; face it, stand it up         stages/generate/source.py  (always)
   unspill   key colour out of the paint, judged against the photo      stages/bake/unspill.py      (setting unspill)
   delight   painted-in light out of the paint, Marigold (opt-in)       stages/bake/delight/        (setting delight)
   parts     per-part roughness map onto the paint                      stages/bake/parts.py        (setting parts)
@@ -27,7 +27,8 @@ unreal/, roblox/). --start-at reuses what an earlier run left in --out. With a g
 source/ too (docs/generator.md section 7).
 
 --reuse-from DIR (the base version's folder): when DIR/concept or DIR/generate was made with the same key (the
-settings, inputs, model files and tool that made it), it is hard-linked into --out instead of drawn or built again.
+settings, inputs, model files and tool that made it), it is hard-linked into --out instead of drawn or built again, and
+the ok and warn lines that step printed then are printed again, marked as reused.
 
 --settings FILE reads the asset's settings from FILE instead of ASSET_DIR/settings.json (the app keeps one copy per
 version, in ASSET_DIR/takes/<n>/settings.json); paths in it are still relative to ASSET_DIR. The photo is needed only
@@ -127,6 +128,25 @@ def detach(folder: Path) -> None:
             os.replace(tmp, f)
 
 
+def replay(step: str, doc: dict, name: str) -> None:
+    """Print a reused step's own check lines again, so a version says what is wrong with what it was made from. The
+    record keeps them as "rows"; one written before it did gets them back from its other fields."""
+    rows = doc.get("rows")
+    if rows is None and step == "concept":
+        views = [v["id"] for v in doc.get("views", [])]
+        rows = [{"status": "warn", "text": f} for f in doc.get("flaws", [])]
+        if doc.get("mirrored"):
+            rows.append({"status": "warn", "text": "the two side views face the same way: the left view is the right one mirrored"})
+        rows += [{"status": "warn", "text": f"left out {v['id']}: {', '.join(v.get('flaws', []))}"} for v in doc.get("left_out", []) if isinstance(v, dict)]
+        rows += [{"status": "ok", "text": f"{len(views)} views for Generate: {', '.join(views)}"}] if views else []
+    elif rows is None:
+        rows = [{"status": "warn", "tag": "clean", "text": f"{v['id']}: {v['clean']['warn']}"} for v in doc.get("views", []) if (v.get("clean") or {}).get("warn")]
+        rows += [{"status": "ok", "text": f"built {doc['triangles']:,} triangles from {len(doc.get('views', []))} view(s)"}] if doc.get("triangles") else []
+    for r in rows:
+        if r["status"] in ("ok", "warn", "FAIL"):
+            print(f"  {r['status']:<5} [{r.get('tag', step)}] {r['text']} (reused from {name})", flush=True)
+
+
 def reuse(step: str, key: str, base: Path | None, dest: Path) -> bool:
     """Hard-link base/<step> into dest when its record has the same key and every file it lists is there."""
     if base is None:
@@ -151,8 +171,9 @@ def reuse(step: str, key: str, base: Path | None, dest: Path) -> bool:
                 os.link(f, t)
             except OSError:
                 shutil.copy2(f, t)
-    name = base.name
-    print(f"{step}: reused from " + (f"Version {name}" if name.isdigit() else str(base)), flush=True)
+    name = f"Version {base.name}" if base.name.isdigit() else str(base)
+    print(f"{step}: reused from {name}", flush=True)
+    replay(step, doc, name)
     return True
 
 
@@ -177,8 +198,10 @@ def main(argv=None) -> int:
     first, last = STEPS.index(a.start_at), STEPS.index(a.stop_after)
     on = lambda step: first <= STEPS.index(step) <= last
 
-    delight = float(S["delight"] or 0)
-    if not 0 <= delight <= 1:
+    # a plain JSON number or null, nothing Python would turn into one ("1", true): the app's licence gate reads this
+    # setting by the same rule (app/core/src/models.rs, check_delight)
+    delight = 0 if S["delight"] is None else S["delight"]
+    if isinstance(delight, bool) or not isinstance(delight, (int, float)) or not 0 <= delight <= 1:
         raise SystemExit("delight must be a number from 0 to 1")
     gen = S.get("generator")
     if gen not in (None, "trellis2"):
@@ -253,8 +276,10 @@ def main(argv=None) -> int:
                "--report", maps / "source.json", "--max-faces", num(SCULTA_MAX_FACES),
                "--flat-ratio", num(S["flat_ratio"]), "--sheet-share", num(S["sheet_share"])]
         cmd += (["--generated"] if gen else []) + (["--ground"] if S["ground"] else [])
+        if gen:  # trellis.cpp does not keep the drawn front at +z: turn the mesh to the front this asset declares
+            cmd += ["--views", OUT / "generate" / "generate.json", f"--front={S['front']}"]
         run(cmd)
-    if S["ground"]:
+    if S["ground"] or (gen and (OUT / "source" / "shape.glb").is_file()):  # source.py always writes both for a generator
         SHAPE, PAINT = OUT / "source" / "shape.glb", OUT / "source" / "paint.glb"
 
     # the paint is cleaned, delit and given parts in turn; each later step reads the last one made

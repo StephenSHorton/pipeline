@@ -18,8 +18,9 @@ In order:
   4. generate.json and trellis.log.
 
 View to azimuth: front 0, left 90, back 180, right 270. trellis.cpp's az 90 puts the camera at +X, the object's own
-LEFT side when it faces +Z; the sheet's `right` panel shows the subject's own right side, so it is az 270. Derived,
-not yet run: if a four-view model comes out slimmer or smeared, swapping 90 and 270 is the first thing to try.
+LEFT side when it faces +Z; the sheet's `right` panel shows the subject's own right side, so it is az 270. Run on the
+Mac 2026-12-13: the proof's first hen came out along Z, head at +Z, as this mapping says; the second (another seed and
+sheet) a quarter turn off, cause not found. The source step turns such a mesh back by its outline (facing.py).
 Numbers only, never trellis.cpp's view names (its `right` is 90).
 """
 from __future__ import annotations
@@ -46,6 +47,14 @@ from models import sha256_file, trellis_files  # noqa: E402
 AZIMUTH = {"front": 0, "left": 90, "back": 180, "right": 270}
 ORDER = ["front", "left", "back", "right"]
 VERSION = 1
+
+
+ROWS: list[dict] = []  # every check line printed, kept in generate.json: make-asset prints them again on reuse
+
+
+def check(status: str, tag: str, text: str) -> None:
+    ROWS.append({"status": status, "tag": tag, "text": text})
+    print(f"  {status:<5} [{tag}] {text}", flush=True)
 
 
 def progress(done: float, what: str, image: str | None = None) -> None:
@@ -174,6 +183,7 @@ def main(argv=None) -> int:
     if not models or not Path(models).is_dir():
         raise SystemExit(f"no trellis.cpp models folder at {models!r}: set TRELLIS_MODELS")
 
+    ROWS.clear()
     out = a.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     for f in out.rglob("*"):  # a folder reused from an older version is hard links: never write through them
@@ -240,8 +250,7 @@ def main(argv=None) -> int:
         dst = out / "in" / f"{v['id']}.png"
         Image.fromarray(img, "RGBA").save(dst)
         if info["warn"]:
-            print(f"  warn  [clean] fringe colour left on {v['id']}: {info['warn']}" if info["fringe_left"]
-                  else f"  warn  [clean] {v['id']}: {info['warn']}", flush=True)
+            check("warn", "clean", f"{v['id']}: {info['warn']}")
         cleaned.append({"id": v["id"], "file": f"in/{v['id']}.png", "azimuth": AZIMUTH[v["id"]], "clean": info,
                         "cut": "birefnet" if v["premultiplied"] else "own alpha"})
         if not info["opaque"]:
@@ -264,18 +273,18 @@ def main(argv=None) -> int:
     if build["code"] or not glb.is_file():
         raise SystemExit(f"generate: trellis-cli failed ({build['code']}): {tail(log_path)}")
 
+    n = triangles(glb)
+    check("ok", "generate", (f"built {n:,} triangles from {len(cleaned)} view(s)" if n is not None else "built source.glb") + f" in {build['seconds']:.0f} s")
     doc = {"version": VERSION, "key": a.key, "generator": "trellis2", "seed": a.seed, "faces": a.faces, "res": a.res,
            "views": [{k: c[k] for k in ("id", "file", "azimuth", "cut", "clean")} for c in cleaned],
            "ground": cleaning.hex_colour(ground) if ground else None, "ground_from": ground_from,
            "input": str(a.concept) if a.concept else str(a.picture),
            "command": build["command"], "seconds": build["seconds"], "peak_bytes": build["peak_bytes"],
-           "cut": cut_run, "total_seconds": round(time.monotonic() - t_all, 1), "triangles": triangles(glb),
+           "cut": cut_run, "total_seconds": round(time.monotonic() - t_all, 1), "triangles": n,
            "trellis_cli_sha256": sha256_file(cli), "models": trellis_files(models),
-           "files": ["source.glb"] + [c["file"] for c in cleaned]}
+           "files": ["source.glb"] + [c["file"] for c in cleaned], "rows": ROWS}
     (out / "generate.json").write_text(json.dumps(doc, indent=2) + "\n")
     progress(1.0, "Built the source mesh")
-    print(f"  ok    [generate] built {doc['triangles']:,} triangles from {len(cleaned)} view(s) in {build['seconds']:.0f} s"
-          if doc["triangles"] is not None else f"  ok    [generate] built source.glb in {build['seconds']:.0f} s", flush=True)
     return 0
 
 

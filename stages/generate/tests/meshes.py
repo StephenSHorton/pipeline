@@ -96,6 +96,29 @@ def crate(size=(0.6, 0.6, 0.6), wall=0.02):
     return join(box(size), (Vi, Fi[:, ::-1]))
 
 
+def long_animal() -> tuple[np.ndarray, np.ndarray]:
+    """A long four-box animal facing +Z: body, a tall neck and head at the +Z end, a low tail at the -Z end, two legs."""
+    return join(box((0.3, 0.3, 0.9), (0, 0.45, 0)), box((0.14, 0.45, 0.14), (0, 0.75, 0.4)), box((0.1, 0.1, 0.25), (0, 0.95, 0.5)),
+                box((0.05, 0.08, 0.3), (0, 0.5, -0.55)), box((0.08, 0.32, 0.08), (0.09, 0.16, 0)), box((0.08, 0.32, 0.08), (-0.09, 0.16, 0)))
+
+
+def animal_view(view: str, size=160) -> np.ndarray:
+    """long_animal drawn by hand from its description, not by any projection code: RGBA, the head toward the picture's
+    right edge in the `right` view and toward its left edge in the `left` view (docs/generator.md section 8)."""
+    px = np.zeros((size, size, 4), np.uint8)
+
+    def rect(x0, x1, y0, y1):  # metres; x to the picture's right from the middle, y up from the ground
+        k = size / 1.6
+        px[int(size - 8 - y1 * k):int(size - 8 - y0 * k), int(size / 2 + x0 * k):int(size / 2 + x1 * k)] = (120, 90, 60, 255)
+    if view in ("front", "back"):
+        for r in ((-0.15, 0.15, 0.3, 0.6), (-0.07, 0.07, 0.5, 1.0), (-0.13, -0.05, 0, 0.35), (0.05, 0.13, 0, 0.35)):
+            rect(*r)
+        return px
+    for r in ((-0.45, 0.45, 0.3, 0.6), (0.33, 0.47, 0.5, 0.98), (0.37, 0.62, 0.9, 1.0), (-0.7, -0.4, 0.46, 0.54), (-0.04, 0.04, 0, 0.35)):
+        rect(*r)
+    return px if view == "right" else px[:, ::-1]
+
+
 def png(px: np.ndarray) -> bytes:
     b = io.BytesIO()
     Image.fromarray(px).save(b, "PNG")

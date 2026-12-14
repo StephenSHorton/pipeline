@@ -153,6 +153,13 @@ def test_delight_out_of_range(tmp_path, tools):
     assert p.returncode != 0 and "delight must be" in p.stderr
 
 
+@pytest.mark.parametrize("bad", ["1", "0.5", True, False, "", [1], float("nan")])
+def test_delight_is_a_plain_number_or_null(tmp_path, tools, bad):
+    """The app's licence gate reads delight by the same rule: what it would miss, make-asset must not run."""
+    p, lines = run(asset(tmp_path, delight=bad), tools)
+    assert p.returncode != 0 and "delight must be a number from 0 to 1" in p.stderr and not lines
+
+
 def test_flow_defaults_are_documented():
     d = json.loads((ROOT / "stages/flow.json").read_text())
     keys = [k for k in d if not k.startswith("_")]
@@ -248,6 +255,7 @@ def test_generator_runs_concept_generate_source(tmp_path, tools):
     assert "generate/run.py" in gen and "--seed 1418210377 --faces 190000 --res 1024" in gen
     assert f"--concept {out}/concept/concept.json --views front,right,back,left" in gen
     assert f"--shape {out}/generate/source.glb --paint {out}/generate/source.glb" in src and "--generated --ground" in src
+    assert f"--views {out}/generate/generate.json --front=+z" in src
     assert f"--in {out}/source/shape.glb" in red
 
 
@@ -291,6 +299,30 @@ def test_reuse_when_only_later_settings_change(tmp_path, tools):
     for f in ("concept/sheet.png", "concept/concept.json", "generate/source.glb"):
         assert (two / f).stat().st_ino == (one / f).stat().st_ino and not (two / f).is_symlink(), f
     assert f"--shape {two}/generate/source.glb" in lines[0]
+
+
+def test_reused_steps_say_their_warnings_again(tmp_path, tools):
+    a = gen_asset(tmp_path)
+    version(a, tools, 1)
+    con, gen = a / "takes/1/concept/concept.json", a / "takes/1/generate/generate.json"
+    for f, rows in ((con, [{"status": "note", "text": "quiet"}, {"status": "warn", "text": "side: they disagree"}]),
+                    (gen, [{"status": "warn", "tag": "clean", "text": "front: fringe"}, {"status": "ok", "tag": "generate", "text": "built"}])):
+        f.write_text(json.dumps({**json.loads(f.read_text()), "rows": rows}))
+    p, _ = version(a, tools, 2, base=1, relief=0.8)
+    said = [l for l in p.stdout.splitlines() if l.split()[:1] and l.split()[0] in ("ok", "warn", "note", "FAIL")]
+    assert said == ["  warn  [concept] side: they disagree (reused from Version 1)",
+                    "  warn  [clean] front: fringe (reused from Version 1)", "  ok    [generate] built (reused from Version 1)"]
+
+
+def test_records_from_before_rows_say_their_warnings_too(capsys):
+    """The proof's Version 1: three warnings, from the fields its concept.json and generate.json have."""
+    m = load_make()
+    m.replay("concept", {"views": [{"id": "front"}, {"id": "left", "mirrored_from": "right"}], "flaws": ["side"], "mirrored": "left",
+                         "left_out": [{"id": "back", "flaws": ["empty:back"]}]}, "Version 1")
+    m.replay("generate", {"triangles": 178644, "views": [{"id": "front", "clean": {"warn": "fringe colour left: 376"}}, {"id": "left", "clean": {"warn": None}}]}, "Version 1")
+    out = capsys.readouterr().out.splitlines()
+    assert [l.split()[0] for l in out] == ["warn", "warn", "warn", "ok", "warn", "ok"]
+    assert "left out back: empty:back" in out[2] and "[clean] front: fringe colour left: 376" in out[4]
 
 
 def test_seed_or_brief_change_draws_again(tmp_path, tools):

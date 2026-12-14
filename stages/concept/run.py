@@ -49,7 +49,11 @@ FLAW_TEXT = {
 }
 
 
+ROWS: list[dict] = []  # every check line printed, kept in concept.json: make-asset prints them again on reuse
+
+
 def check(word: str, text: str) -> None:
+    ROWS.append({"status": word, "text": text})
     print(f"  {word:<6}[concept] {text}", flush=True)
 
 
@@ -113,6 +117,7 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     a = parse(argv)
+    ROWS.clear()
     t0 = time.monotonic()
     if not 1 <= a.seed <= SEED_MAX:
         print(f"concept: seed must be a whole number from 1 to {SEED_MAX}", file=sys.stderr)
@@ -223,8 +228,6 @@ def main(argv: list[str] | None = None) -> int:
         "checks": result["checks"], "consistent": not result["flaws"],
         "load_seconds": d.load_seconds, "seconds": round(time.monotonic() - t0, 1),
     }
-    (out / "concept.json").write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
-
     if not result["flaws"]:
         check("ok", "four views agree")
     for flaw in result["flaws"]:
@@ -239,12 +242,15 @@ def main(argv: list[str] | None = None) -> int:
     check("note", "facing and likeness not checked: no vision model")
     if picture and not words:
         check("note", 'no words given: drew "the subject of the picture"')
-    progress_line(1.0, "Drew four views", "concept/sheet.png")
-    if result["view_flaws"]["front"]:
+    usable = not result["view_flaws"]["front"]
+    if usable:
+        check("ok", f"{len(views)} views for Generate: {', '.join(v['id'] for v in views)} (seed {best['seed']})")
+    else:
         check("FAIL", "front view unusable: " + ", ".join(result["view_flaws"]["front"]))
-        return 1
-    check("ok", f"{len(views)} views for Generate: {', '.join(v['id'] for v in views)} (seed {best['seed']})")
-    return 0
+    doc["rows"] = ROWS
+    (out / "concept.json").write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+    progress_line(1.0, "Drew four views", "concept/sheet.png")
+    return 0 if usable else 1
 
 
 if __name__ == "__main__":
