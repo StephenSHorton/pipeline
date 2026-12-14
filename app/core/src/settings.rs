@@ -1,5 +1,5 @@
 //! The app settings file: where the tools are on this machine. These are machine settings, the same ones
-//! `bin/make-asset` reads from the environment (PY, SCULTA, MARIGOLD_PY, MARIGOLD_MODELS, PIPELINE_MIKK); asset
+//! `bin/make-asset` reads from the environment (PY, SCULTA, MARIGOLD_PY, PIPELINE_MIKK); asset
 //! settings stay in the asset folder's settings.json. Nothing here is hard-coded: an empty field means "not set",
 //! and make-asset then uses its own default.
 use serde::{Deserialize, Serialize};
@@ -17,7 +17,8 @@ pub struct Settings {
     pub sculta: Option<String>,
     /// MARIGOLD_PY: Python with requirements-marigold.txt (only for delight, opt-in).
     pub marigold_py: Option<String>,
-    /// MARIGOLD_MODELS: the folder with the Marigold weights (only for delight, opt-in).
+    /// An older setting: a folder with the Marigold weights. Only one more place to look for them (`model_search`); it
+    /// is never passed to make-asset, which gets MARIGOLD_MODELS from the install record after the accept (gate.rs).
     pub marigold_models: Option<String>,
     /// PIPELINE_MIKK: the MikkTSpace library for the master check (optional).
     pub pipeline_mikk: Option<String>,
@@ -146,13 +147,13 @@ impl Settings {
         set(&self.py).unwrap_or("python3").to_string()
     }
 
-    /// The environment make-asset reads its tools from: only the fields that are set.
+    /// The environment make-asset reads its tools from: only the fields that are set. No model folder is here: those
+    /// come from the gate, for accepted models only.
     pub fn tool_env(&self) -> Vec<(String, String)> {
         [
             ("PY", &self.py),
             ("SCULTA", &self.sculta),
             ("MARIGOLD_PY", &self.marigold_py),
-            ("MARIGOLD_MODELS", &self.marigold_models),
             ("PIPELINE_MIKK", &self.pipeline_mikk),
         ]
         .into_iter()
@@ -216,6 +217,7 @@ mod tests {
         let s = Settings {
             py: Some("/py".into()),
             sculta: Some(" ".into()),
+            marigold_py: Some("/m/py".into()),
             marigold_models: Some("/weights".into()),
             ..Default::default()
         };
@@ -223,8 +225,9 @@ mod tests {
             s.tool_env(),
             vec![
                 ("PY".to_string(), "/py".to_string()),
-                ("MARIGOLD_MODELS".to_string(), "/weights".to_string())
-            ]
+                ("MARIGOLD_PY".to_string(), "/m/py".to_string())
+            ],
+            "the old marigold_models setting is not passed on: the Marigold folder needs the accept (gate.rs)"
         );
         assert_eq!(s.python(), "/py");
         assert_eq!(Settings::default().python(), "python3");

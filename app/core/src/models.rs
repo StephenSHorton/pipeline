@@ -246,8 +246,28 @@ pub fn concept_on(merged: &Value) -> bool {
     merged.get("concept").is_none_or(on)
 }
 
+/// Delight is off only for null, a missing value or the number 0. Anything else counts as on, so a value this file and
+/// bin/make-asset might read differently ("1", true) never slips past the Marigold accept.
 pub fn delight_on(merged: &Value) -> bool {
-    merged["delight"].as_f64().is_some_and(|d| d > 0.0)
+    match &merged["delight"] {
+        Value::Null => false,
+        Value::Number(n) => n.as_f64() != Some(0.0),
+        _ => true,
+    }
+}
+
+/// `delight` must be null or a plain JSON number from 0 to 1: bin/make-asset refuses the rest by the same rule.
+pub fn check_delight(merged: &Value) -> crate::Result<()> {
+    match &merged["delight"] {
+        Value::Null => Ok(()),
+        Value::Number(n) if n.as_f64().is_some_and(|d| (0.0..=1.0).contains(&d)) => Ok(()),
+        _ => Err("delight must be a number from 0 to 1".into()),
+    }
+}
+
+/// The reference picture, if one is set (make-asset reads an empty string as none).
+fn has_reference(merged: &Value) -> bool {
+    !matches!(&merged["reference"], Value::Null) && merged["reference"] != ""
 }
 
 /// The models a run with these merged settings loads (docs/generator.md 5.2), limited to the steps it covers
@@ -260,10 +280,10 @@ pub fn needed(merged: &Value, steps: Option<&[&str]>) -> Vec<&'static str> {
             out.extend(["trellis2", "dinov3", "birefnet"]);
         }
         if has("concept") && concept_on(merged) {
-            out.push(if merged["reference"].is_null() {
-                "qwen-image-2512"
-            } else {
+            out.push(if has_reference(merged) {
                 "qwen-image-edit-2511"
+            } else {
+                "qwen-image-2512"
             });
         }
     }
@@ -439,6 +459,46 @@ pub(crate) mod tests {
             ["marigold-iid"]
         );
         assert_eq!(needed(&s, Some(&["concept"])), ["qwen-image-2512"]);
+        // an empty reference is no reference, as make-asset reads it
+        let s = json!({"generator": "trellis2", "reference": ""});
+        assert_eq!(needed(&s, Some(&["concept"])), ["qwen-image-2512"]);
+    }
+
+    /// What Python's float() would read as a number still needs the Marigold accept, and is refused by name.
+    #[test]
+    fn delight_that_is_not_a_plain_number() {
+        for bad in [
+            json!("1"),
+            json!("0.5"),
+            json!(true),
+            json!(false),
+            json!(""),
+            json!([1]),
+        ] {
+            let s = json!({"delight": bad});
+            assert_eq!(needed(&s, None), ["marigold-iid"], "{s}");
+            assert_eq!(
+                check_delight(&s).unwrap_err(),
+                "delight must be a number from 0 to 1",
+                "{s}"
+            );
+        }
+        for bad in [json!(-1), json!(1.5)] {
+            assert!(check_delight(&json!({"delight": bad})).is_err());
+        }
+        for (ok, on) in [
+            (json!(null), false),
+            (json!(0), false),
+            (json!(0.0), false),
+            (json!(0.5), true),
+            (json!(1), true),
+        ] {
+            let s = json!({"delight": ok});
+            check_delight(&s).unwrap();
+            assert_eq!(delight_on(&s), on, "{s}");
+        }
+        check_delight(&json!({})).unwrap();
+        assert!(!delight_on(&json!({})));
     }
 
     #[test]

@@ -255,6 +255,9 @@ fn drive(
             return fin(false, None, true, None);
         }
         let mut cmd = Command::new(&spec.program);
+        for k in crate::gate::MODEL_VARS {
+            cmd.env_remove(k);
+        }
         cmd.args(&spec.args)
             .envs(spec.env.iter().cloned())
             .stdin(Stdio::null())

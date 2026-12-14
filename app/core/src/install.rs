@@ -185,6 +185,28 @@ fn candidates(f: &ModelFile, prev: Option<&FileRecord>, cfg: &InstallConfig) -> 
     out
 }
 
+/// Where a model's files seem to be on this Mac already: the root of its first file, when every file has a candidate of
+/// the right size. Sizes only: nothing is read or hashed, so this may be asked before the accept. The install hashes
+/// what it finds, and downloads what does not match.
+pub fn seen_on_disk(rec: &Installed, m: &Model, cfg: &InstallConfig) -> Option<PathBuf> {
+    let mut first = None;
+    for f in &m.files {
+        let prev = rec.get(&m.id).and_then(|r| r.files.get(&f.key()));
+        let at = candidates(f, prev, cfg)
+            .into_iter()
+            .find(|c| std::fs::metadata(c).is_ok_and(|md| md.is_file() && md.len() == f.size))?;
+        first.get_or_insert_with(|| {
+            let tail = if at.ends_with(&f.dest) {
+                &f.dest
+            } else {
+                &f.path
+            };
+            root_of(&at, tail)
+        });
+    }
+    first
+}
+
 enum Outcome {
     Done,
     Cancelled,

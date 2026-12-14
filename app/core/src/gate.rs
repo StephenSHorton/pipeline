@@ -32,6 +32,17 @@ pub struct Gate {
     pub recheck: Option<(Installer, Arc<dyn Sink>)>,
 }
 
+/// The variables that name model files. make-asset gets them only from [`Gate::env`]; the runner clears them from
+/// what the app itself inherited, so a folder exported in a shell never stands in for an accepted model.
+pub const MODEL_VARS: [&str; 6] = [
+    "TRELLIS_MODELS",
+    "QWEN_IMAGE",
+    "QWEN_IMAGE_LORA",
+    "QWEN_EDIT",
+    "QWEN_EDIT_LORA",
+    "MARIGOLD_MODELS",
+];
+
 /// The Hugging Face base address: PIPELINE_HF_BASE (tests only), else the registry's.
 fn base_url(reg: &Registry) -> String {
     std::env::var("PIPELINE_HF_BASE")
@@ -193,8 +204,9 @@ impl Gate {
         Ok(())
     }
 
-    /// Everything a run with these settings needs before it starts: a valid seed, the models, the tools.
+    /// Everything a run with these settings needs before it starts: a valid delight and seed, the models, the tools.
     pub fn check(&self, merged: &Value, steps: Option<&[&str]>) -> crate::Result<()> {
+        models::check_delight(merged)?;
         if steps.is_none_or(|l| l.contains(&"concept") || l.contains(&"generate")) {
             models::check_seed(merged)?;
         }
@@ -206,7 +218,8 @@ impl Gate {
     }
 
     /// The environment for make-asset (docs/generator.md 7.2): the tools from the settings and the models' folders
-    /// from the install record. Only what is known is set; make-asset fails plainly on what it lacks.
+    /// from the install record, each only for a model that is accepted and ready. Only what is known is set; make-asset
+    /// fails plainly on what it lacks.
     pub fn env(&self) -> Vec<(String, String)> {
         let mut env = self.settings.tool_env();
         let mut put = |k: &str, v: PathBuf| {
@@ -226,24 +239,32 @@ impl Gate {
         if let Some(l) = self.settings.model_lock() {
             put("PIPELINE_MODEL_LOCK", PathBuf::from(l));
         }
-        let (Ok(reg), Ok(inst)) = (self.registry(), self.installed()) else {
+        let (Ok(reg), Ok(inst), Ok(acc), Ok(checkout)) = (
+            self.registry(),
+            self.installed(),
+            self.accepted(),
+            self.root(),
+        ) else {
             return env;
         };
+        let usable = |id: &str| {
+            reg.get(id).ok().filter(|m| {
+                licences::valid(&checkout, m, acc.record(id))
+                    && install::readiness(&inst, m) == Readiness::Ready
+            })
+        };
         let root = |id: &str, folder: &str| {
-            reg.get(id)
-                .ok()
-                .filter(|m| install::readiness(&inst, m) == Readiness::Ready)
-                .and_then(|m| install::folder_root(&inst, m, folder))
+            usable(id).and_then(|m| install::folder_root(&inst, m, folder))
         };
         let file = |id: &str, folder: &str| {
-            reg.get(id)
-                .ok()
-                .filter(|m| install::readiness(&inst, m) == Readiness::Ready)
-                .and_then(|m| install::folder_file(&inst, m, folder))
+            usable(id).and_then(|m| install::folder_file(&inst, m, folder))
         };
+        // one folder holds all three models' files: named only when all three may be used
         let gguf = ["trellis2", "dinov3", "birefnet"]
-            .iter()
-            .find_map(|id| root(id, "trellis-gguf"));
+            .map(|id| root(id, "trellis-gguf"))
+            .into_iter()
+            .reduce(Option::and)
+            .flatten();
         for (k, v) in [
             ("TRELLIS_MODELS", gguf),
             ("QWEN_IMAGE", root("qwen-image-2512", "qwen-image-2512")),
@@ -480,6 +501,55 @@ pub(crate) mod tests {
         // a stage run that loads no model needs nothing
         let none = Gate::new(&Settings::default(), &w.settings_path);
         none.check(&json!({"delight": 0}), None).unwrap();
+    }
+
+    /// `"delight": "1"` (or true) in a settings file used to start Marigold with nothing accepted.
+    #[test]
+    fn delight_never_gets_past_the_accept() {
+        let mut w = World::new();
+        w.settings.marigold_py = Some("/m/py".into());
+        w.settings.marigold_models = Some("/old/marigold".into());
+        for v in [json!("1"), json!("0.5"), json!(true)] {
+            assert_eq!(
+                w.gate().check(&json!({"delight": v}), None).unwrap_err(),
+                "delight must be a number from 0 to 1"
+            );
+        }
+        assert!(
+            w.gate()
+                .check(&json!({"delight": 0.5}), None)
+                .unwrap_err()
+                .starts_with("Accept the model licences")
+        );
+    }
+
+    /// A model's folder is named to make-asset only once the model is accepted, whatever is on the disk.
+    #[test]
+    fn env_names_only_accepted_models() {
+        let mut w = World::new();
+        w.settings.marigold_models = Some("/old/marigold".into());
+        let all = ["trellis2", "dinov3", "birefnet", "marigold-iid"];
+        w.install(&all);
+        let has = |w: &World, k: &str| w.gate().env().iter().any(|(x, _)| x == k);
+        for k in MODEL_VARS {
+            assert!(!has(&w, k), "{k} with nothing accepted");
+        }
+        w.accept(&["trellis2", "birefnet"]);
+        assert!(
+            !has(&w, "TRELLIS_MODELS"),
+            "the folder holds DINOv3 too, not accepted yet"
+        );
+        w.accept(&["dinov3", "marigold-iid"]);
+        assert!(has(&w, "TRELLIS_MODELS"));
+        let env: std::collections::HashMap<_, _> = w.gate().env().into_iter().collect();
+        assert_eq!(
+            env["MARIGOLD_MODELS"],
+            w.dir
+                .path()
+                .join("models/marigold-iid")
+                .display()
+                .to_string()
+        );
     }
 
     #[test]

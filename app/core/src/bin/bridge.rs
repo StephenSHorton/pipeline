@@ -4,8 +4,9 @@
 //!   pipeline-bridge --port 5288 --settings FILE [--asset DIR] [--allow-accept]
 //!
 //! `--allow-accept` serves `accept_licence` (otherwise refused): only for tests and proofs on a scratch settings
-//! folder. The bridge will not start with it on the real app settings file, so no agent or script can ever write
-//! Stephen's real `licences-accepted.json` (docs/generator.md 5.2).
+//! folder. The bridge will not start with it on the real app settings file, nor on any path with a `dev.pipeline.app`
+//! folder in it, so this bridge never writes the user's real `licences-accepted.json` (docs/generator.md 5.2). It is a
+//! guard against a mistake, not a lock: the file is the user's own, and any program they run could write it.
 //!
 //!   POST /api/<command>     JSON arguments in, JSON result out ({"error": "..."} with status 400 on failure)
 //!   GET  /api/file?rel=R[&asset=DIR]  a file inside the open asset folder (or inside DIR)
@@ -81,32 +82,59 @@ fn real_settings(home: &std::path::Path) -> PathBuf {
     home.join("Library/Application Support/dev.pipeline.app/settings.json")
 }
 
-/// `path` as it resolves on disk (its folder canonical when the file does not exist yet).
-fn resolve(path: &std::path::Path) -> PathBuf {
-    if let Ok(p) = path.canonicalize() {
-        return p;
-    }
-    match (path.parent(), path.file_name()) {
-        (Some(d), Some(f)) => {
-            let d = if d.as_os_str().is_empty() {
-                std::path::Path::new(".")
-            } else {
-                d
-            };
-            d.canonicalize()
-                .map(|d| d.join(f))
-                .unwrap_or_else(|_| path.to_path_buf())
+/// The app's own folder name. No settings path with it anywhere may be used with --allow-accept.
+const APP_FOLDER: &str = "dev.pipeline.app";
+
+/// This account's home folder, from the user database: HOME is only a variable, and another value would move what
+/// "the app's own settings" means.
+fn account_home() -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    let mut buf = vec![0 as libc::c_char; 16384];
+    let mut pw: libc::passwd = unsafe { std::mem::zeroed() };
+    let mut found: *mut libc::passwd = std::ptr::null_mut();
+    // SAFETY: every pointer is to a live local of the size given; pw's strings point into buf, read before it drops
+    unsafe {
+        let code = libc::getpwuid_r(
+            libc::getuid(),
+            &mut pw,
+            buf.as_mut_ptr(),
+            buf.len(),
+            &mut found,
+        );
+        if code != 0 || found.is_null() || pw.pw_dir.is_null() {
+            return None;
         }
-        _ => path.to_path_buf(),
+        let dir = std::ffi::CStr::from_ptr(pw.pw_dir).to_bytes();
+        (!dir.is_empty()).then(|| PathBuf::from(std::ffi::OsStr::from_bytes(dir)))
     }
 }
 
-/// Refuse --allow-accept on the real app settings (or a settings file in the real app's folder).
+/// `path` as it resolves on disk: its deepest existing folder canonical, then the parts that do not exist yet.
+fn resolve(path: &std::path::Path) -> PathBuf {
+    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    for up in path.ancestors() {
+        if let Ok(p) = up.canonicalize() {
+            return match path.strip_prefix(up) {
+                Ok(rest) if !rest.as_os_str().is_empty() => p.join(rest),
+                _ => p,
+            };
+        }
+    }
+    path
+}
+
+/// Refuse --allow-accept on the real app settings, on a settings file in the real app's folder, and on any path with
+/// a folder of the app's name in it, as given or as it resolves on disk.
 fn accept_allowed_for(settings: &std::path::Path, home: &std::path::Path) -> Result<(), String> {
     let real = resolve(&real_settings(home));
     let real_dir = real.parent().map(PathBuf::from).unwrap_or_default();
     let mine = resolve(settings);
-    if mine == real || mine.parent() == Some(real_dir.as_path()) {
+    let named = |p: &std::path::Path| {
+        p.components()
+            .any(|c| c.as_os_str().eq_ignore_ascii_case(APP_FOLDER))
+    };
+    if mine == real || mine.parent() == Some(real_dir.as_path()) || named(settings) || named(&mine)
+    {
         return Err(format!(
             "--allow-accept is only for a scratch settings folder, never the app's own ({})",
             real_dir.display()
@@ -133,9 +161,12 @@ fn main() {
     };
     let allow_accept = args.iter().any(|a| a == "--allow-accept");
     if allow_accept {
-        let home = std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .unwrap_or_default();
+        let Some(home) = account_home() else {
+            eprintln!(
+                "--allow-accept: this account has no home folder to check the settings path against"
+            );
+            std::process::exit(2);
+        };
         if let Err(e) = accept_allowed_for(&settings, &home) {
             eprintln!("{e}");
             std::process::exit(2);
@@ -440,6 +471,18 @@ mod tests {
         let scratch = d.path().join("scratch");
         std::fs::create_dir_all(&scratch).unwrap();
         accept_allowed_for(&scratch.join("settings.json"), &home).unwrap();
+        accept_allowed_for(&scratch.join("not/there/yet/settings.json"), &home).unwrap();
+        // a folder of the app's name is refused wherever it is, whatever home is believed to be, in any case
+        let other = d.path().join("elsewhere/Dev.Pipeline.App/settings.json");
+        assert!(accept_allowed_for(&other, &home).is_err());
+        assert!(accept_allowed_for(&real, &scratch).is_err(), "another home");
+        assert!(accept_allowed_for(&link.join("settings.json"), &scratch).is_err());
+    }
+
+    #[test]
+    fn the_home_folder_is_the_accounts() {
+        let h = account_home().unwrap();
+        assert!(h.is_absolute() && h.is_dir());
     }
 
     /// The model commands over the bridge: list, read, accept (only with --allow-accept), install refused without an
@@ -527,6 +570,11 @@ mod tests {
             )
             .is_err()
         );
+        // before the accept, the files already here (by size) are said to be here, with nothing read or recorded
+        let l = command("list_models", &json!({}), &svc, &q, false).unwrap();
+        assert_eq!(l[0]["found_at"], found.display().to_string());
+        assert_eq!(l[0]["state"], "missing");
+        assert!(!cfg.with_file_name("models-installed.json").exists());
         let rec = command(
             "accept_licence",
             &json!({"id": "dinov3", "sha256": lic_sha}),

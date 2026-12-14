@@ -58,7 +58,8 @@ pub struct ModelView {
     pub state: ModelState,
     pub done_bytes: u64,
     pub message: Option<String>,
-    /// The root folder of the adopted or installed files.
+    /// The root folder of the adopted or installed files; before that, where files of the right sizes already are
+    /// (every one of them, sizes only, nothing read): agreeing then checks those instead of downloading.
     pub found_at: Option<String>,
 }
 
@@ -128,6 +129,7 @@ impl Service {
         let reg = g.registry()?;
         let acc = g.accepted()?;
         let inst = g.installed()?;
+        let cfg = g.install_config(&reg)?;
         Ok(reg
             .models
             .iter()
@@ -161,6 +163,11 @@ impl Service {
                             .and_then(|f| install::folder_root(&inst, m, f))
                     })
                     .flatten()
+                    .or_else(|| {
+                        (ready != Readiness::Ready)
+                            .then(|| install::seen_on_disk(&inst, m, &cfg))
+                            .flatten()
+                    })
                     .map(|p| p.display().to_string());
                 ModelView {
                     id: m.id.clone(),
@@ -316,7 +323,14 @@ impl Service {
             }
         }
         // the settings this run reads: flow.json, the asset's own, the --set overrides
-        let (mut merged, _, _) = state::merged_settings(&asset, s.flow_json().as_deref());
+        let (mut merged, _, own) = state::merged_settings(&asset, s.flow_json().as_deref());
+        if !own && asset.join("settings.json").exists() {
+            // make-asset's Python reads some files this cannot (NaN): never check the defaults in their place
+            return Err(format!(
+                "{}: not readable as JSON",
+                asset.join("settings.json").display()
+            ));
+        }
         for kv in &req.sets {
             let (k, v) = kv.split_once('=').unwrap_or((kv, ""));
             merged[k] = serde_json::from_str(v).unwrap_or_else(|_| serde_json::Value::from(v));
@@ -891,6 +905,31 @@ mod tests {
             .unwrap_err()
             .starts_with("seed must be")
         );
+        // a delight make-asset's Python would turn into a number is refused, from --set or from the file
+        let bake = |sets: Vec<String>| {
+            svc.plan(&RunRequest {
+                stage: Some("bake".into()),
+                sets,
+                ..Default::default()
+            })
+        };
+        for v in ["\"1\"", "\"0.5\"", "true", "NaN"] {
+            assert_eq!(
+                bake(vec![format!("delight={v}")]).unwrap_err(),
+                "delight must be a number from 0 to 1",
+                "{v}"
+            );
+        }
+        let good = std::fs::read(a.join("settings.json")).unwrap();
+        std::fs::write(a.join("settings.json"), r#"{"delight": "1"}"#).unwrap();
+        assert_eq!(
+            bake(vec![]).unwrap_err(),
+            "delight must be a number from 0 to 1"
+        );
+        // a file only Python can read is refused, never checked as if it were empty
+        std::fs::write(a.join("settings.json"), r#"{"delight": 1, "x": NaN}"#).unwrap();
+        assert!(bake(vec![]).unwrap_err().ends_with("not readable as JSON"));
+        std::fs::write(a.join("settings.json"), good).unwrap();
         // make_version on a generated asset whose model is not ready: refused, no version folder
         let b = set.join("lantern");
         std::fs::create_dir_all(&b).unwrap();
@@ -914,12 +953,39 @@ mod tests {
         assert!(by("dinov3").accept_valid);
         assert_eq!(by("qwen-image-2512").state, ModelState::Missing);
         assert!(by("qwen-image-2512").accepted.is_none());
+        assert_eq!(by("qwen-image-2512").found_at, None);
         assert!(
             by("dinov3")
                 .found_at
                 .unwrap()
                 .ends_with("models/trellis-gguf")
         );
+        // every file of the right size in a search folder, whatever is in it: found, before the accept. One missing, or
+        // of another size: not found.
+        let here = d.join("already-here");
+        let m = w.reg.get("qwen-image-2512").unwrap();
+        let found = || {
+            let l = svc.list_models().unwrap();
+            let v = l.iter().find(|m| m.id == "qwen-image-2512").unwrap();
+            assert_eq!((v.state, v.accept_valid), (ModelState::Missing, false));
+            v.found_at.clone()
+        };
+        svc.save_settings(Settings {
+            model_search: vec![here.display().to_string()],
+            ..svc.get_settings()
+        })
+        .unwrap();
+        for f in &m.files {
+            assert_eq!(found(), None, "not until every file is here");
+            let p = here.join(&f.folder).join(&f.dest);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, vec![b'?'; f.size as usize]).unwrap();
+        }
+        let root = here.join(&m.files[0].folder).display().to_string();
+        assert_eq!(found(), Some(root));
+        let last = m.files.last().unwrap();
+        std::fs::write(here.join(&last.folder).join(&last.dest), b"").unwrap();
+        assert_eq!(found(), None);
         assert_eq!(
             svc.read_licence("dinov3").unwrap().text,
             "terms of dinov3\n"
