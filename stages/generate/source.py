@@ -9,6 +9,8 @@ Every source runs this: a generated one (--generated) and a dropped one. Check l
 
   faces      sculta imports at most --max-faces triangles. Always FAIL when over.
   not flat   thinnest side over longest side on the principal axes of the vertices, against --flat-ratio.
+             A generated source is also held to its drawing: with a drawn front and side, a mesh whose thinnest level
+             width is under a quarter of the drawn one is a card, whatever the ratio says (a real one measured 0.022).
   no sheet   a thin upright sheet through the middle, sticking out of the body (sheet.py). An upright interior slab with
              --sheet-share of the surface or more is a place to look, not a fault: a chair, a table or a house has one.
              FAIL only when it runs through the body, sticks out past it, and the drawn views have nothing there. With
@@ -116,6 +118,23 @@ def box_ratio(T: np.ndarray) -> tuple[float, np.ndarray]:
     x = (V - V.mean(0)) @ ax.T
     ext = x.max(0) - x.min(0)
     return (float(ext.min() / ext.max()) if ext.max() > 0 else 0.0), ext
+
+
+CARD = 0.25  # of the drawn thinnest width over height; real hens kept 0.9 to 1.3 of it, the card 0.05
+
+
+def thin_side(T: np.ndarray, views: dict[int, Path]) -> tuple[float, float] | None:
+    """(the mesh's, the drawing's) thinnest width over height, level, at any angle on the mesh. None without a drawn
+    front and a drawn side: one view alone does not say how deep the subject is."""
+    d = {az: m.shape[1] / m.shape[0] for az, p in views.items() if (m := facing.drawn_outline(p)) is not None}
+    if not any(az in d for az in (0, 180)) or not any(az in d for az in (90, 270)):
+        return None
+    V = T.reshape(-1, 3)
+    tall = float(np.ptp(V[:, 1]))
+    if tall <= 0:
+        return None
+    a = np.radians(np.arange(0, 180, 5))
+    return min(float(np.ptp(V[:, 0] * c + V[:, 2] * s)) for c, s in zip(np.cos(a), np.sin(a))) / tall, min(d.values())
 
 
 def slab_share(T: np.ndarray) -> dict:
@@ -237,14 +256,20 @@ def main(argv=None) -> int:
              + ("" if a.generated else f"; reduce it to {a.max_faces:,} faces first"))
     else:
         line("ok", f"faces: {faces:,}{which} (sculta imports at most {a.max_faces:,})")
+    views, drawn = drawn_views(a.views) if a.views else ({}, False)
+    T = triangles(shape)
+    thin = thin_side(T, views) if drawn and a.flat_ratio is not None else None
     if a.flat_ratio is None:
         line("note", f"flat not checked (setting flat_ratio is null): thinnest side {m['box_ratio']:.3f} of the longest")
     else:
         ok = m["box_ratio"] >= a.flat_ratio
-        line("ok" if ok else hard, f"{'not flat' if ok else 'flat card'}: thinnest side {m['box_ratio']:.3f} of the longest "
+        if ok and thin and thin[0] < CARD * thin[1]:
+            ok = False
+            drawing = f", and {thin[0]:.2f} of the height where the drawing has {thin[1]:.2f}"
+        else:
+            drawing = ""
+        line("ok" if ok else hard, f"{'not flat' if ok else 'flat card'}: thinnest side {m['box_ratio']:.3f} of the longest{drawing} "
              f"(limit {a.flat_ratio}; setting flat_ratio, null turns it off)")
-    views, drawn = drawn_views(a.views) if a.views else ({}, False)
-    T = triangles(shape)
     found = None
     if a.sheet_share is None:
         line("note", "sheet through the middle not checked (setting sheet_share is null)")
@@ -282,7 +307,7 @@ def main(argv=None) -> int:
             line("note", "proportions not checked: which side is which is unclear")
 
     report = {"version": 1, "shape": str(a.shape), "paint": str(a.paint), "generated": a.generated, **m,
-              "paint_faces": paint_faces, "max_faces": a.max_faces, "flat_ratio": a.flat_ratio, "sheet_share": a.sheet_share, "sheet": found,
+              "paint_faces": paint_faces, "max_faces": a.max_faces, "flat_ratio": a.flat_ratio, "sheet_share": a.sheet_share, "sheet": found, "thin_side": thin and [round(v, 4) for v in thin],
               "facing": seen and {**seen, "front": a.front, "turned": turn}, "grounded": None, "rows": rows}
     failed = any(r["status"] == "FAIL" for r in rows)
     if (a.ground or a.views) and not failed:

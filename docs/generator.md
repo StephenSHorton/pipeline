@@ -511,7 +511,9 @@ Check lines (the run counts them, the app shows them):
 - `ok/FAIL [source] faces: 183,510 (sculta imports at most 200,000)`; a dropped model over the limit fails with
   "reduce it to 200,000 faces first".
 - `ok/FAIL [source] not flat: thinnest side 0.49 of the longest (limit 0.02; setting flat_ratio, null turns it
-  off)` (principal axes of the vertices).
+  off)` (principal axes of the vertices). A generated source with a drawn front and a drawn side is also held to the
+  drawing: a mesh whose thinnest level width over its height is under a quarter of the drawn one is a `flat card` too.
+  The hen built from its front view alone came out as a card 0.022 thick, over the 0.02 limit; the drawing has 0.43.
 - `ok/warn/FAIL [source] no sheet through the middle` / `a sheet through the middle: 23.1% of the surface lies in one
   upright slab; it runs through the body and sticks out past the rest of the model by 73% of its outline, where none of
   the drawn views has anything` (setting sheet_share, null turns it off). `stages/generate/sheet.py`:

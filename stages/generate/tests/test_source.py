@@ -44,6 +44,21 @@ def test_card_fails_flat(tmp_path):
     assert p.returncode == 1 and status(rep, "flat card") == "FAIL" and rep["box_ratio"] < 0.01
 
 
+def test_a_card_thicker_than_the_limit_fails_against_the_drawing(tmp_path):
+    """A real one (the hen built from its front view only) measured 0.022, over flat_ratio 0.02."""
+    made = meshes.glb(*meshes.card(thick=0.015))
+    p, rep, _ = check(tmp_path, made, "--generated", "--views", str(views(tmp_path)))
+    assert p.returncode == 1 and status(rep, "flat card") == "FAIL" and rep["box_ratio"] > 0.02 and "where the drawing has" in p.stdout, p.stdout
+    p, _, _ = check(tmp_path, made, "--generated")  # no drawing to hold it to
+    assert p.returncode == 0 and "not flat" in p.stdout
+
+
+def test_a_subject_drawn_thin_may_be_thin(tmp_path):
+    door = meshes.box((0.9, 2.0, 0.05))
+    p, rep, _ = check(tmp_path, meshes.glb(*door), "--generated", "--views", str(prop_views(tmp_path, door)))
+    assert p.returncode == 0 and status(rep, "not flat") == "ok" and rep["thin_side"], p.stdout
+
+
 def with_sheet():
     """The real fault on a block animal: an upright double-sided sheet on its middle plane, through the body and out of it."""
     V, F = meshes.plane((1.2, 0.8))
