@@ -860,12 +860,12 @@ mod tests {
         assert_eq!(v.why.text, "First make, from hen-photo.png");
         assert_eq!(v.state, VersionState::Done, "{:?}", v.message);
 
-        // Marigold accepted and installed: a new asset gets delight 1 (D21 with the accept)
+        // Marigold accepted and installed: an asset made from a picture starts at delight 0.5 (docs/generator.md 9.1)
         w.accept(&["marigold-iid"]);
         w.install(&["marigold-iid"]);
         let r = make(&png.display().to_string());
         assert!(r.ok, "{:?}", r.message);
-        assert_eq!(read(&set.join("hen-photo-2/settings.json"))["delight"], 1);
+        assert_eq!(read(&set.join("hen-photo-2/settings.json"))["delight"], 0.5);
         wait_free(&svc);
 
         // a stage run needing a model that is not ready is refused; one that needs none is not
