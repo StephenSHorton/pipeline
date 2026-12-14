@@ -630,7 +630,10 @@ Port **by reading and re-writing** (CLAUDE.md section 7), citing each source as 
   `pose_for` (the core fills them from the picture's file name when none are typed, 9.1).
 - **Split and checks** (no model): ground key from the sheet's border median; split at the empty bands nearest
   the grid lines (else in quarters, a note); per panel mask = pixels farther than the ground tolerance from the
-  key. Hard flaws, redrawn up to `--redraws` times: `empty:<view>` (under 2% of the cell), `pieces:<view>`,
+  key. Qwen-Image-2512 likes a studio floor with a horizon and a shadow under a thing, whatever the words say: when the
+  border is too uneven for one key (`cloudy`), the ground is instead everything reached from the sheet's border over
+  smooth grey. A thin row that is 80% subject is dropped as a drawn floor line only when one side of it is clear, or it
+  runs right across (a cart's shafts fill such a row too). A good cart drawing was thrown away before both fixes. Hard flaws, redrawn up to `--redraws` times: `empty:<view>` (under 2% of the cell), `pieces:<view>`,
   `small:<view>` (subject box under **50%** of the cell height; aim 70%, architecture.md fill gate), `colour`
   (Lab distance over 18 from the median), `side` (right against mirrored left IoU under 0.6). Notes only:
   `height`, `quarters`, `cloudy`, `shadow`.

@@ -16,7 +16,7 @@ sys.path.insert(0, str(HERE))
 import drawers  # noqa: E402
 import run as R  # noqa: E402
 import split as S  # noqa: E402
-from sheet_prompt import look_for, PANELS, full_prompt, ground_words, pose_for, sheet_prompt  # noqa: E402
+from sheet_prompt import PANELS, full_prompt, ground_words, look_for, pose_for, sheet_prompt  # noqa: E402
 
 GREY = (200, 200, 200)
 
@@ -96,6 +96,47 @@ def test_sheet_prompt_lists_four_views_in_order():
 
 
 # ---------------------------------------------------------------- split
+
+def studio(size=512) -> np.ndarray:
+    """A 2 x 2 of studio grounds as Qwen-Image-2512 paints them: grey falling to a horizon, then a lighter floor."""
+    h = size // 2
+    y = np.arange(h)
+    v = np.where(y < h * 0.7, 190 - 50 * y / h, 165 + 60 * (y - h * 0.7) / h)
+    v = np.convolve(np.pad(v, 12, mode="edge"), np.ones(25) / 25, "valid")
+    return np.repeat(np.repeat(np.concatenate([v, v])[:, None, None], size, 1), 3, 2).astype(np.uint8)
+
+
+def draw_carts(px: np.ndarray) -> Image.Image:
+    """A cart in each cell whose shafts together fill more than 80% of a row, a wheel below them and a tub above."""
+    im = Image.fromarray(px)
+    d = ImageDraw.Draw(im)
+    c = im.width // 2
+    for i in range(4):
+        x, y = (i % 2) * c, (i // 2) * c
+        d.rectangle((x + 60, y + 60, x + 190, y + 140), fill=(150, 60, 50))
+        d.rectangle((x + 12, y + 141, x + 244, y + 144), fill=(90, 60, 40))
+        d.ellipse((x + 85, y + 120, x + 165, y + 200), fill=(90, 60, 40))
+    return im
+
+
+def test_an_uneven_ground_and_long_shafts_do_not_break_a_thing_into_pieces():
+    """A milk cart's front was thrown away as "in pieces": the floor counted as subject, and the shafts of both carts in
+    a row were taken for a drawn line."""
+    im = draw_carts(studio())
+    assert S.ground_key(im)["tol"] > S.CLOUDY_TOL
+    r = S.check_sheet(im)
+    assert r["split"]["how"] == "gaps" and not any(f.startswith(("pieces", "empty", "small")) for f in r["flaws"]), r["flaws"]
+    assert all(v["bbox"][3] < 215 for v in r["views"]), [v["bbox"] for v in r["views"]]
+    flat = S.check_sheet(draw_carts(np.full((512, 512, 3), 200, np.uint8)))
+    assert not any(f.startswith("pieces") for f in flat["flaws"]), flat["flaws"]
+
+
+def test_a_drawn_floor_line_is_still_dropped():
+    fg = np.zeros((512, 512), bool)
+    fg[200:390, 100:200] = fg[200:390, 300:400] = True
+    fg[390:394, 10:490] = True
+    assert not S.drop_lines(fg)[390:394].any() and S.drop_lines(fg)[200:390].any()
+
 
 def test_split_on_grey_grid_finds_gaps():
     im = drawers.stub_sheet(5, 512, GREY)

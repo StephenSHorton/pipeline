@@ -4,7 +4,9 @@ Ported by reading and re-writing pipeline-legacy:scripts/flat2d/views.py (split_
 vision-model parts, side_iou, to_lab, blobs, drop_lines) and pipeline-legacy:scripts/flat2d/parts.py (ground_key).
 
 The subject mask is every pixel farther than the ground tolerance from the ground key (the sheet's border median),
-with thin full-width lines dropped and holes filled: on a light grey ground a white subject's pale patches match
+with thin full-width lines dropped and holes filled; on an uneven ground (a studio floor with a horizon and a shadow,
+what Qwen-Image-2512 likes to put under a thing) one colour cannot do it, so the ground is grown in from the sheet's
+border over smooth grey instead (smooth_ground): on a light grey ground a white subject's pale patches match
 the key, and without the fill they read as holes that break it into pieces. Legacy cut panels out with Apple Vision;
 Pipeline does not (Generate cuts each view with BiRefNet, generator.md 7.5).
 
@@ -38,7 +40,10 @@ PIECE_SHARE = 0.15  # a second blob this big next to the largest is a second sub
 PIECE_GAP = 0.02  # ... unless it sits within this share of the cell height of the rest (one subject's parts)
 HEIGHT_SPREAD = 0.06  # note: views drawn at different heights (Generate frames each view on its own)
 LINE_FILL, LINE_THIN = 0.8, 0.015  # a row this full and at most this thick is a drawn line, not the subject
+LINE_ALL, LINE_CLEAR = 0.97, 0.05  # ... but a cart's shafts and axle fill a row too: unless the row is full right
+#                                    across, a line has (almost) nothing on at least one side of it
 CLOUDY_TOL = 45  # a ground noisier than this is cloudy
+SMOOTH_STEP, SMOOTH_HUE = 10, 30  # uneven ground: levels a pixel, and how far from the key's tint, over three channels
 SHADOW_SHARE = 0.005  # share of the sheet that may be shadow-coloured subject before it is a note
 
 NOTE_TEXT = {
@@ -87,14 +92,29 @@ def drop_lines(fg: np.ndarray) -> np.ndarray:
     fg = fg.copy()
     full = fg.mean(axis=1) >= LINE_FILL
     thin = max(2, int(round(fg.shape[0] * LINE_THIN)))
+    share = fg.mean(axis=1)
     for a, b in _runs(full):
-        if b - a <= thin:
+        beside = min(share[max(0, a - thin):a].min(initial=1.0), share[b:b + thin].min(initial=1.0))
+        if b - a <= thin and (share[a:b].max() >= LINE_ALL or beside <= LINE_CLEAR):
             fg[a:b, :] = False
     return fg
 
 
+def smooth_ground(rgb: np.ndarray, key: dict) -> np.ndarray:
+    """The ground when it is not one colour: every pixel reached from the sheet's border without crossing an edge or
+    leaving the ground's tint. A gradient, a horizon and a soft shadow are all ground this way."""
+    px = ndimage.gaussian_filter(rgb.astype(np.float32), (1, 1, 0))
+    step = sum(np.hypot(ndimage.sobel(px[..., c], 0), ndimage.sobel(px[..., c], 1)) for c in range(3)) / 8
+    k = np.asarray(key["rgb"], np.float32)
+    tint = np.abs((px - px.mean(-1, keepdims=True)) - (k - k.mean())).sum(-1) < SMOOTH_HUE
+    labels, _ = ndimage.label((step < SMOOTH_STEP) & tint)
+    edge = np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]]))
+    return ndimage.binary_dilation(np.isin(labels, edge[edge > 0]), iterations=2) & tint
+
+
 def subject_mask(image: Image.Image, key: dict) -> np.ndarray:
-    fg = drop_lines(~ground_of(np.asarray(image.convert("RGB")), key))
+    rgb = np.asarray(image.convert("RGB"))
+    fg = drop_lines(~(smooth_ground(rgb, key) if key["tol"] > CLOUDY_TOL else ground_of(rgb, key)))
     return ndimage.binary_fill_holes(fg)
 
 
