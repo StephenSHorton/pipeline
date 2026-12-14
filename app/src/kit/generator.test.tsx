@@ -63,17 +63,22 @@ describe("model states in words", () => {
 
 describe("the panel's one action", () => {
   test("never the word Accept alone", () => {
-    for (const m of SAMPLE_MODELS) expect(panelAction(m, DIR).label).not.toMatch(/^Accept\b/);
+    for (const m of SAMPLE_MODELS) expect(panelAction(m).label).not.toMatch(/^Accept\b/);
   });
   test("agree, check, download, resume, retry, ready", () => {
-    expect(panelAction(byId("dinov3"), DIR)).toEqual({ kind: "agree", label: "Agree and download (607 MB)" });
-    expect(panelAction(byId("birefnet"), DIR)).toEqual({ kind: "agree", label: "Agree and check the files on this Mac" });
-    expect(panelAction(byId("trellis2"), DIR).kind).toBe("busy");
-    expect(panelAction({ ...byId("trellis2"), state: "cancelled" }, DIR).label).toBe("Resume (9.8 GB left)");
-    expect(panelAction({ ...byId("trellis2"), state: "missing", done_bytes: 0 }, DIR).label).toBe("Download (15.0 GB)");
-    expect(panelAction(byId("qwen-image-2512"), DIR).kind).toBe("retry");
-    expect(panelAction(byId("marigold-iid"), DIR)).toEqual({ kind: "agree", label: "Agree to the new text" });
-    expect(panelAction(byId("qwen-image-edit-2511"), DIR).kind).toBe("none");
+    expect(panelAction(byId("dinov3"))).toEqual({ kind: "agree", label: "Agree and download (607 MB)" });
+    expect(panelAction(byId("birefnet"))).toEqual({ kind: "agree", label: "Agree and check the files on this Mac" });
+    // what the core sends before the accept when the Hugging Face cache holds every file: never a download offer
+    const qwen = { ...byId("qwen-image-edit-2511"), accepted: null, accept_valid: false, state: "missing" as const, size_bytes: 58_600_000_000 };
+    expect(panelAction({ ...qwen, found_at: "/h/hub/models--Qwen--Qwen-Image-Edit-2511/snapshots/6f3ccc0" }).label).toBe("Agree and check the files on this Mac");
+    expect(panelAction({ ...qwen, found_at: `${DIR}/qwen-image-edit-2511` }).label).toBe("Agree and check the files on this Mac");
+    expect(panelAction({ ...qwen, found_at: null }).label).toBe("Agree and download (58.6 GB)");
+    expect(panelAction(byId("trellis2")).kind).toBe("busy");
+    expect(panelAction({ ...byId("trellis2"), state: "cancelled" }).label).toBe("Resume (9.8 GB left)");
+    expect(panelAction({ ...byId("trellis2"), state: "missing", done_bytes: 0 }).label).toBe("Download (15.0 GB)");
+    expect(panelAction(byId("qwen-image-2512")).kind).toBe("retry");
+    expect(panelAction(byId("marigold-iid"))).toEqual({ kind: "agree", label: "Agree to the new text" });
+    expect(panelAction(byId("qwen-image-edit-2511")).kind).toBe("none");
   });
 });
 
@@ -102,7 +107,7 @@ describe("Settings: one yellow button", () => {
       <div>
         <TopBar setName="farm" assetName={null} onMakeWords={noop} onMakeFile={noop} needs={[{ id: "licences", text: "Model licences to review · 3 waiting" }]} onNeed={noop} onSettings={noop} settingsOpen />
         <ModelList models={SAMPLE_MODELS} selected="dinov3" onSelect={noop} need={SAMPLE_PICTURE_NEEDS} modelsDir={DIR} />
-        <LicencePanel model={m} licence={licence(m)} modelsDir={DIR} onAgree={noop} onInstall={noop} onCancel={noop} />
+        <LicencePanel model={m} licence={licence(m)} onAgree={noop} onInstall={noop} onCancel={noop} />
       </div>,
     );
     const p = primaries(h);
@@ -113,13 +118,13 @@ describe("Settings: one yellow button", () => {
   });
   test("no Agree can be pressed before the text is shown", () => {
     const m = byId("dinov3");
-    const h = renderToStaticMarkup(<LicencePanel model={m} licence={null} modelsDir={DIR} onAgree={noop} onInstall={noop} onCancel={noop} />);
+    const h = renderToStaticMarkup(<LicencePanel model={m} licence={null} onAgree={noop} onInstall={noop} onCancel={noop} />);
     expect(h).toMatch(/<button[^>]*data-variant="primary"[^>]*disabled/);
     expect(h).toContain("Reading the licence text");
   });
   test("downloading: a bar, the bytes and a plain Cancel, no yellow button", () => {
     const m = byId("trellis2");
-    const h = renderToStaticMarkup(<LicencePanel model={m} licence={licence(m)} modelsDir={DIR} onAgree={noop} onInstall={noop} onCancel={noop} />);
+    const h = renderToStaticMarkup(<LicencePanel model={m} licence={licence(m)} onAgree={noop} onInstall={noop} onCancel={noop} />);
     expect(primaries(h).length).toBe(0);
     expect(h).toContain("5.2 GB of 15.0 GB");
     expect(h).toContain('role="progressbar"');
@@ -127,7 +132,7 @@ describe("Settings: one yellow button", () => {
   });
   test("failed: the message and a plain Try again", () => {
     const m = byId("qwen-image-2512");
-    const h = renderToStaticMarkup(<LicencePanel model={m} licence={licence(m)} modelsDir={DIR} onAgree={noop} onInstall={noop} onCancel={noop} />);
+    const h = renderToStaticMarkup(<LicencePanel model={m} licence={licence(m)} onAgree={noop} onInstall={noop} onCancel={noop} />);
     expect(primaries(h).length).toBe(0);
     expect(h).toContain("did not match (sha256)");
     expect(h).toContain(">Try again<");
@@ -172,6 +177,11 @@ describe("who said it (why.by)", () => {
     expect(noteLine(SAMPLE_AGENT_VERSION)).toBe("Pipeline Lead said: Turn metal off, it reads as chrome");
     expect(whyText(SAMPLE_AGENT_VERSION)).toBe("Settings: metallic source to 0, the generator paints metal everywhere");
     expect(whyText({ ...SAMPLE_AGENT_VERSION, settings_change: [] })).toBe("Pipeline Lead said: Turn metal off, it reads as chrome");
+    // a change with no note names its agent in the row, and a seed is an identifier, not an amount
+    const seed = { ...SAMPLE_AGENT_VERSION, note: null, settings_change: [{ path: "seed", from: 661518944, to: 4242, reason: "another draw" }] };
+    expect(whyText(seed)).toBe("Settings, by Pipeline Lead: seed 661518944 to 4242, another draw");
+    expect(whyText({ ...seed, why: { ...seed.why, by: "you" } })).toBe("Settings: seed 661518944 to 4242, another draw");
+    expect(whyText({ ...seed, settings_change: [{ path: "gen_faces", from: 190000, to: 150000, reason: "lighter" }] })).toContain("gen_faces 190,000 to 150,000");
     expect(noteLine(SAMPLE_VERSIONS[1]!)).toBe("You said: tail tip missing");
     const h = renderToStaticMarkup(<VersionsColumn versions={[...SAMPLE_VERSIONS, SAMPLE_AGENT_VERSION]} before={5} now={6} onBeforeChange={noop} checks={null} />);
     expect(h).toContain("Pipeline Lead said: Turn metal off");
@@ -190,7 +200,16 @@ describe("Make field and sheets", () => {
     expect(flawWords("small:right")).toBe("right view is too small in its panel");
     expect(flawWords("side")).toBe("the left and right views do not match");
     expect(sheetLines({ flaws: [], left_out: [], not_checked: ["facing", "likeness"], consistent: true })).toEqual(["four views agree", "not checked: facing, likeness"]);
-    expect(sheetLines({ flaws: ["colour"], left_out: [{ id: "back", flaw: "empty:back" }] })).toEqual(["left out back: back view is empty", "the views' colours disagree"]);
+    // the shape stages/concept/run.py writes: a left-out view keeps its record and its own list of flaws
+    const back = { id: "back", file: "views/back.png", azimuth: 180, cell: [0, 574, 522, 1152], bbox: [0, 0, 0, 0], fill: 0, area: 0, flaws: ["empty:back"] };
+    expect(sheetLines({ views: [{ id: "front" }], flaws: ["empty:back", "colour"], left_out: [back], mirrored: null, notes: [], consistent: false })).toEqual([
+      "left out back: back view is empty",
+      "the views' colours disagree",
+    ]);
+    // the proof's first hen: both side views drawn facing one way
+    expect(
+      sheetLines({ views: [{ id: "front" }, { id: "right" }, { id: "back" }, { id: "left", mirrored_from: "right" }], left_out: [], mirrored: "left", flaws: ["side"], notes: ["shadow"], not_checked: ["facing", "likeness"], consistent: false }),
+    ).toEqual(["the left and right views do not match", "left view is the right one mirrored", "note: a shadow under the subject", "not checked: facing, likeness"]);
     expect(sheetLines(null)).toEqual([]);
   });
 });

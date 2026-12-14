@@ -33,15 +33,20 @@ function value(v: unknown): string {
   return typeof v === "number" ? v.toLocaleString("en-US") : typeof v === "string" ? v : JSON.stringify(v);
 }
 
+/** Settings that are identifiers, not amounts: no thousands separators ("seed 661518944"). */
+const PLAIN_NUMBER = new Set(["seed"]);
+
 function changeText(c: Version["settings_change"][number]): string {
-  return `${c.path} ${value(c.from)} to ${value(c.to)}, ${c.reason}`;
+  const show = PLAIN_NUMBER.has(c.path) ? (v: unknown) => (typeof v === "number" ? String(v) : value(v)) : value;
+  return `${c.path} ${show(c.from)} to ${show(c.to)}, ${c.reason}`;
 }
 
 /** Why a version exists, in Stephen's words or the agent's. */
 export function whyText(v: Version): string {
   if (v.state === "waiting_for_agent") return "Waiting for an agent to read your note";
   const c = v.settings_change[0];
-  if (c) return `Settings: ${changeText(c)}`;
+  // an agent's own change with no note has no "<agent> said" line under it, so the row itself says who
+  if (c) return `${v.note || saidBy(v.why.by) === "You" ? "Settings" : `Settings, by ${v.why.by}`}: ${changeText(c)}`;
   if (v.why.kind === "first") return v.why.text;
   if (v.why.kind === "note" || v.why.by === "you") return `${saidBy(v.why.by)} said: ${v.why.text}`;
   return `${v.why.by}: ${v.why.text}`;
@@ -152,10 +157,12 @@ export function dropKind(name: string): "model" | "picture" | "other-picture" | 
 
 export const SAVE_AS_PNG = "Save it as PNG or JPEG first";
 
-/** What a drawn sheet's concept.json says, as the Sheets tab shows it (docs/generator.md 8). */
+/** What a drawn sheet's concept.json says, as the Sheets tab shows it (docs/generator.md 8; stages/concept/run.py). */
 export type ConceptJson = {
-  views?: { id: string }[];
-  left_out?: (string | { id?: string; view?: string; flaw?: string })[];
+  views?: { id: string; mirrored_from?: string }[];
+  left_out?: { id: string; flaws?: string[] }[];
+  /** The view drawn facing the wrong way and replaced by the opposite side's picture, mirrored. */
+  mirrored?: string | null;
   flaws?: string[];
   notes?: string[];
   not_checked?: string[];
@@ -186,11 +193,14 @@ export function flawWords(code: string): string {
 export function sheetLines(c: ConceptJson | null): string[] {
   if (!c) return [];
   const out: string[] = [];
+  const said = new Set<string>();
   for (const l of c.left_out ?? []) {
-    if (typeof l === "string") out.push(`left out ${l}`);
-    else out.push(`left out ${l.id ?? l.view ?? "a view"}${l.flaw ? `: ${flawWords(l.flaw)}` : ""}`);
+    const why = l.flaws ?? [];
+    for (const f of why) said.add(f);
+    out.push(`left out ${l.id}${why.length ? `: ${why.map(flawWords).join(", ")}` : ""}`);
   }
-  for (const f of c.flaws ?? []) out.push(flawWords(f));
+  for (const f of c.flaws ?? []) if (!said.has(f)) out.push(flawWords(f));
+  if (c.mirrored) out.push(`${c.mirrored} view is the ${c.mirrored === "left" ? "right" : "left"} one mirrored`);
   for (const n of c.notes ?? []) out.push(`note: ${flawWords(n)}`);
   if (!out.length) out.push(c.consistent === false ? "the views do not agree" : "four views agree");
   if (c.not_checked?.length) out.push(`not checked: ${c.not_checked.join(", ")}`);

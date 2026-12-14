@@ -1,4 +1,4 @@
-import { SAMPLE_LICENCE_TEXT, SAMPLE_MODELS, SAMPLE_MODELS_DIR, SAMPLE_SHORT_LICENCE_TEXT } from "../../api/samples";
+import { SAMPLE_LICENCE_TEXT, SAMPLE_MODELS, SAMPLE_SHORT_LICENCE_TEXT } from "../../api/samples";
 import type { LicenceText, ModelView } from "../../api/contract";
 import { LicencePanel } from "../../kit/licence-panel/LicencePanel";
 import { Page, State } from "../State";
@@ -10,7 +10,7 @@ const text = (m: ModelView, long = true): LicenceText => ({ id: m.id, name: m.li
 function Box({ m, long = true, licence, ...rest }: { m: ModelView; long?: boolean; licence?: LicenceText | null } & Partial<Parameters<typeof LicencePanel>[0]>) {
   return (
     <div className="lab-licence">
-      <LicencePanel model={m} licence={licence === undefined ? text(m, long) : licence} modelsDir={SAMPLE_MODELS_DIR} onAgree={noop} onInstall={noop} onCancel={noop} {...rest} />
+      <LicencePanel model={m} licence={licence === undefined ? text(m, long) : licence} onAgree={noop} onInstall={noop} onCancel={noop} {...rest} />
     </div>
   );
 }

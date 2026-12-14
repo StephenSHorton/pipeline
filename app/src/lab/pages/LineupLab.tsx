@@ -10,7 +10,7 @@ const FILES = ["out/hen.glb", "out/cut.glb", "out/hen_flat.glb"];
 // Sample drawings (synthetic shapes) with sample checks, for the Sheets tab.
 const SHEETS: LineupSheet[] = [
   { key: "sample/lamp", name: "lamp", version: 1, src: sampleSheet(288), lines: sheetLines({ flaws: [], left_out: [], not_checked: ["facing", "likeness"], consistent: true }) },
-  { key: "sample/crate", name: "crate", version: 2, src: sampleSheet(288), lines: sheetLines({ flaws: ["colour"], left_out: [{ id: "back", flaw: "empty:back" }], not_checked: ["facing", "likeness"] }) },
+  { key: "sample/crate", name: "crate", version: 2, src: sampleSheet(288), lines: sheetLines({ flaws: ["empty:back", "colour", "side"], left_out: [{ id: "back", flaws: ["empty:back"] }], mirrored: "left", not_checked: ["facing", "likeness"] }) },
 ];
 
 export function LineupLab() {

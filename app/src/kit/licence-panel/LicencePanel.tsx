@@ -25,7 +25,6 @@ type Props = {
   licence: LicenceText | null;
   /** read_licence failed (a wrong hash on the bundled text): no Agree is offered. */
   licenceError?: string | null;
-  modelsDir?: string | null;
   /** The user's own click: send back the hash of the text shown. */
   onAgree: (sha256: string) => Promise<unknown> | void;
   /** Install (or resume, or try again) a model already agreed to. */
@@ -49,8 +48,8 @@ function Edge({ side }: { side: "top" | "bottom" }) {
   );
 }
 
-export function LicencePanel({ model: m, licence, licenceError, modelsDir, onAgree, onInstall, onCancel, error, force }: Props) {
-  const act = panelAction(m, modelsDir);
+export function LicencePanel({ model: m, licence, licenceError, onAgree, onInstall, onCancel, error, force }: Props) {
+  const act = panelAction(m);
   const lead = licenceLead(m);
   const pct = percent(m.done_bytes, m.size_bytes);
   const busyLine = m.state === "checking" ? `Checking the files on this Mac · ${pct ?? 0}%` : progressBytes(m.done_bytes, m.size_bytes);
@@ -125,7 +124,7 @@ export function LicencePanel({ model: m, licence, licenceError, modelsDir, onAgr
         )}
         {act.kind === "agree" && (
           <>
-            <p className="lcp-say">{m.state === "ready" ? "Agreeing keeps the files you have." : m.found_at ? "Pipeline checks the files it found, then uses them where they are." : "Nothing downloads until you agree."}</p>
+            <p className="lcp-say">{m.state === "ready" ? "Agreeing keeps the files you have." : m.found_at ? "Pipeline checks the files it found and uses them where they are. One that does not match is downloaded." : "Nothing downloads until you agree."}</p>
             <Button variant="primary" disabled={!canAgree} force={force?.agree} pendingAnnouncement="Saving your agreement" onClick={() => (licence ? onAgree(licence.sha256) : undefined)}>
               {act.label}
             </Button>

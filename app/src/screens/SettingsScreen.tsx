@@ -112,7 +112,6 @@ export function SettingsScreen({ api: a, listen, need, model, onSelect, onModels
           model={cur}
           licence={licence}
           licenceError={licenceError}
-          modelsDir={modelsDir}
           error={panelError}
           onAgree={(sha) => {
             setPanelError(null);

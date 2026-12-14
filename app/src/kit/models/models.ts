@@ -82,9 +82,10 @@ export type PanelAction =
   | { kind: "none"; label: string };
 
 /** The licence panel's bottom bar for one model. */
-export function panelAction(m: ModelView, modelsDir?: string | null): PanelAction {
+export function panelAction(m: ModelView): PanelAction {
   if (m.state === "checking" || m.state === "downloading") return { kind: "busy", label: "Cancel" };
-  const onMac = foundOnMac(m, modelsDir) && m.state !== "ready";
+  // before it is ready, the core names a folder only when every file is already there (by size), in the models folder too
+  const onMac = !!m.found_at && m.state !== "ready";
   if (!m.accept_valid) {
     if (m.state === "ready") return { kind: "agree", label: "Agree to the new text" };
     return { kind: "agree", label: onMac ? "Agree and check the files on this Mac" : `Agree and download (${bytes(m.size_bytes)})` };

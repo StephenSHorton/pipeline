@@ -135,7 +135,10 @@ export type ModelView = {
   done_bytes: number;
   /** A failure in one line. */
   message: string | null;
-  /** Root folder of the adopted or installed files. */
+  /**
+   * Root folder of the adopted or installed files. Before the model is ready: where files of the right sizes already
+   * are, when every one is there (sizes only, nothing read), so agreeing checks them instead of downloading.
+   */
   found_at: string | null;
 };
 

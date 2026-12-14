@@ -218,9 +218,10 @@ strong hairline for a selected-but-disabled item, and `cursor: not-allowed`. Ope
 - **Sizes** are decimal, as Finder counts: DINOv3's 606,773,440 bytes read "607 MB" (generator.md writes "579 MB",
   a binary count).
 - **"Found on this Mac".** `ModelView` has no adopted flag, so the list says "Ready · found on this Mac" when
-  `found_at` lies outside `models_dir` (or, with the setting empty, is not shaped `.../models/<folder>`). The core
-  fills `found_at` only after the accept, so the pre-accept wording "Agree and check the files on this Mac" shows
-  only when a core sets it earlier.
+  `found_at` lies outside `models_dir` (or, with the setting empty, is not shaped `.../models/<folder>`). Before a
+  model is ready the core fills `found_at` when every one of its files is already on this Mac at the right size (sizes
+  only, nothing read before the accept); the button then says "Agree and check the files on this Mac", else "Agree and
+  download (58.6 GB)".
 - **One yellow button.** Settings has one (Agree, or Download / Resume once agreed); none while installing; failed
   shows a plain Try again. `bun test` and `bun run a11y` (`#/settings-models`) check it.
 - **Generating.** While the now version's step is `concept` or `generate`, the now tile shows the pixel loader
