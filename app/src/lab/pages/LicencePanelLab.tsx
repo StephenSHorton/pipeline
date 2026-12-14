@@ -4,6 +4,8 @@ import { LicencePanel } from "../../kit/licence-panel/LicencePanel";
 import { Page, State } from "../State";
 
 const noop = () => undefined;
+const WRAPPED = `${" ".repeat(20)}Sample Licence (lab only)\n\n   1. A made-up clause, wrapped by hand like an old text file, with its\n      second line indented under the first.\n`;
+const MARKED = `# Sample Licence (lab only)\n\n*A made-up date*\n\n**"Sample"** means ${"words that stand in for a long paragraph ".repeat(6)}`;
 const byId = (id: string) => SAMPLE_MODELS.find((m) => m.id === id)!;
 const text = (m: ModelView, long = true): LicenceText => ({ id: m.id, name: m.licence.name, url: m.licence.url, text: long ? SAMPLE_LICENCE_TEXT : SAMPLE_SHORT_LICENCE_TEXT, sha256: m.licence.sha256 });
 
@@ -25,6 +27,10 @@ export function LicencePanelLab() {
     >
       <State name="DINOv3: needs your OK" note="The one plain line over Meta's text; the yellow button says what it does and how big. Scroll the text: the top band appears once there is text above." wide>
         <Box m={dino} />
+      </State>
+      <State name="Two kinds of text file" note="Wrapped by hand at 80 columns: shown as it is, in mono. Long lines with Markdown marks: headings and bold, the words unchanged. Both texts are made up." wide>
+        <Box m={dino} licence={{ ...text(dino), text: WRAPPED }} />
+        <Box m={dino} licence={{ ...text(dino), text: MARKED }} />
       </State>
       <State name="Agree forced to hover and focus" wide>
         <Box m={dino} force={{ agree: "hover focus" }} />

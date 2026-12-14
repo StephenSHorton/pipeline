@@ -159,11 +159,13 @@ export function secondsSince(iso: string, now = Date.now()): number {
 export type NeedItem = { id: string; text: string; sub?: string; asset: string; before: number | null; now: number | null };
 
 /**
- * The refusal line of a make that waits on models, kept true while they get ready: the core's words first, then how
- * many are left. On the Settings screen it has no "Review": that is where it leads.
+ * The refusal line of a make that waits on models, kept true as licences are agreed to and files arrive: the core's
+ * words first, then the licences left to agree to, then the models left to get ready. On the Settings screen it has no "Review": that is where it leads.
  */
-export function licenceRefusal(text: string, waiting: number, needed: number): string {
-  return waiting >= needed ? text : `${waiting} of ${needed} models still to get ready`;
+export function licenceRefusal(text: string, toAgree: number, waiting: number, needed: number): string {
+  if (toAgree >= needed) return text;
+  if (toAgree) return `${toAgree} of ${needed} model licences still to agree to`;
+  return `${waiting} of ${needed} models still to get ready`;
 }
 
 /** The Needs you item for model licences: its id carries the models it opens Settings on. */

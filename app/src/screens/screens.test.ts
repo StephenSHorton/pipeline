@@ -23,9 +23,10 @@ describe("routes", () => {
 });
 
 describe("the licence refusal in the top bar", () => {
-  test("the core's words until one is ready, then how many are left", () => {
-    expect(licenceRefusal("Pipeline needs your OK", 4, 4)).toBe("Pipeline needs your OK");
-    expect(licenceRefusal("Pipeline needs your OK", 3, 4)).toBe("3 of 4 models still to get ready");
+  test("the core's words until one is agreed to, then the licences left, then the models left", () => {
+    expect(licenceRefusal("Pipeline needs your OK", 4, 4, 4)).toBe("Pipeline needs your OK");
+    expect(licenceRefusal("Pipeline needs your OK", 1, 4, 4)).toBe("1 of 4 model licences still to agree to");
+    expect(licenceRefusal("Pipeline needs your OK", 0, 3, 4)).toBe("3 of 4 models still to get ready");
   });
 });
 

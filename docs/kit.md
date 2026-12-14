@@ -141,7 +141,7 @@ still takes its behaviour from the UI SDK and still gets a lab page.
 | Step line (`app/src/kit/step-line/`) | design-ui.md asks for a plain line, not the list or checkboxes of the bencho matches. | `Button` (line display-only) |
 | Lineup (`app/src/kit/lineup/`) | Nothing in bencho stands models on a floor. | `Tabs`, `Textarea`, `Button` |
 | Generating with the drawing (`app/src/kit/sheet-tile/`) | `image-gen` is the match but Bencho Pro and a different gesture; the tile is the kit pixel loader plus the sheet. | `Progress` (via the pixel loader), `Button` |
-| Models list (`app/src/kit/model-list/`) | Nothing close (searches above). | `Listbox` |
+| Models list (`app/src/kit/model-list/`) | Nothing close (searches above). It scrolls its own list so the shown model's row stays in sight (a `ResizeObserver`; `scrollIntoView` would move the page too). | `Listbox` |
 | Soft scroll (`app/src/kit/soft-scroll/`) | Nothing close (searches above). | `ScrollArea` |
 | Licence panel (`app/src/kit/licence-panel/`) | Nothing close (searches above). | soft scroll, `Progress`, `Button` |
 

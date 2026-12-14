@@ -27,16 +27,23 @@ type Props = {
 export function ModelList({ models, selected, onSelect, need = [], modelsDir, force }: Props) {
   const id = useId();
   const nav = useRef<HTMLElement>(null);
-  // the shown model's row stays in sight (Next moves down a list that may scroll); only this list scrolls, never the page
+  // the shown model's row stays in sight when it changes, when the list arrives and when the window gets lower
+  // (Next moves down a list that may scroll); only this list scrolls, never the page
   useEffect(() => {
-    const row = nav.current?.querySelector<HTMLElement>("[data-selected]");
-    const view = row?.closest<HTMLElement>(".sfs-viewport");
-    if (!row || !view) return;
-    const r = row.getBoundingClientRect();
-    const v = view.getBoundingClientRect();
-    if (r.top < v.top + 24) view.scrollTop += r.top - v.top - 24;
-    else if (r.bottom > v.bottom - 24) view.scrollTop += r.bottom - v.bottom + 24;
-  }, [selected]);
+    const view = nav.current?.querySelector<HTMLElement>(".sfs-viewport");
+    if (!view) return;
+    const keep = () => {
+      const row = view.querySelector<HTMLElement>("[data-selected]");
+      if (!row) return;
+      const r = row.getBoundingClientRect();
+      const v = view.getBoundingClientRect();
+      if (r.top < v.top + 24) view.scrollTop += r.top - v.top - 24;
+      else if (r.bottom > v.bottom - 24) view.scrollTop += r.bottom - v.bottom + 24;
+    };
+    const ro = new ResizeObserver(keep); // also calls once at the start
+    ro.observe(view);
+    return () => ro.disconnect();
+  }, [selected, models.length]);
   const row = (m: ModelView) => {
     const files = rowFiles(m);
     const behind = waitsBehind(m, models);

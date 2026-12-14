@@ -124,6 +124,7 @@ export function App({ route }: { route: Route }) {
     if (needed.length) void refreshModels();
   }, [needed, refreshModels]);
   const waiting = needed.length && models.length ? stillWaiting(models, needed).length : needed.length;
+  const toAgree = needed.length && models.length ? stillWaiting(models, needed).filter((m) => !m.accept_valid).length : needed.length;
 
   // the status line's clock
   useEffect(() => {
@@ -227,11 +228,11 @@ export function App({ route }: { route: Route }) {
         onOpen: () => go(assetHash(making.asset, null, making.n)),
       }
     : null;
-  const needs = needsList(pieces, shows, needed.length ? waiting : 0);
+  const needs = needsList(pieces, shows, needed.length ? toAgree : 0);
   // the licence refusal stays true as models get ready, and needs no "Review" where Review leads
   const shown: MakeMessage | null =
     msg && msg.kind === "refused" && needed.length > 0 && msg.action
-      ? { kind: "refused", text: licenceRefusal(msg.text, waiting, needed.length), action: route.kind === "settings" ? undefined : msg.action }
+      ? { kind: "refused", text: licenceRefusal(msg.text, toAgree, waiting, needed.length), action: route.kind === "settings" ? undefined : msg.action }
       : msg;
   const held = [...shows].reverse().find((s) => s.held) ?? null;
 
