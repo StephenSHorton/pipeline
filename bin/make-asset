@@ -226,7 +226,7 @@ def main(argv=None) -> int:
                     cmd += ["--reference", REF]
                 if brief_file:
                     cmd += ["--brief-file", brief_file]
-                run(locked(cmd))
+                run(locked(["/usr/bin/time", "-l"] + cmd))  # the drawer's time and peak memory land in run.log
             ginput = ckey
         else:
             if not REF:
