@@ -107,15 +107,15 @@ def studio(size=512) -> np.ndarray:
 
 
 def draw_carts(px: np.ndarray) -> Image.Image:
-    """A cart in each cell whose shafts together fill more than 80% of a row, a wheel below them and a tub above."""
+    """A cart in each cell: a tub, shafts that with the next cart's fill more than 80% of a row, and a wheel below."""
     im = Image.fromarray(px)
     d = ImageDraw.Draw(im)
     c = im.width // 2
     for i in range(4):
         x, y = (i % 2) * c, (i // 2) * c
-        d.rectangle((x + 60, y + 60, x + 190, y + 140), fill=(150, 60, 50))
-        d.rectangle((x + 12, y + 141, x + 244, y + 144), fill=(90, 60, 40))
-        d.ellipse((x + 85, y + 120, x + 165, y + 200), fill=(90, 60, 40))
+        d.rectangle((x + 60, y + 40, x + 190, y + 119), fill=(150, 60, 50))
+        d.rectangle((x + 12, y + 120, x + 244, y + 126), fill=(90, 60, 40))
+        d.rectangle((x + 80, y + 127, x + 170, y + 200), fill=(90, 60, 40))
     return im
 
 
