@@ -1,6 +1,6 @@
 # Generator build spec: pictures and words to a dense source, behind the licence step
 
-Status: build spec, 2026-12-13. It turns decisions.md **D22** (TRELLIS.2 through trellis.cpp is the default
+Status: **built**, 2026-12-13. Written as the build spec, kept up with the code since. It turns decisions.md **D22** (TRELLIS.2 through trellis.cpp is the default
 generator, behind a step where the user accepts each model licence) into work five builders can do at once.
 Where this file and decisions.md disagree, decisions.md wins; where this file and older docs disagree on the
 generator, this file wins until the docs builder brings them in line.
@@ -65,14 +65,28 @@ All on the M5 Max (128 GB), 2026-12-13, on a busy machine. Anything else here is
 
   Three samples, all hens: the thresholds below are starting values, not proven limits.
 - Facing is not fixed: the good hen's long axis is Z, the raw ones' is X. trellis.cpp's own notes say it follows
-  the model's pose prior. Which way a generated asset faces is **unchecked** (section 7.6).
+  the model's pose prior. The `source` step now checks it and turns the mesh (section 7.6).
 
-- Multi-view input has **never been run here**: every trial was a single view. trellis.cpp's own test
-  (`docs/spec/30-multiview.md` in its repo, a knight at res 512) found four views cut colour error by about 30%
-  but made the outline slimmer (front silhouette match 0.94 single, 0.86 four views). The proof run (section 12)
-  measures four views against one on the hen.
-- BiRefNet inside trellis.cpp has **never run on this Mac**: the trial input had alpha, so trellis.cpp skipped
-  it. The GGUF repo's README says its BiRefNet is "CUDA only"; the code tries the GPU, then the CPU. Untested.
+**Four-view runs** (the proof, 2026-12-13: one hen picture, two seeds, so two sheets and two meshes; busy machine;
+peaks are `/usr/bin/time -l` memory footprints). Version 2 reused Version 1's drawing and mesh, Version 4 Version 3's.
+
+| | Version 1 | Version 3 |
+|---|---|---|
+| Sheet (Qwen-Image-Edit-2511, 8 steps) | 262 s, two tries, peak not measured | 147 s, one try, 51.9 GB |
+| Cut (BiRefNet, four views) | 768 s (12.8 minutes), 5.7 GB | 973 s (16.2 minutes), 5.9 GB |
+| Build (four views, res 1024, 190,000 faces asked) | 1,086 s (18.1 minutes), 5.7 GB | 861 s (14.4 minutes), 4.3 GB |
+| Triangles, box ratio, slab share | 178,644, 0.42, 0.004 | 183,058, 0.36, 0.004 |
+| Longest axis as built | Z, head at +Z: right | X, head at +X: a quarter turn off |
+
+- BiRefNet inside trellis.cpp does run on this Mac, although the GGUF repo's README calls it "CUDA only".
+- The 90/270 mapping of section 7.5 held on Version 1. Version 3 used the same mapping and came out a quarter turn off
+  and too long for its height (length over height about 0.8 in the drawn side view, 1.3 in the mesh). Cause not found.
+- Version 1's two tries both drew the side views facing the same way; the mirrored-view rule (section 8) stood in.
+- Four views against one on the same hen is **not run**. trellis.cpp's own test (`docs/spec/30-multiview.md` in its
+  repo, a knight at res 512) found four views cut colour error by about 30% but made the outline slimmer (front
+  silhouette match 0.94 single, 0.86 four views).
+- `delight` 1 on Version 3 took real colour out with the light: the slate-grey tail of the paint came out cream. At 0.5
+  much of the grey stays. The default is not changed; it is Stephen's pick from the renders.
 
 ## 3. Model registry: `stages/models.json` (owner: core)
 
@@ -252,7 +266,8 @@ or wipe an accept.
 - New app settings fields (`settings.rs`): `models_dir` (default: `<settings folder>/models`), `model_search`
   (list of folders to look in for existing files; empty by default), `trellis_cli` (the binary), `concept_py`
   (Python with `requirements-concept.txt`), `model_lock` (optional lock file path, see 7.6). The old
-  `marigold_models` field stays readable and is treated as one more `model_search` folder.
+  `marigold_models` field stays readable and is treated as one more `model_search` folder; it is never passed to
+  `make-asset`.
 - Defaults so a fresh checkout works: `trellis_cli` = `<checkout>/target/trellis-cpp/build/trellis-cli`,
   `concept_py` = `<checkout>/target/concept-venv/bin/python` (the outputs of `bin/build-trellis` and
   `bin/setup-concept`), as `sculta` defaults to `target/release/sculta`.
@@ -266,7 +281,11 @@ or wipe an accept.
 | `generator` is `"trellis2"` | `trellis2`, `dinov3`, `birefnet` |
 | ... and `concept` is 1 and `reference` is set | + `qwen-image-edit-2511` |
 | ... and `concept` is 1 and `reference` is null | + `qwen-image-2512` |
-| `delight` > 0 | + `marigold-iid` |
+| `delight` is anything but null or the number 0 | + `marigold-iid` |
+
+`delight` must be null or a JSON number from 0 to 1. The core and `make-asset` both refuse anything else (`"1"`, `true`),
+so neither can read as on what the other reads as off. A model's folder is put in `make-asset`'s environment only when
+that model is accepted and ready.
 
 Each needed model must have a valid accept record **and** a ready install. Otherwise:
 
@@ -278,7 +297,8 @@ Each needed model must have a valid accept record **and** a ready install. Other
 - `install_models` refuses any id without a valid accept record: no download, no hashing, no adopting.
 - `accept_licence` is a Tauri command. The dev bridge serves it **only** when started with `--allow-accept`, and
   refuses to start with `--allow-accept` when `--settings` resolves to the real app settings file
-  (`~/Library/Application Support/dev.pipeline.app/settings.json`). Tests and proofs use a scratch settings
+  (`~/Library/Application Support/dev.pipeline.app/settings.json`, the home folder taken from the account, not from
+  `HOME`) or any path with a `dev.pipeline.app` folder in it. Tests and proofs use a scratch settings
   folder and may accept there; nothing ever writes the real `licences-accepted.json` except Stephen's own click.
 - **`bin/make-asset` by hand** has no gate and discovers nothing: it uses only the paths in its environment
   (section 7.2) and fails plainly when one is missing. It never downloads.
@@ -353,7 +373,8 @@ type ModelView = {
   state: ModelState;
   done_bytes: number;              // during checking or downloading
   message: string | null;          // a failure in one line
-  found_at: string | null;         // root folder of the adopted or installed files
+  found_at: string | null;         // root folder of the adopted or installed files; before it is ready, where every
+                                   // file already is at the right size (sizes only, nothing read before the accept)
 };
 type MakeFromFile = { ok: boolean; message: string | null; asset: string | null; n: number | null; needs: string[] };
 ```
@@ -459,8 +480,7 @@ Inside, in order:
        -o OUT/generate/source.glb
    ```
    `--bg-removal threshold` keeps each view's own alpha (trellis.cpp uses a pre-matted image as it is), so BiRefNet
-   never loads in this call. **View to azimuth** (derived, never run: the first four-view run must check it, and
-   if the four-view model comes out slimmer or smeared, swapping 90 and 270 is the first thing to try), from
+   never loads in this call. **View to azimuth** (it held on the proof's Version 1; section 2 has Version 3), from
    trellis.cpp's formula `d = (cos el sin az, sin el,
    cos el cos az)` with glTF axes (X right, Y up, Z toward the front camera): az 90 puts the camera at +X, which is
    the object's **left** side. So the sheet's `right` panel (camera on the subject's own right, its front toward
@@ -478,6 +498,7 @@ Progress: it forwards trellis.cpp's `[k/6]` lines as `@progress` lines (7.8).
 ```
 $PY stages/generate/source.py --shape SHAPE --paint PAINT --out OUT/source --report OUT/maps/source.json
     --max-faces 200000 --flat-ratio 0.02 --sheet-share 0.03 [--generated] [--ground]
+    [--views OUT/generate/generate.json --front=+z]
 ```
 
 Check lines (the run counts them, the app shows them):
@@ -496,12 +517,22 @@ Check lines (the run counts them, the app shows them):
   for a dropped model they print `warn` (a shelf or a floored building may trip them, and the user chose that
   model). The face limit is always `FAIL`. A FAIL stops the make here: nothing is reduced or baked from a broken
   source.
-- `note [source] facing not checked: longest axis Z` (which axis is longest, for the record). Nothing turns the
-  model; `front` stays `+z` as declared. Checking facing needs a vision model, which the registry does not have.
+- **Facing, generated sources** (`--views`, which `make-asset` passes with the asset's `front`): `stages/generate/facing.py`
+  compares the mesh's outline with the drawn views at the four quarter turns, with no model. First which line the front
+  lies on, Z or X (outlines at one height, so proportions count; every drawn view); then which end is the front, from
+  the side views only, since front and back outlines are mirror twins (boxes stretched onto each other, so a mesh with
+  wrong proportions still counts). Each answer must win by 0.05 in shared-over-joined area, and the match be at least
+  0.6. Clear: `ok [source] faces +z: turned 270 degrees to match the drawn views`, positions, normals and tangents
+  rewritten. Not clear (a barrel, two ends alike, no side view, concept off): `warn [source] facing unclear: ...`, left
+  as built. On the two proof hens the line won by 0.45 and 0.43, the end by 0.17 and 0.10. It trusts the drawn side
+  views: if both are drawn the wrong way round, so is the answer. Two hens and block shapes tested, nothing else.
+- **Facing, dropped models**: `note [source] facing not checked: longest axis Z`. Nothing turns them; `front` is as
+  declared.
 - With `--ground` (setting `ground` true): translate both meshes by the same `-min y` (taken from the shape) by
   rewriting POSITION data (not a node transform), write `OUT/source/shape.glb` and `OUT/source/paint.glb`, print
-  `ok [source] stood on the ground (moved up 0.408)`. Later steps read these. Without `--ground` nothing is
-  written and later steps read the original files (so the hen's outputs stay byte-identical).
+  `ok [source] stood on the ground (moved up 0.408)`. Later steps read these. A generated source always has both files
+  written, turned or not. A dropped one without `--ground` has nothing written and later steps read the original
+  files (so the hen's outputs stay byte-identical).
 
 ### 7.7 Reuse when only later settings change
 
@@ -516,7 +547,9 @@ has one. `make-asset` computes each key itself:
   "trellis_cli_sha256"}`.
 
 If `DIR/concept/concept.json` has the same key and every file it lists exists, `make-asset` hard-links (copy if
-that fails) the folder into `OUT/concept/` and prints `concept: reused from Version 3`; the same for generate.
+that fails) the folder into `OUT/concept/` and prints `concept: reused from Version 3`; the same for generate. The
+check lines the step printed when it ran are kept in its record (`rows`), and the `ok` and `warn` ones are printed
+again with "(reused from Version 3)", so a version's counts include what is wrong with the drawing it was made from.
 Never a symlink: deleting an old version must not break a newer one. So a note about relief, budget or export
 re-runs only the later steps; a note that changes `seed`, `prompt`, `views` or the brief draws or builds again.
 The `v` numbers rise whenever a step's code changes its output.
@@ -563,6 +596,10 @@ Port **by reading and re-writing** (CLAUDE.md section 7), citing each source as 
   `small:<view>` (subject box under **50%** of the cell height; aim 70%, architecture.md fill gate), `colour`
   (Lab distance over 18 from the median), `side` (right against mirrored left IoU under 0.6). Notes only:
   `height`, `quarters`, `cloudy`, `shadow`.
+- **The mirrored view:** when both side views face the same way (and are otherwise alike), the left view is replaced by
+  the right one mirrored: `mirrored: "left"` in `concept.json`, `mirrored_from: "right"` on the view, and a `warn` line.
+  Right for a subject that is the same on both sides; a one-sided mark (a satchel, a scar) then shows on both. It takes
+  the right panel as the one drawn correctly; nothing checks that.
 - **Not checked, said so:** facing, likeness to the photo and captioning. Legacy did these with a local vision
   model through Ollama (`pipeline-legacy:scripts/facing.py`); no vision model is in the registry, so
   `concept.json` lists them under `not_checked` and the log prints `note [concept] facing and likeness not
@@ -580,7 +617,7 @@ Port **by reading and re-writing** (CLAUDE.md section 7), citing each source as 
  "model": {"id": "qwen-image-edit-2511", "lora": "Qwen-Image-Edit-2511-Lightning-8steps-V1.0-bf16.safetensors", "steps": 8},
  "seed": 123, "seeds_tried": [123], "size": [1152, 1152], "layout": "grid", "background": "#C8C8C8",
  "views": [{"id": "front", "file": "views/front.png", "azimuth": 0, "cell": [0, 0, 576, 576], "bbox": [...], "fill": 0.71, "area": 0.31}],
- "left_out": [], "flaws": [], "notes": [], "not_checked": ["facing", "likeness"], "consistent": true, "seconds": 74.2}
+ "left_out": [], "mirrored": null, "rows": [{"status": "ok", "text": "four views agree"}], "flaws": [], "notes": [], "not_checked": ["facing", "likeness"], "consistent": true, "seconds": 74.2}
 ```
 
 - Check lines: `ok [concept] four views agree` or `warn [concept] <flaw>`; progress per sampler step as
@@ -809,7 +846,10 @@ bridge started with `--allow-accept` on the scratch settings, `model_search` lis
 7. Screenshots: the Settings licence step for DINOv3, a download in progress (the README fetch is enough), the
    Generating state with the sheet.
 
-What is still untested after the proof, and must say so: BiRefNet's speed on Metal (until step 2 of
-generate-stage's model run), the 90/270 view mapping until step 3 shows it, which way generated assets face,
-multi-view on subjects other than the hen, the flat and sheet thresholds on hard-surface props, and Qwen download
-times.
+**Ran on 2026-12-13.** Numbers in section 2. Step 3 made a hen with one failed check (five loose pieces, since fixed in
+`sculta reduce`); Version 2 is the same source with no check failed. Step 4 (four views against one) was not run.
+
+Still untested: four views against one, a words-only sheet taken through to 3D, why some meshes come out turned,
+anything but the hen, a quiet machine, and Qwen download times. The flat and sheet thresholds are untested on real
+hard-surface props; a block-built test animal's flat back did trip the sheet check (13.6% of its surface in one slab),
+so expect false alarms there (`sheet_share` null turns it off).

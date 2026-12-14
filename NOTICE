@@ -192,10 +192,11 @@ The desktop shell (app/src-tauri, app/core) is Rust, built by cargo from crates.
 app/Cargo.lock): Tauri 2, tauri-plugin-dialog and tauri-plugin-single-instance 2.5.5 (each MIT or Apache-2.0,
 https://tauri.app, https://github.com/tauri-apps/plugins-workspace; the single-instance plugin hands `pipeline show`
 to the running app), serde and serde_json (MIT or Apache-2.0), tiny_http (MIT or Apache-2.0, dev bridge only), libc
-(MIT or Apache-2.0), and their own dependencies. The model installer adds ureq 3 (HTTPS downloads, rustls TLS) and
-sha2 (hashing), each MIT or Apache-2.0 (docs/generator.md section 5.4); they are not covered by the cargo tree
-check below until it is run again after they land. Checked with `cargo tree -f '{l}'` on 2026-12-13 (again after adding
-the single-instance plugin and the tokio parts it pulls in): every crate is under MIT, Apache-2.0, BSD-3-Clause, 0BSD,
+(MIT or Apache-2.0), and their own dependencies. The model installer adds ureq 3 (HTTPS downloads)
+and sha2 (hashing), each MIT or Apache-2.0, and for TLS rustls (Apache-2.0, ISC or MIT), rustls-webpki and untrusted
+(ISC), ring (Apache-2.0 and ISC), subtle (BSD-3-Clause) and rustls-platform-verifier (MIT or Apache-2.0; it checks
+against the Mac's own trusted certificates); docs/generator.md section 5.4. Checked with `cargo tree -f '{l}'` for
+aarch64-apple-darwin on 2026-12-13, all of these included: every crate is under MIT, Apache-2.0, BSD-3-Clause, ISC, 0BSD,
 Zlib, Unicode-3.0, Unlicense, CC0-1.0/MIT-0 or MPL-2.0 (cssparser, through Tauri), all GPL-3.0-compatible.
 
 Build and test tools only (not shipped): Vite (MIT), @vitejs/plugin-react (MIT), TypeScript (Apache-2.0),

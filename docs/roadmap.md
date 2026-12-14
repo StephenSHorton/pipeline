@@ -98,17 +98,18 @@ after the accept; Hunyuan stays a later opt-in. The build spec is `docs/generato
 lines, without rewriting them:
 
 - **D20's "Limit"** (drawing and generation are not in `make-asset` yet; a picture or words get "no generator is set
-  up yet") still holds until the generator spec lands. After that, `make-asset` runs `concept`, `generate` and
+  up yet") is over: the generator spec is built. `make-asset` runs `concept`, `generate` and
   `source` before the existing steps, the Make field takes a picture or words, and a note can change what is drawn
   and generated (`seed`, `prompt`, `views`, the brief) as well as the later steps. Concept and Generate are reused
   when only later settings change (generator.md section 7.7).
-- **C8** ("not measured on our M5 Max") now has one measurement: trellis.cpp at commit `7c600c6`, one single-view
-  hen at the 1024 cascade, about 8.5 minutes and 4.98 GB peak memory on a busy machine. Four-view input, BiRefNet and
-  a quiet machine are not measured.
+- **C8** ("not measured on our M5 Max") now has measurements, all on a busy machine, trellis.cpp at commit `7c600c6`,
+  1024 cascade: one single-view hen, about 8.5 minutes and 4.98 GB peak; two hens from four drawn views, BiRefNet cut
+  12.8 and 16.2 minutes, build 18.1 and 14.4 minutes, under 6 GB peak. A quiet machine is not measured.
 - [x] trellis.cpp built and run on the M5 Max (single view, the hen): a cleaner, whiter hen than the accepted Hunyuan
   hen at about 5 GB peak. trellis-mac on the same hen peaked at 22 GB and painted it yellow.
-- [ ] Concept, Generate, the `source` check, the licence step and the model installer, as specified in
-  `docs/generator.md`; then its proof run (section 12).
+- [x] Concept, Generate, the `source` check, the licence step and the model installer, as specified in
+  `docs/generator.md`.
+- [ ] Its proof run (section 12): done except four views against one on the same hen.
 
 ## The Proof A pass criteria, and which milestone unlocks each
 
@@ -333,7 +334,7 @@ judged on its own.
 Metal, up to 12 views) is the default. trellis2mlx was not taken further; trellis-mac is ruled out (22 GB peak on
 this Mac, RMBG-2.0 by default). The build spec is `docs/generator.md`.
 
-**Build** (to `docs/generator.md`):
+**Built** (to `docs/generator.md`):
 
 - `bin/build-trellis` builds `trellis-cli` at the pinned commit. Steps `concept`, `generate` and `source` in
   `bin/make-asset`.
@@ -354,9 +355,13 @@ this Mac, RMBG-2.0 by default). The build spec is `docs/generator.md`.
 
 - [x] A TRELLIS.2 dense hen was generated on the M5 Max (2026-12-13, single view, 1024 cascade): about 8.5 minutes,
   4.98 GB peak, busy machine. It came out cleaner and whiter than the accepted Hunyuan hen (D22).
-- [ ] The same from the drawn four-view sheet, through the whole flow, every check ok, standing on the ground, with
-  time and peak memory of the Qwen step and the trellis step recorded (`docs/generator.md`, section 12, the proof
-  run), and compared with the one-view escape hatch on the judge sheets under the three lights.
+- [x] The same from the drawn four-view sheet, through the whole flow, no check failed, standing on the ground, with
+  time and peak memory of the Qwen step and the trellis step recorded (`docs/generator.md`, section 2).
+- [x] A generated hen that came out a quarter turn off is turned to its drawn front by the `source` step
+  (`docs/generator.md`, section 7.6).
+- [ ] The four-view hen compared with the one-view escape hatch on the judge sheets under the three lights.
+- [ ] How strongly to delight a generated asset. At `delight` 1 the hen's grey tail feathers turn cream; the sheet is
+  asked for in flat, even light. Stephen's pick, from renders at 0, 0.5 and 1.
 - [ ] The hen is then put through the M4/M7 reduce and bake and compared with Proof A's hen under the three-light
   check.
 

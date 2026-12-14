@@ -165,7 +165,7 @@ for the app, or the file given to the dev bridge. Every field is optional:
   "py": "/path/to/python with requirements.txt (PY)",
   "sculta": "/path/to/sculta (SCULTA)",
   "marigold_py": "/path/to/python with requirements-marigold.txt (MARIGOLD_PY)",
-  "marigold_models": "/path/to/marigold weights (MARIGOLD_MODELS)",
+  "marigold_models": "/path/to/marigold weights: an older setting, one more folder to look in; never passed on as it is",
   "pipeline_mikk": "/path/to/libmikktspace (PIPELINE_MIKK)",
   "last_asset": "the asset folder opened last",
   "note_agent": "shell command for the note agent (prompt on stdin, JSON on stdout); unset = claude -p; \"off\" = none",

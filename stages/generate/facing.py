@@ -22,7 +22,7 @@ from PIL import Image, ImageDraw
 HIGH = 192  # pixels; every outline is scaled to this height, its width by the same factor
 TURNS = (0, 90, 180, 270)
 MATCH = 0.6  # a best turn under this is no match at all
-LEAD = 0.05  # and each answer must win by this much (two hens: 0.45 and 0.43 for the line, 0.16 and 0.10 for the end)
+LEAD = 0.05  # and each answer must win by this much (two hens: 0.45 and 0.43 for the line, 0.17 and 0.10 for the end)
 FRONT_AZ = {"+z": 0, "+x": 90, "-z": 180, "-x": 270}
 
 

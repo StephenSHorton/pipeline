@@ -7,9 +7,9 @@ real-time light.
 > **Status (2026-12-13): the 3D flow runs.** `bin/make-asset` takes an asset folder (dense mesh, its paint, the
 > picture) through reduce, bake, delighting, per-part roughness, the master GLB and the s&box, Unreal and Roblox
 > exporters. It reproduces the hen (see [First proof](#first-proof-the-hen)). The desktop app (Tauri 2) shows the
-> versions of an asset side by side. Concept and Generate are being built to
-> [docs/generator.md](docs/generator.md): the default generator is TRELLIS.2 through trellis.cpp, behind a step where
-> the user accepts each model licence (decisions.md D22). How it is laid out:
+> versions of an asset side by side. Concept and Generate are built ([docs/generator.md](docs/generator.md)) and have
+> run on two drawn hens: the default generator is TRELLIS.2 through trellis.cpp, behind a step where the user accepts
+> each model licence (decisions.md D22). How it is laid out:
 > [docs/architecture.md](docs/architecture.md), "Repo layout".
 
 This is a fresh rebuild. The previous implementation lives on, archived and read-only, at
@@ -53,14 +53,14 @@ Export       one engine-neutral master GLB, then one exporter each for
              s&box, Unreal and Roblox
 ```
 
-What runs where (Reduce, Bake and Export run today through `bin/make-asset`; Concept and Generate are specified in
-[docs/generator.md](docs/generator.md) and being built). A user's photo is only a **reference**: every make from a
+What runs where (Concept, Generate, Reduce, Bake and Export run today through `bin/make-asset`; Concept and Generate
+are described in [docs/generator.md](docs/generator.md)). A user's photo is only a **reference**: every make from a
 picture or words first draws the four-view sheet, then builds 3D from the sheet; the photo is never a view.
 
 | Stage | Tool | Notes |
 |---|---|---|
 | 1 Concept | Qwen-Image-2512 (from words) or Qwen-Image-Edit-2511 (from a picture), each with lightx2v's 8-step Lightning LoRA, through mflux; ported from pipeline-legacy's drawing sheet (`pipeline-legacy:scripts/flat2d/`) | Four views on a light neutral grey, the set's style brief in every drawing (D18); the make does not wait for the drawing to be approved (D17). |
-| 2 Generate | TRELLIS.2 through [trellis.cpp](https://github.com/pwilkin/trellis.cpp) (MIT, GGML on Metal), the drawn views as input; BiRefNet (MIT) cuts each view, never RMBG-2.0 | **Default (D22).** Weights download only after the user accepts each licence: DINOv3 under Meta's DINOv3 License, TRELLIS.2 and BiRefNet MIT (texts in [licences/](licences/), summary in [NOTICE](NOTICE)). Measured once here: one single-view hen, about 8.5 minutes and 5 GB peak. Four-view input and BiRefNet have not run on this Mac yet. Hunyuan3D stays a later opt-in. |
+| 2 Generate | TRELLIS.2 through [trellis.cpp](https://github.com/pwilkin/trellis.cpp) (MIT, GGML on Metal), the drawn views as input; BiRefNet (MIT) cuts each view, never RMBG-2.0 | **Default (D22).** Weights download only after the user accepts each licence: DINOv3 under Meta's DINOv3 License, TRELLIS.2 and BiRefNet MIT (texts in [licences/](licences/), summary in [NOTICE](NOTICE)). Measured here on a busy machine: from four drawn views, the BiRefNet cut took 13 and 16 minutes and the build 18 and 14 (two hens, under 6 GB peak); from one view with its own alpha, about 8.5 minutes. Hunyuan3D stays a later opt-in. |
 | 3 Reduce | [sculta](https://github.com/wrong-nebula/sculta) decimate + UV (LSCM unwrap, packer), or xatlas | Silhouette-weighted decimation is new work. |
 | 4 Bake | `bake` in our sculta fork: our own code with Hullyeah ([wrong-nebula/hullyeah](https://github.com/wrong-nebula/hullyeah)) as reference, or Hullyeah adopted; **open**, decided by a measured trial on the hen. Hullyeah is untested. | The bake is the first thing the fork adds. |
 | 5 Judge | Jolteon (untested) or an extended pipeline-legacy viewer; **open**, decided by a trial on the hen | Light-sweep renders in the PSX look. |
@@ -122,9 +122,10 @@ PY=.venv/bin/python bin/test --rust               # all test suites
 ```
 
 Delighting (Marigold, opt-in weights) needs a second Python from `requirements-marigold.txt` (`MARIGOLD_PY`) and the
-weights fetched by you (`stages/bake/delight/get_weights.py`, `MARIGOLD_MODELS`); see [NOTICE](NOTICE).
+weights: in the app, agree to the licence in Settings; by hand, `stages/bake/delight/get_weights.py` and
+`MARIGOLD_MODELS`. See [NOTICE](NOTICE).
 
-Making from a picture or words (Concept and Generate, being built) needs trellis.cpp built by `bin/build-trellis`
+Making from a picture or words (Concept and Generate) needs trellis.cpp built by `bin/build-trellis`
 and the drawing Python made by `bin/setup-concept`. The app downloads the model weights only after you accept
 each licence in Settings; run by hand, `bin/make-asset` uses only the paths in its environment (`TRELLIS_CLI`,
 `TRELLIS_MODELS`, `CONCEPT_PY`, `QWEN_IMAGE`, `QWEN_EDIT`, ...; [docs/generator.md](docs/generator.md), section
