@@ -1,4 +1,6 @@
 /target/
+# a cargo build run from app/ without CARGO_TARGET_DIR
+app/target/
 __pycache__/
 *.pyc
 .pytest_cache/
