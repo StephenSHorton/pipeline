@@ -344,3 +344,29 @@ def test_soft_edged_cut_out_loses_its_key_fringe(tmp_path):
     magenta = (c[..., 0] > 20) & (c[..., 2] > 10) & (c[..., 1] < -30)
     assert not magenta.any()
     assert tuple(fed[48, 48]) == (200, 200, 200)  # the keyed gap is ground now
+
+
+def test_sides_facing_one_way_use_the_right_view_mirrored(tmp_path, capsys, monkeypatch):
+    """Two of three real hen sheets drew both side views facing one way; four views that agree beat three."""
+    monkeypatch.setenv("CONCEPT_STUB_FLAW", "same")
+    code, doc, text = run(tmp_path, "--prompt", "a crate", "--redraws", "0", capsys=capsys)
+    assert code == 0
+    assert [v["id"] for v in doc["views"]] == ["front", "right", "back", "left"] and doc["left_out"] == []
+    assert doc["mirrored"] == "left" and doc["views"][3]["mirrored_from"] == "right"
+    left = np.asarray(Image.open(tmp_path / "concept/views/left.png"))
+    right = np.asarray(Image.open(tmp_path / "concept/views/right.png"))
+    assert (left == right[:, ::-1]).all()
+    assert "the left view is the right one mirrored" in text and "4 views for Generate" in text
+
+
+def test_side_facing_reads_colour_not_only_the_outline():
+    """Same outline, colour only at one end (a red head): the outline says nothing, the colours say which way."""
+    rgb = np.full((60, 100, 3), 240, np.uint8)
+    rgb[10:50, 10:90] = (230, 225, 210)
+    rgb[10:25, 75:90] = (200, 20, 30)  # the head at the right
+    mask = np.zeros((60, 100), bool)
+    mask[10:50, 10:90] = True
+    same, mirrored = S.side_facing(rgb, mask, rgb, mask)
+    assert same < S.SIDE_FACE * mirrored
+    same2, mirrored2 = S.side_facing(rgb, mask, rgb[:, ::-1].copy(), mask[:, ::-1].copy())
+    assert mirrored2 < same2

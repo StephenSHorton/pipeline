@@ -30,6 +30,10 @@ FILL_AIM = 0.70
 COLOUR_DE = 18.0  # colour: a view's mean Lab colour farther than this from the views' median
 SIDE_IOU = 0.6  # side: right against mirrored left silhouette IoU under this ...
 SIDE_SAME = 0.05  # ... or right against the left NOT mirrored beating it by more than this: both face one way
+SIDE_FACE = 0.85  # ... or, colour and shape together, the left as drawn matching the right better than this share of
+#                   the mirrored left's distance: both face one way. The silhouette alone missed it on the third hen
+#                   sheet (IoU 0.73 against 0.71, both hens facing left); the comb and tail colours did not (22 vs 28).
+SIDE_GRID = 48  # cells across the side-view signature
 PIECE_SHARE = 0.15  # a second blob this big next to the largest is a second subject ...
 PIECE_GAP = 0.02  # ... unless it sits within this share of the cell height of the rest (one subject's parts)
 HEIGHT_SPREAD = 0.06  # note: views drawn at different heights (Generate frames each view on its own)
@@ -182,6 +186,39 @@ def side_iou(right: np.ndarray, left: np.ndarray, size: int = 256) -> float:
     return float((ca & cb).sum() / union) if union else 0.0
 
 
+def side_signature(rgb: np.ndarray, mask: np.ndarray, n: int = SIDE_GRID) -> tuple[np.ndarray, np.ndarray]:
+    """A panel's subject, cropped to its box and scaled to n x n: (mean Lab per cell, subject share per cell)."""
+    x0, y0, x1, y1 = bbox(mask)
+    m = mask[y0:y1, x0:x1].astype(np.float32)
+    lab = to_lab(rgb[y0:y1, x0:x1]).astype(np.float32)
+
+    def scaled(a: np.ndarray) -> np.ndarray:
+        return np.asarray(Image.fromarray(a).resize((n, n), Image.BOX))
+
+    w = scaled(m)
+    mean = np.stack([scaled(lab[..., i] * m) for i in range(3)], -1) / np.maximum(w, 1e-6)[..., None]
+    return mean, w
+
+
+def side_distance(a: tuple, b: tuple) -> float:
+    """Mean Lab distance where both panels are subject, plus 100 x the mean silhouette difference."""
+    (la, wa), (lb, wb) = a, b
+    both = (wa > 0.5) & (wb > 0.5)
+    colour = float(np.linalg.norm(la - lb, axis=-1)[both].mean()) if both.any() else 100.0
+    return colour + 100.0 * float(np.abs(wa - wb).mean())
+
+
+def side_facing(right_rgb, right_mask, left_rgb, left_mask) -> tuple[float, float]:
+    """(distance of the right view to the left as drawn, to the left mirrored). Opposite-facing sides: the second
+    is the smaller."""
+    if not right_mask.any() or not left_mask.any():
+        return 100.0, 100.0
+    r = side_signature(right_rgb, right_mask)
+    same = side_distance(r, side_signature(left_rgb, left_mask))
+    mirrored = side_distance(r, side_signature(left_rgb[:, ::-1], left_mask[:, ::-1]))
+    return same, mirrored
+
+
 def shadow_share(rgb: np.ndarray, key: dict, mask: np.ndarray) -> float:
     """Share of the sheet that is subject but coloured like the ground in shade: the key's own hue at 50 to 85% of
     its brightness. A drawn cast shadow lands in the mask (it is not the ground), so it is looked for inside it."""
@@ -247,9 +284,19 @@ def check_sheet(image: Image.Image) -> dict:
     iou = round(side_iou(masks["right"], masks["left"]), 4)
     # The second hen sheet drew both side views facing right: mirrored IoU 0.73 passed, the unmirrored one was 0.91.
     same = round(side_iou(masks["right"], np.fliplr(masks["left"])), 4)
-    if iou < SIDE_IOU or same > iou + SIDE_SAME:
+    cells = {v["id"]: v["cell"] for v in views}
+
+    def panel(p):
+        x0, y0, x1, y1 = cells[p]
+        return rgb[y0:y1, x0:x1]
+    face_same, face_mirrored = side_facing(panel("right"), masks["right"], panel("left"), masks["left"])
+    same_way = same > iou + SIDE_SAME or face_same < SIDE_FACE * face_mirrored
+    side_same_way = False
+    if iou < SIDE_IOU or same_way:
         flaws.append("side")
         view_flaws["left"].append("side")
+        # both sides drawn, one facing the wrong way, but the same subject: the right view mirrored can stand in
+        side_same_way = same_way and max(iou, same) >= SIDE_IOU
     spread = round(max(heights.values()) - min(heights.values()), 4)
     if spread > HEIGHT_SPREAD:
         notes.append("height")
@@ -258,10 +305,11 @@ def check_sheet(image: Image.Image) -> dict:
     shadow = shadow_share(rgb, key, fg)
     if shadow > SHADOW_SHARE:
         notes.append("shadow")
-    checks = {"colour_de": de, "side_iou": iou, "side_iou_same_way": same, "height_spread": spread, "shadow_share": round(shadow, 4),
+    checks = {"colour_de": de, "side_iou": iou, "side_iou_same_way": same,
+              "side_facing": {"as_drawn": round(face_same, 2), "mirrored": round(face_mirrored, 2)}, "height_spread": spread, "shadow_share": round(shadow, 4),
               "areas": {v["id"]: v["area"] for v in views}, "fills": {v["id"]: v["fill"] for v in views}}
     return {"key": key, "split": split, "flaws": flaws, "view_flaws": view_flaws, "notes": notes, "checks": checks,
-            "views": views, "masks": masks}
+            "views": views, "masks": masks, "side_same_way": side_same_way}
 
 
 def score(result: dict) -> tuple:

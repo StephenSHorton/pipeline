@@ -23,6 +23,8 @@ import sys
 import time
 from pathlib import Path
 
+from PIL import Image
+
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
@@ -183,7 +185,8 @@ def main(argv: list[str] | None = None) -> int:
     result, image = best["result"], best["image"]
     image.save(out / "sheet.png", format="PNG")
 
-    views, left_out = [], []
+    views, left_out, mirrored = [], [], None
+    cells = {v["id"]: v for v in result["views"]}
     for v in result["views"]:
         pid = v["id"]
         x0, y0, x1, y1 = v["cell"]
@@ -192,7 +195,18 @@ def main(argv: list[str] | None = None) -> int:
         entry = {"id": pid, "file": rel, "azimuth": AZIMUTH[pid], "cell": v["cell"], "bbox": v["bbox"],
                  "fill": v["fill"], "area": v["area"]}
         own = result["view_flaws"][pid]
-        if own:
+        if pid == "left" and own == ["side"] and result.get("side_same_way") and not result["view_flaws"]["right"]:
+            # Both side views face one way (two of three real hen sheets). For a subject that is the same on both
+            # sides, the right view mirrored is its left view, and four views that agree beat three; if it was the
+            # right view that faced the wrong way, the whole set is the subject mirrored, which still agrees.
+            r = cells["right"]
+            rx0, ry0, rx1, ry1 = r["cell"]
+            image.crop((rx0, ry0, rx1, ry1)).transpose(Image.Transpose.FLIP_LEFT_RIGHT).save(out / rel, format="PNG")
+            entry.update({"cell": r["cell"], "bbox": r["bbox"], "fill": r["fill"], "area": r["area"],
+                          "mirrored_from": "right"})
+            mirrored = "left"
+            views.append(entry)
+        elif own:
             left_out.append({**entry, "flaws": own})
         else:
             views.append(entry)
@@ -204,7 +218,7 @@ def main(argv: list[str] | None = None) -> int:
         "drawer": "stub" if isinstance(d, drawers.StubDrawer) else "mflux",
         "kind": kind, "seed": best["seed"], "seeds_tried": [t["seed"] for t in attempts], "size": [size, size],
         "layout": "grid", "background": bg_hex, "ground_key": result["key"], "split": result["split"]["how"],
-        "views": views, "left_out": left_out, "flaws": result["flaws"], "notes": result["notes"],
+        "views": views, "left_out": left_out, "mirrored": mirrored, "flaws": result["flaws"], "notes": result["notes"],
         "not_checked": ["facing", "likeness"] + (["caption"] if picture and not words else []),
         "checks": result["checks"], "consistent": not result["flaws"],
         "load_seconds": d.load_seconds, "seconds": round(time.monotonic() - t0, 1),
@@ -217,6 +231,8 @@ def main(argv: list[str] | None = None) -> int:
         check("warn", flaw_words(flaw))
     for n in result["notes"]:
         check("note", f"{n}: {S.NOTE_TEXT.get(n, n)}")
+    if mirrored:
+        check("warn", "the two side views face the same way: the left view is the right one mirrored")
     for lo in left_out:
         if lo["id"] != "front":
             check("warn", f"left out {lo['id']}: {', '.join(lo['flaws'])}")
