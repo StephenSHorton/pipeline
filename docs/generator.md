@@ -87,9 +87,26 @@ peaks are `/usr/bin/time -l` memory footprints). Version 2 reused Version 1's dr
 - The 90/270 mapping of section 7.5 held on Version 1. Version 3 used the same mapping and came out a quarter turn off
   and too long for its height (length over height 0.97 in the drawn side views, 1.31 in the mesh). Cause not found.
 - Version 1's two tries both drew the side views facing the same way; the mirrored-view rule (section 8) stood in.
-- Four views against one on the same hen is **not run**. trellis.cpp's own test (`docs/spec/30-multiview.md` in its
-  repo, a knight at res 512) found four views cut colour error by about 30% but made the outline slimmer (front
-  silhouette match 0.94 single, 0.86 four views).
+- **How many views** (2026-12-13: the cleaned views of those two sheets, same seed and settings, only the views fed to
+  the build changed; every result measured against all four drawn views). *Match* is the mean shared outline over the
+  four quarter views (1 is perfect), *colour* the mean Lab distance (lower is better), *length* over height.
+
+  | Fed to the build | Sheet of Version 1 (length drawn 0.98) | Sheet of Version 3 (length drawn 0.97) |
+  |---|---|---|
+  | four views | match 0.83, colour 16, length 1.02 | match 0.74, colour 23, length 1.31, a quarter turn off |
+  | front + right | match 0.77, colour 15, length 1.15 | **flat card** (box ratio 0.004), nonsense paint |
+  | front only | match 0.74, colour 22, length 1.16, an invented brown tail | **flat card** (0.022) |
+  | right only | match 0.86, colour 19, length 1.03, one clean comb, grey tail | a hen with **a sheet through the middle** |
+
+  So `views` stays at four: it is the only choice that gave a whole hen from both sheets. A drawn view is flat, level and
+  evenly lit, and from one or two of those the model sometimes builds a picture on a card; that is its first stage (the
+  coarse shape): four views with `--mv-stages tex`, which shapes from the front view alone, gave the same card. Right only
+  was the better hen when it worked, with a cleaner comb and tail than the blend of four; building both and keeping the
+  one that matches the drawing better is not built.
+- **Why a four-view hen can be too long.** Not noise: the same build run twice measures the same. Not the facing: with
+  Version 3's views turned to where its mesh really faced (`--yaw-offset 90`) the length stayed 1.31 (the colours got
+  closer, 18 against 23, the tail got worse). trellis.cpp says as much (`docs/spec/30-multiview.md`): the views cannot
+  override the model's own idea of the pose. Another seed is the way out, and the proportions check says when.
 - `delight` 1 on Version 3 took real colour out with the light: the slate-grey tail of the paint came out cream. At 0.5
   much of the grey stays. So a picture or words now starts at 0.5 (section 9.1).
 
@@ -894,9 +911,8 @@ bridge started with `--allow-accept` on the scratch settings, `model_search` lis
    Generating state with the sheet.
 
 **Ran on 2026-12-13.** Numbers in section 2. Step 3 made a hen with one failed check (five loose pieces, since fixed in
-`sculta reduce`); Version 2 is the same source with no check failed. Step 4 (four views against one) was not run.
+`sculta reduce`); Version 2 is the same source with no check failed. Step 4 (four views against one) was run later on the cleaned views (section 2).
 
-Still untested: four views against one, a words-only sheet taken through to 3D, why some meshes come out turned,
-anything but the hen, a quiet machine, and Qwen download times. The flat, sheet and
+Still untested: a quiet machine, Qwen download times, and why some meshes come out turned. The flat, sheet and
 proportion limits are untested on real generated hard-surface props (block-built ones pass); a false alarm can be turned off
 (`sheet_share` null turns it off).

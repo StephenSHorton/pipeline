@@ -15,7 +15,7 @@
   "seed": null,
   "_seed_note": "1 to 2147483647; required when generator is set (the app writes one at creation). The same seed and settings draw and build the same thing.",
   "views": ["front", "right", "back", "left"],
-  "_views_note": "which panels of the sheet feed generate (front must be one)",
+  "_views_note": "which panels of the sheet feed generate (front must be one). Keep all four: from the same two hen sheets, one or two views gave a flat card or a sheet through the body half the time, four a whole hen both times (docs/generator.md section 2)",
   "sheet_background": "#C8C8C8",
   "_sheet_background_note": "the sheet's ground: light neutral grey; \"#8C8C8C\" (mid grey) for light subjects; never a colour, never dark",
   "sheet_size": 1152,
