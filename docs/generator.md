@@ -567,7 +567,7 @@ Check lines (the run counts them, the app shows them):
   2. Which end is the front, from **two witnesses**. *Front and back*: the colours of those two drawings (their outlines
      are mirror twins). *Side*: the side views' outlines, boxes stretched onto each other, must win by 0.05 (the hens:
      0.17 and 0.10), and their colours. The side views are one witness however many ways they are read: the drawer often
-     turns one the wrong way, and after the mirrored view (section 8) both can be reversed and agree with each other.
+     turns one the wrong way, and where the sheet did not say which (section 8) both can be reversed and agree with each other.
      Colours are compared as differences, drawn front minus drawn back against the mesh's one end minus its other, as a
      correlation in Lab; under 0.2, or two ends that look alike, says nothing. The hens: 0.37 to 0.53 at the right end.
   - Both agree, or front and back are clear and the sides have nothing to say (a fridge): `ok [source] faces +z: turned
@@ -610,7 +610,9 @@ check lines the step printed when it ran are kept in its record (`rows`), and th
 again with "(reused from Version 3)", so a version's counts include what is wrong with the drawing it was made from.
 Never a symlink: deleting an old version must not break a newer one. So a note about relief, budget or export
 re-runs only the later steps; a note that changes `seed`, `prompt`, `views` or the brief draws or builds again.
-The `v` numbers rise whenever a step's code changes its output.
+The `v` numbers rise whenever a step's code changes its output. Concept went from 3 to 4 when the side views were told apart (section 8). That
+changes nothing for a drawing without the `side` flaw, so such a drawing keeps its version-3 key and is reused, and so is the
+mesh built from it; one with the flaw is drawn and built again.
 
 ### 7.8 Progress lines
 
@@ -662,14 +664,26 @@ Port **by reading and re-writing** (CLAUDE.md section 7), citing each source as 
   smooth grey. A thin row that is 80% subject is dropped as a drawn floor line only when one side of it is clear, or it
   runs right across (a cart's shafts fill such a row too). A good cart drawing was thrown away before both fixes. Hard flaws, redrawn up to `--redraws` times: `empty:<view>` (under 2% of the cell), `pieces:<view>`,
   `small:<view>` (subject box under **50%** of the cell height; aim 70%, architecture.md fill gate), `colour`
-  (Lab distance over 18 from the median), `side` (right against mirrored left IoU under 0.6). Notes only:
-  `height`, `quarters`, `cloudy`, `shadow`.
-- **The mirrored view:** when both side views face the same way (and are otherwise alike), the left view is replaced by
-  the right one mirrored: `mirrored: "left"` in `concept.json`, `mirrored_from: "right"` on the view, and a `warn` line.
-  Right for a subject that is the same on both sides; a one-sided mark (a satchel, a scar) then shows on both. It takes
-  the right panel as the one drawn correctly, and nothing in the drawing can check that. If the right one was wrong, both
-  side views are now reversed while the front and back are not; the `source` step sees that on the mesh and warns
-  (section 7.6), but the mesh was still built from views that contradict each other.
+  (Lab distance over 18 from the median), `side` (right against mirrored left IoU under 0.6, or both facing one way), `repeat:<view>`
+  (a creature's side view that is its back or front again). Notes only: `height`, `quarters`, `cloudy`, `shadow`, `repeat` (the same, for a thing).
+- **Both side views facing one way** (10 of 14 real hen sheets): the one drawn the right way round is kept and its mirror image
+  replaces the other. The front and back views say which one that is (`split.which_way`), with no head or tail in it: what the
+  front view shows at each height should be at the front end of a side view, and what the back view shows at the back end. The
+  two differences (front less back; the side view's right end less its left) are correlated in Lab, for both side views together.
+  - Measured on those 10 hen sheets: 0.56 to 0.82 for the pair, the right answer every time. The step used to keep the right panel always; in
+    five of nine seeds (11, 58, 404, 2025, 31337) that was the one facing the wrong way, and the sides then contradicted the front and back.
+  - It answers only from 0.45 up, when both panels agree, and when the front and back differ enough (mean Lab distance 8).
+    A real cart with a plank wall at each end measured 7, and one of its side views leaned the wrong way. Real cart sheets
+    with one side view copied over the other: one answered, rightly, the rest not answered.
+  - **No answer:** the sheet is drawn again like any other flaw. If the last sheet has none either, the right panel is kept, as asked for in the
+    words, and the `warn` line calls it a guess. A sheet with an answer is preferred to one without.
+  - `concept.json`: `mirrored` (`"left"` or `"right"`, the view replaced), `mirrored_from` on that view, `sides_face` (which way they
+    were drawn, `null` when not known) and `checks.side_ends`. Right for a subject that is the same on both sides; a one-sided mark (a
+    satchel, a scar) then shows on both.
+- **A side view that is the back or front again** (seed 1207 drew a front and three backs, and was only told that "the two side views
+  face the same way"): for a creature that is the hard flaw `repeat:<view>`, and after the redraws the view is left out, never
+  mirrored. With both sides gone a `warn` says the mesh may come out flat. For a thing it is a note, as a box is rightly drawn that
+  way. Measured by `side_distance`: 16 and 18 for that sheet, 46 and up for every real side view.
 - **Not checked, said so** (in the drawing; the mesh's facing is section 7.6)**:** facing, likeness to the photo and captioning. Legacy did these with a local vision
   model through Ollama (`pipeline-legacy:scripts/facing.py`); no vision model is in the registry, so
   `concept.json` lists them under `not_checked` and the log prints `note [concept] facing and likeness not
@@ -687,7 +701,7 @@ Port **by reading and re-writing** (CLAUDE.md section 7), citing each source as 
  "model": {"id": "qwen-image-edit-2511", "lora": "Qwen-Image-Edit-2511-Lightning-8steps-V1.0-bf16.safetensors", "steps": 8},
  "seed": 123, "seeds_tried": [123], "size": [1152, 1152], "layout": "grid", "background": "#C8C8C8",
  "views": [{"id": "front", "file": "views/front.png", "azimuth": 0, "cell": [0, 0, 576, 576], "bbox": [...], "fill": 0.71, "area": 0.31}],
- "left_out": [], "mirrored": null, "rows": [{"status": "ok", "text": "four views agree"}], "flaws": [], "notes": [], "not_checked": ["facing", "likeness"], "consistent": true, "seconds": 74.2}
+ "left_out": [], "mirrored": null, "sides_face": null, "repeats": {}, "rows": [{"status": "ok", "text": "four views agree"}], "flaws": [], "notes": [], "not_checked": ["facing", "likeness"], "consistent": true, "seconds": 74.2}
 ```
 
 - Check lines: `ok [concept] four views agree` or `warn [concept] <flaw>`; progress per sampler step as

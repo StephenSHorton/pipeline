@@ -65,7 +65,7 @@ sys.path.insert(0, str(ST / "generate"))
 from models import key_of, registry_files, sha256_file, trellis_files  # noqa: E402
 
 SCULTA_MAX_FACES = 200000  # sculta's import limit; the source check holds every source to it
-CONCEPT_V, GENERATE_V = 3, 1  # raise when a step's code changes its output (the reuse keys carry them)
+CONCEPT_V, GENERATE_V = 4, 1  # raise when a step's code changes its output (the reuse keys carry them)
 STEPS = ["concept", "generate", "source", "unspill", "delight", "parts", "reduce", "unwrap", "bake", "inspect", "master", "sbox", "unreal", "roblox", "verify"]
 
 
@@ -177,6 +177,18 @@ def reuse(step: str, key: str, base: Path | None, dest: Path) -> bool:
     return True
 
 
+def same_drawing(old_key: str, *folders: Path | None) -> bool:
+    """CONCEPT_V 3 to 4 changed only what is done when the two side views do not agree. A version-3 drawing without that
+    flaw is what version 4 would draw, so it keeps its key: the drawing is reused, and so is the mesh built from it."""
+    for d in folders:
+        rec = d / "concept" / "concept.json" if d else None
+        if rec and rec.is_file():
+            doc = json.loads(rec.read_text())
+            if doc.get("key") == old_key and "side" not in doc.get("flaws", []):
+                return True
+    return False
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("asset", type=Path)
@@ -233,9 +245,12 @@ def main(argv=None) -> int:
                 raise SystemExit("concept: nothing to draw from (no prompt and no reference picture)")
             brief_file, brief = brief_of(asset)
             model = "qwen-image-edit-2511" if REF else "qwen-image-2512"
-            ckey = key_of({"step": "concept", "v": CONCEPT_V, "prompt": S.get("prompt"), "reference_sha256": sha256_file(REF) if REF else None,
+            drawn = {"step": "concept", "v": CONCEPT_V, "prompt": S.get("prompt"), "reference_sha256": sha256_file(REF) if REF else None,
                            "brief": brief, "seed": S["seed"], "sheet_size": S["sheet_size"], "sheet_background": S["sheet_background"],
-                           "concept_redraws": S["concept_redraws"], "model": model, "files": registry_files([model]) or {}})
+                           "concept_redraws": S["concept_redraws"], "model": model, "files": registry_files([model]) or {}}
+            ckey, older = key_of(drawn), key_of({**drawn, "v": 3})
+            if same_drawing(older, base, None if on("concept") else OUT):
+                ckey = older
             if on("concept") and not reuse("concept", ckey, base, OUT / "concept"):
                 detach(OUT / "concept")
                 cpy = os.environ.get("CONCEPT_PY")

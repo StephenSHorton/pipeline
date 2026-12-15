@@ -409,7 +409,9 @@ def test_sides_facing_one_way_use_the_right_view_mirrored(tmp_path, capsys, monk
     left = np.asarray(Image.open(tmp_path / "concept/views/left.png"))
     right = np.asarray(Image.open(tmp_path / "concept/views/right.png"))
     assert (left == right[:, ::-1]).all()
-    assert "the left view is the right one mirrored" in text and "4 views for Generate" in text
+    # the stub is one colour all over: nothing says which of the two is right, and the line says that
+    assert doc["sides_face"] is None and "  warn  [concept] side: the two side views face the same way" in text
+    assert "the left view is the right one mirrored, a guess" in text and "4 views for Generate" in text
 
 
 def test_side_facing_reads_colour_not_only_the_outline():
@@ -423,3 +425,120 @@ def test_side_facing_reads_colour_not_only_the_outline():
     assert same < S.SIDE_FACE * mirrored
     same2, mirrored2 = S.side_facing(rgb, mask, rgb[:, ::-1].copy(), mask[:, ::-1].copy())
     assert mirrored2 < same2
+
+
+# ---------------------------------------------------------------- which of two side views facing one way is right
+
+CREAM, GREY_TAIL, RED, WOOD, DARK = (235, 225, 205), (90, 90, 95), (200, 30, 35), (150, 120, 90), (25, 22, 20)
+OTHER = {"right": "left", "left": "right"}
+
+
+def animal(d: ImageDraw.ImageDraw, x: int, y: int, view: str) -> None:
+    """A hen of blocks in a 256 px cell: red face and cream breast at the front, a grey tail at the back."""
+    def box(x0, y0, x1, y1, c):
+        x0, x1 = (x1, x0) if x0 > x1 else (x0, x1)
+        d.rectangle((x + x0, y + y0, x + x1, y + y1), fill=c)
+    if view in ("front", "back"):
+        box(95, 110, 160, 210, CREAM)
+        box(110, 45, 145, 110, CREAM if view == "front" else GREY_TAIL)
+        box(118, 40, 138, 70, RED) if view == "front" else box(125, 36, 130, 44, RED)
+        return
+    m = (lambda v: v) if view == "right" else (lambda v: 255 - v)
+    box(m(60), 110, m(190), 210, CREAM)
+    box(m(160), 45, m(205), 110, CREAM)
+    box(m(185), 40, m(215), 70, RED)
+    box(m(35), 60, m(85), 115, GREY_TAIL)
+
+
+def cart(d: ImageDraw.ImageDraw, x: int, y: int, view: str) -> None:
+    """An open barrel on a frame: dark mouth and a shaft at the front, planks at the back. No head, no tail."""
+    def box(x0, y0, x1, y1, c):
+        x0, x1 = (x1, x0) if x0 > x1 else (x0, x1)
+        d.rectangle((x + x0, y + y0, x + x1, y + y1), fill=c)
+    if view in ("front", "back"):
+        box(60, 50, 195, 200, WOOD)
+        if view == "front":
+            box(75, 62, 180, 120, DARK)
+        return
+    m = (lambda v: v) if view == "right" else (lambda v: 255 - v)
+    box(m(40), 50, m(200), 200, WOOD)
+    box(m(170), 58, m(200), 122, DARK)  # the mouth, seen past the rim
+    box(m(200), 170, m(235), 180, WOOD)
+
+
+def crate(d: ImageDraw.ImageDraw, x: int, y: int, view: str) -> None:
+    """A box with a door in front: its sides and back are drawn the same, and rightly so."""
+    d.rectangle((x + 50, y + 50, x + 205, y + 205), fill=WOOD)
+    d.rectangle((x + 50, y + 50, x + 80, y + 205), fill=(120, 95, 70))
+    if view == "front":
+        d.rectangle((x + 60, y + 60, x + 195, y + 205), fill=DARK)
+
+
+def sheet_of(draw, **as_drawn) -> Image.Image:
+    """The 2 x 2 sheet; as_drawn says which view a panel really shows: right="left" is a right panel facing left."""
+    im = Image.new("RGB", (512, 512), GREY)
+    for i, pid in enumerate(PANELS):
+        draw(ImageDraw.Draw(im), i % 2 * 256, i // 2 * 256, as_drawn.get(pid, pid))
+    return im
+
+
+@pytest.mark.parametrize("draw", [animal, cart])
+def test_a_good_sheet_has_no_side_flaw(draw):
+    r = S.check_sheet(sheet_of(draw), creature=draw is animal)
+    assert r["flaws"] == [] and not r["side_same_way"] and r["repeats"] == {}, r["checks"]
+
+
+@pytest.mark.parametrize("draw", [animal, cart])
+@pytest.mark.parametrize("way", ["right", "left"])
+def test_the_side_view_that_fits_the_front_and_back_is_kept(tmp_path, capsys, monkeypatch, draw, way):
+    """Five of nine hen seeds drew both sides facing left; the step kept the right panel, the wrong one."""
+    monkeypatch.setattr(drawers, "stub_sheet", lambda *_: sheet_of(draw, right=way, left=way))
+    code, doc, text = run(tmp_path, "--prompt", "a hen" if draw is animal else "a cart", "--redraws", "0", capsys=capsys)
+    assert code == 0 and doc["flaws"] == ["side"] and doc["sides_face"] == way, doc["checks"]["side_ends"]
+    assert doc["mirrored"] == OTHER[way] and [v["id"] for v in doc["views"]] == list(PANELS)
+    got = {v["id"]: v for v in doc["views"]}
+    assert got[OTHER[way]]["mirrored_from"] == way and "mirrored_from" not in got[way]
+    good = sheet_of(draw)
+    for i, pid in ((1, "right"), (3, "left")):  # both views now show what a good sheet would have
+        a, b = np.asarray(Image.open(tmp_path / f"concept/views/{pid}.png")), np.asarray(good.crop((256, i // 2 * 256, 512, i // 2 * 256 + 256)))
+        h, w = min(a.shape[0], b.shape[0]), min(a.shape[1], b.shape[1])
+        ends = [int((x[: h, :w] == DARK if draw is cart else x[: h, :w] == RED).all(-1).nonzero()[1].mean() > w / 2) for x in (a, b)]
+        assert ends[0] == ends[1], pid
+    assert f"the {OTHER[way]} view is the {way} one mirrored: the {way} one is the one that fits the front and back views" in text
+
+
+def test_two_ends_alike_are_not_told_apart():
+    """A real cart with a plank wall at both ends had a side view whose colours pointed, weakly, the wrong way."""
+    assert S.which_way({"agree": 0.6, "apart": 7.0, "side": 6.0}, {"agree": 0.6, "apart": 7.0, "side": 6.0}) is None
+    assert S.which_way({"agree": 0.04, "apart": 20.0, "side": 9.0}, {"agree": 0.38, "apart": 20.0, "side": 9.0}) is None
+    assert S.which_way({"agree": 0.9, "apart": 20.0, "side": 9.0}, {"agree": -0.1, "apart": 20.0, "side": 9.0}) is None
+    assert S.which_way({"agree": -0.52, "apart": 27.7, "side": 11.6}, {"agree": -0.62, "apart": 27.7, "side": 11.6}) == "left"
+
+
+def test_a_creature_drawn_three_times_from_the_back_is_named(tmp_path, capsys, monkeypatch):
+    """Seed 1207: front, then three backs. The check said only "the two side views face the same way" and mirrored one."""
+    monkeypatch.setattr(drawers, "stub_sheet", lambda *_: sheet_of(animal, right="back", left="back"))
+    code, doc, text = run(tmp_path, "--prompt", "a hen", "--redraws", "0", capsys=capsys)
+    assert code == 0 and doc["flaws"] == ["repeat:right", "repeat:left"] and doc["mirrored"] is None
+    assert [v["id"] for v in doc["views"]] == ["front", "back"] and doc["repeats"] == {"right": "back", "left": "back"}
+    assert "repeat:right: the right view is the back view again, not the side" in text
+    assert "no side view is usable" in text
+
+
+def test_one_repeated_side_leaves_the_other(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(drawers, "stub_sheet", lambda *_: sheet_of(animal, left="front"))
+    _, doc, text = run(tmp_path, "--prompt", "a hen", "--redraws", "0", capsys=capsys)
+    assert doc["flaws"] == ["repeat:left"] and [v["id"] for v in doc["views"]] == ["front", "right", "back"]
+    assert "the left view is the front view again" in text and "no side view" not in text
+
+
+def test_a_box_whose_sides_look_like_its_back_is_only_noted():
+    r = S.check_sheet(sheet_of(crate, right="back", left="back"))
+    assert set(r["repeats"]) == {"right", "left"} and "repeat" in r["notes"]
+    assert not any(f.startswith("repeat") for f in r["flaws"])
+
+
+def test_a_sheet_whose_sides_are_sure_beats_one_that_guesses():
+    sure, guess = S.check_sheet(sheet_of(animal, right="left"), True), S.check_sheet(drawers.stub_sheet(7, 512, GREY, "same"), True)
+    assert sure["flaws"] == guess["flaws"] == ["side"] and sure["faces"] == "left" and guess["faces"] is None
+    assert S.score(sure) < S.score(guess)

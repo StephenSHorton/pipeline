@@ -171,6 +171,8 @@ export type ConceptJson = {
   left_out?: { id: string; flaws?: string[] }[];
   /** The view drawn facing the wrong way and replaced by the opposite side's picture, mirrored. */
   mirrored?: string | null;
+  /** Both side views face one way and the front and back views say which: the kept one. null: they do not say. */
+  sides_face?: string | null;
   flaws?: string[];
   notes?: string[];
   not_checked?: string[];
@@ -182,6 +184,7 @@ const VIEW_FLAW: Record<string, string> = {
   empty: "is empty",
   pieces: "is in pieces",
   small: "is too small in its panel",
+  repeat: "shows the back or front again, not the side",
 };
 
 const NOT_CHECKED: Record<string, string> = { facing: "which way it faces", likeness: "likeness to the picture" };
@@ -195,6 +198,7 @@ export function flawWords(code: string): string {
   if (kind === "height") return "the views stand at different heights";
   if (kind === "quarters") return "split in plain quarters (no clear gaps)";
   if (kind === "cloudy") return "the ground is cloudy";
+  if (kind === "repeat") return "a side looks the same as the back or front (fine for a box)";
   if (kind === "shadow") return "a shadow under the subject";
   return code.replace(/[_:]/g, " ");
 }
@@ -210,7 +214,11 @@ export function sheetLines(c: ConceptJson | null): string[] {
     out.push(`left out ${l.id}${why.length ? `: ${why.map(flawWords).join(", ")}` : ""}`);
   }
   for (const f of c.flaws ?? []) if (!said.has(f)) out.push(flawWords(f));
-  if (c.mirrored) out.push(`${c.mirrored} view is the ${c.mirrored === "left" ? "right" : "left"} one mirrored`);
+  if (c.mirrored)
+    out.push(
+      // sides_face is null when nothing in the sheet says which side is right; sheets from before it was read lack it
+      `${c.mirrored} view is the ${c.mirrored === "left" ? "right" : "left"} one mirrored${c.sides_face === null ? ", a guess: look which way the sides face" : ""}`,
+    );
   for (const n of c.notes ?? []) out.push(`note: ${flawWords(n)}`);
   if (!out.length) out.push(c.consistent === false ? "the views do not agree" : "four views agree");
   if (c.not_checked?.length) out.push(`not checked: ${c.not_checked.map((n) => NOT_CHECKED[n] ?? n).join(", ")}`);

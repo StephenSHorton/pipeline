@@ -265,6 +265,10 @@ describe("Make field and sheets", () => {
     expect(
       sheetLines({ views: [{ id: "front" }, { id: "right" }, { id: "back" }, { id: "left", mirrored_from: "right" }], left_out: [], mirrored: "left", flaws: ["side"], notes: ["shadow"], not_checked: ["facing", "likeness"], consistent: false }),
     ).toEqual(["the left and right views do not match", "left view is the right one mirrored", "note: a shadow under the subject", "not checked: which way it faces, likeness to the picture"]);
+    // both faced left: the left one fits the front and back views and is kept
+    expect(sheetLines({ left_out: [], mirrored: "right", sides_face: "left", flaws: ["side"], consistent: false })).toEqual(["the left and right views do not match", "right view is the left one mirrored"]);
+    expect(sheetLines({ left_out: [], mirrored: "left", sides_face: null, flaws: ["side"], consistent: false })[1]).toBe("left view is the right one mirrored, a guess: look which way the sides face");
+    expect(sheetLines({ left_out: [{ id: "right", flaws: ["repeat:right"] }], flaws: ["repeat:right"], consistent: false })).toEqual(["left out right: right view shows the back or front again, not the side"]);
     expect(sheetLines(null)).toEqual([]);
   });
 });

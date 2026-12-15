@@ -11,7 +11,9 @@ the key, and without the fill they read as holes that break it into pieces. Lega
 Pipeline does not (Generate cuts each view with BiRefNet, generator.md 7.5).
 
 Hard flaws (a new seed may fix them): empty:<view>, pieces:<view>, small:<view>, colour, side (the side views are
-not mirror images, or they face the same way).
+not mirror images, or they face the same way), repeat:<view> (a creature's side view that is its back or front drawn
+again). For a thing a side that looks like its back is only a note: a box is drawn right that way.
+When both side views face one way, the front and back views say which way that is (which_way).
 Notes only: height, quarters, cloudy, shadow.
 Not checked (no vision model in the registry): facing, likeness, caption.
 """
@@ -36,6 +38,15 @@ SIDE_FACE = 0.85  # ... or, colour and shape together, the left as drawn matchin
 #                   the mirrored left's distance: both face one way. The silhouette alone missed it on the third hen
 #                   sheet (IoU 0.73 against 0.71, both hens facing left); the comb and tail colours did not (22 vs 28).
 SIDE_GRID = 48  # cells across the side-view signature
+REPEAT = 30.0  # a side view this near (side_distance) to the back or front view is that view again. Seed 1207's two
+#               were 16 and 18; the nearest real side views (hens, carts) 46 and up
+REPEAT_WIDTH = 1.15  # ... and no more than this much wider or narrower for its height
+ENDS_GRID, ENDS_SHARE = 32, 0.25  # which_way: rows compared, and how much of the side view's length is an "end"
+ENDS_AGREE = 0.45  # both side views together must fit the front and back this well (a correlation, -1 to 1). Ten
+#                   hen sheets with both sides facing one way: 0.56 to 0.82 for the pair, every one the right way
+ENDS_APART = 8.0  # mean Lab distance between the front and back views' rows under which they cannot tell the ends apart.
+#                  Hens 18 to 28. A cart whose two ends are alike had 7, and one of its side views pointed the wrong way
+ENDS_SIDE = 4.0  # ... and the same between the two ends of a side view (hens 12 to 21)
 PIECE_SHARE = 0.15  # a second blob this big next to the largest is a second subject ...
 PIECE_GAP = 0.02  # ... unless it sits within this share of the cell height of the rest (one subject's parts)
 HEIGHT_SPREAD = 0.06  # note: views drawn at different heights (Generate frames each view on its own)
@@ -50,6 +61,7 @@ NOTE_TEXT = {
     "quarters": "no clear gaps between the views; cut in equal quarters",
     "height": "the views are drawn at different heights; Generate frames each one on its own",
     "cloudy": "the ground is uneven; the cut-out in Generate handles it",
+    "repeat": "a side view looks the same as the back or front view: right for a box, wrong for a thing with a side of its own",
     "shadow": "there is a shadow-coloured patch in a view; it may be a drawn shadow",
 }
 
@@ -239,6 +251,76 @@ def side_facing(right_rgb, right_mask, left_rgb, left_mask) -> tuple[float, floa
     return same, mirrored
 
 
+def _rows(rgb: np.ndarray, mask: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """A panel's subject cropped to its box on an ENDS_GRID square: (Lab times subject share, subject share) per cell."""
+    x0, y0, x1, y1 = bbox(mask)
+    m = mask[y0:y1, x0:x1].astype(np.float32)
+    lab = to_lab(rgb[y0:y1, x0:x1]).astype(np.float32)
+
+    def scaled(a: np.ndarray) -> np.ndarray:
+        return np.asarray(Image.fromarray(a).resize((ENDS_GRID, ENDS_GRID), Image.BOX))
+    return np.stack([scaled(lab[..., i] * m) for i in range(3)], -1), scaled(m)
+
+
+def points_right(front: tuple, back: tuple, side: tuple) -> dict:
+    """Does this side view's front end point to the right edge? Each argument is (rgb, mask).
+
+    The front view shows what is at the front end at each height, the back view what is at the back end. So, height by
+    height, the side view's right end less its left end should look like the front less the back when it points right,
+    and like the opposite when it points left: a hen's red face against her grey tail, a cart's dark open mouth against
+    its plank back. Only differences are compared, so a tint or a shade all four views share drops out. Nothing here
+    knows heads or tails. Returns {"agree": -1 to 1, "apart": how different front and back are, "side": how different
+    the side view's two ends are}; agree is 0 when there is nothing to compare."""
+    none = {"agree": 0.0, "apart": 0.0, "side": 0.0}
+    if not all(m.any() for _, m in (front, back, side)):
+        return none
+    (f, fw), (b, bw), (s, sw) = (_rows(*v) for v in (front, back, side))
+    k = int(ENDS_GRID * ENDS_SHARE)
+
+    def mean(g: np.ndarray, w: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        n = w.sum(1)
+        return g.sum(1) / np.maximum(n, 1e-6)[:, None], n
+    (f, fn), (b, bn) = mean(f, fw), mean(b, bw)
+    (r, rn), (l, ln) = mean(s[:, -k:], sw[:, -k:]), mean(s[:, :k], sw[:, :k])
+    both = (fn > 1) & (bn > 1) & (rn > 0.5) & (ln > 0.5)
+    if both.sum() < ENDS_GRID // 4:
+        return none
+    x, y = (f - b)[both], (r - l)[both]
+    size = float(np.sqrt((x * x).sum() * (y * y).sum()))
+    return {"agree": round(float((x * y).sum()) / size, 3) if size > 1e-6 else 0.0,
+            "apart": round(float(np.linalg.norm(x, axis=1).mean()), 2), "side": round(float(np.linalg.norm(y, axis=1).mean()), 2)}
+
+
+def which_way(right: dict, left: dict) -> str | None:
+    """Two side views known to face one way (points_right of each): 'right', 'left', or None when the front and back
+    views do not say clearly. Both must point the same way, and the ends must differ enough to mean something."""
+    if min(right["apart"], left["apart"]) < ENDS_APART or min(right["side"], left["side"]) < ENDS_SIDE:
+        return None
+    if right["agree"] * left["agree"] <= 0 or abs(right["agree"] + left["agree"]) / 2 < ENDS_AGREE:
+        return None
+    return "right" if right["agree"] > 0 else "left"
+
+
+def repeated(panels: dict, creature: bool) -> dict[str, str]:
+    """Side views that are another view drawn again: {'right': 'back', ...}. panels: {id: (rgb, mask)}. Empty for a thing
+    whose front and back look alike themselves (a barrel, a crate): then a side that looks like them says nothing."""
+    if not all(m.any() for _, m in panels.values()):
+        return {}
+    sig = {p: side_signature(*v) for p, v in panels.items()}
+    if not creature and side_distance(sig["front"], sig["back"]) < REPEAT:
+        return {}
+
+    def width(p: str) -> float:
+        x0, y0, x1, y1 = bbox(panels[p][1])
+        return (x1 - x0) / max(1, y1 - y0)
+    out = {}
+    for p in ("right", "left"):
+        d, other = min((side_distance(sig[p], sig[o]), o) for o in ("back", "front"))
+        if d < REPEAT and 1 / REPEAT_WIDTH <= width(p) / width(other) <= REPEAT_WIDTH:
+            out[p] = other
+    return out
+
+
 def shadow_share(rgb: np.ndarray, key: dict, mask: np.ndarray) -> float:
     """Share of the sheet that is subject but coloured like the ground in shade: the key's own hue at 50 to 85% of
     its brightness. A drawn cast shadow lands in the mask (it is not the ground), so it is looked for inside it."""
@@ -249,11 +331,14 @@ def shadow_share(rgb: np.ndarray, key: dict, mask: np.ndarray) -> float:
     return float((shade & mask).mean())
 
 
-def check_sheet(image: Image.Image) -> dict:
-    """Split and check one sheet. Returns {key, split, flaws, view_flaws, notes, checks, views, masks}: views is a
+def check_sheet(image: Image.Image, creature: bool = False) -> dict:
+    """Split and check one sheet. creature: the words name an animal, whose side never looks like its back.
+    Returns {key, split, flaws, view_flaws, notes, checks, views, masks, side_same_way, faces, repeats}: views is a
     list in PANELS order of {id, cell, bbox, fill, area, height}; view_flaws maps each view to its own flaws
-    (colour and side are given to the view they point at: the view farthest from the median colour, and the left
-    view for side)."""
+    (colour and side are given to the view they point at: the view farthest from the median colour, and for side the
+    view that does not face the way its panel should, the left one when that cannot be told). side_same_way: both side
+    views show the same subject facing one way; faces: which way that is ('right', 'left'), or None when the front and
+    back views do not say; repeats: side views that are the back or front again."""
     rgb = np.asarray(image.convert("RGB"))
     key = ground_key(image)
     fg = subject_mask(image, key)
@@ -309,14 +394,26 @@ def check_sheet(image: Image.Image) -> dict:
     def panel(p):
         x0, y0, x1, y1 = cells[p]
         return rgb[y0:y1, x0:x1]
-    face_same, face_mirrored = side_facing(panel("right"), masks["right"], panel("left"), masks["left"])
+    panels = {p: (panel(p), masks[p]) for p in PANELS}
+    face_same, face_mirrored = side_facing(*panels["right"], *panels["left"])
     same_way = same > iou + SIDE_SAME or face_same < SIDE_FACE * face_mirrored
-    side_same_way = False
-    if iou < SIDE_IOU or same_way:
-        flaws.append("side")
-        view_flaws["left"].append("side")
-        # both sides drawn, one facing the wrong way, but the same subject: the right view mirrored can stand in
-        side_same_way = same_way and max(iou, same) >= SIDE_IOU
+    side_same_way, faces = False, None
+    repeats = repeated(panels, creature)
+    ends = {p: points_right(panels["front"], panels["back"], panels[p]) for p in ("right", "left")}
+    if repeats and creature:
+        for p in repeats:
+            flaws.append(f"repeat:{p}")
+            view_flaws[p].append(f"repeat:{p}")
+    else:
+        if repeats:
+            notes.append("repeat")
+        if iou < SIDE_IOU or same_way:
+            flaws.append("side")
+            # both sides drawn, one facing the wrong way, but the same subject: the right one mirrored can stand in
+            side_same_way = same_way and max(iou, same) >= SIDE_IOU
+            faces = which_way(ends["right"], ends["left"]) if side_same_way else None
+            wrong = "right" if faces == "left" or (not side_same_way and set(repeats) == {"right"}) else "left"
+            view_flaws[wrong].append("side")
     spread = round(max(heights.values()) - min(heights.values()), 4)
     if spread > HEIGHT_SPREAD:
         notes.append("height")
@@ -326,14 +423,16 @@ def check_sheet(image: Image.Image) -> dict:
     if shadow > SHADOW_SHARE:
         notes.append("shadow")
     checks = {"colour_de": de, "side_iou": iou, "side_iou_same_way": same,
-              "side_facing": {"as_drawn": round(face_same, 2), "mirrored": round(face_mirrored, 2)}, "height_spread": spread, "shadow_share": round(shadow, 4),
+              "side_facing": {"as_drawn": round(face_same, 2), "mirrored": round(face_mirrored, 2)}, "side_ends": ends, "height_spread": spread, "shadow_share": round(shadow, 4),
               "areas": {v["id"]: v["area"] for v in views}, "fills": {v["id"]: v["fill"] for v in views}}
     return {"key": key, "split": split, "flaws": flaws, "view_flaws": view_flaws, "notes": notes, "checks": checks,
-            "views": views, "masks": masks, "side_same_way": side_same_way}
+            "views": views, "masks": masks, "side_same_way": side_same_way, "faces": faces, "repeats": repeats}
 
 
 def score(result: dict) -> tuple:
-    """Lower is better: front usable first, then fewer flaws, then a flatter sheet."""
+    """Lower is better: front usable first, then fewer flaws, then no side view that repeats the back and no guess at which
+    way the sides face, then a flatter sheet."""
     c = result["checks"]
-    return (bool(result["view_flaws"]["front"]), len(result["flaws"]),
+    guess = bool(result["repeats"]) or (result["side_same_way"] and result["faces"] is None)
+    return (bool(result["view_flaws"]["front"]), len(result["flaws"]), guess,
             c["height_spread"] + c["colour_de"] / 100.0 - c["side_iou"])

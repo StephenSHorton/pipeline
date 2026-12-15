@@ -290,15 +290,16 @@ def concept_views(tmp_path, monkeypatch, draw) -> tuple[dict, Path]:
     return doc, views(tmp_path, [v["id"] for v in doc["views"]], cut)
 
 
-@pytest.mark.parametrize("both, says", [("left", "warn"), ("right", "ok")])
-def test_both_side_views_drawn_facing_one_way(tmp_path, monkeypatch, both, says):
-    """The concept step mirrors the right view into the left one whichever was wrong. Both facing left: the set ends up
-    reversed, the mesh must still come out facing front, and the line must not say ok. Both facing right: all is well."""
+@pytest.mark.parametrize("both", ["left", "right"])
+def test_both_side_views_drawn_facing_one_way(tmp_path, monkeypatch, both):
+    """The concept step keeps the side view that fits the front and back views and mirrors it into the other, so the set
+    agrees whichever was wrong: the mesh comes out facing front and the line says so without a doubt. It used to keep the
+    right one always, which reversed both sides when they faced left."""
     doc, rec = concept_views(tmp_path, monkeypatch, lambda v: meshes.animal_view(both if v in SWAP else v))
-    assert doc["mirrored"] == "left"
+    assert doc["sides_face"] == both and doc["mirrored"] == SWAP[both]
     V, made = animal(180)
     p, rep, out = check(tmp_path, made, *GEN, "--views", str(rec))
-    assert status(rep, "facing unclear" if says == "warn" else "faces +z") == says, p.stdout
+    assert status(rep, "faces +z") == "ok", p.stdout
     assert rep["facing"]["turned"] == 180 and np.allclose(source.GLB.load(out / "shape.glb").accessor(0), V, atol=1e-6)
 
 

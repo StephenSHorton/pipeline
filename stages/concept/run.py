@@ -45,7 +45,8 @@ FLAW_TEXT = {
     "pieces": "the {v} view is in pieces (two subjects or a broken one)",
     "small": "the subject fills under 50% of the {v} view (aim 70%)",
     "colour": "the views' colours disagree",
-    "side": "the two side views are not mirror images (or face the same way)",
+    "side": "the two side views are not mirror images",
+    "repeat": "the {v} view is the {again} view again, not the side",
 }
 
 
@@ -89,9 +90,14 @@ def read_brief(path: Path | None) -> str:
     return " ".join(str(doc.get("brief") or "").split()) if isinstance(doc, dict) else ""
 
 
-def flaw_words(flaw: str) -> str:
+def flaw_words(flaw: str, result: dict | None = None) -> str:
+    """One flaw in words; result (check_sheet's) says what a plain code cannot: which view a side repeats, and whether
+    the side views face one way or just do not match."""
     kind, _, view = flaw.partition(":")
-    return f"{flaw}: " + FLAW_TEXT.get(kind, kind).format(v=view or "?")
+    if kind == "side" and result and result["side_same_way"]:
+        return f"{flaw}: the two side views face the same way"
+    again = (result or {}).get("repeats", {}).get(view, "back or front")
+    return f"{flaw}: " + FLAW_TEXT.get(kind, kind).format(v=view or "?", again=again)
 
 
 def clear(out: Path) -> None:
@@ -179,7 +185,7 @@ def main(argv: list[str] | None = None) -> int:
         seed = attempt_seed(a.seed, i)
         image = d.draw(prompt, seed, size, background, out / "reference_in.png" if picture else None, i,
                        progress_for(i))
-        result = S.check_sheet(image)
+        result = S.check_sheet(image, creature=kind is not None)
         attempts.append({"seed": seed, "image": image, "result": result})
         if i == 0:
             image.save(out / "sheet.png", format="PNG")  # D17: the drawing shows as soon as it exists
@@ -203,18 +209,20 @@ def main(argv: list[str] | None = None) -> int:
         entry = {"id": pid, "file": rel, "azimuth": AZIMUTH[pid], "cell": v["cell"], "bbox": v["bbox"],
                  "fill": v["fill"], "area": v["area"]}
         own = result["view_flaws"][pid]
-        if pid == "left" and own == ["side"] and result.get("side_same_way") and not result["view_flaws"]["right"]:
-            # Both side views face one way (two of three real hen sheets). For a subject that is the same on both
-            # sides, the right view mirrored is its left view, and four views beat three. But nothing here can tell
-            # which of the two faces the wrong way: if it was the right one, both side views are now reversed while
-            # the front and back are not, and the set contradicts itself. The source step catches that on the built
-            # mesh (generate/facing.py): its front and back colours then disagree with the side views, and it warns.
-            r = cells["right"]
+        other = {"left": "right", "right": "left"}.get(pid)
+        if other and own == ["side"] and result["side_same_way"] and not result["view_flaws"][other]:
+            # Both side views face one way (most real hen sheets). For a subject that is the same on both sides, the
+            # one drawn the right way round, mirrored, is the other side, and four views beat three. The front and
+            # back views say which one that is (split.which_way): in five of nine hen seeds it was the left panel, and
+            # keeping the right one built a hen whose sides contradicted her front and back. Where they do not say,
+            # check_sheet blames the left one and the line below says it is a guess; generate/facing.py looks again
+            # on the built mesh.
+            r = cells[other]
             rx0, ry0, rx1, ry1 = r["cell"]
             image.crop((rx0, ry0, rx1, ry1)).transpose(Image.Transpose.FLIP_LEFT_RIGHT).save(out / rel, format="PNG")
             entry.update({"cell": r["cell"], "bbox": r["bbox"], "fill": r["fill"], "area": r["area"],
-                          "mirrored_from": "right"})
-            mirrored = "left"
+                          "mirrored_from": other})
+            mirrored = pid
             views.append(entry)
         elif own:
             left_out.append({**entry, "flaws": own})
@@ -228,7 +236,8 @@ def main(argv: list[str] | None = None) -> int:
         "drawer": "stub" if isinstance(d, drawers.StubDrawer) else "mflux",
         "kind": kind, "seed": best["seed"], "seeds_tried": [t["seed"] for t in attempts], "size": [size, size],
         "layout": "grid", "background": bg_hex, "ground_key": result["key"], "split": result["split"]["how"],
-        "views": views, "left_out": left_out, "mirrored": mirrored, "flaws": result["flaws"], "notes": result["notes"],
+        "views": views, "left_out": left_out, "mirrored": mirrored,
+        "sides_face": result["faces"], "repeats": result["repeats"], "flaws": result["flaws"], "notes": result["notes"],
         "not_checked": ["facing", "likeness"] + (["caption"] if picture and not words else []),
         "checks": result["checks"], "consistent": not result["flaws"],
         "load_seconds": d.load_seconds, "seconds": round(time.monotonic() - t0, 1),
@@ -236,14 +245,21 @@ def main(argv: list[str] | None = None) -> int:
     if not result["flaws"]:
         check("ok", "four views agree")
     for flaw in result["flaws"]:
-        check("warn", flaw_words(flaw))
+        check("warn", flaw_words(flaw, result))
     for n in result["notes"]:
         check("note", f"{n}: {S.NOTE_TEXT.get(n, n)}")
     if mirrored:
-        check("warn", "the two side views face the same way: the left view is the right one mirrored")
+        kept = "right" if mirrored == "left" else "left"
+        if result["faces"]:
+            check("warn", f"the {mirrored} view is the {kept} one mirrored: the {kept} one is the one that fits the front and back views")
+        else:
+            check("warn", f"the {mirrored} view is the {kept} one mirrored, a guess: the front and back views do not say which of the "
+                          "two faces the right way. Look at the drawing: if its sides point the wrong way, draw again with another seed")
     for lo in left_out:
         if lo["id"] != "front":
             check("warn", f"left out {lo['id']}: {', '.join(lo['flaws'])}")
+    if not {"right", "left"} & {v["id"] for v in views}:
+        check("warn", "no side view is usable: built from the front and back alone, the mesh may come out flat; another seed may draw the sides")
     check("note", "facing and likeness not checked: no vision model")
     if picture and not words:
         check("note", 'no words given: drew "the subject of the picture"')

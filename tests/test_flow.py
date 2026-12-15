@@ -367,3 +367,32 @@ def test_running_again_never_writes_into_the_base(tmp_path, tools):
     assert p.returncode == 0, p.stdout + p.stderr
     assert one.read_text() == before and (v2 / "generate/generate.json").read_text() != before
     assert one.stat().st_ino != (v2 / "generate/generate.json").stat().st_ino
+
+
+# a drawing made before the side views were told apart -------------------------------------------------------------------------
+@pytest.mark.parametrize("flaws, ran", [([], ["source.py"]), (["colour"], ["source.py"]), (["side"], ["run.py", "run.py", "source.py"])])
+def test_a_version_3_drawing_is_kept_unless_its_sides_disagreed(tmp_path, tools, flaws, ran):
+    a = gen_asset(tmp_path)
+    m = load_make()
+    version(a, tools, 1)
+    con, gen = a / "takes/1/concept/concept.json", a / "takes/1/generate/generate.json"
+    # rewrite Version 1 as the old code keyed it
+    src = MAKE.read_text().replace("CONCEPT_V, GENERATE_V = 4, 1", "CONCEPT_V, GENERATE_V = 3, 1")
+    assert m.CONCEPT_V == 4 and src != MAKE.read_text()
+    old = tmp_path / "bin" / "make-asset"
+    old.parent.mkdir()
+    old.write_text(src.replace("Path(__file__).resolve().parents[1]", f"Path({str(ROOT)!r})"))
+    log = tmp_path / "log.txt"
+    log.unlink()
+    e = {**os.environ, "PY": str(tools / "python"), "SCULTA": str(tools / "sculta"), "FLOW_LOG": str(log), "CONCEPT_PY": str(tools / "python"),
+         "TRELLIS_CLI": str(tools / "sculta"), "TRELLIS_MODELS": str(tmp_path), "PATH": f"{tools}:{os.environ['PATH']}"}
+    v1 = a / "takes/1"
+    p = subprocess.run([sys.executable, "-B", str(old), str(a), "--out", str(v1), "--settings", str(v1 / "settings.json"), "--stop-after", "source"],
+                       env=e, capture_output=True, text=True)
+    assert p.returncode == 0, p.stdout + p.stderr
+    con.write_text(json.dumps({**json.loads(con.read_text()), "flaws": flaws}))
+    assert gen.is_file()
+    for n in (2, 3):  # and on from there
+        log.unlink()
+        p, lines = version(a, tools, n, base=n - 1, relief=0.1 * n)
+        assert p.returncode == 0 and steps(lines) == (ran if n == 2 else ["source.py"]), p.stdout + p.stderr
