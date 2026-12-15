@@ -16,6 +16,7 @@ else:
     from PIL import Image
     from metal import metal_from, metal_line
     ap = argparse.ArgumentParser(); ap.add_argument('file'); ap.add_argument('--max-tris', type=int, default=1107); ap.add_argument('--size', type=int, default=256); ap.add_argument('--roughness-map', action='store_true', help='also ask for a roughness texture, and look at what is in it')
+    ap.add_argument('--source', help='the dense mesh this was cut from: pieces that are separate parts there are not a fault')
     a = ap.parse_args(); bad = 0
     def check(ok, what):
         global bad
@@ -46,7 +47,13 @@ else:
     for l in E.values():
         for x in l[1:]: par[find(x)] = find(l[0])
     pieces = len({find(i) for i in range(len(F))}); cnt = np.array([len(l) for l in E.values()])
-    check(pieces == 1, f'{pieces} piece(s), joined across shared edges'); check((cnt == 2).all(), f'closed surface: {(cnt == 1).sum()} open edges, {(cnt > 2).sum()} edges with more than two triangles')
+    apart = ''
+    if pieces > 1 and a.source:
+        from importlib import util; from pieces import cut_loose
+        g = util.spec_from_file_location('glbread', os.path.join(_here, 'glbread.py')); r = util.module_from_spec(g); g.loader.exec_module(r); _, sp, _ = r.glb(a.source); o = np.cumsum([0]+[len(x['POSITION']) for x in sp])
+        loose = cut_loose(P.astype(float), I.reshape(-1, 3), np.array([find(i) for i in range(len(F))]), np.concatenate([x['POSITION'] for x in sp]).astype(float), np.concatenate([x['F']+k for x, k in zip(sp, o)]))
+        apart = f': {loose} cut loose or only a chip' if loose else ': each is a separate part of the source too'
+    check(pieces == 1 or apart.endswith('too'), f'{pieces} piece(s), joined across shared edges{apart}'); check((cnt == 2).all(), f'closed surface: {(cnt == 1).sum()} open edges, {(cnt > 2).sum()} edges with more than two triangles')
     need = {'POSITION', 'NORMAL', 'TEXCOORD_0', 'TANGENT'}; check(need <= set(A), 'has '+', '.join(sorted(A)))
     if 'TANGENT' in A:
         N, T = acc(A['NORMAL']), acc(A['TANGENT']); d = abs(np.linalg.norm(T[:, :3], axis=1)-1).max(); check(d < 1e-4 and bool(np.isfinite(T).all()), f'tangents are unit length (off by at most {d:.1e})')

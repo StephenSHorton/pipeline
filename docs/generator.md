@@ -995,6 +995,10 @@ collapse, so a part that the reducer itself cuts loose still shows and fails the
 wheel, a bucket's handle, and 120 studs on one ball. The cart, a hen, the tree, the lantern, the ladder, the bucket and a fence of separate parts cut to the same bytes as before.
 A single real part under 2.5% that lies flat on the body, such as one rivet modelled on its own, goes; its colour is still in the paint.
 
+**Separate parts.** A five-bar gate made from words has a latch post that touches nothing, so its cut has two pieces and the one-piece check
+stopped the make. `inspect.py --source` (which `make-asset` passes) now asks the dense source: a piece that was already separate there is a part
+(`stages/common/pieces.py`). One that was joined there was cut loose and still fails, as does any piece under 2% of the surface.
+
 **How many triangles.** At 1,107 the cart has all its parts, but the barrel's mouth has corners and the spokes are uneven. At 2,000 the spokes are even and the mouth nearly round. 3,000 adds the hoops as
 shape, which the paint shows anyway. The default is unchanged: how many triangles each kind of asset gets is still open.
 
@@ -1013,6 +1017,6 @@ was a little worse and its spokes rougher, also when its skin was fed to the red
 
 **Limits.** The 3% and the 30 times were set on one cart and a few hens. A fence, a ladder, a chair, a lantern, a bucket and a bare tree built in
 code (112,000 to 165,000 triangles) cut at 500 to 1,107 triangles to one closed piece each, but for the bucket: its handle touches nothing, stays as a second piece and
-fails the one-piece check of `judge/inspect.py`, as it did before. Generated
+failed the one-piece check of `judge/inspect.py` until 2026-12-15. Generated
 ones, thin sheets and leaves are untested. The printed sliver count is high on straight rails and legs (258 of the chair's 600 triangles): they need long thin triangles, so there it is not damage. A gap narrower than a dent (3% of the diagonal),
 such as where spokes meet the hub, closes on purpose.

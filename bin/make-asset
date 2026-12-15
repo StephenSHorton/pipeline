@@ -439,7 +439,8 @@ def main(argv=None) -> int:
             run(cmd + ["--relief", num(relief), "--out", OUT / f"{name}.glb", "--maps", maps / folder])
     if on("inspect"):
         for _, name, _ in names:
-            run([py, "-B", ST / "judge/inspect.py", OUT / f"{name}.glb", "--max-tris", num(S["faces"]), "--size", num(S["size"]), *mapcheck])
+            run([py, "-B", ST / "judge/inspect.py", OUT / f"{name}.glb", "--max-tris", num(S["faces"]), "--size", num(S["size"]), *mapcheck,
+                 *(["--source", SHAPE] if SHAPE and SHAPE.is_file() else [])])
 
     export = OUT / "export"
     folder = export / stem
