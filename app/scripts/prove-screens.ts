@@ -10,7 +10,8 @@
 //            make ends (shot on every change). This runs the WHOLE flow: check nothing else heavy runs first.
 //   judge    the light table after the make: light and turn move both tiles, then Accept
 //   back     press "Go back to Version N" on the left tile with the keyboard: a new, marked version; the one left stays
-//            beside it; then Accept and Undo
+//            beside it; then Accept and Undo. Go back, Accept and Undo are each refused once first (the answer is
+//            faked in the page, nothing reaches the core): the press that goes through must clear the refusal
 //   set      the set screen (the asset's parent folder)
 //   hold     type in the note, then an agent's `pipeline show` (POST /api/show) waits in the top bar; Show me opens it
 import puppeteer, { type Page } from "puppeteer-core";
@@ -156,6 +157,27 @@ try {
       log(`${ok ? "ok  " : "FAIL"} ${what}`);
       if (!ok) code = 1;
     };
+    const refused = () => page.$eval(".tpb-msg", (e) => e.textContent ?? "").catch(() => "");
+    // the next call of `cmd` answers as the bridge answers a refusal; every later one goes through
+    const refuse = new Map<string, string>();
+    await page.setRequestInterception(true);
+    page.on("request", (q) => {
+      const cmd = new URL(q.url()).pathname.replace("/api/", "");
+      const error = refuse.get(cmd);
+      if (!error) return void q.continue();
+      refuse.delete(cmd);
+      void q.respond({ status: 400, contentType: "application/json", body: JSON.stringify({ error }) });
+    });
+    /** Press Enter on `sel` with `cmd` refused, and see the refusal in the top bar; focus must stay on the button. */
+    const pressRefused = async (cmd: string, sel: string, why: string) => {
+      refuse.set(cmd, why);
+      await page.focus(sel);
+      const on = await focus();
+      await page.keyboard.press("Enter");
+      await page.waitForSelector(".tpb-msg", { timeout: 10_000 });
+      must((await refused()).includes(why), `refused, the top bar says "${await refused()}"`);
+      must((await focus()) === on, `focus stays on "${await focus()}"`);
+    };
     const labels = () => page.$$eval(".twv-label", (els) => els.map((e) => e.textContent));
     const vs: { n: number }[] = await call("list_versions", { asset });
     const now = vs[vs.length - 1]!.n;
@@ -168,6 +190,8 @@ try {
     await shot(page, "f-before");
     await page.focus(".twv-head .btn");
     must((await focus()) === `Go back to Version ${to}`, `the left tile offers "${await focus()}"`);
+    await pressRefused("go_back_to_version", ".twv-head .btn", `${asset.split("/").pop()} has no Version ${to}`);
+    await shot(page, "f-refused");
     await page.keyboard.press("Enter");
     const n = now + 1;
     await page.waitForFunction((w) => [...document.querySelectorAll(".twv-label")].map((e) => e.textContent).join() === w, { timeout: 30_000 }, `Version ${now},Version ${n}`);
@@ -178,17 +202,22 @@ try {
     must(JSON.stringify(after.slice(0, -1)) === JSON.stringify(vs), `all ${vs.length} versions are still there, unchanged`);
     must(after.length === vs.length + 1 && after[after.length - 1]!.went_back_to === to, `one new version, marked as Version ${to}`);
     must((await focus()).includes(`Went back to Version ${to}`), `focus is on the new row: "${await focus()}"`);
+    must((await refused()) === "", "the refusal is gone from the top bar");
     await shot(page, "f-after");
+    await pressRefused("accept_version", ".dcb-accept", "could not write version.json");
     await page.click(".dcb-accept");
     await page.waitForSelector(".dcb-undo", { timeout: 10_000 });
     await new Promise((r) => setTimeout(r, 300));
     must((await focus()) === `Undo accepting Version ${n}`, `after Accept, focus is on "${await focus()}"`);
     const accepted = async () => (await call("list_set", { set })).find((p: { asset: string }) => p.asset === asset)?.accepted ?? null;
     must((await accepted()) === n, `the lineup holds Version ${await accepted()}`);
+    must((await refused()) === "", "the refusal is gone after Accept");
     await shot(page, "f-accepted");
+    await pressRefused("unaccept_version", ".dcb-undo", "could not write version.json");
     await page.keyboard.press("Enter");
     await page.waitForFunction(() => !document.querySelector(".dcb-undo"), { timeout: 10_000 });
     must((await focus()) === `Accept Version ${n}`, `after Undo, focus is on "${await focus()}"`);
+    must((await refused()) === "", "the refusal is gone after Undo");
     log(`the lineup falls back to ${(await accepted()) ?? "no version"}`);
     await shot(page, "f-undone");
   }

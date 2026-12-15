@@ -15,7 +15,7 @@ import { VersionsColumn } from "../kit/versions-column/VersionsColumn";
 import { ViewControls } from "../kit/view-controls/ViewControls";
 import { checksOpenable, makePin } from "../kit/words";
 import { useShell } from "./App";
-import { assetHash, checkItems, drawingStep, engineNotes, generatingWords, goBackTo, nextNumber, pickPair, samePath, stepLine, stepsDone, tileModel, waitUntilIdle } from "./logic";
+import { assetHash, attempt, checkItems, drawingStep, engineNotes, generatingWords, goBackTo, nextNumber, pickPair, samePath, stepLine, stepsDone, tileModel, waitUntilIdle } from "./logic";
 
 type Loaded = { view: VersionView; model: string | null; key: string };
 
@@ -317,16 +317,14 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
         disabled={!!mk}
         focusableWhenDisabled
         title={mk ? `Version ${mk.n} is being made: go back once it is finished` : undefined}
-        onClick={async (e) => {
+        onClick={(e) => {
           if (e.detail > 1) return; // a double click goes back once
-          try {
+          void attempt(shell.say, async () => {
             const { n } = await a.go_back_to_version(asset, backTo);
             setVersions(await a.list_versions(asset));
             focusRow.current = n;
             go(now, n);
-          } catch (e) {
-            shell.say({ kind: "refused", text: String((e as Error)?.message ?? e) });
-          }
+          });
         }}
       >
         Go back to Version {backTo}
@@ -385,22 +383,18 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
               shell.say({ kind: "refused", text: String((e as Error)?.message ?? e) });
             }
           }}
-          onAccept={async () => {
-            try {
+          onAccept={() =>
+            attempt(shell.say, async () => {
               await a.accept_version(asset, now);
               setRev((r) => r + 1);
-            } catch (e) {
-              shell.say({ kind: "refused", text: String((e as Error)?.message ?? e) });
-            }
-          }}
-          onUndoAccept={async () => {
-            try {
+            })
+          }
+          onUndoAccept={() =>
+            attempt(shell.say, async () => {
               await a.unaccept_version(asset, now);
               setRev((r) => r + 1);
-            } catch (e) {
-              shell.say({ kind: "refused", text: String((e as Error)?.message ?? e) });
-            }
-          }}
+            })
+          }
           makeRunning={!!shell.making}
           engineFilesAt={engineAt}
           onShowInFinder={a.reveal && nowDir && stem && engineAt ? () => void a.reveal!(`${asset}/${nowDir}/export/${stem}`) : undefined}

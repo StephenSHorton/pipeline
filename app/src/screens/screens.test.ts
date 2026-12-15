@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { SetPiece } from "../api/contract";
-import { AGENT_STEP, assetHash, drawingStep, generatingWords, goBackTo, LICENCE_NEED, licenceRefusal, makingStep, settingsHash, waitUntilIdle, baseName, checkItems, engineNotes, needsList, parentDir, parseRoute, pickPair, samePath, setHash, stepLine, stepsDone, tileModel } from "./logic";
+import { AGENT_STEP, assetHash, attempt, drawingStep, generatingWords, goBackTo, LICENCE_NEED, licenceRefusal, makingStep, settingsHash, waitUntilIdle, baseName, checkItems, engineNotes, needsList, parentDir, parseRoute, pickPair, samePath, setHash, stepLine, stepsDone, tileModel } from "./logic";
 
 describe("routes", () => {
   test("asset and set routes round-trip; other hashes are the lab", () => {
@@ -144,6 +144,19 @@ describe("the generator in the screens (docs/generator.md 9)", () => {
     expect(drawingStep("source", false)).toBe(false);
     expect(drawingStep("source", true)).toBe(true);
     expect(drawingStep("bake", true)).toBe(false);
+  });
+  test("a press clears the last refusal before it works, and says its own", async () => {
+    const said: (string | null)[] = [];
+    const say = (m: { text: string } | null) => void said.push(m && m.text);
+    await attempt(say, async () => {
+      throw new Error("the cart has no Version 27");
+    });
+    expect(said).toEqual([null, "the cart has no Version 27"]);
+    await attempt(say, async () => void said.push("worked"));
+    expect(said.slice(2)).toEqual([null, "worked"]);
+    // Tauri refuses with a plain string
+    await attempt(say, () => Promise.reject("Version 8 is not accepted"));
+    expect(said.slice(4)).toEqual([null, "Version 8 is not accepted"]);
   });
   test("Redraw waits until the stopped make is gone", async () => {
     let calls = 0;

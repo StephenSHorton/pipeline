@@ -259,3 +259,14 @@ export async function waitUntilIdle(making: () => Promise<unknown>, ms = 60_000,
   }
   throw new Error("The make is still stopping: press Redraw again in a moment");
 }
+
+/** One press that asks the core for something: the last press's message goes away first, so an old refusal never
+ *  stays beside work that went through, and a refusal of this press is said in the top bar. */
+export async function attempt(say: (m: { kind: "refused"; text: string } | null) => void, work: () => Promise<void>): Promise<void> {
+  say(null);
+  try {
+    await work();
+  } catch (e) {
+    say({ kind: "refused", text: String((e as Error)?.message ?? e) });
+  }
+}
