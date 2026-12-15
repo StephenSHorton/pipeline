@@ -186,9 +186,8 @@ These follow from the decisions above and the corrections below.
   version waits as "Waiting for an agent to read your note".
 - **Reason:** today `make-asset` overwrites `out/`, so there is nothing to compare. A note in plain words can't
   be mapped to settings by fixed rules without guessing; an agent reading it can say what it changed and why.
-- **Limit, stated plainly:** drawing and generation (Concept, Generate) are not in `make-asset` yet. Until they
-  are, a note can change only what the flow runs (reduce, bake, export settings), and the Make field takes a
-  dense model file; a picture or words gets a plain "no generator is set up yet" answer.
+- **Limit, since lifted:** when this was written the app could not draw or generate, so a note could change only
+  the cut, the bake and the exports. D22 added both steps; the Make field now also takes a picture or words.
 
 ### D21. Models dropped into the Make field are delighted
 
@@ -219,11 +218,27 @@ These follow from the decisions above and the corrections below.
   on the ground; fail a flat output instead of baking it.
 - **Rules out:** trellis-mac (stale since April, 22 GB, RMBG-2.0 by default), and any path that downloads
   RMBG-2.0 or nvdiffrast.
+- **As built:** every model in `stages/models.json` needs its own accept, the MIT and Apache ones included. That
+  covers Marigold too, so D21's delight runs only once Marigold's licence is accepted. Generated assets start at
+  `"delight": 0.5` (the lead's pick, not yet Stephen's ruling), because full strength washed out the hen's grey
+  tail.
+
+## 2026-12-15 (Stephen)
+
+### D23. The cart made from words is the direction to keep going
+
+- **Decision:** keep building on this flow: words, four drawn views, TRELLIS.2, then our own cut and bake. The
+  wooden barrel cart is the proof, and its 2,000-triangle version is the better one.
+- **Reason:** Stephen, 2026-12-15, comparing the 1,106- and 2,000-triangle versions in the app: "It's so good
+  [...] it just ended up so much better [...] let's keep going this direction".
+- **Not decided by this:** a default triangle count for every prop. flow.json's default stays; the cart's 2,000
+  is that version's own setting. The 256 or 512 px texture for plank props is also still open.
 
 ## Open (not decided)
 
 - **FBX for rigs.** sculta has no FBX export and BoneDry has none either. Keep a user-installed Blender for the
   s&box FBX step, or build FBX export into the fork?
+- **Triangle count per asset class.** The cart looked clearly better at 2,000 than at the 1,107 default (D23).
 - **PSX texture size per asset class**, for example 128 px for props and 256 px for heroes, the same across a
   set.
 - **Bake: write our own, or adopt Hullyeah.** Decide after a measured trial on the hen.
