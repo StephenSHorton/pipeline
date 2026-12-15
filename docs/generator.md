@@ -944,7 +944,7 @@ Shared outline with the dense mesh (both outlines over either, 26 directions; 1 
 | cart | 2,000 | not run | 0.989 (0.985) |
 | cart | 3,000 | not run | 0.992 (0.988) |
 | first hen | 1,107 asked | 0.987 (0.981) | 0.987 (0.984) |
-| TRELLIS.2 hens (three) | 1,107 asked | 0.981 to 0.984 | 0.984 to 0.991 |
+| TRELLIS.2 hens (four) | 1,107 asked | 0.981 to 0.984 | 0.984 to 0.991 |
 
 Every one of these cuts is one closed piece, unwraps, bakes and passes `judge/inspect.py`. The cart takes about a minute on the M5 Max, the hens 17 s
 to a minute, with light other load.
@@ -962,5 +962,5 @@ same 2,000 triangles, most of them read as planks again. The default is unchange
 **Tried and left out:** rebuilding one outer skin on a grid first, then reducing that. It also gives a good cart and fewer crossings, but at every count its outline
 was a little worse and its spokes rougher, also when its skin was fed to the reducer above.
 
-**Limits.** The 3% and the 30 times were set on one cart and four hens; fences, thin sheets and foliage are untested. A gap narrower than a dent (3% of the diagonal),
+**Limits.** The 3% and the 30 times were set on one cart and a few hens; fences, thin sheets and foliage are untested. A gap narrower than a dent (3% of the diagonal),
 such as where spokes meet the hub, closes on purpose.
