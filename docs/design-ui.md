@@ -186,10 +186,15 @@ One asset. Layout at 1440 x 900, 10px padding and gaps.
 - **Versions column** (left, about 240px, panel), a `nav` labelled "Versions":
   - at the top, the reference picture (if any) small, and the checks for the shown version in one line
     ("46 ok · 0 failed"); it opens a list only when something failed or warned;
-  - then one row per version, newest first: "Version 5", the time, and why it exists in Stephen's words
-    ("You said: tail tip missing") or the agent's ("Settings: reduce budget 900 to 1200, for the tail"),
-    or "First make, from hen_source.glb"; accepted versions carry an "Accepted" tag; a version made by going
-    back reads "Went back to Version 4", with a small back arrow and a "Went back" tag (D25);
+  - then one row per version, newest first: a 116px picture of that version's model, "Version 5", the time, and short
+    marks only (D26): "Now", "Before", "Accepted", "Went back to Version 4" with a small back arrow (D25), or "Failed",
+    "Stopped", "Making", "Waiting for an agent". Notes, settings changes and error text are not on the rows; they stay
+    in version.json;
+  - all the pictures of one asset share one camera, framing, light and look: the angle and light the two views open
+    with, in colour, with the app's hard pixels and no floor. The framing fits every version, so a bigger version looks
+    bigger. Orbiting, the light and the turn never change them;
+  - a version with no model shows its state in words in the picture's place ("Failed", "No model"); while one is being
+    made, the pixel loader stands there. Rows keep one height from the first paint, with "loading" inside;
   - click a row to make it the **before**; the newest is the **now** unless he picks otherwise. Keyboard: arrow
     keys move, Enter sets before.
 - **Two views** (the rest of the width), side by side, each labelled "Version 4" and "Version 5" in mono at the
@@ -199,6 +204,8 @@ One asset. Layout at 1440 x 900, 10px padding and gaps.
     nothing is lost. While this asset is being made the button is off and says why;
   - one camera, locked across both: orbit, pan or zoom in either moves both;
   - nearest-sampled textures, PSX look, the 16px grid floor, triangle count under each tile;
+  - why a version failed or stopped is said in its tile when it is picked: in the middle when it has no model, else
+    under the triangle count;
   - under the two views, docked (not floating): a **light slider** (sweeps the key light round the model),
     a **turn slider** (turns both models), "Colour / Grey", and a small "Shaded" menu with Wire and Normals.
 - **Decision bar** (bottom, full width, panel): a text field "What's still wrong?", the plain button
@@ -217,14 +224,15 @@ drawing or building, the "now" tile shows the Generating state ("Drawing four vi
 mesh", its percentage and bar); the drawn sheet shows in the tile as soon as it exists, with the loader under it
 and "Redraw with this note" (D17). A drawing reused from the version before is ticked at once.
 
-**A note waiting for an agent** (D20): the new version's row reads "Waiting for an agent to read your note"
-until the agent writes its settings change; then the row shows the change and the run starts.
+**A note waiting for an agent** (D20): the new version's row reads "Waiting for an agent" and its tile
+"Waiting for an agent to read your note" until the agent writes its settings change; then the run starts.
 
 ### Set screen: the lineup
 
 - The set's accepted versions stand together on one floor under the set's one key light, with one light
   slider for all of them. Each piece is shown once.
 - Under each piece, its state in words: "Version 3 · accepted", "making · bake maps", "waiting for you".
+  A version made by going back never waits for him, here or in "Needs you": he chose it himself.
   Clicking a piece opens its light table.
 - The set's style brief (text) at the top, editable in place (D18).
 - A second tab, **Sheets**: each piece's newest drawing (`concept/sheet.png`) side by side with its flaws in

@@ -3,52 +3,49 @@
 // model comes from the core (list_versions, read_version, read_file); nothing here is a sample.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
-import type { Pin, RunDetail, VersionEntry, VersionView } from "../api/contract";
+import type { Pin, RunDetail, VersionEntry, VersionModel, VersionView } from "../api/contract";
 import { Button } from "../kit/button/Button";
 import { DecisionBar } from "../kit/decision-bar/DecisionBar";
+import { ignoreHeld } from "../kit/held";
 import { SheetTile } from "../kit/sheet-tile/SheetTile";
 import { StepLine } from "../kit/step-line/StepLine";
 import { TwinView, type TwinSide } from "../kit/twin-view/TwinView";
+import { START_LIGHT } from "../kit/twin-view/camera";
 import type { Look } from "../kit/twin-view/stage";
+import { modelKey } from "../kit/version-thumbs/thumbs";
+import { useThumbs } from "../kit/version-thumbs/useThumbs";
 import type { CheckItem } from "../kit/versions-column/VersionsColumn";
 import { VersionsColumn } from "../kit/versions-column/VersionsColumn";
 import { ViewControls } from "../kit/view-controls/ViewControls";
-import { checksOpenable, makePin } from "../kit/words";
+import { checksOpenable, makePin, messageLine } from "../kit/words";
 import { useShell } from "./App";
-import { assetHash, attempt, checkItems, drawingStep, engineNotes, generatingWords, goBackTo, nextNumber, pickPair, samePath, stepLine, stepsDone, tileModel, waitUntilIdle } from "./logic";
+import { assetHash, attempt, checkItems, drawingStep, engineNotes, generatingWords, goBackTo, nextNumber, pickPair, samePath, stepLine, stepsDone, waitUntilIdle } from "./logic";
 
-type Loaded = { view: VersionView; model: string | null; key: string };
-
-/** Read one version and where its model is; `key` changes when the model file does. */
-async function loadVersion(asset: string, n: number): Promise<Loaded> {
-  const view = await api().read_version(asset, n);
-  const model = tileModel(view, view.outputs);
-  const mod = view.outputs.steps.filter((s) => s.step === "reduce" || s.step === "bake").map((s) => s.modified ?? 0);
-  return { view, model, key: `${model}@${mod.join(",")}` };
-}
-
-/** A model file's bytes, read once per key. */
-function useModel(asset: string, l: Loaded | null): ArrayBuffer | null {
+/** The bytes of the model a version shows, read once per file. */
+function useModel(asset: string, m: VersionModel | null | undefined): ArrayBuffer | null {
   const [buf, setBuf] = useState<{ key: string; buf: ArrayBuffer | null } | null>(null);
+  const key = m ? modelKey(m) : null;
   useEffect(() => {
-    if (!l?.model) return setBuf(null);
-    if (buf?.key === l.key) return;
+    if (!m || !key) return setBuf(null);
+    if (buf?.key === key) return;
     let gone = false;
     api()
-      .read_file(l.model, asset)
-      .then((b) => !gone && setBuf({ key: l.key, buf: b }))
-      .catch(() => !gone && setBuf({ key: l.key, buf: null }));
+      .read_file(m.rel, asset)
+      .then((b) => !gone && setBuf({ key, buf: b }))
+      .catch(() => !gone && setBuf({ key, buf: null }));
     return () => {
       gone = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [asset, l?.key]);
-  return l?.model ? (buf?.buf ?? null) : null;
+  }, [asset, key]);
+  return key ? (buf?.buf ?? null) : null;
 }
+
+const NONE: VersionEntry[] = [];
 
 function emptyText(v: VersionEntry | undefined): string {
   if (!v) return "No version";
-  if (v.state === "waiting_for_agent") return "Waiting for an agent to read your note";
+  if (v.state === "waiting_for_agent") return messageLine(v) ?? "Waiting for an agent to read your note";
   if (v.state === "running") return "The cut shows here once it is reduced";
   if (v.state === "failed") return `Version ${v.n} failed before it had a model`;
   if (v.state === "stopped") return `Version ${v.n} was stopped before it had a model`;
@@ -61,8 +58,8 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
   const [versions, setVersions] = useState<VersionEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [rev, setRev] = useState(0);
-  const [loaded, setLoaded] = useState<Record<number, Loaded>>({});
-  const [light, setLight] = useState(72);
+  const [loaded, setLoaded] = useState<Record<number, VersionView>>({});
+  const [light, setLight] = useState(START_LIGHT);
   const [turn, setTurn] = useState(0);
   const [look, setLook] = useState<Look>("colour");
   const [wire, setWire] = useState(false);
@@ -125,7 +122,7 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
     let gone = false;
     for (const n of [before, now]) {
       if (n == null || !byN.has(n)) continue;
-      loadVersion(asset, n)
+      a.read_version(asset, n)
         .then((l) => !gone && setLoaded((m) => ({ ...m, [n]: l })))
         .catch(() => undefined);
     }
@@ -134,9 +131,13 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
     };
   }, [asset, before, now, byN]);
 
-  const beforeGlb = useModel(asset, before != null ? (loaded[before] ?? null) : null);
-  const nowGlb = useModel(asset, now != null ? (loaded[now] ?? null) : null);
-  const nowOut = now != null ? loaded[now]?.view.outputs : undefined;
+  const beforeGlb = useModel(asset, beforeV?.model);
+  const nowGlb = useModel(asset, nowV?.model);
+  const nowOut = now != null ? loaded[now]?.outputs : undefined;
+
+  // each version's picture in the list: its own model, always from the twin view's opening angle and light
+  const seen = useRef(new Set<number>());
+  const thumbs = useThumbs(asset, versions ?? NONE, (rel) => a.read_file(rel, asset), seen);
 
   // the reference picture, small, at the top of the versions column: the old photo input, or a picture made from
   // (settings "reference", relative to the asset folder)
@@ -247,6 +248,7 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
   // after going back, focus lands on the new version's row (which says what happened), not on a button that now offers
   // to undo it
   const focusRow = useRef<number | null>(null);
+  const goingBack = useRef(false);
   useEffect(() => {
     if (focusRow.current == null) return;
     const row = document.querySelector<HTMLElement>(`.vcol-row[data-n="${focusRow.current}"]`);
@@ -270,6 +272,8 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
     label: n != null ? `Version ${n}` : "No earlier version",
     glb,
     empty: n == null ? (versions.length > 1 ? "Pick a version on the left to compare" : "Only one version so far") : emptyText(v),
+    reason: v && v.state !== "waiting_for_agent" ? messageLine(v) : null,
+    failed: v?.state === "failed",
   });
 
   // the now tile while this version draws or builds its source (D17): the loader, then the sheet with the loader under it
@@ -317,14 +321,16 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
         disabled={!!mk}
         focusableWhenDisabled
         title={mk ? `Version ${mk.n} is being made: go back once it is finished` : undefined}
+        onKeyDownCapture={ignoreHeld}
         onClick={(e) => {
-          if (e.detail > 1) return; // a double click goes back once
+          if (e.detail > 1 || goingBack.current) return; // a double click goes back once
+          goingBack.current = true;
           void attempt(shell.say, async () => {
             const { n } = await a.go_back_to_version(asset, backTo);
             setVersions(await a.list_versions(asset));
             focusRow.current = n;
             go(now, n);
-          });
+          }).finally(() => (goingBack.current = false));
         }}
       >
         Go back to Version {backTo}
@@ -337,6 +343,8 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
       <div className="asc-body">
         <VersionsColumn
           versions={versions}
+          thumbs={thumbs}
+          seen={seen}
           before={before}
           now={now}
           onBeforeChange={(b) => go(b, now)}

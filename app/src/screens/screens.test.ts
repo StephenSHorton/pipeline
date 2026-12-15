@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { SetPiece } from "../api/contract";
-import { AGENT_STEP, assetHash, attempt, drawingStep, generatingWords, goBackTo, LICENCE_NEED, licenceRefusal, makingStep, settingsHash, waitUntilIdle, baseName, checkItems, engineNotes, needsList, parentDir, parseRoute, pickPair, samePath, setHash, stepLine, stepsDone, tileModel } from "./logic";
+import { AGENT_STEP, assetHash, attempt, drawingStep, generatingWords, goBackTo, LICENCE_NEED, licenceRefusal, makingStep, settingsHash, waitUntilIdle, baseName, checkItems, engineNotes, needsList, parentDir, parseRoute, pickPair, samePath, setHash, stepLine, stepsDone } from "./logic";
 
 describe("routes", () => {
   test("asset and set routes round-trip; other hashes are the lab", () => {
@@ -105,12 +105,6 @@ describe("checks and engine notes", () => {
   test("Roblox resample mode", () => {
     expect(engineNotes({ settings: { resample_mode: "Pixelated" } })).toEqual(["Roblox: set ResampleMode to Pixelated after import"]);
     expect(engineNotes(null)).toEqual([]);
-  });
-  test("a tile shows the finished model, else the cut once reduced", () => {
-    const v = { dir: "takes/2" } as Parameters<typeof tileModel>[0];
-    expect(tileModel(v, { model: { rel: "takes/2/hen.glb", error: null }, steps: [] })).toBe("takes/2/hen.glb");
-    expect(tileModel(v, { model: null, steps: [{ step: "reduce", done: true }] })).toBe("takes/2/cut.glb");
-    expect(tileModel(v, { model: { rel: "takes/2/hen.glb", error: "half written" }, steps: [{ step: "reduce", done: false }] })).toBeNull();
   });
 });
 

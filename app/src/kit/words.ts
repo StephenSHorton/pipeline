@@ -34,83 +34,26 @@ export function dayTime(at: string): string {
   return `${new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${time12(at)}`;
 }
 
-function value(v: unknown): string {
-  return typeof v === "number" ? v.toLocaleString("en-US") : typeof v === "string" ? v : JSON.stringify(v);
-}
-
-/** Settings that are identifiers, not amounts: no thousands separators ("seed 661518944"). */
-const PLAIN_NUMBER = new Set(["seed"]);
-
-function changeText(c: Version["settings_change"][number]): string {
-  const show = PLAIN_NUMBER.has(c.path) ? (v: unknown) => (typeof v === "number" ? String(v) : value(v)) : value;
-  // a reason written as a sentence ("Raises the ...") starts a new one; a phrase ("for the tail") follows a comma
-  return `${c.path} ${show(c.from)} to ${show(c.to)}${/^[A-Z][a-z]/.test(c.reason) ? "." : ","} ${c.reason}`;
-}
-
-/** Why a version exists, in Stephen's words or the agent's. */
-export function whyText(v: Version): string {
-  if (v.went_back_to != null) return `Went back to Version ${v.went_back_to}`;
-  if (v.state === "waiting_for_agent") return "Waiting for an agent to read your note";
-  const c = v.settings_change[0];
-  // an agent's own change with no note has no "<agent> said" line under it, so the row itself says who
-  if (c) return `${v.note || saidBy(v.why.by) === "You" ? "Settings" : `Settings, by ${v.why.by}`}: ${changeText(c)}`;
-  if (v.why.kind === "first") return v.why.text;
-  if (v.why.kind === "note" || v.why.by === "you") return `${saidBy(v.why.by)} said: ${v.why.text}`;
-  return `${v.why.by}: ${v.why.text}`;
-}
-
-/** Who wrote a note: "You" for Stephen's own, else the agent's name ("Pipeline Lead"). */
-export function saidBy(by: string | null | undefined): string {
-  return !by || by === "you" ? "You" : by;
-}
-
-/** The second and later settings changes of a version, one line each. */
-export function moreChanges(v: Version): string[] {
-  return v.state === "waiting_for_agent" ? [] : v.settings_change.slice(1).map(changeText);
-}
-
 /**
- * The core's plain message on a version ("No agent is set up", a failure), shown under the row: only why it waits,
- * failed or stopped. A running or finished version's message (an agent's free text, "ok") is not shown.
+ * The core's plain message on a version ("No agent is set up", a failure), shown in its tile: only why it waits, failed
+ * or stopped. A running or finished version's message (an agent's free text, "ok") is not shown.
  */
 export function messageLine(v: Version): string | null {
   if (v.state === "running" || v.state === "done") return null;
-  // the row's time already says "failed" or "stopped"
+  // the tile already says "failed" or "stopped"
   const m = (v.message ?? "").trim().replace(/^FAIL\s+/, "");
   return m && m.toLowerCase() !== v.state ? m : null;
 }
 
-/**
- * A row's text split into runs, with every number in its own mono run (design-ui.md: every number is mono):
- * "relief 0.5 to 0.8" gives "relief ", "0.5" (mono), " to ", "0.8" (mono). Digits inside a word (colour_bits6,
- * hen_v2) stay with the word.
- */
-export function numberRuns(text: string): { text: string; mono: boolean }[] {
-  const out: { text: string; mono: boolean }[] = [];
-  const re = /(?<![\w.])-?\d+(?:,\d{3})*(?:\.\d+)?°?(?![\w])/g;
-  let at = 0;
-  for (const m of text.matchAll(re)) {
-    if (m.index! > at) out.push({ text: text.slice(at, m.index), mono: false });
-    out.push({ text: m[0], mono: true });
-    at = m.index! + m[0].length;
-  }
-  if (at < text.length) out.push({ text: text.slice(at), mono: false });
-  return out;
-}
-
-/** The note a "waiting" or "settings" row was made from, shown under the row's main line when it says something else. */
-export function noteLine(v: Version): string | null {
-  if (v.state === "waiting_for_agent" || v.settings_change.length) return v.note ? `${saidBy(v.why.by)} said: ${v.note}` : null;
-  return null;
-}
-
-/** The time column of a version row: its 12-hour time, or what it is doing. */
+/** The time on a version's row: when it finished, or when it started if it has not. */
 export function rowTime(v: Version): string {
-  if (v.state === "running") return "making";
-  if (v.state === "waiting_for_agent") return "waiting";
-  if (v.state === "failed") return "failed";
-  if (v.state === "stopped") return "stopped";
-  return v.made ? time12(v.made) : "";
+  const at = v.made ?? v.started;
+  return at ? time12(at) : "";
+}
+
+/** What a version that is not finished is doing, or how it ended; a finished one needs no word. */
+export function stateWord(v: Pick<Version, "state">): string | null {
+  return { running: "Making", waiting_for_agent: "Waiting for an agent", failed: "Failed", stopped: "Stopped", done: null }[v.state];
 }
 
 /** "46 ok · 0 failed", plus warnings when there are any. */
@@ -134,10 +77,12 @@ export function pieceWords(p: SetPiece): string {
   if (p.making || p.state === "running") return p.making_step ? `making · ${p.making_step.toLowerCase()}` : "making";
   if (p.state === "waiting_for_agent") return "waiting for an agent";
   // a finished version to judge, even under a newer failed one (the same rule as Needs you)
-  if (p.to_judge != null || (p.state === "done" && p.latest != null && p.latest !== p.accepted)) return "waiting for you";
+  if (p.to_judge != null) return "waiting for you";
   if (p.accepted != null) return `Version ${p.accepted} · accepted`;
   if (p.state === "failed") return "failed";
   if (p.state === "stopped") return "stopped";
+  // one he went back to: nothing waits, and nothing is accepted
+  if (p.latest != null) return `Version ${p.latest} · not accepted`;
   return "no versions yet";
 }
 

@@ -7,9 +7,9 @@ import { TopBar } from "../../kit/top-bar/TopBar";
 import { statusLine } from "../../kit/top-bar/top";
 import { TwinView } from "../../kit/twin-view/TwinView";
 import type { Look } from "../../kit/twin-view/stage";
-import { VersionsColumn } from "../../kit/versions-column/VersionsColumn";
 import { ViewControls } from "../../kit/view-controls/ViewControls";
 import { makePin } from "../../kit/words";
+import { SampleColumn } from "../SampleColumn";
 import { Page, State } from "../State";
 import { SAMPLE_GLB } from "../sampleMeshes";
 
@@ -44,7 +44,7 @@ export function LightTableLab() {
             onSettings={noop}
           />
           <div className="lab-lt-body">
-            <VersionsColumn versions={SAMPLE_VERSIONS_RUNNING} before={before} now={4} onBeforeChange={setBefore} checks={SAMPLE_VERSIONS_RUNNING[3]!.checks} checkItems={[SAMPLE_CHECK_ITEMS[1]!]} />
+            <SampleColumn versions={SAMPLE_VERSIONS_RUNNING} before={before} now={4} onBeforeChange={setBefore} checks={SAMPLE_VERSIONS_RUNNING[3]!.checks} checkItems={[SAMPLE_CHECK_ITEMS[1]!]} />
             <div className="lab-lt-main">
               <StepLine n={5} steps={SAMPLE_STEPS} done={2} state="running" onStop={noop} />
               <TwinView

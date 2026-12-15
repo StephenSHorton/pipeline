@@ -93,20 +93,6 @@ export const SAMPLE_SHOW: PendingShow = { id: "show-1", asset: "sample/hen", nam
 
 export const SAMPLE_STEPS = ["Clean source", "Cut to budget", "Bake maps", "Write engine files"];
 
-/** Version 6: a note an agent wrote through `make_version` with `by` and `changes` (docs/generator.md 9.4). */
-export const SAMPLE_AGENT_VERSION: Version = {
-  n: 6,
-  made: at(17, 5),
-  state: "done",
-  why: { kind: "note", text: "Turn metal off, it reads as chrome", by: "Pipeline Lead" },
-  note: "Turn metal off, it reads as chrome",
-  pins: [],
-  settings_change: [{ path: "metallic", from: "source", to: 0, reason: "the generator paints metal everywhere" }],
-  accepted: false,
-  checks: { ok: 47, warn: 0, fail: 0 },
-  engine_files_at: at(17, 5),
-};
-
 /** Version 6 after going back to Version 2: a copy of it, marked. */
 export const SAMPLE_WENT_BACK: Version = {
   n: 6,

@@ -237,6 +237,27 @@ try {
   await page.keyboard.press("Space");
   await wait(50);
   check((await text("[data-testid=vcol-before]")) === "before: Version 3", "versions: Space also sets it");
+  // a key still held from another control (Go back) picks nothing when focus lands here
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await page.keyboard.down("Enter");
+  await page.focus('.vcol-row[data-n="5"]');
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await wait(50);
+  check((await text("[data-testid=vcol-before]")) === "before: Version 3", "versions: a held Enter picks no row");
+  await page.keyboard.press("End");
+  await wait(100);
+  check(
+    await page.evaluate(() => {
+      const r = document.activeElement!.getBoundingClientRect();
+      const v = document.activeElement!.closest(".sfs-viewport")!.getBoundingClientRect();
+      return r.top >= v.top && r.bottom <= v.bottom + 1;
+    }),
+    "versions: the row the keys reach is in sight",
+  );
+  const rowNames = await page.$$eval(".vcol-row", (els) => els.map((e) => (e as HTMLElement).innerText.replace(/\s+/g, " ").trim()));
+  check(rowNames.every((n) => /^Version \d+ /.test(n)), "versions: each row's name starts with its version");
+  check((await page.$$eval(".vcol-row img", (els) => els.every((e) => e.getAttribute("alt") === ""))) === true, "versions: the pictures add nothing to the names");
   const checksBtn = await page.$(".vcol .vcol-checks-line[aria-expanded]");
   await checksBtn!.click();
   await wait(100);

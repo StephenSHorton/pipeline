@@ -71,6 +71,14 @@ pub struct LicenceLine {
     pub sha256: String,
 }
 
+/// One version as `list_versions` returns it: with the model its tile and its picture show, if it has one.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ListedVersion {
+    #[serde(flatten)]
+    pub entry: VersionEntry,
+    pub model: Option<state::ShownModel>,
+}
+
 /// One version with what its folder holds (`read_version`).
 #[derive(Debug, Serialize)]
 pub struct VersionView {
@@ -385,11 +393,17 @@ impl Service {
     }
 
     /// Every version of an asset, oldest first.
-    pub fn list_versions(&self, asset: &str) -> crate::Result<Vec<VersionEntry>> {
+    pub fn list_versions(&self, asset: &str) -> crate::Result<Vec<ListedVersion>> {
         let a = Self::asset_dir(asset)?;
+        let flow = self.get_settings().flow_json();
         Ok(versions::list(&a)
             .into_iter()
-            .map(|e| self.fix_stale(&a, e))
+            .map(|e| {
+                let entry = self.fix_stale(&a, e);
+                let own = versions::settings_file(&a, &entry);
+                let model = state::shown_model(&a, &entry.dir, &own, flow.as_deref());
+                ListedVersion { entry, model }
+            })
             .collect())
     }
 

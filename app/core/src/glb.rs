@@ -117,6 +117,94 @@ pub fn parse(b: &[u8]) -> crate::Result<GlbSummary> {
     })
 }
 
+/// How many directions `outline` looks along.
+const OUTLINE: usize = 64;
+
+/// The outermost points of a model: for each of 64 directions spread evenly over a ball, the vertex furthest that way.
+/// Enough to frame the model from any side. Only the GLB's JSON and its positions are read, not its textures. Empty
+/// when the file does not say plainly where its points are (moved nodes, packed positions).
+pub fn outline(path: &Path) -> crate::Result<Vec<[f32; 3]>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let err = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
+    let mut f = std::fs::File::open(path).map_err(|e| err(&e))?;
+    let mut head = [0; 20];
+    f.read_exact(&mut head).map_err(|e| err(&e))?;
+    if &head[0..4] != b"glTF" || &head[16..20] != b"JSON" {
+        return Err(err(&"not a GLB file"));
+    }
+    let len = u64::from(u32le(&head, 12).unwrap_or(0));
+    let mut json = vec![];
+    f.by_ref()
+        .take(len)
+        .read_to_end(&mut json)
+        .map_err(|e| err(&e))?;
+    let j: Value = serde_json::from_slice(&json).map_err(|e| err(&e))?;
+    let items = |v: &Value| v.as_array().cloned().unwrap_or_default();
+    let moved = ["matrix", "translation", "rotation", "scale"];
+    if items(&j["nodes"])
+        .iter()
+        .any(|n| moved.iter().any(|k| !n[*k].is_null()))
+    {
+        return Ok(vec![]);
+    }
+    // evenly spread directions: a spiral from pole to pole
+    let turn = std::f32::consts::PI * (3.0 - 5f32.sqrt());
+    let dirs: Vec<[f32; 3]> = (0..OUTLINE)
+        .map(|i| {
+            let y = 1.0 - 2.0 * (i as f32 + 0.5) / OUTLINE as f32;
+            let r = (1.0 - y * y).sqrt();
+            [r * (turn * i as f32).cos(), y, r * (turn * i as f32).sin()]
+        })
+        .collect();
+    let mut far = vec![(f32::MIN, [0f32; 3]); OUTLINE];
+    for p in items(&j["meshes"])
+        .iter()
+        .flat_map(|m| items(&m["primitives"]))
+    {
+        let Some(a) = p["attributes"]["POSITION"]
+            .as_u64()
+            .and_then(|i| j["accessors"].get(i as usize))
+        else {
+            return Ok(vec![]);
+        };
+        let view = a["bufferView"]
+            .as_u64()
+            .and_then(|i| j["bufferViews"].get(i as usize));
+        let (Some(view), Some(5126), true) =
+            (view, a["componentType"].as_u64(), a["sparse"].is_null())
+        else {
+            return Ok(vec![]);
+        };
+        let at = |v: &Value| v["byteOffset"].as_u64().unwrap_or(0);
+        let count = a["count"].as_u64().unwrap_or(0);
+        let stride = view["byteStride"].as_u64().unwrap_or(12).max(12);
+        // past the header, the JSON chunk and the BIN chunk's own head
+        f.seek(SeekFrom::Start(20 + len + 8 + at(view) + at(a)))
+            .map_err(|e| err(&e))?;
+        let mut bytes = vec![];
+        f.by_ref()
+            .take(count * stride)
+            .read_to_end(&mut bytes)
+            .map_err(|e| err(&e))?;
+        for v in bytes.chunks(stride as usize).filter(|c| c.len() >= 12) {
+            let v = [0, 4, 8].map(|k| f32::from_le_bytes([v[k], v[k + 1], v[k + 2], v[k + 3]]));
+            for (d, best) in dirs.iter().zip(&mut far) {
+                let s = d[0] * v[0] + d[1] * v[1] + d[2] * v[2];
+                if s > best.0 {
+                    *best = (s, v);
+                }
+            }
+        }
+    }
+    let mut out: Vec<[f32; 3]> = vec![];
+    for (s, v) in far {
+        if s > f32::MIN && !out.contains(&v) {
+            out.push(v);
+        }
+    }
+    Ok(out)
+}
+
 /// Width and height from a PNG's IHDR or a JPEG's SOF marker.
 pub fn image_size(b: &[u8]) -> Option<(u32, u32)> {
     if b.starts_with(b"\x89PNG\r\n\x1a\n") && b.get(12..16) == Some(b"IHDR") {
@@ -204,6 +292,48 @@ mod tests {
                 nearest: true
             }]
         );
+    }
+
+    #[test]
+    fn the_outermost_points_frame_a_model() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("m.glb");
+        // a box's eight corners, and points inside it that must not be named
+        let mut pts: Vec<[f32; 3]> = (0..8)
+            .map(|i| {
+                [
+                    (i & 1) as f32,
+                    (i >> 1 & 1) as f32 * 2.0,
+                    (i >> 2) as f32 * 3.0,
+                ]
+            })
+            .collect();
+        pts.extend([[0.5, 1.0, 1.5], [0.2, 0.4, 2.0]]);
+        let bin: Vec<u8> = pts.iter().flatten().flat_map(|x| x.to_le_bytes()).collect();
+        let write = |j: Value| {
+            let js = serde_json::to_vec(&j).unwrap();
+            let mut b = b"glTF\x02\0\0\0\0\0\0\0".to_vec();
+            b.extend((js.len() as u32).to_le_bytes());
+            b.extend(b"JSON");
+            b.extend(js);
+            b.extend((bin.len() as u32).to_le_bytes());
+            b.extend(b"BIN\0");
+            b.extend(&bin);
+            std::fs::write(&f, b).unwrap();
+            outline(&f).unwrap()
+        };
+        let mut j = serde_json::json!({
+            "nodes": [{"mesh": 0}],
+            "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+            "accessors": [{"bufferView": 0, "componentType": 5126, "count": pts.len()}],
+            "bufferViews": [{"buffer": 0, "byteLength": bin.len()}]
+        });
+        let out = write(j.clone());
+        assert_eq!(out.len(), 8, "{out:?}");
+        assert!(out.iter().all(|p| pts[..8].contains(p)));
+        // a node that moves its mesh: the file does not say plainly where it ends up
+        j["nodes"][0]["scale"] = serde_json::json!([2, 2, 2]);
+        assert!(write(j).is_empty());
     }
 
     #[test]

@@ -252,6 +252,15 @@ These follow from the decisions above and the corrections below.
   but going back to a version shouldn't erase all versions after it." He also said yes to undo for Accept.
 - **Rules out:** a history that rewinds (dropping later versions), and a question before going back.
 
+### D26. The versions list shows a picture of each version, not text about it
+
+- **Decision:** each row in the versions list is a picture of that version's model, its name, its time and short marks
+  (Now, Before, Accepted, "Went back to Version N", Failed, Stopped). All the pictures of one asset share one angle,
+  framing and light. The notes, settings changes and error text stay in version.json, and a failed version's reason
+  shows in its tile. This replaces D16's "each saying why it exists".
+- **Reason:** Stephen, 2026-12-15: "Selecting a version by the way isn't very intuitive because they can't see like a
+  thumbnail of it?" And on the text: "neither will the text on them. So I'd rather see thumbnails on those instead".
+
 ## Open (not decided)
 
 - **FBX for rigs.** sculta has no FBX export and BoneDry has none either. Keep a user-installed Blender for the

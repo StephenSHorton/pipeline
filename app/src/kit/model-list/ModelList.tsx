@@ -9,6 +9,7 @@ import { Listbox, ListboxGroup, ListboxGroupLabel, ListboxItem } from "@ui-sdk/r
 import { useEffect, useId, useRef } from "react";
 import type { ModelView } from "../../api/contract";
 import { isReady, modelName, modelWhat, rowFiles, stateText, stateTone, waitsBehind } from "../models/models";
+import { keepInSight } from "../soft-scroll/keep";
 import { SoftScroll } from "../soft-scroll/SoftScroll";
 import "./model-list.css";
 
@@ -32,15 +33,7 @@ export function ModelList({ models, selected, onSelect, need = [], modelsDir, fo
   useEffect(() => {
     const view = nav.current?.querySelector<HTMLElement>(".sfs-viewport");
     if (!view) return;
-    const keep = () => {
-      const row = view.querySelector<HTMLElement>("[data-selected]");
-      if (!row) return;
-      const r = row.getBoundingClientRect();
-      const v = view.getBoundingClientRect();
-      if (r.top < v.top + 24) view.scrollTop += r.top - v.top - 24;
-      else if (r.bottom > v.bottom - 24) view.scrollTop += r.bottom - v.bottom + 24;
-    };
-    const ro = new ResizeObserver(keep); // also calls once at the start
+    const ro = new ResizeObserver(() => keepInSight(view.querySelector("[data-selected]"))); // also calls once at the start
     ro.observe(view);
     return () => ro.disconnect();
   }, [selected, models.length]);

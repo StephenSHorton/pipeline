@@ -65,7 +65,7 @@ Re-checked on 2026-12-13 against the installed 0.1.0-beta.25 (its bundled docs i
 | PSX viewport (three.js) | none: searched "3D model viewer viewport canvas" (flow-canvas, pillars, toolbar, image-gen; none draws a mesh) | none for the canvas (pointer = orbit or light drag, `role="img"`); its controls are the viewport toolbar | built: `app/src/kit/psx-viewport/` | `#/psx-viewport` |
 | Twin view (Light Table, two versions under one camera) | none: searched "two 3D views side by side synced camera compare" (image-compare, resizable-panels, pillars, orbit-cards; none draws 3D) | none for the canvas (one three.js renderer drawing both tiles with scissor, `role="img"` per tile); keyboard control is the view controls; a heading's action (Go back) is the kit `Button` (searched "version history restore / revert button with undo": nothing close) | built: `app/src/kit/twin-view/` | `#/twin-view` |
 | View controls (light, turn, Colour / Grey, Shaded) | `scrubber` (tick ruler) and `drip-slider` (value readout), both Bencho Pro: read as reference, written from design-ui.md. Searched "slider with degrees value scrub" | `Slider` per degree slider (`step` 1, `largeStep` 15, `format` "N degrees"); `SegmentedControl` for Colour / Grey; `Menu` + `MenuCheckboxItem` for Shaded | built: `app/src/kit/view-controls/` | `#/view-controls` |
-| Versions column | none close: searched "version history list timeline rows" (reply-versions is a pager, timeline is a Gantt, liq-arrange and roster are other lists) | `Listbox activation="manual"` (arrows move, Enter / Space sets the before); `Collapsible` for the checks list | built: `app/src/kit/versions-column/` | `#/versions-column` |
+| Versions column (with a picture per version) | none close: searched "version history list timeline rows" (reply-versions is a pager, timeline is a Gantt, liq-arrange and roster are other lists) and "version history list with thumbnail previews per row" (the same ones, and image-gen) | `Listbox activation="manual"` (arrows move, Enter / Space sets the before); `Collapsible` for the checks list | built: `app/src/kit/versions-column/` | `#/versions-column` |
 | Decision bar | `ai-chat-input`, `feedback-bar` read (searched "bottom bar text input note with primary action button"); chat and feedback widgets, Bencho Pro: not used | `Input` for the note; kit `Button` (UI SDK `Button`) for Pin, Make, Accept, Undo, Show in Finder (searched "undo button after confirm action": `confirm`, Bencho Pro, an undo on a timer: not used) | built: `app/src/kit/decision-bar/` | `#/decision-bar` |
 | Top bar | `upload-dropzone`, `file-wheel` (drop a file) and `ai-chat-input` read (searched "drop file or type prompt field", "top bar app header breadcrumb notifications count menu"); all Bencho Pro gestures of their own: not used | `FileInput` + `FileInputDropzone` + `FileInputTrigger` for the drop and picker; `Input`; `Menu` for Needs you; `Button` | built: `app/src/kit/top-bar/` | `#/top-bar` |
 | Step line | `thinking`, `progress-tracker` read (searched "step progress line ticks running steps"); both draw lists or checkboxes, which design-ui.md rules out, and are Bencho Pro | the line is display-only (listed below); Stop is the kit `Button` | built: `app/src/kit/step-line/` | `#/step-line` |
@@ -135,7 +135,8 @@ still takes its behaviour from the UI SDK and still gets a lab page.
 | PSX viewport (`app/src/kit/psx-viewport/`) | Nothing in bencho draws a 3D mesh. three.js (MIT, NOTICE). | none (canvas; toolbar drives it) |
 | Twin view (`app/src/kit/twin-view/`) | Nothing in bencho draws 3D. One three.js renderer, one camera (`camera.ts`), scissor per tile (`stage.ts`); model prep shared with the PSX viewport (`psx-viewport/prepare.ts`). | none (canvas); the view controls drive it |
 | View controls (`app/src/kit/view-controls/`) | `scrubber` and `drip-slider` fit but are Bencho Pro: the tick ruler is our own geometry. | `Slider`, `SegmentedControl`, `Menu` |
-| Versions column (`app/src/kit/versions-column/`) | Nothing close (searches above). | `Listbox`, `Collapsible` |
+| Versions column (`app/src/kit/versions-column/`) | Nothing close (searches above). The `Listbox` scrolls only itself, so `soft-scroll/keep.ts` keeps the focused row in sight. | `Listbox`, `Collapsible` |
+| Version pictures (`app/src/kit/version-thumbs/`) | Nothing in bencho draws 3D. One offscreen three.js renderer, shared by every screen. | none (pictures) |
 | Decision bar (`app/src/kit/decision-bar/`) | Nothing close; the input blocks are chat widgets. | `Input`, `Button` |
 | Top bar (`app/src/kit/top-bar/`) | The drop blocks are Bencho Pro and big gestures; design-ui.md asks for a plain field. | `FileInput`, `Input`, `Menu`, `Button` |
 | Step line (`app/src/kit/step-line/`) | design-ui.md asks for a plain line, not the list or checkboxes of the bencho matches. | `Button` (line display-only) |
@@ -248,6 +249,11 @@ strong hairline for a selected-but-disabled item, and `cursor: not-allowed`. Ope
   in the body font; the Markdown marks in Meta's text become bold and headings. A test compares the words with the file.
 - **Top bar under pressure.** A long asset name shrinks first, then the Make field. On Settings the gear becomes Close
   Settings and goes back to where it was opened from.
+- **Version pictures.** `useThumbs` makes them one at a time when the page is idle and no drag, wheel or key came for
+  150 ms, rows on screen first. `draw.ts` keeps one renderer for the whole app and frees each model after its picture.
+  Pictures stay in memory only (the newest 300, by model file and camera): a picture takes tens of milliseconds, so a
+  cache on disk is not worth its upkeep. A changed model file gets a new picture. The core names each version's model and
+  its outermost points (`glb::outline`), so one framing for all is known before any model is loaded.
 - **Lab models are code.** The twin view, lineup, versions column and light table pages draw meshes built in
   `app/src/lab/sampleMeshes.ts`; `a11y.ts` fails if a lab page it opens asks the dev bridge for anything, or if the
   samples do not draw.

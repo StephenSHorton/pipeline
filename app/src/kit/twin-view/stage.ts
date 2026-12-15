@@ -24,6 +24,20 @@ type Slot = {
 
 const GREY = 0xb3afa6;
 
+/** The noon light every model is shown under, its key at `deg` on the light slider and `dist` away. */
+export function lightNoon(key: THREE.DirectionalLight, hemi: THREE.HemisphereLight, deg: number, dist: number) {
+  const rig = RIGS.noon;
+  const [x, y, z] = keyDirection(deg);
+  const r = Math.max(0.001, dist);
+  key.color.setRGB(...rig.key.color);
+  key.intensity = rig.key.intensity;
+  key.position.set(x * r, y * r, z * r);
+  key.target.position.set(0, 0, 0);
+  hemi.color.setRGB(...rig.sky);
+  hemi.groundColor.setRGB(...rig.ground);
+  hemi.intensity = rig.fill;
+}
+
 export class PsxStage {
   readonly renderer: THREE.WebGLRenderer;
   readonly camera = new THREE.PerspectiveCamera(FOV, 1, 0.01, 100);
@@ -229,18 +243,7 @@ export class PsxStage {
   }
 
   private applyLight() {
-    const rig = RIGS.noon;
-    const [x, y, z] = keyDirection(this.light);
-    const r = Math.max(0.001, this.cam.dist);
-    for (const s of this.slots) {
-      s.key.color.setRGB(...rig.key.color);
-      s.key.intensity = rig.key.intensity;
-      s.key.position.set(x * r, y * r, z * r);
-      s.key.target.position.set(0, 0, 0);
-      s.hemi.color.setRGB(...rig.sky);
-      s.hemi.groundColor.setRGB(...rig.ground);
-      s.hemi.intensity = rig.fill;
-    }
+    for (const s of this.slots) lightNoon(s.key, s.hemi, this.light, this.cam.dist);
   }
 
   resize() {
@@ -302,6 +305,8 @@ export class PsxStage {
   dispose() {
     cancelAnimationFrame(this.raf);
     this.renderer.dispose();
+    // a browser keeps only so many contexts: give this one back now, not when its canvas is collected
+    this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
   }
 }

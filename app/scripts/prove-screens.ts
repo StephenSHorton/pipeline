@@ -12,6 +12,9 @@
 //   back     press "Go back to Version N" on the left tile with the keyboard: a new, marked version; the one left stays
 //            beside it; then Accept and Undo. Go back, Accept and Undo are each refused once first (the answer is
 //            faked in the page, nothing reaches the core): the press that goes through must clear the refusal
+//   thumbs   the pictures in the versions list: rows keep their size from the first paint, the rows on screen get theirs
+//            first, an orbit changes none of them, each row's name, typing a name finds its row, what each failed or
+//            stopped version's tile says, no WebGL context or memory left over, and the longest the page was held up
 //   set      the set screen (the asset's parent folder)
 //   hold     type in the note, then an agent's `pipeline show` (POST /api/show) waits in the top bar; Show me opens it
 import puppeteer, { type Page } from "puppeteer-core";
@@ -23,7 +26,7 @@ const opt = (k: string, d: string) => {
   return i >= 0 ? process.argv[i + 1]! : d;
 };
 if (!base || !asset || !out || !phase) {
-  console.error("usage: bun scripts/prove-screens.ts BASE ASSET_DIR OUT_DIR open|make|judge|back|set|hold [--note words]");
+  console.error("usage: bun scripts/prove-screens.ts BASE ASSET_DIR OUT_DIR open|make|judge|back|thumbs|set|hold [--note words]");
   process.exit(2);
 }
 const t0 = Date.now();
@@ -192,8 +195,16 @@ try {
     must((await focus()) === `Go back to Version ${to}`, `the left tile offers "${await focus()}"`);
     await pressRefused("go_back_to_version", ".twv-head .btn", `${asset.split("/").pop()} has no Version ${to}`);
     await shot(page, "f-refused");
-    await page.keyboard.press("Enter");
+    // held down, as a slow finger does: it goes back once, and picks no row when focus lands on the new one
     const n = now + 1;
+    for (let k = 0; k < 5; k++) await page.keyboard.down("Enter");
+    const landed = () => page.evaluate((w) => (document.activeElement as HTMLElement | null)?.dataset.n === w, String(n));
+    for (let k = 0; k < 200 && !(await landed()); k++) {
+      await page.keyboard.down("Enter");
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    for (let k = 0; k < 10; k++) await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
     await page.waitForFunction((w) => [...document.querySelectorAll(".twv-label")].map((e) => e.textContent).join() === w, { timeout: 30_000 }, `Version ${now},Version ${n}`);
     await ready(page);
     await new Promise((r) => setTimeout(r, 800));
@@ -220,6 +231,110 @@ try {
     must((await refused()) === "", "the refusal is gone after Undo");
     log(`the lineup falls back to ${(await accepted()) ?? "no version"}`);
     await shot(page, "f-undone");
+  }
+
+  if (phase === "thumbs") {
+    const must = (ok: boolean, what: string) => {
+      log(`${ok ? "ok  " : "FAIL"} ${what}`);
+      if (!ok) code = 1;
+    };
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    await page.evaluateOnNewDocument(() => {
+      const w = window as unknown as { gl: WebGLRenderingContext[]; long: number[]; first: number[] | null; order: number[] };
+      Object.assign(w, { gl: [], long: [], first: null, order: [] });
+      const get = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...a: unknown[]) {
+        const c = (get as (...x: unknown[]) => unknown).apply(this, a);
+        if (String(a[0]).startsWith("webgl") && c && !w.gl.includes(c as WebGLRenderingContext)) w.gl.push(c as WebGLRenderingContext);
+        return c;
+      } as typeof get;
+      new PerformanceObserver((l) => w.long.push(...l.getEntries().map((e) => Math.round(e.duration)))).observe({ entryTypes: ["longtask"] });
+      new MutationObserver(() => {
+        const rows = [...document.querySelectorAll<HTMLElement>(".vcol-row")];
+        if (rows.length && !w.first) w.first = rows.map((r) => r.offsetHeight);
+        for (const r of rows) if (r.querySelector("img") && !w.order.includes(Number(r.dataset.n))) w.order.push(Number(r.dataset.n));
+      }).observe(document, { childList: true, subtree: true });
+    });
+    const url = assetUrl(opt("--query", ""));
+    await page.goto(url, { waitUntil: "domcontentloaded" });
+    await ready(page);
+    log("both views are drawn");
+    const onScreen = await page.$$eval(".vcol-row", (els) => els.filter((e) => {
+      const p = e.closest(".sfs-viewport")!.getBoundingClientRect();
+      const r = e.getBoundingClientRect();
+      return r.top < p.bottom && r.bottom > p.top;
+    }).map((e) => Number((e as HTMLElement).dataset.n)));
+    await page.waitForSelector(".vcol[data-ready]", { timeout: 300_000 });
+    log("every picture is made");
+    const seen = await page.evaluate(() => {
+      const w = window as unknown as { gl: WebGLRenderingContext[]; long: number[]; first: number[]; order: number[] };
+      return { first: w.first, order: w.order, long: [...w.long].sort((a, b) => b - a).slice(0, 5), now: [...document.querySelectorAll<HTMLElement>(".vcol-row")].map((r) => r.offsetHeight) };
+    });
+    must(JSON.stringify(seen.first) === JSON.stringify(seen.now) && new Set(seen.now).size === 1, `${seen.now.length} rows, each ${seen.now[0]} px high from the first paint on`);
+    const firstOnes = seen.order.slice(0, onScreen.filter((n) => seen.order.includes(n)).length);
+    must(firstOnes.every((n) => onScreen.includes(n)), `on screen: ${onScreen.join(", ")}; pictures made in this order: ${seen.order.slice(0, 12).join(", ")}${seen.order.length > 12 ? ", ..." : ""}`);
+    log(`longest the page was held up while opening (ms): ${seen.long.join(", ") || "under 50"}`);
+    await wait(400);
+    await shot(page, "g-open");
+    const pics = () => page.$$eval(".vcol-pic img", (els) => els.map((e) => (e as HTMLImageElement).src).join());
+    const was = await pics();
+    const t1 = await tiles(page);
+    const view = (await (await page.$(".twv-view"))!.boundingBox())!;
+    await page.mouse.move(view.x + 200, view.y + 200);
+    await page.mouse.down();
+    await page.mouse.move(view.x + 320, view.y + 260, { steps: 6 });
+    await page.mouse.up();
+    await wait(800);
+    const t2 = await tiles(page);
+    must(t1[1] !== t2[1] && (await pics()) === was, "an orbit moves the views and changes no picture");
+    const ax = await page.accessibility.snapshot({ interestingOnly: true });
+    const names: string[] = [];
+    const walk = (x: typeof ax) => {
+      if (!x) return;
+      if (x.role === "option") names.push(x.name ?? "");
+      for (const c of x.children ?? []) walk(c);
+    };
+    walk(ax);
+    for (const n of names.slice(0, 12)) log(`row name: "${n}"`);
+    must(names.every((n) => (n.match(/Version \d+/g) ?? []).length === (n.includes("Went back") ? 2 : 1)), "each row names its version once");
+    const vs: { n: number; state: string; message?: string | null }[] = await call("list_versions", { asset });
+    const oldest = vs[0]!.n;
+    await page.focus(".vcol-row");
+    await page.keyboard.type(`version ${oldest}`, { delay: 20 });
+    await wait(200);
+    const at = await page.evaluate(() => (document.activeElement as HTMLElement).dataset.n);
+    must(!!at && String(at).startsWith(String(oldest)), `typing "version ${oldest}" moves to Version ${at}`);
+    await shot(page, "g-typed");
+    for (const v of vs.filter((x) => x.state === "failed" || x.state === "stopped")) {
+      await page.evaluate((n) => (document.querySelector(`.vcol-row[data-n="${n}"]`) as HTMLElement).click(), v.n);
+      await page.waitForFunction((l) => document.querySelector(".twv-label")?.textContent === l, {}, `Version ${v.n}`);
+      await ready(page);
+      await wait(500);
+      const tile = (await text(page, ".twv-tile")).replace(/\s+/g, " ");
+      const why = (v.message ?? "").replace(/^FAIL\s+/, "").replace(/\s+/g, " ");
+      must(/^stopped$/i.test(why) || tile.includes(why), `Version ${v.n} ${v.state}: its tile says "${tile}"`);
+      const high = await page.$$eval(".twv-view", (els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
+      must(high[0] === high[1], `both views ${high[0]} px high`);
+      await shot(page, `g-${v.state}-${v.n}`);
+    }
+    // to the set and back, a few times: one renderer for the pictures, and nothing left in it
+    for (let k = 0; k < 4; k++) {
+      await page.evaluate((h) => (location.hash = h), `#/set?set=${encodeURIComponent(set)}`);
+      await page.waitForSelector(".ssc", { timeout: 60_000 });
+      await page.evaluate((h) => (location.hash = h), url.split("#")[1]!);
+      const t = Date.now();
+      await page.waitForSelector(".vcol[data-ready]", { timeout: 60_000 });
+      if (k === 0) log(`opened again: every picture is there after ${Date.now() - t} ms`);
+      await ready(page);
+    }
+    const gl = await page.evaluate(async () => {
+      const file = "/src/kit/version-thumbs/draw.ts";
+      const { held } = (await import(/* @vite-ignore */ file)) as { held: () => unknown };
+      const all = (window as unknown as { gl: WebGLRenderingContext[] }).gl;
+      return { held: held() as { geometries: number; textures: number } | null, off: all.filter((c) => (c.canvas as HTMLCanvasElement).width === 116).length, alive: all.filter((c) => !c.isContextLost()).length };
+    });
+    // one texture stays, however many pictures were made: not a model's, which are all freed
+    must(gl.off === 1 && gl.held?.geometries === 0 && gl.held.textures <= 1, `pictures: ${gl.off} context, holding ${JSON.stringify(gl.held)}; contexts still alive: ${gl.alive}`);
   }
 
   if (phase === "set") {

@@ -19,6 +19,9 @@ export type TwinSide = {
   glb: ArrayBuffer | null;
   /** What the tile says while it has no model ("Making: cut to budget", "No model yet"). */
   empty?: string;
+  /** Why this version failed, stopped or waits, in words: under `empty`, or under the triangle count of its model. */
+  reason?: string | null;
+  failed?: boolean;
   /** Marks the tile ("before" or "now") for assistive tech and the lab. */
   role: "before" | "now";
   /**
@@ -49,6 +52,12 @@ type Props = {
 
 type Info = { tris: number | null; loading: boolean };
 
+const Reason = ({ side }: { side: TwinSide }) => (
+  <p className="twv-reason" data-failed={side.failed || undefined}>
+    {side.reason}
+  </p>
+);
+
 export function TwinView({ before, now, light, turn, shade, pixel = 2, frameKey = 0, onError, onFrame }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const tiles = useRef<(HTMLDivElement | null)[]>([null, null]);
@@ -73,6 +82,8 @@ export function TwinView({ before, now, light, turn, shade, pixel = 2, frameKey 
     st.setSlotElement(1, tiles.current[1]);
     const ro = new ResizeObserver(() => st.resize());
     ro.observe(host.current!);
+    // a reason under one tile makes both views shorter without changing the host's size
+    for (const f of host.current!.querySelectorAll(".twv-foot")) ro.observe(f);
     return () => {
       ro.disconnect();
       st.dispose();
@@ -155,7 +166,7 @@ export function TwinView({ before, now, light, turn, shade, pixel = 2, frameKey 
             }}
             className="twv-view"
             role="img"
-            aria-label={`${s.label}, ${s.role === "now" ? "now" : "before"}: PSX preview`}
+            aria-label={`${s.label}, ${s.role === "now" ? "now" : "before"}: ${s.glb ? "PSX preview" : [s.empty ?? "No model yet", s.reason].filter(Boolean).join(". ")}`}
             onPointerDown={(e) => {
               (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
               drag.current = { x: e.clientX, y: e.clientY, pan: e.shiftKey || e.button === 2, id: e.pointerId };
@@ -176,10 +187,18 @@ export function TwinView({ before, now, light, turn, shade, pixel = 2, frameKey 
             onContextMenu={(e) => e.preventDefault()}
             onWheel={(e) => send({ kind: "zoom", deltaY: e.deltaY }, e.currentTarget)}
           >
-            {!s.glb && <span className="twv-empty mono">{s.empty ?? "No model yet"}</span>}
+            {!s.glb && (
+              <div className="twv-empty">
+                <span className="mono">{s.empty ?? "No model yet"}</span>
+                {s.reason && <Reason side={s} />}
+              </div>
+            )}
           </div>
           )}
-          <p className="twv-tris mono">{info[i]!.loading ? "loading" : triLabel(info[i]!.tris).toLowerCase()}</p>
+          <div className="twv-foot">
+            <p className="twv-tris mono">{info[i]!.loading ? "loading" : triLabel(info[i]!.tris).toLowerCase()}</p>
+            {s.glb && s.reason && <Reason side={s} />}
+          </div>
         </figure>
       ))}
     </div>

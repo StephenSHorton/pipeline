@@ -807,7 +807,8 @@ exists in design-ui.md; until now it said drawing is not in the flow).
 
 1. **why.by**: `MakeRequest` gains `by: Option<String>` (default "you"), written to `why.by`. In `words.ts`,
    `noteLine` says `You said: ...` only when `why.by` is "you", else `<by> said: ...`; `whyText` already uses
-   `by`. Test: an agent's note shows "Pipeline Lead said: Turn metal off ...".
+   `by`. Test: an agent's note shows "Pipeline Lead said: Turn metal off ...". (Since decisions.md D26 the rows show
+   no notes, so both functions are gone; `why.by` is still saved.)
 2. **settings_change "from"**: the bad `"from": null` on the trial's Version 2 came from a hand-written
    version.json, not from the core. So agents get a core path: `MakeRequest` gains
    `changes: [{path, to, reason}]`. With `changes`, the core skips the note agent, runs them through
@@ -921,7 +922,7 @@ failing front fails; `concept.json` matches section 8. **Model runs allowed:** o
 and one from the hen picture (Qwen-Image-Edit-2511), each the first time (8-bit copy saved) and once warm; report
 time and peak memory.
 
-**ui** (bun vitest, lab pages, headless Chrome against a bridge with scratch settings): `noteLine` with `by`;
+**ui** (bun vitest, lab pages, headless Chrome against a bridge with scratch settings): `noteLine` with `by` (gone since D26);
 step groups and status words; `needsList` item for waiting licences; Settings models list in every state
 (lab page per new part, bencho `search_blocks`/`get_block` first for each, UI SDK behaviour); the licence panel
 with a long text and soft edges; one yellow button per screen; the pixel-loader in the now tile with a sheet
@@ -951,7 +952,7 @@ bridge started with `--allow-accept` on the scratch settings, `model_search` lis
    on the PSX judge sheets under the same three lights (CLAUDE.md section 8).
 5. A relief note as Version 3 reuses Concept and Generate (log says reused, no model ran, files are hard links).
 6. A `make_version` with `by: "Pipeline Lead"` and `changes: [{path: "metallic", to: 0, ...}]` shows "Pipeline
-   Lead said: ..." and "metallic source to 0" in the versions column (headless Chrome screenshot).
+   Lead said: ..." and "metallic source to 0" in the versions column (headless Chrome screenshot). Since D26 the rows show pictures, not this text.
 7. Screenshots: the Settings licence step for DINOv3, a download in progress (the README fetch is enough), the
    Generating state with the sheet.
 

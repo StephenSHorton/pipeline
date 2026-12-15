@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { LicenceText, ModelView } from "../api/contract";
-import { SAMPLE_AGENT_VERSION, SAMPLE_MODELS, SAMPLE_MODELS_DIR, SAMPLE_PICTURE_NEEDS, SAMPLE_VERSIONS, sampleSheet } from "../api/samples";
+import { SAMPLE_MODELS, SAMPLE_MODELS_DIR, SAMPLE_PICTURE_NEEDS, sampleSheet } from "../api/samples";
 import { DecisionBar } from "./decision-bar/DecisionBar";
 import { isWrapped, LicenceBody, licenceLines } from "./licence-panel/LicenceBody";
 import { LicencePanel } from "./licence-panel/LicencePanel";
@@ -12,8 +12,7 @@ import { agreeSays, applyModelEvent, bytes, filesText, firstSelected, foundOnMac
 import { SheetTile } from "./sheet-tile/SheetTile";
 import { TopBar } from "./top-bar/TopBar";
 import { TwinView } from "./twin-view/TwinView";
-import { VersionsColumn } from "./versions-column/VersionsColumn";
-import { dropKind, flawWords, noteLine, sheetLines, whyText } from "./words";
+import { dropKind, flawWords, sheetLines } from "./words";
 
 const noop = () => undefined;
 const byId = (id: string) => SAMPLE_MODELS.find((m) => m.id === id)!;
@@ -222,25 +221,6 @@ describe("generating state", () => {
       </div>,
     );
     expect(primaries(h).length).toBe(1);
-  });
-});
-
-describe("who said it (why.by)", () => {
-  test("an agent's note says the agent's name, Stephen's says You", () => {
-    expect(noteLine(SAMPLE_AGENT_VERSION)).toBe("Pipeline Lead said: Turn metal off, it reads as chrome");
-    expect(whyText(SAMPLE_AGENT_VERSION)).toBe("Settings: metallic source to 0, the generator paints metal everywhere");
-    expect(whyText({ ...SAMPLE_AGENT_VERSION, settings_change: [] })).toBe("Pipeline Lead said: Turn metal off, it reads as chrome");
-    // a change with no note names its agent in the row, and a seed is an identifier, not an amount
-    const seed = { ...SAMPLE_AGENT_VERSION, note: null, settings_change: [{ path: "seed", from: 661518944, to: 4242, reason: "another draw" }] };
-    expect(whyText(seed)).toBe("Settings, by Pipeline Lead: seed 661518944 to 4242, another draw");
-    // a reason written as a sentence starts one
-    expect(whyText({ ...seed, settings_change: [{ path: "relief", from: 0.5, to: 0.8, reason: "Raises the relief." }] })).toBe("Settings, by Pipeline Lead: relief 0.5 to 0.8. Raises the relief.");
-    expect(whyText({ ...seed, why: { ...seed.why, by: "you" } })).toBe("Settings: seed 661518944 to 4242, another draw");
-    expect(whyText({ ...seed, settings_change: [{ path: "gen_faces", from: 190000, to: 150000, reason: "lighter" }] })).toContain("gen_faces 190,000 to 150,000");
-    expect(noteLine(SAMPLE_VERSIONS[1]!)).toBe("You said: tail tip missing");
-    const h = renderToStaticMarkup(<VersionsColumn versions={[...SAMPLE_VERSIONS, SAMPLE_AGENT_VERSION]} before={5} now={6} onBeforeChange={noop} checks={null} />);
-    expect(h).toContain("Pipeline Lead said: Turn metal off");
-    expect(h).not.toContain("You said: Turn metal off");
   });
 });
 

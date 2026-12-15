@@ -1,6 +1,6 @@
 // The app screens' rules (docs/design-ui.md, "Screens"), kept free of React so bun tests cover them: the routes, the
 // step line's words, which two versions are shown, the "Needs you" menu and the check lines of a run log.
-import type { Making, PendingShow, SetPiece, Version, VersionEntry } from "../api/contract";
+import type { Making, PendingShow, SetPiece, Version } from "../api/contract";
 import type { CheckItem } from "../kit/versions-column/VersionsColumn";
 
 // ---- routes: #/asset?asset=<folder>&before=N&now=M and #/set?set=<folder> ----
@@ -223,14 +223,6 @@ export function nextNumber(vs: Version[]): number {
 export function engineNotes(robloxManifest: { settings?: { resample_mode?: string } } | null): string[] {
   const m = robloxManifest?.settings?.resample_mode;
   return m ? [`Roblox: set ResampleMode to ${m} after import`] : [];
-}
-
-/** The model a version tile shows: the finished model, else the cut once reduce has written it. */
-export function tileModel(v: VersionEntry, out: { model: { rel: string; error: string | null } | null; steps: { step: string; done: boolean }[] }): string | null {
-  if (out.model && !out.model.error) return out.model.rel;
-  const reduce = out.steps.find((s) => s.step === "reduce");
-  if (reduce?.done) return `${v.dir}/cut.glb`;
-  return null;
 }
 
 // ---- the generating state (docs/generator.md 9.3) ----

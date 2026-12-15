@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SAMPLE_CHECK_ITEMS, SAMPLE_PIECES, SAMPLE_SHOW, SAMPLE_STEPS, SAMPLE_VERSIONS, SAMPLE_VERSIONS_RUNNING, SAMPLE_WENT_BACK } from "../api/samples";
+import type { Version } from "../api/contract";
 import { canAccept, canMake, engineLine, isTyping } from "./decision-bar/decision";
 import { DecisionBar } from "./decision-bar/DecisionBar";
 import { labelsChanged } from "./lineup/layout";
@@ -10,11 +11,11 @@ import { StepLine } from "./step-line/StepLine";
 import { statusLine, showLine } from "./top-bar/top";
 import { TopBar } from "./top-bar/TopBar";
 import { applyGesture, cameraPosition, type CameraState, framed, keyDirection, orbitBy, panBy, scissorFor, zoomBy } from "./twin-view/camera";
-import { TwinView } from "./twin-view/TwinView";
+import { TwinView, type TwinSide } from "./twin-view/TwinView";
 import { VersionsColumn } from "./versions-column/VersionsColumn";
 import { shadedLabel, tickKind } from "./view-controls/ticks";
 import { ViewControls } from "./view-controls/ViewControls";
-import { checksLine, checksOpenable, deg, dropKind, makePin, messageLine, moreChanges, newestFirst, noteLine, numberRuns, pieceWords, pinLabel, rowTime, time12, whyText } from "./words";
+import { checksLine, checksOpenable, deg, dropKind, makePin, messageLine, newestFirst, pieceWords, pinLabel, rowTime, stateWord, time12 } from "./words";
 
 const noop = () => undefined;
 const cam: CameraState = { az: 30, el: 15, dist: 3, target: [0, 0.5, 0] };
@@ -98,25 +99,20 @@ describe("words", () => {
     expect(makePin(72.4, 105)).toEqual({ light_deg: 72, turn_deg: 105, label: "Light 72° · turn 105°" });
     expect(deg(400)).toBe("40°");
   });
-  test("why a version exists", () => {
-    const [v1, v2, v3, v4, v5] = SAMPLE_VERSIONS as [any, any, any, any, any];
-    expect(whyText(v1)).toBe("First make, from hen_source.glb");
-    expect(whyText(v2)).toBe("Settings: reduce.budget 900 to 1,200, for the tail");
-    expect(noteLine(v2)).toBe("You said: tail tip missing");
-    expect(whyText(v3)).toBe("Pipeline Lead: Bake ran out of rays on the comb");
-    expect(whyText(v4)).toBe("You said: comb looks flat under the lantern");
-    expect(whyText(v5)).toBe("Waiting for an agent to read your note");
-    expect(rowTime(v5)).toBe("waiting");
-    expect(moreChanges(v2)).toEqual(["bake.cage 0.02 to 0.03, so the tail tip is inside the cage"]);
+  test("a row's time and state, and the message its tile shows", () => {
+    const [v1, v2, v3, , v5] = SAMPLE_VERSIONS as [Version, Version, Version, Version, Version];
+    expect(rowTime(v1)).toBe("1:02 PM");
+    expect([stateWord(v1), stateWord(v3), stateWord(v5), stateWord(SAMPLE_VERSIONS_RUNNING[4]!)]).toEqual([null, "Failed", "Waiting for an agent", "Making"]);
+    // one that never finished says when it started
+    expect(rowTime({ ...v3, made: null, started: new Date(2026, 11, 13, 9, 7).toISOString() })).toBe("9:07 AM");
+    expect(rowTime({ ...v3, made: null })).toBe("");
     expect(messageLine(v5)).toBe("No agent is set up: set note_agent in Settings");
     expect(messageLine(v1)).toBeNull();
-    // an agent's free text on a running or finished version is not a row line
+    // an agent's free text on a running or finished version is not shown
     expect(messageLine({ ...v2, state: "running", message: "ok" })).toBeNull();
     expect(messageLine({ ...v2, state: "done", message: "ok" })).toBeNull();
     expect(messageLine({ ...v2, state: "failed", message: "FAIL  z" })).toBe("z");
     expect(messageLine({ ...v2, state: "stopped", message: "Stopped" })).toBeNull();
-    expect(numberRuns("relief 0.5 to 0.8, colour_bits 6 to 1,200, hen_v2").filter((r) => r.mono).map((r) => r.text)).toEqual(["0.5", "0.8", "6", "1,200"]);
-    expect(rowTime(SAMPLE_VERSIONS_RUNNING[4]!)).toBe("making");
   });
   test("checks open only on warn or fail", () => {
     expect(checksLine({ ok: 46, warn: 0, fail: 0 })).toBe("46 ok · 0 failed");
@@ -127,7 +123,7 @@ describe("words", () => {
   });
   test("newest first, the app never says take", () => {
     expect(newestFirst(SAMPLE_VERSIONS).map((v) => v.n)).toEqual([5, 4, 3, 2, 1]);
-    const h = renderToStaticMarkup(<VersionsColumn versions={SAMPLE_VERSIONS} before={4} now={5} onBeforeChange={noop} checks={null} />);
+    const h = renderToStaticMarkup(<VersionsColumn thumbs={{}} versions={SAMPLE_VERSIONS} before={4} now={5} onBeforeChange={noop} checks={null} />);
     expect(h.toLowerCase()).not.toMatch(/\btakes?\b/);
   });
   test("what was dropped on Make", () => {
@@ -140,6 +136,9 @@ describe("words", () => {
     expect(pieceWords(SAMPLE_PIECES[1]!)).toBe("making · bake maps");
     expect(pieceWords(SAMPLE_PIECES[2]!)).toBe("waiting for you");
     expect(pieceWords({ ...SAMPLE_PIECES[0]!, latest: 6, state: "failed", accepted: 1, to_judge: 3 })).toBe("waiting for you");
+    // one he went back to does not wait for him
+    expect(pieceWords({ ...SAMPLE_PIECES[2]!, latest: 3, to_judge: null })).toBe("Version 3 · not accepted");
+    expect(pieceWords({ ...SAMPLE_PIECES[0]!, latest: 4, to_judge: null })).toBe("Version 3 · accepted");
     expect(labelsChanged([10, 20], [10.2, 20])).toBe(false);
     expect(labelsChanged([10, 20], [11, 20])).toBe(true);
   });
@@ -157,9 +156,24 @@ describe("words", () => {
   });
 });
 
+describe("twin view tiles", () => {
+  const tiles = (before: Partial<TwinSide>) =>
+    renderToStaticMarkup(<TwinView before={{ role: "before", label: "Version 3", glb: null, ...before }} now={{ role: "now", label: "Version 4", glb: null }} light={72} turn={0} shade={{ look: "colour", wire: false, normals: false }} />);
+  test("why a version failed is in its tile, and in the tile's name", () => {
+    const h = tiles({ empty: "Version 3 failed before it had a model", reason: "front view unusable", failed: true });
+    expect(h).toContain('aria-label="Version 3, before: Version 3 failed before it had a model. front view unusable"');
+    expect(h).toContain('<p class="twv-reason" data-failed="true">front view unusable</p>');
+  });
+  test("a failed version with a model says why under it", () => {
+    const h = tiles({ glb: new ArrayBuffer(0), reason: "step failed (1): unwrap", failed: true });
+    expect(h).toMatch(/class="twv-foot">.*?step failed \(1\): unwrap/);
+    expect(h).toContain('aria-label="Version 3, before: PSX preview"');
+  });
+});
+
 describe("versions column", () => {
   test("a listbox inside a nav called Versions; the before is the selected, focusable option", () => {
-    const h = renderToStaticMarkup(<VersionsColumn versions={SAMPLE_VERSIONS} before={2} now={5} onBeforeChange={noop} checks={SAMPLE_VERSIONS[0]!.checks} checkItems={SAMPLE_CHECK_ITEMS} />);
+    const h = renderToStaticMarkup(<VersionsColumn thumbs={{}} versions={SAMPLE_VERSIONS} before={2} now={5} onBeforeChange={noop} checks={SAMPLE_VERSIONS[0]!.checks} checkItems={SAMPLE_CHECK_ITEMS} />);
     expect(h).toContain('<nav class="vcol" aria-label="Versions"');
     expect(h).toContain('role="listbox"');
     const selected = h.match(/<div[^>]*role="option"[^>]*aria-selected="true"[^>]*>/g) ?? [];
@@ -170,18 +184,28 @@ describe("versions column", () => {
     expect(h).toMatch(/aria-expanded="false"[^>]*>.*44 ok · 1 warned · 1 failed/);
   });
   test("a version made by going back says so, with a mark; the others stay", () => {
-    expect(whyText(SAMPLE_WENT_BACK)).toBe("Went back to Version 2");
-    expect([noteLine(SAMPLE_WENT_BACK), moreChanges(SAMPLE_WENT_BACK).length]).toEqual([null, 0]);
-    const h = renderToStaticMarkup(<VersionsColumn versions={[...SAMPLE_VERSIONS, SAMPLE_WENT_BACK]} before={5} now={6} onBeforeChange={noop} checks={null} />);
+    const h = renderToStaticMarkup(<VersionsColumn thumbs={{}} versions={[...SAMPLE_VERSIONS, SAMPLE_WENT_BACK]} before={5} now={6} onBeforeChange={noop} checks={null} />);
     expect(h.match(/role="option"/g)?.length).toBe(6);
-    expect(h.match(/data-tag="back"/g)?.length).toBe(1);
-    expect(h).toMatch(/data-tag="back"><svg[^>]*aria-hidden="true".*?<\/svg>Went back</);
-    expect(h).not.toContain("You said: Went back");
+    expect(h.match(/class="vcol-back"/g)?.length).toBe(1);
+    expect(h).toMatch(/class="vcol-back"><svg[^>]*aria-hidden="true".*?<\/svg><span>Went back to <span[^>]*>Version 2</);
     // no buttons inside the rows
     expect(h.slice(h.indexOf('role="listbox"'))).not.toContain("<button");
   });
+  test("a row holds its picture and short marks; notes, settings and messages stay off it", () => {
+    const h = renderToStaticMarkup(<VersionsColumn versions={SAMPLE_VERSIONS_RUNNING} thumbs={{ 1: "data:a", 2: "data:b", 3: null }} before={2} now={4} onBeforeChange={noop} checks={null} />);
+    const rows = h.split('<div class="vcol-row"').slice(1).map((r) => r.slice(r.indexOf(">") + 1).split("</span></div>")[0]!);
+    const words = rows.map((r) => r.replace(/<svg.*?<\/svg>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim());
+    // newest first; the name is first in each row, so typing finds it
+    expect(words).toEqual(["Version 5 Making", "Version 4 4:18 PM Now loading", "Version 3 3:12 PM Failed No model", "Version 2 1:40 PM Before Accepted", "Version 1 1:02 PM"]);
+    // the pictures say nothing the row does not say already
+    expect(h.match(/<img[^>]*>/g)).toEqual(['<img src="data:b" alt="" draggable="false"/>', '<img src="data:a" alt="" draggable="false"/>']);
+    // a failed version that has a model says so beside it, once
+    const f = renderToStaticMarkup(<VersionsColumn versions={[SAMPLE_VERSIONS[2]!]} thumbs={{ 3: "data:c" }} before={null} now={3} onBeforeChange={noop} checks={null} />);
+    expect(f.match(/Failed/g)?.length).toBe(1);
+    expect(f).not.toContain("No model");
+  });
   test("checks with nothing wrong are a plain line", () => {
-    const h = renderToStaticMarkup(<VersionsColumn versions={SAMPLE_VERSIONS} before={2} now={5} onBeforeChange={noop} checks={{ ok: 46, warn: 0, fail: 0 }} />);
+    const h = renderToStaticMarkup(<VersionsColumn thumbs={{}} versions={SAMPLE_VERSIONS} before={2} now={5} onBeforeChange={noop} checks={{ ok: 46, warn: 0, fail: 0 }} />);
     expect(h).toContain('<p class="vcol-checks-line vcol-checks-plain mono">46 ok · 0 failed</p>');
     expect(h).not.toContain("aria-expanded");
   });
@@ -235,7 +259,7 @@ describe("one yellow button", () => {
     const h = renderToStaticMarkup(
       <div>
         <TopBar setName="farm" assetName="hen" onMakeWords={noop} onMakeFile={noop} status={{ line: "hen · Version 5", onOpen: noop }} show={SAMPLE_SHOW} onShowMe={noop} onDismissShow={noop} needs={[{ id: "a", text: "x" }]} onNeed={noop} onSettings={noop} />
-        <VersionsColumn versions={SAMPLE_VERSIONS_RUNNING} before={2} now={4} onBeforeChange={noop} checks={SAMPLE_VERSIONS[0]!.checks} checkItems={SAMPLE_CHECK_ITEMS} />
+        <VersionsColumn thumbs={{}} versions={SAMPLE_VERSIONS_RUNNING} before={2} now={4} onBeforeChange={noop} checks={SAMPLE_VERSIONS[0]!.checks} checkItems={SAMPLE_CHECK_ITEMS} />
         <StepLine n={5} steps={SAMPLE_STEPS} done={2} state="running" onStop={noop} />
         <TwinView before={{ role: "before", label: "Version 2", glb: null }} now={{ role: "now", label: "Version 4", glb: null }} light={72} turn={0} shade={{ look: "colour", wire: false, normals: false }} />
         <ViewControls light={72} turn={0} onLightChange={noop} onTurnChange={noop} look="colour" onLookChange={noop} wire={false} normals={false} onWireChange={noop} onNormalsChange={noop} />

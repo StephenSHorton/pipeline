@@ -17,7 +17,7 @@ use pipeline_app_core::licences::AcceptRecord;
 use pipeline_app_core::make::{ChangeRequest, MakeFromFile, MakeRequest, MakingInfo};
 use pipeline_app_core::runner::{RunEvent, Sink};
 use pipeline_app_core::service::{
-    LicenceView, ModelView, RunRequest, RunStarted, Service, VersionView,
+    LicenceView, ListedVersion, ModelView, RunRequest, RunStarted, Service, VersionView,
 };
 use pipeline_app_core::sets::{Piece, SetJson, SetView};
 use pipeline_app_core::settings::Settings;
@@ -118,7 +118,7 @@ fn running(svc: State<'_, Service>) -> Option<u64> {
 }
 
 #[tauri::command]
-fn list_versions(svc: State<'_, Service>, asset: String) -> Result<Vec<VersionEntry>, String> {
+fn list_versions(svc: State<'_, Service>, asset: String) -> Result<Vec<ListedVersion>, String> {
     svc.list_versions(&asset)
 }
 

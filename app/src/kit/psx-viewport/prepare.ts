@@ -21,7 +21,8 @@ export type Prepared = {
 
 const TEX_KEYS = ["map", "normalMap", "roughnessMap", "metalnessMap", "aoMap", "emissiveMap"] as const;
 
-export function prepareModel(gltf: GLTF): Prepared {
+/** `wires: false` leaves the hidden wireframes out, for a model that is drawn once. */
+export function prepareModel(gltf: GLTF, opts: { wires?: boolean } = {}): Prepared {
   const model = gltf.scene;
   const held: Held[] = [];
   const wires: THREE.LineSegments[] = [];
@@ -60,6 +61,7 @@ export function prepareModel(gltf: GLTF): Prepared {
       }
     }
     held.push({ mesh, lit: mesh.material });
+    if (opts.wires === false) return;
     const lines = new THREE.LineSegments(
       new THREE.WireframeGeometry(g),
       new THREE.LineBasicMaterial({ color: tokens.accent, transparent: true, opacity: 0.6 }),

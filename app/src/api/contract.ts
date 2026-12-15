@@ -45,7 +45,13 @@ export type Version = {
  * A version as list_versions returns it: version.json flattened, plus where its outputs are relative to the asset
  * (`takes/<n>`, or `out` for an asset made before versions, read in place as Version 1 with `legacy`).
  */
-export type VersionEntry = Version & { dir: string; legacy: boolean };
+export type VersionEntry = Version & { dir: string; legacy: boolean; model?: VersionModel | null };
+
+/**
+ * The model a version shows, from list_versions (read_version leaves it out): its finished model, else the reduced cut
+ * once there is one. `outline` is its outermost points, to frame it by (empty when the file does not say).
+ */
+export type VersionModel = { rel: string; bytes: number; modified: number | null; outline: [number, number, number][] };
 
 /** read_version: the entry plus its outputs read like an asset's state. */
 export type VersionView = VersionEntry & { outputs: import("./types").AssetState };

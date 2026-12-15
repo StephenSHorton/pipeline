@@ -6,8 +6,10 @@ use crate::flow::{STAGES, STEPS, stage_of};
 use crate::glb::{self, GlbSummary};
 use serde::Serialize;
 use serde_json::{Map, Value};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::sync::{LazyLock, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct AssetState {
@@ -97,6 +99,63 @@ pub struct EngineOut {
     pub rel: String,
     pub files: usize,
     pub bytes: u64,
+}
+
+/// The model a version shows (its tile, and its picture in the versions list).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ShownModel {
+    /// Relative to the asset folder.
+    pub rel: String,
+    pub bytes: u64,
+    /// Seconds since 1970, from the file's modified time.
+    pub modified: Option<u64>,
+    /// Its outermost points, to frame it by (`glb::outline`); empty when the file does not say.
+    pub outline: Vec<[f32; 3]>,
+}
+
+/// A model file's outline, worked out once per file: the versions list is read again on every step of a make.
+fn outline_of(p: &Path, md: &std::fs::Metadata) -> Option<Vec<[f32; 3]>> {
+    type Known = HashMap<PathBuf, (u64, SystemTime, Vec<[f32; 3]>)>;
+    static KNOWN: LazyLock<Mutex<Known>> = LazyLock::new(Default::default);
+    let modified = md.modified().ok()?;
+    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((len, at, o)) = known.get(p)
+        && *len == md.len()
+        && *at == modified
+    {
+        return Some(o.clone());
+    }
+    let o = glb::outline(p).ok()?;
+    known.insert(p.to_path_buf(), (md.len(), modified, o.clone()));
+    Some(o)
+}
+
+/// The finished model under `out`, else the reduced cut once Reduce has written all its files. None: no model yet.
+pub fn shown_model(
+    asset: &Path,
+    out: &str,
+    settings_file: &Path,
+    flow_json: Option<&Path>,
+) -> Option<ShownModel> {
+    let settings = merged_settings_from(settings_file, flow_json).0;
+    let stem = stem_of(asset, &settings);
+    let read = |rel: String| {
+        let p = asset.join(&rel);
+        let md = std::fs::metadata(&p).ok()?;
+        Some(ShownModel {
+            rel,
+            bytes: md.len(),
+            modified: mtime(&p),
+            outline: outline_of(&p, &md)?,
+        })
+    };
+    read(format!("{out}/{stem}.glb")).or_else(|| {
+        step_outputs_in("reduce", &settings, &stem, out)
+            .1
+            .iter()
+            .all(|r| asset.join(r).is_file())
+            .then(|| read(format!("{out}/cut.glb")))?
+    })
 }
 
 fn mtime(p: &Path) -> Option<u64> {
@@ -614,6 +673,35 @@ mod tests {
             .collect();
         assert_eq!(names, [("cow", false), ("hen", true)]);
         assert!(st.export.iter().all(|e| e.files == 0 && e.on));
+    }
+
+    #[test]
+    fn a_version_shows_its_model_else_its_cut() {
+        let d = tempfile::tempdir().unwrap();
+        let f = flow(d.path());
+        let a = d.path().join("hen");
+        let own = a.join("takes/1/settings.json");
+        touch(&own, br#"{"stem":"hen"}"#);
+        let shown = || shown_model(&a, "takes/1", &own, Some(&f));
+        assert_eq!(shown(), None);
+        // a cut whose step has not finished writing is not shown yet
+        touch(
+            &a.join("takes/1/cut.glb"),
+            &crate::glb::test_glb(9, 27, 256),
+        );
+        assert_eq!(shown(), None);
+        touch(&a.join("takes/1/maps/reduce.json"), b"{}");
+        assert_eq!(shown().unwrap().rel, "takes/1/cut.glb");
+        // a finished model that cannot be read leaves the cut
+        touch(&a.join("takes/1/hen.glb"), b"x");
+        assert_eq!(shown().unwrap().rel, "takes/1/cut.glb");
+        touch(
+            &a.join("takes/1/hen.glb"),
+            &crate::glb::test_glb(9, 27, 256),
+        );
+        let m = shown().unwrap();
+        assert_eq!((m.rel.as_str(), m.outline), ("takes/1/hen.glb", vec![]));
+        assert!(m.modified.is_some() && m.bytes > 20);
     }
 
     #[test]

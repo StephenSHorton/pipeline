@@ -12,12 +12,33 @@ export type ZoomLimits = { min: number; max: number };
 
 export const FOV = 35;
 export const START_VIEW = { az: 30, el: 15 };
+/** Where the light table's key light starts, in degrees on the light slider. */
+export const START_LIGHT = 72;
 
 /** Frame a sphere of `radius` at `center`, as the PSX viewport does (a little inside the loose bounding sphere). */
 export function framed(center: Vec3, radius: number, aspect: number, view = START_VIEW): { cam: CameraState; limits: ZoomLimits } {
   const r = Math.max(0.001, radius);
   const d = frameDistance(r, FOV, aspect, 0.86);
   return { cam: { az: view.az, el: view.el, dist: d, target: [...center] }, limits: { min: r, max: d * 4 } };
+}
+
+/** The closest camera at `view` that keeps every point in a tile, with `margin` (1.0 = touching the edge). */
+export function fitPoints(points: Vec3[], view: { az: number; el: number }, aspect: number, margin = 1.06): CameraState {
+  const dir = dirVector(view);
+  const a = (view.az * Math.PI) / 180;
+  const right: Vec3 = [Math.cos(a), 0, -Math.sin(a)];
+  const up: Vec3 = [dir[1] * right[2] - dir[2] * right[1], dir[2] * right[0] - dir[0] * right[2], dir[0] * right[1] - dir[1] * right[0]];
+  const dot = (p: Vec3, q: Vec3) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+  const v = Math.tan((FOV * Math.PI) / 360) / margin;
+  // along one axis of the picture a point at s, z in front of the target, fits when |s - mid| <= (dist - z) * t
+  const span = (axis: Vec3, t: number) => {
+    const hi = Math.max(...points.map((p) => dot(p, dir) * t + dot(p, axis)));
+    const lo = Math.max(...points.map((p) => dot(p, dir) * t - dot(p, axis)));
+    return { mid: (hi - lo) / 2, dist: (hi + lo) / 2 / t };
+  };
+  const x = span(right, v * aspect);
+  const y = span(up, v);
+  return { ...view, dist: Math.max(x.dist, y.dist), target: [0, 1, 2].map((k) => right[k]! * x.mid + up[k]! * y.mid) as Vec3 };
 }
 
 /** The camera's position for a state. */

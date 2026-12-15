@@ -34,7 +34,8 @@ pub struct Piece {
     /// Every version waiting for an agent to read its note, oldest first (not only the newest).
     pub waiting: Vec<u32>,
     /// The newest finished version that is newer than the accepted one and not accepted, if any: the one to judge,
-    /// even under newer failed or stopped versions.
+    /// even under newer failed or stopped versions. Going back is a judgement too: a version made by it is never the
+    /// one to judge, and neither is anything older than it.
     pub to_judge: Option<u32>,
 }
 
@@ -123,9 +124,10 @@ pub fn list_set(
             let to_judge = all
                 .iter()
                 .rev()
-                .find(|e| e.version.state == VersionState::Done && !e.version.accepted)
+                .filter(|e| e.version.state == VersionState::Done)
+                .take_while(|e| !e.version.accepted && e.version.went_back_to.is_none())
                 .map(|e| e.version.n)
-                .filter(|&n| accepted.is_none_or(|a| n > a));
+                .next();
             Piece {
                 asset: p.display().to_string(),
                 name: folder_name(p),
@@ -242,5 +244,25 @@ mod tests {
         version(&hen, 9, true, VersionState::Done);
         let h = &list_set(&set, None, None).unwrap()[0];
         assert_eq!(h.to_judge, None);
+    }
+
+    #[test]
+    fn going_back_leaves_nothing_to_judge() {
+        let d = tempfile::tempdir().unwrap();
+        let set = d.path().join("s");
+        let hen = set.join("hen");
+        version(&hen, 1, false, VersionState::Done);
+        version(&hen, 2, false, VersionState::Done);
+        let to_judge = || list_set(&set, None, None).unwrap()[0].to_judge;
+        assert_eq!(to_judge(), Some(2));
+        // Stephen went back from Version 2 to Version 1: he chose it himself, and he is done with Version 2
+        version(&hen, 3, false, VersionState::Done);
+        let mut v = versions::read(&hen, 3).unwrap().version;
+        v.went_back_to = Some(1);
+        versions::write(&hen, &v).unwrap();
+        assert_eq!(to_judge(), None);
+        // a make after that is his to judge again
+        version(&hen, 4, false, VersionState::Done);
+        assert_eq!(to_judge(), Some(4));
     }
 }
