@@ -210,6 +210,19 @@ def main(argv: list[str] | None = None) -> int:
                  "fill": v["fill"], "area": v["area"]}
         own = result["view_flaws"][pid]
         other = {"left": "right", "right": "left"}.get(pid)
+        turned = result["turned"]
+        if other and turned:
+            # The two side views do not match, and the front and back views say the better one faces the other way. Fed as
+            # it lay, a hen's head met her tail and she was built with two tails. It is the other side's view, and its
+            # mirror image is this one's.
+            r = cells[turned]
+            crop = image.crop(tuple(r["cell"]))
+            (crop.transpose(Image.Transpose.FLIP_LEFT_RIGHT) if pid == turned else crop).save(out / rel, format="PNG")
+            entry.update({"cell": r["cell"], "bbox": r["bbox"], "fill": r["fill"], "area": r["area"],
+                          "mirrored_from" if pid == turned else "drawn_as": turned})
+            mirrored = turned
+            views.append(entry)
+            continue
         if other and own == ["side"] and result["side_same_way"] and not result["view_flaws"][other]:
             # Both side views face one way (most real hen sheets). For a subject that is the same on both sides, the
             # one drawn the right way round, mirrored, is the other side, and four views beat three. The front and
@@ -237,7 +250,7 @@ def main(argv: list[str] | None = None) -> int:
         "kind": kind, "seed": best["seed"], "seeds_tried": [t["seed"] for t in attempts], "size": [size, size],
         "layout": "grid", "background": bg_hex, "ground_key": result["key"], "split": result["split"]["how"],
         "views": views, "left_out": left_out, "mirrored": mirrored,
-        "sides_face": result["faces"], "repeats": result["repeats"], "flaws": result["flaws"], "notes": result["notes"],
+        "sides_face": result["faces"], "turned": result["turned"], "repeats": result["repeats"], "flaws": result["flaws"], "notes": result["notes"],
         "not_checked": ["facing", "likeness"] + (["caption"] if picture and not words else []),
         "checks": result["checks"], "consistent": not result["flaws"],
         "load_seconds": d.load_seconds, "seconds": round(time.monotonic() - t0, 1),
@@ -248,7 +261,11 @@ def main(argv: list[str] | None = None) -> int:
         check("warn", flaw_words(flaw, result))
     for n in result["notes"]:
         check("note", f"{n}: {S.NOTE_TEXT.get(n, n)}")
-    if mirrored:
+    if result["turned"]:
+        t = result["turned"]
+        check("warn", f"the {t} view was drawn facing the wrong way, by the front and back views: it is used as the "
+                      f"{'left' if t == 'right' else 'right'} view, and its mirror image as the {t} one")
+    elif mirrored:
         kept = "right" if mirrored == "left" else "left"
         if result["faces"]:
             check("warn", f"the {mirrored} view is the {kept} one mirrored: the {kept} one is the one that fits the front and back views")

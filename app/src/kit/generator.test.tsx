@@ -268,6 +268,7 @@ describe("Make field and sheets", () => {
     // both faced left: the left one fits the front and back views and is kept
     expect(sheetLines({ left_out: [], mirrored: "right", sides_face: "left", flaws: ["side"], consistent: false })).toEqual(["the left and right views do not match", "right view is the left one mirrored"]);
     expect(sheetLines({ left_out: [], mirrored: "left", sides_face: null, flaws: ["side"], consistent: false })[1]).toBe("left view is the right one mirrored, a guess: look which way the sides face");
+    expect(sheetLines({ left_out: [], mirrored: "right", turned: "right", sides_face: null, flaws: ["side"], consistent: false })[1]).toBe("right view was drawn facing the wrong way: used as the left view, and mirrored");
     expect(sheetLines({ left_out: [{ id: "right", flaws: ["repeat:right"] }], flaws: ["repeat:right"], consistent: false })).toEqual(["left out right: right view shows the back or front again, not the side"]);
     expect(sheetLines(null)).toEqual([]);
   });

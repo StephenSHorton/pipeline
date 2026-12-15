@@ -301,6 +301,12 @@ def which_way(right: dict, left: dict) -> str | None:
     return "right" if right["agree"] > 0 else "left"
 
 
+def crossed(kept: str, end: dict) -> bool:
+    """A side view kept on its own (the other does not match it): do the front and back views clearly say that it faces
+    the other panel's way? end: points_right of it."""
+    return end["apart"] >= ENDS_APART and end["side"] >= ENDS_SIDE and end["agree"] * (1 if kept == "right" else -1) <= -ENDS_AGREE
+
+
 def repeated(panels: dict, creature: bool) -> dict[str, str]:
     """Side views that are another view drawn again: {'right': 'back', ...}. panels: {id: (rgb, mask)}. Empty for a thing
     whose front and back look alike themselves (a barrel, a crate): then a side that looks like them says nothing."""
@@ -338,7 +344,7 @@ def check_sheet(image: Image.Image, creature: bool = False) -> dict:
     (colour and side are given to the view they point at: the view farthest from the median colour, and for side the
     view that does not face the way its panel should, the left one when that cannot be told). side_same_way: both side
     views show the same subject facing one way; faces: which way that is ('right', 'left'), or None when the front and
-    back views do not say; repeats: side views that are the back or front again."""
+    back views do not say; turned: the side view that is kept alone but was drawn facing the other one's way; repeats: side views that are the back or front again."""
     rgb = np.asarray(image.convert("RGB"))
     key = ground_key(image)
     fg = subject_mask(image, key)
@@ -397,7 +403,7 @@ def check_sheet(image: Image.Image, creature: bool = False) -> dict:
     panels = {p: (panel(p), masks[p]) for p in PANELS}
     face_same, face_mirrored = side_facing(*panels["right"], *panels["left"])
     same_way = same > iou + SIDE_SAME or face_same < SIDE_FACE * face_mirrored
-    side_same_way, faces = False, None
+    side_same_way, faces, turned = False, None, None
     repeats = repeated(panels, creature)
     ends = {p: points_right(panels["front"], panels["back"], panels[p]) for p in ("right", "left")}
     if repeats and creature:
@@ -414,6 +420,9 @@ def check_sheet(image: Image.Image, creature: bool = False) -> dict:
             faces = which_way(ends["right"], ends["left"]) if side_same_way else None
             wrong = "right" if faces == "left" or (not side_same_way and set(repeats) == {"right"}) else "left"
             view_flaws[wrong].append("side")
+            kept = "left" if wrong == "right" else "right"
+            if not side_same_way and view_flaws[wrong] == ["side"] and not view_flaws[kept] and crossed(kept, ends[kept]):
+                turned = kept  # the one good side view sits in the other one's place (run.py puts it right)
     spread = round(max(heights.values()) - min(heights.values()), 4)
     if spread > HEIGHT_SPREAD:
         notes.append("height")
@@ -426,7 +435,7 @@ def check_sheet(image: Image.Image, creature: bool = False) -> dict:
               "side_facing": {"as_drawn": round(face_same, 2), "mirrored": round(face_mirrored, 2)}, "side_ends": ends, "height_spread": spread, "shadow_share": round(shadow, 4),
               "areas": {v["id"]: v["area"] for v in views}, "fills": {v["id"]: v["fill"] for v in views}}
     return {"key": key, "split": split, "flaws": flaws, "view_flaws": view_flaws, "notes": notes, "checks": checks,
-            "views": views, "masks": masks, "side_same_way": side_same_way, "faces": faces, "repeats": repeats}
+            "views": views, "masks": masks, "side_same_way": side_same_way, "faces": faces, "turned": turned, "repeats": repeats}
 
 
 def score(result: dict) -> tuple:

@@ -79,6 +79,8 @@ def test_prompt_picture_without_words_and_words_required():
 def test_pose_words():
     assert pose_for("two brown horses") == "quadruped"
     assert pose_for("a chicken drumstick") is None
+    assert pose_for("a hen with warm cream feathers and a dark tail") == "avian"
+    assert pose_for("a chicken feather") is None
     assert pose_for("a wooden crate") is None
 
 
@@ -505,6 +507,25 @@ def test_the_side_view_that_fits_the_front_and_back_is_kept(tmp_path, capsys, mo
         ends = [int((x[: h, :w] == DARK if draw is cart else x[: h, :w] == RED).all(-1).nonzero()[1].mean() > w / 2) for x in (a, b)]
         assert ends[0] == ends[1], pid
     assert f"the {OTHER[way]} view is the {way} one mirrored: the {way} one is the one that fits the front and back views" in text
+
+
+@pytest.mark.parametrize("way", ["right", "left"])
+def test_a_lone_side_view_in_the_wrong_place_is_put_right(tmp_path, capsys, monkeypatch, way):
+    """A hen with stronger colours: the right panel faced left and the left one was something else again. Fed as it lay, she
+    was built with two tails."""
+    im = sheet_of(animal, right=way)
+    d = ImageDraw.Draw(im)
+    d.rectangle((256, 256, 511, 511), fill=GREY)
+    d.rectangle((370, 290, 400, 470), fill=CREAM)  # no match for the other side, either way round
+    monkeypatch.setattr(drawers, "stub_sheet", lambda *_: im)
+    code, doc, text = run(tmp_path, "--prompt", "a hen", "--redraws", "0", capsys=capsys)
+    assert code == 0 and doc["flaws"] == ["side"] and doc["turned"] == ("right" if way == "left" else None), doc["checks"]
+    ids = [v["id"] for v in doc["views"]]
+    assert ids == (list(PANELS) if way == "left" else ["front", "right", "back"])
+    for pid in set(ids) & {"right", "left"}:
+        x = np.asarray(Image.open(tmp_path / f"concept/views/{pid}.png"))
+        assert ((x == RED).all(-1).nonzero()[1].mean() > x.shape[1] / 2) == (pid == "right")
+    assert ("the right view was drawn facing the wrong way" in text) == (way == "left")
 
 
 def test_two_ends_alike_are_not_told_apart():

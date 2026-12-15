@@ -171,6 +171,8 @@ export type ConceptJson = {
   left_out?: { id: string; flaws?: string[] }[];
   /** The view drawn facing the wrong way and replaced by the opposite side's picture, mirrored. */
   mirrored?: string | null;
+  /** The one good side view was drawn in the other one's place: it is used there, and mirrored for its own side. */
+  turned?: string | null;
   /** Both side views face one way and the front and back views say which: the kept one. null: they do not say. */
   sides_face?: string | null;
   flaws?: string[];
@@ -214,7 +216,11 @@ export function sheetLines(c: ConceptJson | null): string[] {
     out.push(`left out ${l.id}${why.length ? `: ${why.map(flawWords).join(", ")}` : ""}`);
   }
   for (const f of c.flaws ?? []) if (!said.has(f)) out.push(flawWords(f));
-  if (c.mirrored)
+  if (c.turned)
+    out.push(
+      `${c.turned} view was drawn facing the wrong way: used as the ${c.turned === "left" ? "right" : "left"} view, and mirrored`,
+    );
+  else if (c.mirrored)
     out.push(
       // sides_face is null when nothing in the sheet says which side is right; sheets from before it was read lack it
       `${c.mirrored} view is the ${c.mirrored === "left" ? "right" : "left"} one mirrored${c.sides_face === null ? ", a guess: look which way the sides face" : ""}`,

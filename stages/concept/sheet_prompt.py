@@ -59,6 +59,8 @@ def _words(text: str | None) -> list[str]:
 def pose_for(words: str | None) -> str | None:
     """'avian', 'quadruped' or None (a prop, drawn floating). A prop word beside a creature word wins."""
     found = set(_words(words))
+    if not re.search(r"\bfeather\b", str(words or "").lower()):
+        found.discard("feather")  # "a hen with cream feathers" is a hen; "a chicken feather" is a feather
     if found & set(PROP):
         return None
     if found & set(AVIAN):

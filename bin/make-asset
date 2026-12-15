@@ -66,7 +66,7 @@ sys.path.insert(0, str(ST / "generate"))
 from models import key_of, registry_files, sha256_file, trellis_files  # noqa: E402
 
 SCULTA_MAX_FACES = 200000  # sculta's import limit; the source check holds every source to it
-CONCEPT_V, GENERATE_V, DELIGHT_V = 4, 1, 1  # raise when a step's code changes its output (the reuse keys carry them)
+CONCEPT_V, GENERATE_V, DELIGHT_V = 5, 1, 1  # raise when a step's code changes its output (the reuse keys carry them)
 DELIGHT_CODE = ("delit.sh", "render.py", "infer.py", "fuse.py", "lane.py", "look_ok.py")  # what makes the light estimate
 FINISH_ONLY = {"STRENGTH", "OTHER", "TAME", "LIFT"}  # delight settings that only finish.py reads, after the estimate
 STEPS = ["concept", "generate", "source", "unspill", "delight", "parts", "reduce", "unwrap", "bake", "inspect", "master", "sbox", "unreal", "roblox", "verify"]
@@ -181,7 +181,8 @@ def reuse(step: str, key: str, base: Path | None, dest: Path) -> bool:
 
 
 def same_drawing(old_key: str, *folders: Path | None) -> bool:
-    """CONCEPT_V 3 to 4 changed only what is done when the two side views do not agree. A version-3 drawing keeps its key,
+    """CONCEPT_V 3 to 5 changed only what is done when the two side views do not agree (and the pose of "a hen with cream
+    feathers", taken for a thing before 5). An older drawing keeps its key,
     so a change to a later setting (delight, triangles, texture size) keeps the drawing and the mesh the person was looking
     at. One with the side flaw would be drawn differently now; that is said, and a new seed draws it again."""
     for d in folders:
@@ -344,9 +345,11 @@ def main(argv=None) -> int:
             drawn = {"step": "concept", "v": CONCEPT_V, "prompt": S.get("prompt"), "reference_sha256": sha256_file(REF) if REF else None,
                            "brief": brief, "seed": S["seed"], "sheet_size": S["sheet_size"], "sheet_background": S["sheet_background"],
                            "concept_redraws": S["concept_redraws"], "model": model, "files": registry_files([model]) or {}}
-            ckey, older = key_of(drawn), key_of({**drawn, "v": 3})
-            if same_drawing(older, base, None if on("concept") else OUT):
-                ckey = older
+            ckey = key_of(drawn)
+            for v in range(CONCEPT_V - 1, 2, -1):  # a drawing by an older rule keeps its key
+                if same_drawing(key_of({**drawn, "v": v}), base, None if on("concept") else OUT):
+                    ckey = key_of({**drawn, "v": v})
+                    break
             if on("concept") and not reuse("concept", ckey, base, OUT / "concept"):
                 detach(OUT / "concept")
                 cpy = os.environ.get("CONCEPT_PY")
