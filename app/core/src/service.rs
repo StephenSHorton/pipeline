@@ -12,7 +12,7 @@ use crate::sets::{self, Piece, SetJson, SetView};
 use crate::settings::Settings;
 use crate::show::{self, ShowArgs, ShowBoard, ShowRequest};
 use crate::state::{self, AssetState};
-use crate::versions::{self, VersionEntry, VersionEvent, VersionState};
+use crate::versions::{self, VersionEntry, VersionState};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -441,18 +441,37 @@ impl Service {
         let mut e = versions::read(&a, n)?;
         e.version.accepted = true;
         versions::write(&a, &e.version)?;
-        sink.version(VersionEvent {
-            asset: a.display().to_string(),
-            name: a
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned(),
-            n,
-            state: e.version.state,
-            message: e.version.message.clone(),
-        });
+        make::tell(&a, &e.version, sink.as_ref());
         Ok(e)
+    }
+
+    /// Undo an accept: the set's lineup falls back to the version accepted before it, or none.
+    pub fn unaccept_version(
+        &self,
+        asset: &str,
+        n: u32,
+        sink: Arc<dyn Sink>,
+    ) -> crate::Result<VersionEntry> {
+        let a = Self::asset_dir(asset)?;
+        let mut e = versions::read(&a, n)?;
+        if !e.version.accepted {
+            return Err(format!("Version {n} is not accepted"));
+        }
+        e.version.accepted = false;
+        versions::write(&a, &e.version)?;
+        make::tell(&a, &e.version, sink.as_ref());
+        Ok(e)
+    }
+
+    /// Go back to a finished version: a new version that is a copy of it. No version is changed or taken away.
+    pub fn go_back_to_version(
+        &self,
+        asset: &str,
+        n: u32,
+        sink: Arc<dyn Sink>,
+    ) -> crate::Result<VersionEntry> {
+        let a = Self::asset_dir(asset)?;
+        self.maker.go_back(&self.runner, &a, n, sink.as_ref())
     }
 
     // ---- sets (D18) ----

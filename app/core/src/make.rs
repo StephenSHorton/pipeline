@@ -142,12 +142,17 @@ fn update(asset: &Path, n: u32, sink: &dyn Sink, f: impl FnOnce(&mut Version)) {
     if let Err(err) = versions::write(asset, &e.version) {
         eprintln!("version.json: {err}");
     }
+    tell(asset, &e.version, sink);
+}
+
+/// Tell the sink how a version stands now.
+pub(crate) fn tell(asset: &Path, v: &Version, sink: &dyn Sink) {
     sink.version(VersionEvent {
         asset: asset.display().to_string(),
         name: name_of(asset),
-        n,
-        state: e.version.state,
-        message: e.version.message.clone(),
+        n: v.n,
+        state: v.state,
+        message: v.message.clone(),
     });
 }
 
@@ -194,6 +199,49 @@ impl Maker {
             Some(m) => Err(m),
             None => Ok(()),
         }
+    }
+
+    /// The refusal when this asset's own files are being written: its make, or a stage run (which writes into out/).
+    fn writing(&self, g: &Option<Making>, runner: &Runner, asset: &Path) -> crate::Result<()> {
+        match g {
+            Some(m) if m.asset == asset => Err(format!(
+                "{} Version {} is being made: go back once it is finished",
+                m.info.name, m.info.n
+            )),
+            None if runner.running().is_some() => {
+                Err("A stage run is going: go back once it is finished".into())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Go back to a finished version: it is copied whole into a new version, the newest, and every other version stays
+    /// as it is. The gate is not held while the files are copied, only to check it and to put the copy in place.
+    pub fn go_back(
+        &self,
+        runner: &Runner,
+        asset: &Path,
+        n: u32,
+        sink: &dyn Sink,
+    ) -> crate::Result<VersionEntry> {
+        {
+            let g = self.making.lock().unwrap();
+            self.writing(&g, runner, asset)?;
+            if versions::read(asset, n)?.version.state != VersionState::Done {
+                return Err(format!(
+                    "Version {n} is not finished: only a finished version can be gone back to"
+                ));
+            }
+            versions::migrate_legacy(asset)?;
+        }
+        let copied = versions::copy_back(asset, n)?;
+        let e = {
+            let g = self.making.lock().unwrap();
+            self.writing(&g, runner, asset)?;
+            copied.put_in_place()?
+        };
+        tell(asset, &e.version, sink);
+        Ok(e)
     }
 
     /// Start a make: a new version folder, then the agent (with a note) or the run. Returns the version's number
@@ -340,6 +388,7 @@ impl Maker {
             agent: None,
             from: base.as_ref().map(|e| e.version.n),
             started: Some(versions::now()),
+            went_back_to: None,
         };
         fresh(versions::write(&asset, &v))?;
         let stop = Arc::new(AtomicBool::new(false));
@@ -1010,6 +1059,271 @@ echo "done: x"
             note: note.map(str::to_string),
             ..Default::default()
         }
+    }
+
+    /// Every file under `d` with its bytes (or where a link points) and its time.
+    fn snapshot(d: &Path) -> std::collections::BTreeMap<PathBuf, (Vec<u8>, std::time::SystemTime)> {
+        let mut out = std::collections::BTreeMap::new();
+        for e in std::fs::read_dir(d).unwrap().flatten() {
+            let (p, m) = (e.path(), e.path().symlink_metadata().unwrap());
+            if m.is_dir() {
+                out.extend(snapshot(&p));
+            } else if m.is_symlink() {
+                let to = std::fs::read_link(&p).unwrap();
+                out.insert(p, (to.display().to_string().into(), m.modified().unwrap()));
+            } else {
+                out.insert(
+                    p.clone(),
+                    (std::fs::read(&p).unwrap(), m.modified().unwrap()),
+                );
+            }
+        }
+        out
+    }
+
+    fn names(d: &Path) -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(d)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn going_back_adds_a_copy_and_leaves_every_version_alone() {
+        use std::os::unix::fs::{MetadataExt, symlink};
+        let d = tempfile::tempdir().unwrap();
+        let s = checkout(d.path());
+        let a = d.path().join("hén");
+        std::fs::create_dir_all(&a).unwrap();
+        let a = a.canonicalize().unwrap();
+        std::fs::write(a.join("settings.json"), br#"{"faces": 900}"#).unwrap();
+        let (m, r, sink) = (
+            Maker::default(),
+            Runner::new(),
+            Arc::new(Collect::default()),
+        );
+        for _ in 0..2 {
+            m.make_version(&g(&s), &r, &req(&a, None), sink.clone())
+                .unwrap();
+            wait_for("the make", || m.making().is_none());
+        }
+        // Version 1 was asked for in a note, is accepted, and has reports, links and its own work files
+        let one = a.join("takes/1");
+        update(&a, 1, sink.as_ref(), |v| {
+            v.note = Some("comb too flat".into());
+            v.why = Why {
+                kind: WhyKind::Note,
+                text: "comb too flat".into(),
+                by: "you".into(),
+            };
+            v.pins = vec![Pin {
+                light_deg: 1.0,
+                turn_deg: 2.0,
+                label: "x".into(),
+            }];
+            v.settings_change = vec![crate::versions::SettingChange {
+                path: "faces".into(),
+                from: 1.into(),
+                to: 2.into(),
+                reason: "r".into(),
+            }];
+            v.agent = Some("Claude Code".into());
+            v.accepted = true;
+        });
+        std::fs::create_dir_all(one.join("maps/half")).unwrap();
+        std::fs::create_dir_all(one.join("generate")).unwrap();
+        std::fs::write(one.join("agent-prompt.txt"), "the note").unwrap();
+        std::fs::write(one.join("settings.json"), br#"{"faces": 1234}"#).unwrap();
+        let own = |f: &str| one.join(f).display().to_string();
+        let ten = a.join("takes/10/cut.glb").display().to_string();
+        std::fs::write(
+            one.join("maps/reduce.json"),
+            serde_json::json!({"out": own("cut.glb"), "dir": one, "other": ten, "n": 1.50})
+                .to_string(),
+        )
+        .unwrap();
+        // the same path as Python writes it
+        std::fs::write(
+            one.join("maps/half/report.json"),
+            format!("{{\"in\": \"{}\"}}", own("x").replace('é', "\\u00e9")),
+        )
+        .unwrap();
+        // a reused step's record keeps its words; its files are hard links into other versions
+        let record = format!("{{\"key\": \"k\", \"input\": \"{}\"}}", own("c.json"));
+        std::fs::write(one.join("generate/generate.json"), &record).unwrap();
+        std::fs::write(a.join("shared.glb"), b"mesh").unwrap();
+        std::fs::hard_link(a.join("shared.glb"), one.join("generate/source.glb")).unwrap();
+        symlink(one.join("generate/source.glb"), one.join("whole.glb")).unwrap();
+        symlink("generate/source.glb", one.join("near.glb")).unwrap();
+        let old_time = std::time::SystemTime::now() - Duration::from_secs(90_000);
+        std::fs::File::open(one.join("generate/source.glb"))
+            .unwrap()
+            .set_modified(old_time)
+            .unwrap();
+        let before = snapshot(&a);
+        let events = sink.versions.lock().unwrap().len();
+
+        let e = m.go_back(&r, &a, 1, sink.as_ref()).unwrap();
+        assert_eq!((e.version.n, e.dir.as_str()), (3, "takes/3"));
+        assert_eq!(names(&a.join("takes")), ["1", "2", "3"]);
+        let after = snapshot(&a);
+        for (p, x) in &before {
+            assert_eq!(after.get(p), Some(x), "{} changed", p.display());
+        }
+        let three = a.join("takes/3");
+        let v = versions::read(&a, 3).unwrap().version;
+        assert_eq!(v, e.version);
+        assert_eq!((v.went_back_to, v.from), (Some(1), Some(1)));
+        assert_eq!(v.why.text, "Went back to Version 1");
+        assert_eq!((v.state, v.accepted), (VersionState::Done, false));
+        assert!(v.note.is_none() && v.pins.is_empty() && v.settings_change.is_empty());
+        assert!(v.agent.is_none() && v.message.is_none() && v.made.is_some());
+        let of = versions::read(&a, 1).unwrap().version;
+        assert!(of.accepted && of.went_back_to.is_none());
+        assert_eq!(
+            (v.checks, &v.engine_files_at),
+            (of.checks, &of.engine_files_at)
+        );
+        assert!(!three.join("agent-prompt.txt").exists());
+        // the same files, as files of their own, with their times
+        let glb = three.join("generate/source.glb");
+        assert_eq!(std::fs::read(&glb).unwrap(), b"mesh");
+        let meta = std::fs::metadata(&glb).unwrap();
+        assert_eq!((meta.nlink(), meta.modified().unwrap()), (1, old_time));
+        assert_eq!(
+            std::fs::read_link(three.join("whole.glb")).unwrap(),
+            three.join("generate/source.glb")
+        );
+        assert_eq!(
+            std::fs::read_link(three.join("near.glb")).unwrap(),
+            Path::new("generate/source.glb")
+        );
+        // reports name the copy's files; only whole folder names; a reused step's record is kept to the byte
+        let rep = read_obj(&three.join("maps/reduce.json")).unwrap();
+        assert_eq!(rep["out"], three.join("cut.glb").display().to_string());
+        assert_eq!(rep["dir"], three.display().to_string());
+        assert_eq!(rep["other"], ten);
+        assert_eq!(
+            read_obj(&three.join("maps/half/report.json")).unwrap()["in"],
+            three.join("x").display().to_string()
+        );
+        assert_eq!(
+            std::fs::read_to_string(three.join("generate/generate.json")).unwrap(),
+            record
+        );
+        let evs = sink.versions.lock().unwrap().clone();
+        assert_eq!((evs.len(), evs.last().unwrap().n), (events + 1, 3));
+
+        // a make from it starts from its own settings and reuses its own folder
+        let from = MakeRequest {
+            from: Some(3),
+            ..req(&a, None)
+        };
+        assert_eq!(m.make_version(&g(&s), &r, &from, sink.clone()).unwrap(), 4);
+        wait_for("the make", || m.making().is_none());
+        assert_eq!(state(&a, 4), VersionState::Done);
+        assert_eq!(
+            read_obj(&a.join("takes/4/settings.json")).unwrap()["faces"],
+            1234
+        );
+        let log = std::fs::read_to_string(a.join("takes/4/run.log")).unwrap();
+        assert!(log.contains(&format!("reuse={}", three.display())), "{log}");
+    }
+
+    #[test]
+    fn going_back_is_refused_or_cleaned_up() {
+        use std::os::unix::net::UnixListener;
+        let d = tempfile::tempdir().unwrap();
+        let s = checkout(d.path());
+        let a = d.path().join("hen");
+        std::fs::create_dir_all(a.join("out/maps")).unwrap();
+        let a = a.canonicalize().unwrap();
+        std::fs::write(a.join("out/hen.glb"), b"old").unwrap();
+        std::fs::write(
+            a.join("out/maps/reduce.json"),
+            serde_json::json!({"out": a.join("out/cut.glb")}).to_string(),
+        )
+        .unwrap();
+        std::fs::write(a.join("settings.json"), br#"{"faces": 900}"#).unwrap();
+        let (m, r, sink) = (
+            Maker::default(),
+            Runner::new(),
+            Arc::new(Collect::default()),
+        );
+        let back = |n: u32| m.go_back(&r, &a, n, sink.as_ref());
+        assert!(back(9).unwrap_err().contains("no Version 9"));
+        assert!(a.join("out").is_dir(), "a refusal moves nothing");
+        // an asset made before versions: out/ becomes Version 1, the copy Version 2
+        assert_eq!(back(1).unwrap().version.n, 2);
+        assert_eq!(std::fs::read(a.join("takes/1/hen.glb")).unwrap(), b"old");
+        assert_eq!(std::fs::read(a.join("takes/2/hen.glb")).unwrap(), b"old");
+        assert_eq!(
+            read_obj(&a.join("takes/2/settings.json")).unwrap()["faces"],
+            900
+        );
+        assert_eq!(
+            read_obj(&a.join("takes/2/maps/reduce.json")).unwrap()["out"],
+            a.join("takes/2/cut.glb").display().to_string()
+        );
+
+        // while this asset is being made: refused; another asset's make does not stop it
+        std::fs::write(
+            a.join("takes/2/settings.json"),
+            br#"{"sleep": 1, "faces": 900}"#,
+        )
+        .unwrap();
+        m.make_version(&g(&s), &r, &req(&a, None), sink.clone())
+            .unwrap();
+        assert_eq!(
+            back(1).unwrap_err(),
+            "hen Version 3 is being made: go back once it is finished"
+        );
+        let b = d.path().join("pig");
+        std::fs::create_dir_all(b.join("out")).unwrap();
+        let b = b.canonicalize().unwrap();
+        assert_eq!(m.go_back(&r, &b, 1, sink.as_ref()).unwrap().version.n, 2);
+        m.stop(&r).unwrap();
+        wait_for("the stop", || m.making().is_none());
+        assert!(back(3).unwrap_err().contains("Version 3 is not finished"));
+        assert_eq!(names(&a.join("takes")), ["1", "2", "3"]);
+
+        // a copy that fails half way (a socket cannot be copied) leaves nothing behind, and no version changes
+        let _sock = UnixListener::bind(a.join("takes/1/s")).unwrap();
+        let before = snapshot_files(&a);
+        assert!(
+            back(1)
+                .unwrap_err()
+                .starts_with("Version 1 could not be copied")
+        );
+        assert_eq!(names(&a.join("takes")), ["1", "2", "3"]);
+        assert_eq!(snapshot_files(&a), before);
+        // a half-made copy left by a crash is never read as a version, and its number is not taken
+        std::fs::create_dir_all(a.join("takes/.copy-1-0")).unwrap();
+        std::fs::copy(
+            a.join("takes/1/version.json"),
+            a.join("takes/.copy-1-0/version.json"),
+        )
+        .unwrap();
+        assert_eq!(versions::list(&a).len(), 3);
+        assert_eq!(versions::next_n(&a), 4);
+    }
+
+    /// File names and sizes only (a socket has no bytes to read).
+    fn snapshot_files(d: &Path) -> Vec<(PathBuf, u64)> {
+        let mut v = vec![];
+        for e in std::fs::read_dir(d).unwrap().flatten() {
+            let m = e.path().symlink_metadata().unwrap();
+            if m.is_dir() {
+                v.extend(snapshot_files(&e.path()));
+            } else {
+                v.push((e.path(), m.len()));
+            }
+        }
+        v.sort();
+        v
     }
 
     #[test]

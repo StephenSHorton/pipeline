@@ -74,6 +74,11 @@ export function pickPair(vs: { n: number }[], before: number | null, now: number
   return { before: b, now: n };
 }
 
+/** "Go back to Version N" on the left tile: for a finished version that is not the one on the right. */
+export function goBackTo(before: Pick<Version, "n" | "state"> | undefined, now: Pick<Version, "n"> | undefined): number | null {
+  return before && now && before.state === "done" && before.n !== now.n ? before.n : null;
+}
+
 // ---- the step line ----
 
 /**

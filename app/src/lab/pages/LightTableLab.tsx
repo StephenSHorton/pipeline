@@ -69,6 +69,7 @@ export function LightTableLab() {
             pinNow={() => makePin(light, turn)}
             onMake={noop}
             onAccept={noop}
+            onUndoAccept={noop}
             makeRunning
             engineFilesAt={SAMPLE_VERSIONS_RUNNING[3]!.engine_files_at}
             onShowInFinder={noop}

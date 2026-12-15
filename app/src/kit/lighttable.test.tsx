@@ -1,7 +1,7 @@
 // The Light Table parts: camera sync, words, the decision bar's rules, and the one-yellow-button rule.
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { SAMPLE_CHECK_ITEMS, SAMPLE_PIECES, SAMPLE_SHOW, SAMPLE_STEPS, SAMPLE_VERSIONS, SAMPLE_VERSIONS_RUNNING } from "../api/samples";
+import { SAMPLE_CHECK_ITEMS, SAMPLE_PIECES, SAMPLE_SHOW, SAMPLE_STEPS, SAMPLE_VERSIONS, SAMPLE_VERSIONS_RUNNING, SAMPLE_WENT_BACK } from "../api/samples";
 import { canAccept, canMake, engineLine, isTyping } from "./decision-bar/decision";
 import { DecisionBar } from "./decision-bar/DecisionBar";
 import { labelsChanged } from "./lineup/layout";
@@ -76,6 +76,12 @@ describe("shared camera", () => {
     expect(h).toContain(">Version 4<");
     expect(h).toContain("Making · cut to budget");
     expect(h.match(/class="twv-tris mono"/g)?.length).toBe(2);
+  });
+  test("a tile's action sits in its heading, beside the label", () => {
+    const h = renderToStaticMarkup(
+      <TwinView before={{ role: "before", label: "Version 4", glb: null, action: <button type="button">Go back to Version 4</button> }} now={{ role: "now", label: "Version 5", glb: null }} light={72} turn={0} shade={{ look: "colour", wire: false, normals: false }} />,
+    );
+    expect(h).toContain('<figcaption class="twv-head"><span class="twv-label mono">Version 4</span><button type="button">Go back to Version 4</button></figcaption>');
   });
 });
 
@@ -163,6 +169,17 @@ describe("versions column", () => {
     // checks with a failure are a disclosure button
     expect(h).toMatch(/aria-expanded="false"[^>]*>.*44 ok · 1 warned · 1 failed/);
   });
+  test("a version made by going back says so, with a mark; the others stay", () => {
+    expect(whyText(SAMPLE_WENT_BACK)).toBe("Went back to Version 2");
+    expect([noteLine(SAMPLE_WENT_BACK), moreChanges(SAMPLE_WENT_BACK).length]).toEqual([null, 0]);
+    const h = renderToStaticMarkup(<VersionsColumn versions={[...SAMPLE_VERSIONS, SAMPLE_WENT_BACK]} before={5} now={6} onBeforeChange={noop} checks={null} />);
+    expect(h.match(/role="option"/g)?.length).toBe(6);
+    expect(h.match(/data-tag="back"/g)?.length).toBe(1);
+    expect(h).toMatch(/data-tag="back"><svg[^>]*aria-hidden="true".*?<\/svg>Went back</);
+    expect(h).not.toContain("You said: Went back");
+    // no buttons inside the rows
+    expect(h.slice(h.indexOf('role="listbox"'))).not.toContain("<button");
+  });
   test("checks with nothing wrong are a plain line", () => {
     const h = renderToStaticMarkup(<VersionsColumn versions={SAMPLE_VERSIONS} before={2} now={5} onBeforeChange={noop} checks={{ ok: 46, warn: 0, fail: 0 }} />);
     expect(h).toContain('<p class="vcol-checks-line vcol-checks-plain mono">46 ok · 0 failed</p>');
@@ -172,7 +189,7 @@ describe("versions column", () => {
 
 const bar = (note: string, extra: Partial<Parameters<typeof DecisionBar>[0]> = {}) =>
   renderToStaticMarkup(
-    <DecisionBar now={4} nowState="done" nowAccepted={false} next={6} note={note} onNoteChange={noop} pins={[]} onPinsChange={noop} pinNow={() => makePin(72, 105)} onMake={noop} onAccept={noop} engineFilesAt={null} {...extra} />,
+    <DecisionBar now={4} nowState="done" nowAccepted={false} next={6} note={note} onNoteChange={noop} pins={[]} onPinsChange={noop} pinNow={() => makePin(72, 105)} onMake={noop} onAccept={noop} onUndoAccept={noop} engineFilesAt={null} {...extra} />,
   );
 const makeButton = (h: string) => h.match(/<button[^>]*class="btn dcb-make"[^>]*>/)?.[0] ?? "";
 
@@ -192,6 +209,15 @@ describe("decision bar", () => {
     expect(canAccept("running", false)).toBe(false);
     expect(canAccept("done", true)).toBe(false);
     expect(bar("")).toContain("Accept Version 4");
+  });
+  test("once accepted: a plain Undo beside the spent Accept, and only then", () => {
+    expect(bar("")).not.toContain("Undo");
+    const h = bar("", { nowAccepted: true });
+    expect(h).toContain("Version 4 accepted");
+    const undo = h.match(/<button[^>]*dcb-undo[^>]*>/)?.[0] ?? "";
+    expect(undo).toContain('aria-label="Undo accepting Version 4"');
+    expect(undo).toContain('data-variant="raised"');
+    expect(undo).not.toContain("disabled");
   });
   test("typing: the focused field holds words", () => {
     expect(isTyping(true, "tail")).toBe(true);

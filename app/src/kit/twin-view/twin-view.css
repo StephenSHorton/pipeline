@@ -29,16 +29,31 @@
   min-height: 0;
   margin: 0;
 }
-/* the tile: deep floor with the 16px pixel grid, 1px hairline; the label sits inside its top edge */
-.twv-label {
+/* the tile: deep floor with the 16px pixel grid, 1px hairline; the label sits inside its top edge. The heading's
+   height is fixed, so a button in one tile never makes the two views different sizes. */
+.twv-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  box-sizing: border-box;
+  height: 34px;
   margin: 0;
-  padding: 6px 10px;
+  padding: 0 5px 0 10px;
   border: 1px solid var(--hairline-em);
   border-bottom: 0;
   border-radius: var(--r-panel) var(--r-panel) 0 0;
   background: var(--deep);
+}
+.twv-head .btn {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.twv-label {
   font-size: 12px;
   font-weight: 500;
+  white-space: nowrap;
   color: var(--ink);
 }
 .twv-tile[data-side="before"] .twv-label {

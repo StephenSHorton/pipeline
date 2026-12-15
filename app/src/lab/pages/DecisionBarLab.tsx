@@ -32,6 +32,10 @@ function Live() {
           setAccepted(true);
           setLog("accepted Version 4");
         }}
+        onUndoAccept={() => {
+          setAccepted(false);
+          setLog("undid the accept");
+        }}
         engineFilesAt={engineAt}
         onShowInFinder={() => setLog("show in Finder")}
         engineNotes={[ROBLOX]}
@@ -54,6 +58,7 @@ const base = {
   pinNow: () => makePin(72, 105),
   onMake: noop,
   onAccept: noop,
+  onUndoAccept: noop,
   engineFilesAt: engineAt,
   onShowInFinder: noop,
 };
@@ -76,7 +81,7 @@ export function DecisionBarLab() {
       <State name="A make is running" note="Make waits (one make at a time); Accept is off because the shown version is still being made." wide>
         <DecisionBar {...base} nowState="running" note="eye too dark" pins={[]} makeRunning engineFilesAt={null} />
       </State>
-      <State name="Already accepted" note="Accept is spent; the line keeps the engine files." wide>
+      <State name="Already accepted" note="Accept is spent, with a plain Undo beside it; the line keeps the engine files." wide>
         <DecisionBar {...base} nowAccepted note="" pins={[]} />
       </State>
     </Page>

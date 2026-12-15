@@ -175,6 +175,7 @@ mod tests {
                 agent: None,
                 from: None,
                 started: None,
+                went_back_to: None,
             },
         )
         .unwrap();

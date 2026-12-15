@@ -390,6 +390,8 @@ fn command(
         "stop_make" => to(svc.stop_make()),
         "making" => to(Ok(svc.making())),
         "accept_version" => to(svc.accept_version(&s("asset"), n(a, "n")?, queue.clone())),
+        "unaccept_version" => to(svc.unaccept_version(&s("asset"), n(a, "n")?, queue.clone())),
+        "go_back_to_version" => to(svc.go_back_to_version(&s("asset"), n(a, "n")?, queue.clone())),
         "set_brief" => to(svc.set_brief(&s("set"), &s("text"))),
         "list_set" => to(svc.list_set(&s("set"))),
         "read_set" => to(svc.read_set(&s("set"))),
@@ -749,6 +751,31 @@ mod tests {
         );
         assert_eq!(words["needs"], json!([]));
         assert!(!set.join("a-rusty-lantern").exists());
+
+        // go back to Version 1: a new version, marked; accept it, then undo: the lineup falls back to Version 1
+        let back = call("go_back_to_version", json!({"asset": h, "n": 1})).unwrap();
+        assert_eq!(
+            (back["n"].clone(), back["went_back_to"].clone()),
+            (json!(2), json!(1))
+        );
+        let l = call("list_versions", json!({"asset": h})).unwrap();
+        assert_eq!(l.as_array().unwrap().len(), 2);
+        assert!(l[0].get("went_back_to").is_none());
+        let v = call("read_version", json!({"asset": h, "n": 2})).unwrap();
+        assert_eq!(v["outputs"]["model"]["rel"], "takes/2/hen.glb");
+        let accepted = || call("list_set", json!({"set": set})).unwrap()[0]["accepted"].clone();
+        assert_eq!(accepted(), 1);
+        assert!(call("unaccept_version", json!({"asset": h, "n": 2})).is_err());
+        call("accept_version", json!({"asset": h, "n": 2})).unwrap();
+        assert_eq!(accepted(), 2);
+        assert_eq!(
+            call("unaccept_version", json!({"asset": h, "n": 2})).unwrap()["accepted"],
+            false
+        );
+        assert_eq!(accepted(), 1);
+        call("unaccept_version", json!({"asset": h, "n": 1})).unwrap();
+        assert_eq!(accepted(), Value::Null);
+        std::fs::remove_dir_all(hen.join("takes/2")).unwrap();
 
         // pipeline show: comes forward, or waits while typing
         let r = call(

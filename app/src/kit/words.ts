@@ -49,6 +49,7 @@ function changeText(c: Version["settings_change"][number]): string {
 
 /** Why a version exists, in Stephen's words or the agent's. */
 export function whyText(v: Version): string {
+  if (v.went_back_to != null) return `Went back to Version ${v.went_back_to}`;
   if (v.state === "waiting_for_agent") return "Waiting for an agent to read your note";
   const c = v.settings_change[0];
   // an agent's own change with no note has no "<agent> said" line under it, so the row itself says who

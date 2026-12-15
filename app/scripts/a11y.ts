@@ -269,6 +269,29 @@ try {
   await page.keyboard.press("Enter");
   await wait(50);
   check((await text("[data-testid=dcb-readout]")).includes("accepted Version 4"), "decision bar: Enter accepts");
+  check((await focused(page, "aria-label")) === "Undo accepting Version 4", "decision bar: focus moves to Undo once accepted");
+  check(ringOk(await ringOn(page, ".dcb-undo")), "decision bar: real focus ring on Undo");
+  check((await text(".dcb .dcb-accept")) === "Version 4 accepted", "decision bar: the accepted version stays named");
+  await page.keyboard.press("Enter");
+  await wait(50);
+  check((await text("[data-testid=dcb-readout]")).includes("undid the accept") && (await page.$(".lab-state:first-of-type .dcb-undo")) === null, "decision bar: Enter undoes the accept");
+  check((await page.evaluate(() => document.activeElement?.textContent)) === "Accept Version 4", "decision bar: focus goes back to Accept");
+  // a double click on Accept accepts, and does not undo it
+  await (await page.$(".dcb .dcb-accept"))!.click({ count: 2 });
+  await wait(50);
+  check((await text(".dcb .dcb-accept")) === "Version 4 accepted", "decision bar: a double click on Accept leaves it accepted");
+  // in the fixed heading, an action never makes the two views different sizes
+  await open("twin-view");
+  const heads = await page.$$eval(".lab-state", (els) => {
+    const st = els.find((e) => e.querySelector(".twv-head .btn"));
+    const views = [...(st?.querySelectorAll(".twv-view") ?? [])].map((v) => v.getBoundingClientRect());
+    return { n: views.length, same: views.every((r) => r.height === views[0]!.height && r.width === views[0]!.width) };
+  });
+  check(heads.n === 4 && heads.same, "twin view: a button in the heading keeps both views the same size");
+  check(await tabTo(page, ".twv-head .btn", 60), "twin view: Tab reaches the heading's action");
+  check(ringOk(await ringOn(page, ".twv-head .btn")), "twin view: real focus ring on the action");
+  await page.keyboard.press("Tab");
+  check((await focused(page, "aria-disabled")) === "true" && ((await focused(page, "title")) ?? "").includes("is being made"), "twin view: an action that is off is still reachable, with its reason");
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.focus("body");
   await wait(50);

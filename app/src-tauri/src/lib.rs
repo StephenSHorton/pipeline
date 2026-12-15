@@ -173,6 +173,27 @@ fn accept_version(
 }
 
 #[tauri::command]
+fn unaccept_version(
+    app: AppHandle,
+    svc: State<'_, Service>,
+    asset: String,
+    n: u32,
+) -> Result<VersionEntry, String> {
+    svc.unaccept_version(&asset, n, sink(&app))
+}
+
+// async: it copies a version's files, which must not hold the window's own thread
+#[tauri::command(async)]
+fn go_back_to_version(
+    app: AppHandle,
+    svc: State<'_, Service>,
+    asset: String,
+    n: u32,
+) -> Result<VersionEntry, String> {
+    svc.go_back_to_version(&asset, n, sink(&app))
+}
+
+#[tauri::command]
 fn set_brief(svc: State<'_, Service>, set: String, text: String) -> Result<SetJson, String> {
     svc.set_brief(&set, &text)
 }
@@ -304,6 +325,8 @@ pub fn start() {
             stop_make,
             making,
             accept_version,
+            unaccept_version,
+            go_back_to_version,
             set_brief,
             list_set,
             read_set,

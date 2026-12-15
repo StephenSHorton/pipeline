@@ -1,7 +1,8 @@
 // Twin view (docs/design-ui.md, "Asset screen: the light table"): two versions side by side under ONE camera, one
 // key light and one model turn. A drag in either tile orbits both (Shift or right drag pans, the wheel zooms within
 // the PSX viewport's limits). One renderer draws both tiles with scissor, only when something changes.
-// "Version N" sits inside each tile's top edge; the triangle count sits under each tile.
+// "Version N" sits inside each tile's top edge, with the tile's one action beside it if it has one ("Go back to
+// Version N"); the triangle count sits under each tile.
 // No bencho block draws a mesh (searched "two 3D views side by side synced camera compare": image-compare,
 // resizable-panels, pillars; none renders 3D). The canvas is labelled as an image; its keyboard controls are the
 // view controls docked under it. Listed in docs/kit.md under Hand-rolled parts.
@@ -25,6 +26,8 @@ export type TwinSide = {
    * controls, so the tile is then not an image and takes no orbit drag.
    */
   content?: ReactNode;
+  /** A control at the right of the tile's heading, beside the label (never over the view). */
+  action?: ReactNode;
 };
 
 type Props = {
@@ -130,7 +133,10 @@ export function TwinView({ before, now, light, turn, shade, pixel = 2, frameKey 
     <div className="twv" ref={host} data-ready={ready || undefined}>
       {[before, now].map((s, i) => (
         <figure key={s.role} className="twv-tile" data-side={s.role}>
-          <figcaption className="twv-label mono">{s.label}</figcaption>
+          <figcaption className="twv-head">
+            <span className="twv-label mono">{s.label}</span>
+            {s.action}
+          </figcaption>
           {!s.glb && s.content ? (
             <div
               ref={(el) => {

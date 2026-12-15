@@ -71,7 +71,8 @@
   font-size: 12px;
 }
 .dcb-make,
-.dcb-accept {
+.dcb-accept,
+.dcb-undo {
   flex: none;
   height: 34px;
 }

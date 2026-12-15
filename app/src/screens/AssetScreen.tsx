@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { Pin, RunDetail, VersionEntry, VersionView } from "../api/contract";
+import { Button } from "../kit/button/Button";
 import { DecisionBar } from "../kit/decision-bar/DecisionBar";
 import { SheetTile } from "../kit/sheet-tile/SheetTile";
 import { StepLine } from "../kit/step-line/StepLine";
@@ -14,7 +15,7 @@ import { VersionsColumn } from "../kit/versions-column/VersionsColumn";
 import { ViewControls } from "../kit/view-controls/ViewControls";
 import { checksOpenable, makePin } from "../kit/words";
 import { useShell } from "./App";
-import { assetHash, checkItems, drawingStep, engineNotes, generatingWords, nextNumber, pickPair, samePath, stepLine, stepsDone, tileModel, waitUntilIdle } from "./logic";
+import { assetHash, checkItems, drawingStep, engineNotes, generatingWords, goBackTo, nextNumber, pickPair, samePath, stepLine, stepsDone, tileModel, waitUntilIdle } from "./logic";
 
 type Loaded = { view: VersionView; model: string | null; key: string };
 
@@ -243,6 +244,18 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
 
   const go = useCallback((b: number | null, n: number | null) => shell.go(assetHash(asset, b, n), true), [shell, asset]);
 
+  // after going back, focus lands on the new version's row (which says what happened), not on a button that now offers
+  // to undo it
+  const focusRow = useRef<number | null>(null);
+  useEffect(() => {
+    if (focusRow.current == null) return;
+    const row = document.querySelector<HTMLElement>(`.vcol-row[data-n="${focusRow.current}"]`);
+    if (!row) return;
+    focusRow.current = null;
+    const at = document.activeElement;
+    if (!at || at === document.body || at.closest(".twv-head")) row.focus();
+  });
+
   if (error) {
     return (
       <main className="app-empty">
@@ -296,6 +309,31 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
       ) : undefined,
   };
 
+  const backTo = goBackTo(beforeV, nowV);
+  const beforeSide: TwinSide = {
+    ...side("before", before, beforeV, beforeGlb),
+    action: backTo != null && (
+      <Button
+        disabled={!!mk}
+        focusableWhenDisabled
+        title={mk ? `Version ${mk.n} is being made: go back once it is finished` : undefined}
+        onClick={async (e) => {
+          if (e.detail > 1) return; // a double click goes back once
+          try {
+            const { n } = await a.go_back_to_version(asset, backTo);
+            setVersions(await a.list_versions(asset));
+            focusRow.current = n;
+            go(now, n);
+          } catch (e) {
+            shell.say({ kind: "refused", text: String((e as Error)?.message ?? e) });
+          }
+        }}
+      >
+        Go back to Version {backTo}
+      </Button>
+    ),
+  };
+
   return (
     <main className="asc" aria-label="Light table">
       <div className="asc-body">
@@ -316,7 +354,7 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
             }} />
           )}
           <TwinView
-            before={side("before", before, beforeV, beforeGlb)}
+            before={beforeSide}
             now={nowSide}
             light={light}
             turn={turn}
@@ -350,6 +388,14 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
           onAccept={async () => {
             try {
               await a.accept_version(asset, now);
+              setRev((r) => r + 1);
+            } catch (e) {
+              shell.say({ kind: "refused", text: String((e as Error)?.message ?? e) });
+            }
+          }}
+          onUndoAccept={async () => {
+            try {
+              await a.unaccept_version(asset, now);
               setRev((r) => r + 1);
             } catch (e) {
               shell.say({ kind: "refused", text: String((e as Error)?.message ?? e) });

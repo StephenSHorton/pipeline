@@ -9,6 +9,8 @@
 //   make     type a note, pin the view, press "Make Version N from this note", then watch the step line until the
 //            make ends (shot on every change). This runs the WHOLE flow: check nothing else heavy runs first.
 //   judge    the light table after the make: light and turn move both tiles, then Accept
+//   back     press "Go back to Version N" on the left tile with the keyboard: a new, marked version; the one left stays
+//            beside it; then Accept and Undo
 //   set      the set screen (the asset's parent folder)
 //   hold     type in the note, then an agent's `pipeline show` (POST /api/show) waits in the top bar; Show me opens it
 import puppeteer, { type Page } from "puppeteer-core";
@@ -20,7 +22,7 @@ const opt = (k: string, d: string) => {
   return i >= 0 ? process.argv[i + 1]! : d;
 };
 if (!base || !asset || !out || !phase) {
-  console.error("usage: bun scripts/prove-screens.ts BASE ASSET_DIR OUT_DIR open|make|judge|set|hold [--note words]");
+  console.error("usage: bun scripts/prove-screens.ts BASE ASSET_DIR OUT_DIR open|make|judge|back|set|hold [--note words]");
   process.exit(2);
 }
 const t0 = Date.now();
@@ -146,6 +148,49 @@ try {
     await page.waitForFunction(() => document.querySelector(".dcb-accept")?.textContent?.includes("accepted"), { timeout: 10_000 });
     log(`after Accept: ${(await text(page, ".dcb")).replace(/\s+/g, " ")}`);
     await shot(page, "c-accepted");
+  }
+
+  if (phase === "back") {
+    const focus = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? (document.activeElement as HTMLElement)?.innerText?.replace(/\s+/g, " ") ?? "");
+    const must = (ok: boolean, what: string) => {
+      log(`${ok ? "ok  " : "FAIL"} ${what}`);
+      if (!ok) code = 1;
+    };
+    const labels = () => page.$$eval(".twv-label", (els) => els.map((e) => e.textContent));
+    const vs: { n: number }[] = await call("list_versions", { asset });
+    const now = vs[vs.length - 1]!.n;
+    const to = Number(opt("--to", String(vs[vs.length - 2]!.n)));
+    await page.goto(assetUrl(`&before=${to}&now=${now}`), { waitUntil: "networkidle2" });
+    await ready(page);
+    await new Promise((r) => setTimeout(r, 500));
+    const size = await page.$$eval(".twv-view", (els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
+    must(size[0] === size[1], `both views ${size[0]} px high`);
+    await shot(page, "f-before");
+    await page.focus(".twv-head .btn");
+    must((await focus()) === `Go back to Version ${to}`, `the left tile offers "${await focus()}"`);
+    await page.keyboard.press("Enter");
+    const n = now + 1;
+    await page.waitForFunction((w) => [...document.querySelectorAll(".twv-label")].map((e) => e.textContent).join() === w, { timeout: 30_000 }, `Version ${now},Version ${n}`);
+    await ready(page);
+    await new Promise((r) => setTimeout(r, 800));
+    must((await labels()).join() === `Version ${now},Version ${n}`, `left and right now ${(await labels()).join(" and ")}`);
+    const after: { n: number; went_back_to?: number }[] = await call("list_versions", { asset });
+    must(JSON.stringify(after.slice(0, -1)) === JSON.stringify(vs), `all ${vs.length} versions are still there, unchanged`);
+    must(after.length === vs.length + 1 && after[after.length - 1]!.went_back_to === to, `one new version, marked as Version ${to}`);
+    must((await focus()).includes(`Went back to Version ${to}`), `focus is on the new row: "${await focus()}"`);
+    await shot(page, "f-after");
+    await page.click(".dcb-accept");
+    await page.waitForSelector(".dcb-undo", { timeout: 10_000 });
+    await new Promise((r) => setTimeout(r, 300));
+    must((await focus()) === `Undo accepting Version ${n}`, `after Accept, focus is on "${await focus()}"`);
+    const accepted = async () => (await call("list_set", { set })).find((p: { asset: string }) => p.asset === asset)?.accepted ?? null;
+    must((await accepted()) === n, `the lineup holds Version ${await accepted()}`);
+    await shot(page, "f-accepted");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => !document.querySelector(".dcb-undo"), { timeout: 10_000 });
+    must((await focus()) === `Accept Version ${n}`, `after Undo, focus is on "${await focus()}"`);
+    log(`the lineup falls back to ${(await accepted()) ?? "no version"}`);
+    await shot(page, "f-undone");
   }
 
   if (phase === "set") {

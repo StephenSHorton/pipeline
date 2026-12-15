@@ -1,14 +1,14 @@
 // Versions column (docs/design-ui.md, "Asset screen: the light table"): a nav labelled "Versions". At the top the
 // reference picture, small, and the shown version's checks in one line (it opens a list only when something warned
 // or failed). Then one row per version, newest first: "Version N", its time (12-hour) or what it is doing, why it
-// exists, and an "Accepted" tag. Arrow keys move, Enter (or a click) makes a row the "before"; "now" is marked.
+// exists, an "Accepted" tag, and a "Went back" mark on one made by going back to an earlier version. Arrow keys move, Enter (or a click) makes a row the "before"; "now" is marked.
 // Look: bencho has no version list (searched "version history list timeline rows": reply-versions, timeline,
 // liq-arrange, roster; reply-versions is a pager, not a list). Rows use the kit's "current row" recipe.
 // Behaviour: UI SDK Listbox with activation="manual" (arrows browse, Enter or Space chooses, typeahead), and
 // Collapsible for the checks list.
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { Listbox, ListboxItem } from "@ui-sdk/react/listbox";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Undo2 } from "lucide-react";
 import { useId } from "react";
 import type { CheckCounts, Version } from "../../api/contract";
 import { checksLine, checksOpenable, messageLine, moreChanges, newestFirst, noteLine, numberRuns, rowTime, whyText } from "../words";
@@ -102,6 +102,7 @@ export function VersionsColumn({ versions, before, now, onBeforeChange, referenc
               key={v.n}
               value={String(v.n)}
               className="vcol-row"
+              data-n={v.n}
               data-state={v.state}
               data-now={v.n === now || undefined}
               data-force={force?.[v.n]}
@@ -129,6 +130,12 @@ export function VersionsColumn({ versions, before, now, onBeforeChange, referenc
                 </span>
               )}
               <span className="vcol-tags">
+                {v.went_back_to != null && (
+                  <span className="vcol-tag mono" data-tag="back">
+                    <Undo2 size={11} strokeWidth={2} aria-hidden="true" />
+                    Went back
+                  </span>
+                )}
                 {v.n === now && <span className="vcol-tag mono" data-tag="now">Now</span>}
                 {v.n === before && <span className="vcol-tag mono" data-tag="before">Before</span>}
                 {v.accepted && <span className="vcol-tag mono" data-tag="accepted">Accepted</span>}

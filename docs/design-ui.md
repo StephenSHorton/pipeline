@@ -188,11 +188,15 @@ One asset. Layout at 1440 x 900, 10px padding and gaps.
     ("46 ok · 0 failed"); it opens a list only when something failed or warned;
   - then one row per version, newest first: "Version 5", the time, and why it exists in Stephen's words
     ("You said: tail tip missing") or the agent's ("Settings: reduce budget 900 to 1200, for the tail"),
-    or "First make, from hen_source.glb"; accepted versions carry an "Accepted" tag;
+    or "First make, from hen_source.glb"; accepted versions carry an "Accepted" tag; a version made by going
+    back reads "Went back to Version 4", with a small back arrow and a "Went back" tag (D25);
   - click a row to make it the **before**; the newest is the **now** unless he picks otherwise. Keyboard: arrow
     keys move, Enter sets before.
 - **Two views** (the rest of the width), side by side, each labelled "Version 4" and "Version 5" in mono at the
   top edge of its tile (inside the tile border, not floating over the model):
+  - the left tile's heading has a plain button, "Go back to Version 4", when that version is finished (D25). It adds a
+    new version, a copy of that one, which becomes the now; the version he left becomes the before. No question first:
+    nothing is lost. While this asset is being made the button is off and says why;
   - one camera, locked across both: orbit, pan or zoom in either moves both;
   - nearest-sampled textures, PSX look, the 16px grid floor, triangle count under each tile;
   - under the two views, docked (not floating): a **light slider** (sweeps the key light round the model),
@@ -201,7 +205,8 @@ One asset. Layout at 1440 x 900, 10px padding and gaps.
   "Make Version 6 from this note", and the only yellow button, "Accept Version 5". A pin button adds what he is
   looking at to the note ("Light 72° · turn 105°"). Under the bar, in mono: "Engine files written 4:18 PM ·
   Show in Finder" and any engine note, for example Roblox's "Set ResampleMode to Pixelated after import".
-  The engine files exist when a version finishes, so Accept is the last click.
+  The engine files exist when a version finishes, so Accept is the last click. Once accepted, the button reads
+  "Version 5 accepted" with a plain "Undo" beside it (D25).
 
 **While a make runs**, the same frame: the "now" tile shows the version being made as its steps finish
 (the reduced cut, then the baked model), the before tile stays. Above the tiles, one plain mono line of

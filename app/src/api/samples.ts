@@ -107,6 +107,22 @@ export const SAMPLE_AGENT_VERSION: Version = {
   engine_files_at: at(17, 5),
 };
 
+/** Version 6 after going back to Version 2: a copy of it, marked. */
+export const SAMPLE_WENT_BACK: Version = {
+  n: 6,
+  made: at(17, 20),
+  state: "done",
+  why: { kind: "redo", text: "Went back to Version 2", by: "you" },
+  note: null,
+  pins: [],
+  settings_change: [],
+  accepted: false,
+  checks: { ok: 46, warn: 0, fail: 0 },
+  engine_files_at: at(13, 41),
+  from: 2,
+  went_back_to: 2,
+};
+
 // ---- models (docs/generator.md 3 and 5.5). Names, sizes and ids follow the registry; every state, byte count,
 // path and the licence text itself are SAMPLES for the lab. ----
 

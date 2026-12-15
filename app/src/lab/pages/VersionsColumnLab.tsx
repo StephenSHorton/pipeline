@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { SAMPLE_AGENT_VERSION, SAMPLE_CHECK_ITEMS, SAMPLE_VERSIONS, SAMPLE_VERSIONS_RUNNING, sampleSheet } from "../../api/samples";
+import { SAMPLE_AGENT_VERSION, SAMPLE_CHECK_ITEMS, SAMPLE_VERSIONS, SAMPLE_VERSIONS_RUNNING, SAMPLE_WENT_BACK, sampleSheet } from "../../api/samples";
 import { VersionsColumn } from "../../kit/versions-column/VersionsColumn";
 import { Page, State } from "../State";
 
@@ -43,6 +43,11 @@ export function VersionsColumnLab() {
       <State name="An agent's note" note="Version 6 was asked for by Pipeline Lead, Version 2 by you: the line under the change says who." >
         <div className="lab-column">
           <VersionsColumn versions={[SAMPLE_VERSIONS[1]!, SAMPLE_AGENT_VERSION]} before={2} now={6} onBeforeChange={noop} checks={SAMPLE_AGENT_VERSION.checks} />
+        </div>
+      </State>
+      <State name="Went back to an earlier version" note="Version 6 is a copy of Version 2, marked; Versions 3 to 5 are still there.">
+        <div className="lab-column">
+          <VersionsColumn versions={[...SAMPLE_VERSIONS, SAMPLE_WENT_BACK]} before={5} now={6} onBeforeChange={noop} checks={SAMPLE_WENT_BACK.checks} />
         </div>
       </State>
       <State name="All checks ok, focus and hover" note="46 ok · 0 failed: a plain line, nothing to open. Version 2 focused, Version 1 hovered.">

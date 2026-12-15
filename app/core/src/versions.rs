@@ -107,6 +107,9 @@ pub struct Version {
     /// When the make started (ISO 8601, UTC).
     #[serde(default)]
     pub started: Option<String>,
+    /// This version is a copy of that one: Stephen went back to it. Absent on every other version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub went_back_to: Option<u32>,
 }
 
 /// A version as `list_versions` / `read_version` return it: version.json plus where its files are.
@@ -234,6 +237,7 @@ fn legacy_version(asset: &Path) -> Version {
         agent: None,
         from: None,
         started: None,
+        went_back_to: None,
     }
 }
 
@@ -303,6 +307,189 @@ pub fn migrate_legacy(asset: &Path) -> crate::Result<()> {
             .map_err(|e| format!("{}: {e}", own.display()))?;
     }
     write(asset, &v)
+}
+
+/// Copy everything under `from` into the new folder `to`. `std::fs::copy` clones on APFS, so a gigabyte of work files
+/// costs no space; hard links become files of their own, so a later write here never reaches the other version. Links
+/// stay links (one that names a file inside `from` by its full path names the same file inside `last`, where the copy
+/// will live), and times are kept, so the steps read as finished in the same order.
+fn copy_tree(from: &Path, to: &Path, last: &Path, skip: &[&str]) -> std::io::Result<()> {
+    fn walk(
+        root: &Path,
+        from: &Path,
+        to: &Path,
+        last: &Path,
+        skip: &[&str],
+    ) -> std::io::Result<()> {
+        std::fs::create_dir(to)?;
+        for e in std::fs::read_dir(from)? {
+            let e = e?;
+            if skip.iter().any(|s| e.file_name() == *s) {
+                continue;
+            }
+            let (src, dst) = (e.path(), to.join(e.file_name()));
+            let kind = e.file_type()?;
+            if kind.is_dir() {
+                walk(root, &src, &dst, last, &[])?;
+            } else if kind.is_symlink() {
+                let target = std::fs::read_link(&src)?;
+                let target = match target.strip_prefix(root) {
+                    Ok(rel) => last.join(rel),
+                    Err(_) => target,
+                };
+                std::os::unix::fs::symlink(target, &dst)?;
+            } else {
+                std::fs::copy(&src, &dst)?;
+                let modified = e.metadata()?.modified()?;
+                // a read-only file can still be given its time through a read handle
+                std::fs::File::open(&dst)?.set_modified(modified)?;
+            }
+        }
+        Ok(())
+    }
+    walk(from, from, to, last, skip)
+}
+
+/// The step reports (`maps/**/*.json`) name their version's own files by full path: make them name the copy's. Only the
+/// path's text changes. `concept/`, `generate/` and `work/` keep theirs: those already name whichever version drew or
+/// built them, and a later make checks them against their recorded keys. run.log stays the log of the run that was.
+fn rename_in_reports(dir: &Path, olds: &[PathBuf], new: &Path) -> crate::Result<()> {
+    // a path as JSON text, without the quotes: as Rust writes it, and as Python does (only ASCII)
+    let plain = |p: &Path| {
+        let q = serde_json::to_string(&p.display().to_string()).unwrap_or_default();
+        q[1..q.len().max(2) - 1].to_string()
+    };
+    let ascii = |s: &str| {
+        let mut out = String::new();
+        for c in s.chars() {
+            if c.is_ascii() {
+                out.push(c);
+            } else {
+                for u in c.encode_utf16(&mut [0; 2]) {
+                    out.push_str(&format!("\\u{u:04x}"));
+                }
+            }
+        }
+        out
+    };
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let p = e.path();
+        let Ok(kind) = e.file_type() else { continue };
+        if kind.is_dir() {
+            rename_in_reports(&p, olds, new)?;
+        } else if kind.is_file() && p.extension().is_some_and(|x| x == "json") {
+            let Ok(text) = std::fs::read_to_string(&p) else {
+                continue;
+            };
+            let mut t = text.clone();
+            for old in olds {
+                for (a, b) in [
+                    (plain(old), plain(new)),
+                    (ascii(&plain(old)), ascii(&plain(new))),
+                ] {
+                    // whole folder names only: takes/1 is not the start of takes/10
+                    for end in ["/", "\""] {
+                        t = t.replace(&format!("{a}{end}"), &format!("{b}{end}"));
+                    }
+                }
+            }
+            if t != text {
+                let modified = std::fs::metadata(&p).and_then(|m| m.modified());
+                std::fs::write(&p, t)
+                    .and_then(|()| std::fs::File::open(&p)?.set_modified(modified?))
+                    .map_err(|e| format!("{}: {e}", p.display()))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A copy of a finished version that is ready to become Version `n`, in a folder under takes/ whose name is not a
+/// number, so it is never read as a version. Dropped before `put_in_place`, it takes its folder (and nothing else) away.
+pub struct Copied {
+    asset: PathBuf,
+    n: u32,
+    tmp: PathBuf,
+    placed: bool,
+}
+
+impl Drop for Copied {
+    fn drop(&mut self) {
+        if !self.placed {
+            let _ = std::fs::remove_dir_all(&self.tmp);
+        }
+    }
+}
+
+/// Copy version `of` (already in takes/) whole, as the next version: a new version.json that says it went back, and
+/// nothing of what the original was asked for (its note, pins, settings changes, and what its note agent was told and
+/// said). Only reads the original.
+pub fn copy_back(asset: &Path, of: u32) -> crate::Result<Copied> {
+    static K: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let old = read(asset, of)?;
+    let n = next_n(asset);
+    let (from, to) = (dir_of(asset, of), dir_of(asset, n));
+    let k = K.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = takes(asset).join(format!(".copy-{}-{k}", std::process::id()));
+    if tmp.symlink_metadata().is_ok() {
+        return Err(format!("{} is in the way", tmp.display()));
+    }
+    let c = Copied {
+        asset: asset.to_path_buf(),
+        n,
+        tmp,
+        placed: false,
+    };
+    let fail = |e: std::io::Error| format!("Version {of} could not be copied: {e}");
+    let leave = ["version.json", "agent-prompt.txt", "agent-answer.txt"];
+    copy_tree(&from, &c.tmp, &to, &leave).map_err(fail)?;
+    // a version without its own settings copy ran with the asset's: the copy keeps them
+    let (own, settings) = (c.tmp.join("settings.json"), settings_file(asset, &old));
+    if !own.exists() && settings.is_file() {
+        std::fs::copy(&settings, &own).map_err(fail)?;
+    }
+    let mut olds = vec![from];
+    if of == 1 && !asset.join("out").exists() {
+        olds.push(asset.join("out")); // where Version 1 of an asset made before versions was made
+    }
+    rename_in_reports(&c.tmp.join("maps"), &olds, &to)?;
+    let v = Version {
+        n,
+        made: Some(now()),
+        state: VersionState::Done,
+        // a kind an older app knows: it would drop a version with one it does not
+        why: Why {
+            kind: WhyKind::Redo,
+            text: format!("Went back to Version {of}"),
+            by: "you".into(),
+        },
+        note: None,
+        pins: vec![],
+        settings_change: vec![],
+        accepted: false,
+        checks: old.version.checks,
+        engine_files_at: old.version.engine_files_at,
+        message: None,
+        agent: None,
+        from: Some(of),
+        started: None,
+        went_back_to: Some(of),
+    };
+    write_json(&c.tmp.join("version.json"), &v)?;
+    Ok(c)
+}
+
+impl Copied {
+    /// One rename makes it a version. The caller holds the make gate.
+    pub fn put_in_place(mut self) -> crate::Result<VersionEntry> {
+        if next_n(&self.asset) != self.n {
+            return Err("Another version was made meanwhile: press it again".into());
+        }
+        let dir = dir_of(&self.asset, self.n);
+        std::fs::rename(&self.tmp, &dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        self.placed = true;
+        read(&self.asset, self.n)
+    }
 }
 
 /// The settings file a version ran with: its own copy, or (for an old out/) the asset's settings.json.
@@ -378,6 +565,7 @@ mod tests {
             agent: None,
             from: None,
             started: None,
+            went_back_to: None,
         }
     }
 

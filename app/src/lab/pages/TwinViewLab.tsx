@@ -74,6 +74,19 @@ export function TwinViewLab() {
           />
         </div>
       </State>
+      <State name="With an action in the heading" note="The left heading holds Go back; both views stay the same size. On the second pair a make runs, so it is off." wide>
+        {[false, true].map((off) => (
+          <div key={String(off)} className="lab-twin-views lab-twin-short">
+            <TwinView
+              before={{ role: "before", label: "Version 4", glb: before, action: <Button disabled={off} focusableWhenDisabled title={off ? "Version 6 is being made: go back once it is finished" : undefined}>Go back to Version 4</Button> }}
+              now={{ role: "now", label: "Version 5", glb: now }}
+              light={72}
+              turn={0}
+              shade={{ look: "colour", wire: false, normals: false }}
+            />
+          </div>
+        ))}
+      </State>
       <State name="Now is being made" note="The before tile stays; the now tile says what is running until its first output exists." wide>
         <div className="lab-twin-views lab-twin-short">
           <TwinView

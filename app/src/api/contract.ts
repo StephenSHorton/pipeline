@@ -37,6 +37,8 @@ export type Version = {
   /** The version this one was made from. */
   from?: number | null;
   started?: string | null;
+  /** This version is a copy of that one: Stephen went back to it. Absent on every other version. */
+  went_back_to?: number | null;
 };
 
 /**
@@ -174,6 +176,13 @@ export interface VersionsApi {
   making(): Promise<Making | null>;
   stop_make(): Promise<void>;
   accept_version(asset: string, n: number): Promise<VersionEntry>;
+  /** Undo an accept: the lineup falls back to the version accepted before it, or none. */
+  unaccept_version(asset: string, n: number): Promise<VersionEntry>;
+  /**
+   * Go back to a finished version: a new version, the newest, that is a copy of it (`went_back_to`). Every other version
+   * stays. Refused while this asset is being made.
+   */
+  go_back_to_version(asset: string, n: number): Promise<VersionEntry>;
   set_brief(set: string, text: string): Promise<SetInfo>;
   read_set(set: string): Promise<SetView>;
   list_set(set: string): Promise<SetPiece[]>;

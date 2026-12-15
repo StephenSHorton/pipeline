@@ -242,6 +242,16 @@ These follow from the decisions above and the corrections below.
   v7". On the gate: "Looks great!"
 - **Not decided by this:** a default texture size or triangle count per asset class. Both are still in Open.
 
+### D25. Going back to a version adds a version; an accept can be undone
+
+- **Decision:** "Go back to Version N" makes a new version, the newest, that is a copy of Version N and is marked "Went
+  back to Version N". No version is changed or removed. An accepted version can be un-accepted ("Undo" beside "Version N
+  accepted"); the set's lineup then shows the version accepted before it, or none.
+- **Reason:** Stephen, 2026-12-15: "'going back' to a version should actually show up in the version list instead of
+  getting rid of the version you went away from. It should have a mark on it showing you reverted to whatever version
+  but going back to a version shouldn't erase all versions after it." He also said yes to undo for Accept.
+- **Rules out:** a history that rewinds (dropping later versions), and a question before going back.
+
 ## Open (not decided)
 
 - **FBX for rigs.** sculta has no FBX export and BoneDry has none either. Keep a user-installed Blender for the

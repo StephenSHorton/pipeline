@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { SetPiece } from "../api/contract";
-import { AGENT_STEP, assetHash, drawingStep, generatingWords, LICENCE_NEED, licenceRefusal, makingStep, settingsHash, waitUntilIdle, baseName, checkItems, engineNotes, needsList, parentDir, parseRoute, pickPair, samePath, setHash, stepLine, stepsDone, tileModel } from "./logic";
+import { AGENT_STEP, assetHash, drawingStep, generatingWords, goBackTo, LICENCE_NEED, licenceRefusal, makingStep, settingsHash, waitUntilIdle, baseName, checkItems, engineNotes, needsList, parentDir, parseRoute, pickPair, samePath, setHash, stepLine, stepsDone, tileModel } from "./logic";
 
 describe("routes", () => {
   test("asset and set routes round-trip; other hashes are the lab", () => {
@@ -40,6 +40,18 @@ describe("which two versions", () => {
     expect(pickPair(vs, 9, 9)).toEqual({ before: 2, now: 3 });
     expect(pickPair([{ n: 1 }], null, null)).toEqual({ before: null, now: 1 });
     expect(pickPair([], null, null)).toEqual({ before: null, now: null });
+  });
+});
+
+describe("go back", () => {
+  test("only to a finished version that is not the one on the right", () => {
+    const now = { n: 8 };
+    expect(goBackTo({ n: 7, state: "done" }, now)).toBe(7);
+    expect(goBackTo({ n: 9, state: "done" }, now)).toBe(9);
+    expect(goBackTo({ n: 8, state: "done" }, now)).toBeNull();
+    for (const state of ["running", "failed", "stopped", "waiting_for_agent"] as const) expect(goBackTo({ n: 7, state }, now)).toBeNull();
+    expect(goBackTo(undefined, now)).toBeNull();
+    expect(goBackTo({ n: 7, state: "done" }, undefined)).toBeNull();
   });
 });
 

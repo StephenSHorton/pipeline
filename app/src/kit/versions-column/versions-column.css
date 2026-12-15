@@ -167,6 +167,13 @@
   letter-spacing: 0.04em;
   color: var(--ink-2);
 }
+/* this version went back to an earlier one */
+.vcol-tag[data-tag="back"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink);
+}
 .vcol-tag[data-tag="now"] {
   border-color: var(--ink);
   color: var(--ink);

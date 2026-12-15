@@ -27,8 +27,8 @@ macOS first; nothing here needs the Windows PC.
 
 The top bar's Make field sends words or a file path to `start_make_from_file`. A browser `File` has no path, so in the
 window the path comes from Tauri's drag-and-drop event (a file dropped on the window); a file chosen with the picker
-gets a plain line asking to drop it instead. A make, Stop, Accept, the note and its pins go to `make_version`,
-`stop_make`, `accept_version`. The screens listen to `version-event` and run events and read the core again; nothing is
+gets a plain line asking to drop it instead. A make, Stop, Accept, its Undo, Go back, the note and its pins go to
+`make_version`, `stop_make`, `accept_version`, `unaccept_version`, `go_back_to_version`. The screens listen to `version-event` and run events and read the core again; nothing is
 cached across a change, because the first make moves an old `out/` to `takes/1/`. While the decision bar is being
 typed in (focus in it and words in the note) the app calls `set_typing(true)`, so `pipeline show` requests wait in
 the top bar; one that does not wait opens at once and is dismissed.
@@ -80,9 +80,17 @@ write into `out/`; they are refused while a make runs.
 `version.json`: `{ n, made, state, why: {kind: first|note|redo, text, by}, note, pins: [{light_deg, turn_deg, label}],
 settings_change: [{path, from, to, reason}], accepted, checks: {ok, warn, fail} | null, engine_files_at }` plus
 `message` (one plain line: why it waits, failed or stopped), `agent` (the name of the agent that read the note),
-`from` (the version whose settings it started from) and `started`. Times are ISO 8601 in UTC. `state` is
+`from` (the version whose settings it started from), `started`, and `went_back_to` (only on a version made by going
+back: the version it is a copy of). Times are ISO 8601 in UTC. `state` is
 `waiting_for_agent`, `running`, `done`, `failed` or `stopped`. `checks` counts the `ok` / `warn` / `FAIL` lines of
 make-asset's checkers (inspect.py on the three GLBs, check_master.py, verify.py) in the whole run.
+
+**Going back adds a version** (D25). `go_back_to_version` copies `takes/<n>/` whole (clones on APFS, so the work files
+take no extra space) into the next number, and never changes or removes a version. The copy's version.json has its own
+`made` time, `from` and `went_back_to` = n, `accepted` false, the original's checks and engine files time, and no note,
+pins or settings changes; `agent-prompt.txt` and `agent-answer.txt` stay with the original. Its reports in `maps/` name
+the copy's own files; `concept/`, `generate/`, `work/` and run.log are copied to the byte, so a later make reuses them.
+The copy is made in `takes/.copy-*` and renamed into place once whole; a failed one is removed.
 
 **One make at a time**, anywhere in the app: `make_version` and `start_make_from_file` are refused with "One make at
 a time: hen Version 5 is running" while a make (its agent or its run) or a stage run is going.
@@ -131,7 +139,9 @@ Stephen's own app: test it through the dev bridge (`POST /api/show`) and the uni
 | `make_version` | `asset`, `note` (string or null), `pins` (array, may be omitted), `from` (number or null, optional), `by` (who asks; default "you", written to `why.by`), `changes` (`[{path, to, reason}]`, optional: an agent's own settings changes; the note agent is skipped and each `from` is the merged value the base version ran with) | the new version's number, at once; then events. Refused before any folder when the settings need a model that is not ready ("Accept the model licences in Settings first: DINOv3, BiRefNet") |
 | `stop_make` | none | null; error "No make is running" |
 | `making` | none | null, or `{asset, name, n, phase: agent|run, run, step, started}` for the status line |
-| `accept_version` | `asset`, `n` | the version (only a `done` one can be accepted; accepting is not undone) |
+| `accept_version` | `asset`, `n` | the version (only a `done` one can be accepted; `unaccept_version` undoes it) |
+| `unaccept_version` | `asset`, `n` | the version, no longer accepted; `list_set` falls back to the version accepted before it, or none. Refused when it is not accepted |
+| `go_back_to_version` | `asset`, `n` | the new version, a copy of Version n (only a `done` one; refused while this asset is being made or a stage run is going) |
 | `set_brief` | `set` (folder), `text` | `{name, brief}` |
 | `list_set` | `set` (folder) | the pieces: `[{asset, name, stem, accepted, accepted_model, latest, state, making, making_step, waiting, to_judge}]`; `state` is the newest version's, `accepted_model` is relative to the piece's folder; `waiting` lists every version waiting for an agent, `to_judge` the newest finished version newer than the accepted one (Needs you lists both, not only the newest version) |
 | `read_set` | `set` (folder) | `{name, path, brief}` |
@@ -240,7 +250,7 @@ CARGO_TARGET_DIR=$PWD/../target cargo test --workspace   # Rust: state, argument
 CARGO_TARGET_DIR=$PWD/../target cargo clippy --workspace --all-targets
 bun run a11y http://localhost:5287                    # keyboard pass over the lab (dev server up, no bridge needed)
 bun run shots http://localhost:5287                   # lab screenshots into app/shots/ (git-ignored)
-bun scripts/prove-screens.ts http://localhost:5287 /path/to/COPY/of/asset shots/screens open|make|judge|set|hold
+bun scripts/prove-screens.ts http://localhost:5287 /path/to/COPY/of/asset shots/screens open|make|judge|back|set|hold
                                                       # the screens end to end, headless; `make` runs the whole flow
                                                       # (with delight on it loads Marigold: one heavy job at a time)
 ```
