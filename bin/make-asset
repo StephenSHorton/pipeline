@@ -28,7 +28,8 @@ source/ too (docs/generator.md section 7).
 
 --reuse-from DIR (the base version's folder): when DIR/concept or DIR/generate was made with the same key (the
 settings, inputs, model files and tool that made it), it is hard-linked into --out instead of drawn or built again, and
-the ok and warn lines that step printed then are printed again, marked as reused.
+the ok and warn lines that step printed then are printed again, marked as reused. The delight step's light estimate
+(the two Marigold passes) is reused the same way, so a new triangle count, texture size or delight strength runs no model.
 
 --settings FILE reads the asset's settings from FILE instead of ASSET_DIR/settings.json (the app keeps one copy per
 version, in ASSET_DIR/takes/<n>/settings.json); paths in it are still relative to ASSET_DIR. The photo is needed only
@@ -65,7 +66,9 @@ sys.path.insert(0, str(ST / "generate"))
 from models import key_of, registry_files, sha256_file, trellis_files  # noqa: E402
 
 SCULTA_MAX_FACES = 200000  # sculta's import limit; the source check holds every source to it
-CONCEPT_V, GENERATE_V = 4, 1  # raise when a step's code changes its output (the reuse keys carry them)
+CONCEPT_V, GENERATE_V, DELIGHT_V = 4, 1, 1  # raise when a step's code changes its output (the reuse keys carry them)
+DELIGHT_CODE = ("delit.sh", "render.py", "infer.py", "fuse.py", "lane.py", "look_ok.py")  # what makes the light estimate
+FINISH_ONLY = {"STRENGTH", "OTHER", "TAME", "LIFT"}  # delight settings that only finish.py reads, after the estimate
 STEPS = ["concept", "generate", "source", "unspill", "delight", "parts", "reduce", "unwrap", "bake", "inspect", "master", "sbox", "unreal", "roblox", "verify"]
 
 
@@ -189,6 +192,96 @@ def same_drawing(old_key: str, *folders: Path | None) -> bool:
     return False
 
 
+def versions(py: str, names: tuple[str, ...]) -> dict | None:
+    """The versions of Python and of these packages that `py` would use, without importing them; None when it cannot say."""
+    code = ("import importlib.metadata as m, json, sys\nv = {'python': sys.version}\n"
+            f"for n in {names!r}:\n    v[n] = m.version(n)\nprint(json.dumps(v))")
+    try:
+        p = subprocess.run([py, "-c", code], capture_output=True, text=True, timeout=60)
+        return json.loads(p.stdout) if p.returncode == 0 else None
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+
+def light_key(paint: Path, extra: dict, py: str) -> str | None:
+    """The reuse key of the delight step's light estimate: the paint itself, every setting but the ones finish.py alone
+    reads, the code, the weights (as pinned, and as they lie on disk) and the packages that ran. None (an older estimate
+    is then never reused) when one of them cannot be read: a wrong reuse is worse than a slow make."""
+    weights, mpy = os.environ.get("MARIGOLD_MODELS"), os.environ.get("MARIGOLD_PY")
+    if not weights or not Path(weights).is_dir() or not mpy:
+        return None
+    tools = {"model": versions(mpy, ("torch", "diffusers", "transformers", "accelerate", "safetensors", "numpy", "pillow")),
+             "paint": versions(py, ("numpy", "scipy", "pillow"))}
+    paint_sha = sha256_file(paint)
+    if not paint_sha or None in tools.values():
+        return None
+    on_disk = {str(f.relative_to(weights)): [f.stat().st_size, f.stat().st_mtime_ns] for f in sorted(Path(weights).rglob("*"))
+               if f.is_file() and not any(part.startswith(".") for part in f.relative_to(weights).parts)}
+    # delit.sh takes a setting from the environment too, when the asset's settings do not name it
+    env = {k: os.environ[k] for k in ("HUE", "LEVEL", "ENS", "BG", "NET", "SAME", "BURNT") if os.environ.get(k)}
+    return key_of({"step": "delight", "v": DELIGHT_V, "paint_sha256": paint_sha,
+                   "settings": {**env, **{k: num(v) for k, v in extra.items() if k not in FINISH_ONLY}},
+                   "code": {f: sha256_file(ST / "bake/delight" / f) for f in DELIGHT_CODE},
+                   "files": registry_files(["marigold-iid"]), "on_disk": on_disk, "tools": tools})
+
+
+def light_is(work: Path, key: str | None) -> bool:
+    """Does this folder hold the whole light estimate that `key` names?"""
+    rec = work / "delight.json"
+    if key is None or not rec.is_file():
+        return False
+    try:
+        doc = json.loads(rec.read_text())
+    except ValueError:
+        return False
+    return doc.get("key") == key and bool(doc.get("files")) and all(sha256_file(work / f) == sha for f, sha in doc["files"].items())
+
+
+def estimate_light(paint: Path, out: Path, work: Path, strength: str, extra: dict, py: str, base: Path | None) -> None:
+    """Run delit.sh. Its two model passes are skipped when this folder or the base version already holds the same light
+    estimate; only finish.py runs then (how much of the light comes out), and nothing waits for the model lock."""
+    key = light_key(paint, extra, py)
+    if key is None:
+        print("  note  [delight] the light estimate cannot be reused: the weights or the packages could not be read", flush=True)
+    src = base / "work" / "light" if base else None
+    have = light_is(work, key)
+    if not have and src and src.resolve() != work.resolve() and light_is(src, key):
+        shutil.rmtree(work, ignore_errors=True)
+        work.mkdir(parents=True)
+        for f in ("lit_off.glb", "key", "delight.json", "fuse1.json", "fuse2.json"):
+            # Only the large file is linked, and delit.sh removes it before it would write a new one. The small ones are
+            # written in place, which through a link would change the base version.
+            if f == "lit_off.glb":
+                try:
+                    os.link(src / f, work / f)
+                    continue
+                except OSError:
+                    pass
+            if (src / f).is_file():
+                shutil.copy2(src / f, work / f)
+        have = True
+        name = f"Version {base.name}" if base.name.isdigit() else str(base)
+        print(f"delight: light estimate reused from {name}", flush=True)
+    env = {"STRENGTH": strength, "PY": py, **{k: num(v) for k, v in extra.items()}}
+    cmd = ["sh", ST / "bake/delight/delit.sh", paint, out, work]
+    if have:
+        print("+", " ".join(str(c) for c in cmd), flush=True)
+        code = subprocess.run([str(c) for c in cmd], env={**os.environ, **env, "FINISH_ONLY": "1"}).returncode
+        if code == 0:
+            return
+        if code != 3:
+            raise SystemExit(f"step failed ({code}): sh {cmd[1]}")
+    lit, rec = work / "lit_off.glb", work / "delight.json"
+    if rec.is_file():  # an estimate this run may not use: delit.sh's own key does not know the weights or the packages
+        rec.unlink()
+        (work / "key").unlink(missing_ok=True)
+    before = lit.stat().st_mtime_ns if lit.is_file() else None
+    run(locked(cmd), env={**env, "FINISH_ONLY": "0"})
+    # Recorded only when the model ran now. An estimate from before there were records stays without one.
+    if key and lit.is_file() and lit.stat().st_mtime_ns != before:
+        rec.write_text(json.dumps({"version": 1, "key": key, "files": {f: sha256_file(work / f) for f in ("lit_off.glb", "key")}}, indent=2) + "\n")
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("asset", type=Path)
@@ -309,8 +402,7 @@ def main(argv=None) -> int:
     if delight:
         work = OUT / "work" / "light"
         if on("delight"):
-            env = {"STRENGTH": num(S["delight"]), "PY": py, **{k: num(v) for k, v in S["delight_settings"].items()}}
-            run(locked(["sh", ST / "bake/delight/delit.sh", PAINT, OUT / "paint_unlit.glb", work]), env=env)
+            estimate_light(PAINT, OUT / "paint_unlit.glb", work, num(S["delight"]), S["delight_settings"], py, base)
             shutil.copyfile(work / "finish.json", maps / "light.json")
         PAINT = OUT / "paint_unlit.glb"
     mapcheck = []

@@ -20,6 +20,7 @@ MAKE = ROOT / "bin" / "make-asset"
 
 FAKE = r'''#!/bin/sh
 # stand-in for python and sculta: log the command, write the reports the next step reads
+[ "$1" = -c ] && { echo "{\"python\": \"${FAKE_PACKAGES:-1}\"}"; exit 0; }
 echo "$(basename "$0") $*" >> "$FLOW_LOG"
 for a; do [ "$prev" = --out ] && out=$a; [ "$prev" = --key ] && key=$a; [ "$prev" = --report ] && report=$a; prev=$a; done
 case "$*" in
@@ -28,6 +29,11 @@ case "$*" in
   *source.py*) echo '{}' > "$report"; case "$*" in *--ground*) mkdir -p "$out"; echo x > "$out/shape.glb"; echo x > "$out/paint.glb";; esac;;
   *unspill.py*) for a; do [ "$prev" = --report ] && echo '{"changed_share": 0.1, "rebuilt": 2}' > "$a"; prev=$a; done;;
   *parts.py*) for a; do [ "$prev" = --report ] && echo '{"missing": '"${FLOW_MISSING:-[]}"'}' > "$a"; prev=$a; done;;
+  *delight/render.py*) set -- $*; mkdir -p "$4"; echo drawn;;
+  *delight/infer.py*) [ -n "${FAKE_INFER_FAILS:-}" ] && exit 1; echo '{"net": "lighting"}';;
+  *delight/look_ok.py*) [ -z "${FAKE_INFER_FAILS:-}" ] || exit 1;;
+  *delight/fuse.py*) echo "light of run $(wc -l < "$FLOW_LOG")" > "$out"; echo "$out" > "$report"; for a; do [ "$prev" = --gain ] && echo g > "$a"; prev=$a; done;;
+  *delight/finish.py*) echo "$*" > "$out"; echo "$*" > "$report";;
   *delit.sh*) set -- $*; w=$4; mkdir -p "$w"; echo '{}' > "$w/finish.json";;
 esac
 exit 0
@@ -369,6 +375,125 @@ def test_running_again_never_writes_into_the_base(tmp_path, tools):
     assert one.stat().st_ino != (v2 / "generate/generate.json").stat().st_ino
 
 
+# delight reused: the real delit.sh over stand-in Pythons ------------------------------------------------------------------
+@pytest.fixture
+def lit(tmp_path, tools, monkeypatch):
+    """Everything the delight step needs, with the real sh and delit.sh. Returns go(n, base, **settings) -> (process, the
+    delight scripts that ran)."""
+    (tools / "sh").unlink()
+    weights = tmp_path / "weights"
+    (weights / "lighting").mkdir(parents=True)
+    (weights / "lighting/unet.safetensors").write_bytes(b"w" * 64)
+    monkeypatch.setenv("MARIGOLD_MODELS", str(weights))
+    monkeypatch.setenv("MARIGOLD_PY", str(tools / "python"))
+    for k in ("HUE", "LEVEL", "ENS", "BG", "NET", "SAME", "BURNT", "PIPELINE_MODEL_LOCK"):
+        monkeypatch.delenv(k, raising=False)
+    a = asset(tmp_path, unspill=0, delight=0.5)
+
+    def go(n, base=None, *args, **settings):
+        v = a / "takes" / str(n)
+        v.mkdir(parents=True, exist_ok=True)
+        (v / "settings.json").write_text(json.dumps({**json.loads((a / "settings.json").read_text()), **settings}))
+        (tmp_path / "log.txt").unlink(missing_ok=True)
+        p, lines = run(a, tools, "--out", str(v), "--settings", str(v / "settings.json"), *(["--reuse-from", str(a / "takes" / str(base))] if base else []), *args)
+        return p, [s for s in steps(lines) if s in ("render.py", "infer.py", "fuse.py", "finish.py")]
+    go.asset, go.weights = a, weights
+    return go
+
+
+WHOLE = ["render.py", "infer.py", "fuse.py"] * 2 + ["finish.py"]
+
+
+def test_a_later_setting_or_the_strength_reuses_the_light(lit):
+    """Versions 4, 5 and 6 of the cart ran both Marigold passes on the same paint and got the same bytes each time."""
+    p, ran = lit(1)
+    assert p.returncode == 0 and ran == WHOLE, p.stdout + p.stderr
+    for n, change in ((2, {"faces": 2000}), (3, {"size": 512, "relief": 0.8}), (4, {"delight": 1}), (5, {"delight_settings": {"TAME": 0.5, "OTHER": 0.2}})):
+        p, ran = lit(n, n - 1, **change)
+        assert p.returncode == 0 and ran == ["finish.py"], (change, p.stdout + p.stderr)
+        assert f"delight: light estimate reused from Version {n - 1}" in p.stdout and "/usr/bin/lockf" not in p.stdout
+        one, two = (lit.asset / f"takes/{i}/work/light/lit_off.glb" for i in (1, n))
+        assert one.stat().st_ino == two.stat().st_ino and not two.is_symlink()
+    assert "--strength 1 " in (lit.asset / "takes/4/paint_unlit.glb").read_text()
+
+
+@pytest.mark.parametrize("what", ["paint", "setting", "environment", "weights", "packages", "estimate", "record"])
+def test_anything_else_runs_the_model_again(lit, tmp_path, monkeypatch, what):
+    assert lit(1)[1] == WHOLE
+    change = {}
+    light = lit.asset / "takes/1/work/light"
+    if what == "paint":
+        (lit.asset / "paint.glb").write_bytes(b"another paint")
+    elif what == "setting":
+        change = {"delight_settings": {"SAME": "0.6,1.2"}}
+    elif what == "environment":
+        monkeypatch.setenv("ENS", "2")
+    elif what == "weights":
+        (lit.weights / "lighting/unet.safetensors").write_bytes(b"x" * 65)
+    elif what == "packages":
+        monkeypatch.setenv("FAKE_PACKAGES", "2")
+    elif what == "estimate":
+        (light / "lit_off.glb").write_text("cut sho")
+    elif what == "record":  # a version from before there were records
+        (light / "delight.json").unlink()
+    p, ran = lit(2, 1, **change)
+    assert p.returncode == 0 and ran == WHOLE and "reused" not in p.stdout, p.stdout + p.stderr
+
+
+def test_the_code_is_part_of_the_light_key(tmp_path, tools, monkeypatch):
+    m = load_make()
+    monkeypatch.setenv("MARIGOLD_MODELS", str(tools))
+    monkeypatch.setenv("MARIGOLD_PY", sys.executable)
+    monkeypatch.setattr(m, "versions", lambda *_: {"python": "3"})
+    paint = tmp_path / "p.glb"
+    paint.write_bytes(b"p")
+    key = m.light_key(paint, {}, sys.executable)
+    assert key and key == m.light_key(paint, {"TAME": 0.1}, sys.executable)
+    for f in m.DELIGHT_CODE:
+        sha = m.sha256_file
+        monkeypatch.setattr(m, "sha256_file", lambda p, f=f, sha=sha: "changed" if Path(p).name == f else sha(p))
+        assert m.light_key(paint, {}, sys.executable) != key, f
+        monkeypatch.setattr(m, "sha256_file", sha)
+    monkeypatch.setattr(m, "versions", lambda *_: None)
+    assert m.light_key(paint, {}, sys.executable) is None, "packages that cannot be read: never reused"
+
+
+def test_a_later_run_never_writes_into_the_version_its_light_came_from(lit):
+    lit(1)
+    lit(2, 1, faces=2000)
+    one = lit.asset / "takes/1/work/light"
+    before = {f.name: f.read_bytes() for f in one.iterdir() if f.is_file()}
+    (lit.asset / "paint.glb").write_bytes(b"another paint")
+    p, ran = lit(2)  # Version 2 again, now with its own light
+    assert p.returncode == 0 and ran == WHOLE, p.stdout + p.stderr
+    assert {f.name: f.read_bytes() for f in one.iterdir() if f.is_file()} == before
+    assert (lit.asset / "takes/2/work/light/lit_off.glb").stat().st_ino != (one / "lit_off.glb").stat().st_ino
+
+
+def test_running_a_version_again_keeps_its_own_light(lit, monkeypatch):
+    lit(1)
+    assert lit(1, None, "--start-at", "delight", "--stop-after", "delight", delight=0.9)[1] == ["finish.py"]
+    monkeypatch.setenv("FAKE_PACKAGES", "2")  # delit.sh's own key does not see this one
+    assert lit(1, None, "--start-at", "delight", "--stop-after", "delight")[1] == WHOLE
+
+
+def test_a_failed_light_step_leaves_nothing_to_reuse(lit, monkeypatch):
+    monkeypatch.setenv("FAKE_INFER_FAILS", "1")
+    p, _ = lit(1)
+    assert p.returncode != 0 and not (lit.asset / "takes/1/work/light/delight.json").exists()
+    monkeypatch.delenv("FAKE_INFER_FAILS")
+    assert lit(2, 1)[1] == WHOLE
+
+
+def test_only_a_model_run_waits_for_the_lock(lit, tmp_path, monkeypatch):
+    monkeypatch.setenv("PIPELINE_MODEL_LOCK", str(tmp_path / "model.lock"))
+    p, _ = lit(1)
+    assert "+ /usr/bin/lockf -k" in p.stdout and "delit.sh" in p.stdout
+    p, ran = lit(2, 1, faces=2000)
+    assert ran == ["finish.py"] and "/usr/bin/lockf" not in p.stdout
+    assert any(l.startswith("+ sh ") and "delit.sh" in l for l in p.stdout.splitlines()), "the app reads the step from this line"
+
+
 # a drawing made before the side views were told apart -------------------------------------------------------------------------
 @pytest.mark.parametrize("flaws, ran", [([], ["source.py"]), (["colour"], ["source.py"]), (["side"], ["run.py", "run.py", "source.py"])])
 def test_a_version_3_drawing_is_kept_unless_its_sides_disagreed(tmp_path, tools, flaws, ran):
@@ -377,7 +502,7 @@ def test_a_version_3_drawing_is_kept_unless_its_sides_disagreed(tmp_path, tools,
     version(a, tools, 1)
     con, gen = a / "takes/1/concept/concept.json", a / "takes/1/generate/generate.json"
     # rewrite Version 1 as the old code keyed it
-    src = MAKE.read_text().replace("CONCEPT_V, GENERATE_V = 4, 1", "CONCEPT_V, GENERATE_V = 3, 1")
+    src = MAKE.read_text().replace("CONCEPT_V, GENERATE_V, DELIGHT_V = 4, 1, 1", "CONCEPT_V, GENERATE_V, DELIGHT_V = 3, 1, 1")
     assert m.CONCEPT_V == 4 and src != MAKE.read_text()
     old = tmp_path / "bin" / "make-asset"
     old.parent.mkdir()

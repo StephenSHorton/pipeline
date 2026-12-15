@@ -610,6 +610,17 @@ check lines the step printed when it ran are kept in its record (`rows`), and th
 again with "(reused from Version 3)", so a version's counts include what is wrong with the drawing it was made from.
 Never a symlink: deleting an old version must not break a newer one. So a note about relief, budget or export
 re-runs only the later steps; a note that changes `seed`, `prompt`, `views` or the brief draws or builds again.
+- **light key** (the delight step's light estimate: two Marigold passes, the slow part of it) = the same over `{"step": "delight",
+  "v": 1, "paint_sha256": <the paint it reads, after source and unspill>, "settings": <delight_settings and any of delit.sh's
+  variables set in the environment, without STRENGTH, OTHER, TAME and LIFT>, "code": <sha256 of delit.sh, render.py, infer.py,
+  fuse.py, lane.py, look_ok.py>, "files": <the pinned weights>, "on_disk": <size and time of each weights file>, "tools": <versions
+  of both Pythons and their packages>}`. If any of it cannot be read there is no key and nothing is reused.
+  - It is written to `work/light/delight.json`, with the sha256 of the estimate, only after the model ran. The next version
+    checks that sum, hard-links `lit_off.glb`, copies the small files and prints `delight: light estimate reused from Version 6`.
+  - How much light comes out (`delight` itself and the four settings left out of the key) is `finish.py`'s work. It runs every time,
+    needs no model and does not wait for the model lock. So a new triangle count, texture size or delight strength runs no model.
+  - A version made before this has no record, so the first new version from it runs the model once more.
+
 The `v` numbers rise whenever a step's code changes its output. Concept went from 3 to 4 when the side views were told apart (section 8). That
 changes nothing for a drawing without the `side` flaw, so such a drawing keeps its version-3 key and is reused, and so is the
 mesh built from it; one with the flaw is drawn and built again.
@@ -987,7 +998,7 @@ this change, a make runs the old reducer and nothing says so: `sculta reduce --h
 
 **Through the app.** Two more versions of the cart, from the drawing and mesh it already had (both reused, nothing drawn or built again), ran to engine files:
 1,106 and 2,000 triangles, each 97 checks ok, 3 warnings, none failed. The warnings are about the source: grey left on the cut edges of two views, and "facing
-unclear", which was a false alarm (the open end and the shaft face +z, as drawn). Delight ran again each time, as it is not reused.
+unclear", which was a false alarm (the open end and the shaft face +z, as drawn). Delight ran again each time, to the same bytes; it is reused since (7.7).
 
 **What limits the cart now is the texture.** At 256 px the thin dark seams between planks bake as a woven zig-zag where a chart lies at an angle to them. At 512 px, on the
 same 2,000 triangles, most of them read as planks again. The default is unchanged (texture size per asset class is open in decisions.md).

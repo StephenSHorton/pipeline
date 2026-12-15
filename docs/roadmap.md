@@ -101,7 +101,7 @@ lines, without rewriting them:
   up yet") is over: the generator spec is built. `make-asset` runs `concept`, `generate` and
   `source` before the existing steps, the Make field takes a picture or words, and a note can change what is drawn
   and generated (`seed`, `prompt`, `views`, the brief) as well as the later steps. Concept and Generate are reused
-  when only later settings change (generator.md section 7.7).
+  when only later settings change, and so is Delight's light estimate (generator.md section 7.7).
 - **C8** ("not measured on our M5 Max") now has measurements, all on a busy machine, trellis.cpp at commit `7c600c6`,
   1024 cascade: one single-view hen, about 8.5 minutes and 4.98 GB peak; two hens from four drawn views, BiRefNet cut
   12.8 and 16.2 minutes, build 18.1 and 14.4 minutes, under 6 GB peak. A quiet machine is not measured.
