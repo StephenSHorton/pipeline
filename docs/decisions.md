@@ -232,7 +232,15 @@ These follow from the decisions above and the corrections below.
 - **Reason:** Stephen, 2026-12-15, comparing the 1,106- and 2,000-triangle versions in the app: "It's so good
   [...] it just ended up so much better [...] let's keep going this direction".
 - **Not decided by this:** a default triangle count for every prop. flow.json's default stays; the cart's 2,000
-  is that version's own setting. The 256 or 512 px texture for plank props is also still open.
+  is that version's own setting. The texture size is D24.
+
+### D24. The cart at 512 px and the five-bar gate are good
+
+- **Decision:** the cart's 512 px version (2,000 triangles) is the one to keep over the same model at 256 px, and
+  the five-bar gate (1,106 triangles, 512 px) is good as made.
+- **Reason:** Stephen, 2026-12-15, on the cart: "it just keeps getting more and more fidelity it looks great in
+  v7". On the gate: "Looks great!"
+- **Not decided by this:** a default texture size or triangle count per asset class. Both are still in Open.
 
 ## Open (not decided)
 
