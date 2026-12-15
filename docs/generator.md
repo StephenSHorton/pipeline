@@ -1016,6 +1016,24 @@ unclear", which was a false alarm (the open end and the shaft face +z, as drawn)
 **What limits the cart now is the texture.** At 256 px the thin dark seams between planks bake as a woven zig-zag where a chart lies at an angle to them. At 512 px, on the
 same 2,000 triangles, most of them read as planks again. The default is unchanged (texture size per asset class is open in decisions.md).
 
+**Painted lines follow the pixels** (2026-12-15). `sculta unwrap` turned each chart to its tightest box plus 16 free turns, so a plank's dark seam met the pixel grid at any
+angle and baked as a saw. make-asset now hands unwrap the paint the bake reads (`--lines PAINT --ray RAY`). Unwrap looks the paint up as the bake does, at half a texel,
+measures which way its lines run on each flattened chart, and turns the chart so they lie along the pixels; after that only quarter turns are tried. A chart counts as
+having lines when at least 28% of its change of colour runs within 5 degrees of one direction or across it (even noise: 12%).
+The layout without the paint is made first and is the floor: the lined-up one may not leave more triangles without a texel and may cost at most 3% of the texel density,
+and the faintest charts go back to free turns until that holds. Without `--lines` the output is byte for byte what it was. With it, `cut_uv.glb` and all
+that is baked on it differ from what older makes of the same asset wrote; the paint and `cut.glb` do not.
+
+| At its own size | Charts lined up (surface) | Painted edges within 5 degrees of the grid | Texels per metre | Triangles without a texel |
+|---|---|---|---|---|
+| Cart, 512 px | 42 of 65 (81%) | 13% to 43% | 223.6 to 221.4 | 0 and 0 |
+| Gate, 512 px | 17 of 22 (99%) | 14% to 61% | 319.3 to 328.2 | 0 and 0 |
+| Hen, 256 px | 5 of 38 (7%) | 10% to 11% | 142.0 to 142.0 | 0 and 0 |
+
+`maps/unwrap.json` holds this under `lines`, with every chart's strength and what became of it. It takes about 1.2 to 1.6 times as long (on a busy M5 Max: cart 48 to 57 s, gate 25 to 40 s,
+hen 5 to 6.5 s). What it can't mend: lines that bend within one chart, such as a barrel's rim, a wheel's tyre or the edge of a hen's wing, still step.
+The app's Reduce stage, run alone before the paint is cleaned, reads the paint as it came. An older `sculta` refuses `--lines` and the make stops there.
+
 **Tried and left out:** rebuilding one outer skin on a grid first, then reducing that. It also gives a good cart and fewer crossings, but at every count its outline
 was a little worse and its spokes rougher, also when its skin was fed to the reducer above.
 

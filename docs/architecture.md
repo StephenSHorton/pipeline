@@ -237,11 +237,13 @@ second generator, so it waits for the Hunyuan opt-in or another one.
 
 **What and why.** This stage cuts the dense mesh to a **PSX triangle budget**, spending the triangles on the
 outline, because the silhouette is what carries the PSX read. It then UV-unwraps the low-poly cut at a **fixed texel
-density per set**, so that assets in the same set share one pixel size.
+density per set**, so that assets in the same set share one pixel size. `sculta unwrap --lines` also reads the paint that the
+bake will use and turns each chart so that painted lines, such as the gaps between planks, run along the pixels
+([generator.md](generator.md) section 13).
 
 | | |
 |---|---|
-| Input | Dense mesh GLB, a triangle budget, and a texture size for the asset class |
+| Input | Dense mesh GLB, a triangle budget, a texture size for the asset class, and the painted dense mesh (for the direction of its lines only) |
 | Output | Low-poly GLB with new UVs, plus a texel-density report (JSON) |
 | Tool | sculta fork: QEM `decimate`, plus LSCM unwrap and the MaxRects packer (`crates/sculta-core/src/uv.rs` upstream) |
 | Alternatives | xatlas (MIT, C++, no GPU; already used by trellis.cpp and by legacy reduce); QuadriFlow (MIT); Instant Meshes (reported BSD-3, LICENSE not read); trellis.cpp's all-quad path |
