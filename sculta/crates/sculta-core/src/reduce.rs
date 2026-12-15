@@ -5,13 +5,15 @@
 //! holes and ripples while toes and points turn into flat fins. This module is the separate path for
 //! that job:
 //!
-//! 1. **Clean-up:** crumbs are dropped, extra sheets on shared edges removed, small holes filled.
+//! 1. **Clean-up:** crumbs are dropped, extra sheets on shared edges removed, skins no one can see taken
+//!    out, small holes filled. Narrow dents are drawn out to a skin, narrow tunnels and pockets closed.
 //! 2. **Weights from shape:** for many viewing directions, the edges that form the outline against an
 //!    empty background add an error plane that holds the edge and the direction, so moving the
 //!    outline costs what the eye would see. Surfaces on thin parts count more than on thick ones.
 //! 3. **Collapse** by quadric error (Garland and Heckbert 1997), with guards against folds, slivers
-//!    and self-crossings. A refused edge is tried again when something near it changes. Tunnels that
-//!    have shrunk to a small ring are cut and capped.
+//!    and self-crossings. A refused edge is tried again when something near it changes, or with looser
+//!    guards once everything much cheaper is done. Tunnels that have shrunk to a small ring are cut and
+//!    capped.
 //! 4. **Refine** (after Hoppe 1993, "Mesh Optimization"): vertices are refitted to the dense surface,
 //!    edges flipped, and triangles moved from where they buy little to where they buy more. A slit, where
 //!    the surface folds inwards past a right angle, has a cost of its own: at this budget a small pit
@@ -25,7 +27,7 @@ use crate::mesh::PolyMesh;
 use crate::spatial::closest_barycentric_on_tri;
 use serde::Serialize;
 use smallvec::SmallVec;
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::{BinaryHeap, HashMap, HashSet};
 
 /// Settings for [`reduce_mesh`]. Lengths are shares of the model's bounding box diagonal.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -52,6 +54,9 @@ pub struct ReduceOptions {
     /// What a slit costs during refinement: an inward fold past 90 degrees counts like a patch as long
     /// and as wide as the fold that is this far off. `0` turns it off.
     pub slit: f64,
+    /// Surface is taken out when it sees less of the sky than this, from both sides and through every
+    /// opening. `0` keeps it all.
+    pub hidden: f64,
     /// Loose pieces smaller than this are dropped as crumbs, if together they hold under 1% of the area.
     pub crumb: f64,
     /// Holes with a shorter rim than this are filled.
@@ -80,6 +85,7 @@ impl Default for ReduceOptions {
             dent: 0.03,
             dent_sky: 0.35,
             slit: 0.01,
+            hidden: 0.03,
             crumb: 0.01,
             hole: 0.1,
             tunnel: 0.1,
@@ -103,6 +109,7 @@ impl ReduceOptions {
             ("dent", self.dent, 1.0),
             ("dent_sky", self.dent_sky, 1.0),
             ("slit", self.slit, 1.0),
+            ("hidden", self.hidden, 0.5),
             ("crumb", self.crumb, 1.0),
             ("hole", self.hole, 100.0),
             ("tunnel", self.tunnel, 100.0),
@@ -139,6 +146,8 @@ pub struct ReduceReport {
     /// Bumps smaller than a crumb that a cut took off during the collapse.
     pub bumps_cut: usize,
     pub extra_sheet_triangles: usize,
+    /// Triangles no one can see, taken out before the reduction.
+    pub hidden_triangles: usize,
     pub holes_filled: usize,
     pub tunnels_closed: usize,
     /// Dense vertices inside dents that were drawn out to a skin over the rim.
@@ -155,6 +164,8 @@ pub struct ReduceReport {
     /// How far the guards had to be loosened to reach the count: 0 not at all, 1 folds and shape,
     /// 2 also self-crossings.
     pub guards_loosened: u8,
+    /// Collapses made with loosened guards.
+    pub loosened: usize,
     pub refine_moves: usize,
     pub refine_flips: usize,
     pub refine_swaps: usize,
@@ -657,7 +668,7 @@ impl Work {
 fn gather(mesh: &PolyMesh) -> Work {
     let mut tris = Vec::new();
     let mut src = Vec::new();
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     for fi in 0..mesh.faces.len() {
         for t in mesh.triangulate_face(fi) {
             let mut key = t;
@@ -687,27 +698,8 @@ fn drop_crumbs(w: &mut Work, diag: f64, opts: &ReduceOptions, rep: &mut ReduceRe
     }
 }
 
-fn clean_up(mut w: Work, diag: f64, opts: &ReduceOptions, rep: &mut ReduceReport) -> Work {
-    drop_crumbs(&mut w, diag, opts, rep);
-
-    // An edge may hold two triangles that run opposite ways. Keep the largest such pair.
-    for (a, b) in w.edges() {
-        let mut on = w.on_edge(a, b);
-        let runs = |w: &Work, i: usize| (0..3).any(|k| w.t[i][k] == a && w.t[i][(k + 1) % 3] == b);
-        if on.len() < 2 || (on.len() == 2 && runs(&w, on[0]) != runs(&w, on[1])) {
-            continue;
-        }
-        on.sort_by(|&i, &j| w.area(j).total_cmp(&w.area(i)).then(i.cmp(&j)));
-        let keep = [on.iter().copied().find(|&i| runs(&w, i)), on.iter().copied().find(|&i| !runs(&w, i))];
-        for i in on {
-            if !keep.contains(&Some(i)) {
-                w.kill(i);
-                rep.extra_sheet_triangles += 1;
-            }
-        }
-    }
-
-    // Give every separate fan around a vertex its own vertex.
+/// Give every separate fan around a vertex its own vertex.
+fn split_fans(w: &mut Work) {
     for a in 0..w.v.len() {
         let mut left: Vec<usize> = w.vt[a].to_vec();
         let mut first = true;
@@ -741,6 +733,297 @@ fn clean_up(mut w: Work, diag: f64, opts: &ReduceOptions, rep: &mut ReduceReport
             }
         }
     }
+}
+
+/// Surface that (almost) no ray from outside reaches goes away: the inner skins and sealed cavities of a
+/// generated mesh. They would take triangles from what is seen, and two skins a hair apart can hardly
+/// be reduced without passing through each other. Returns how many triangles that was.
+fn drop_hidden(w: &mut Work, diag: f64, opts: &ReduceOptions) -> usize {
+    const RAYS: usize = 96;
+    let need = (opts.hidden * RAYS as f64).ceil() as usize;
+    if need == 0 {
+        return 0;
+    }
+    let live: Vec<usize> = w.live_tris().collect();
+    let tree = Tree::new(live.iter().map(|&i| w.pts(i)).collect());
+    let golden = std::f64::consts::PI * (3.0 - 5f64.sqrt());
+    let this = &*w;
+    let dark = spread(&live, |&i| {
+        let p = this.pts(i);
+        let n = tri_cross(p).normalized();
+        if n.len() < 0.5 {
+            return true;
+        }
+        let side = if n.x.abs() < 0.7 { Vec3::new(1.0, 0.0, 0.0) } else { Vec3::new(0.0, 1.0, 0.0) };
+        let x = n.cross(side).normalized();
+        let y = n.cross(x);
+        let mid = (p[0] + p[1] + p[2]) * (1.0 / 3.0);
+        // Both sides: an open sheet may be wound either way.
+        [1.0, -1.0].iter().all(|&out| {
+            let from = mid + n * (out * diag * 1e-5);
+            let mut open = 0;
+            for k in 0..RAYS {
+                // A step of 37 spreads the first few rays over the half sphere.
+                let k = k * 37 % RAYS;
+                let u = (k as f64 + 0.5) / RAYS as f64;
+                let (s, c) = (golden * k as f64).sin_cos();
+                let d = (x * c + y * s) * u.sqrt() + n * (out * (1.0 - u).sqrt());
+                if tree.ray(from, d, diag * 2.0, true).is_none() {
+                    open += 1;
+                    if open >= need {
+                        return false;
+                    }
+                }
+            }
+            true
+        })
+    });
+    let mut hidden = vec![false; w.t.len()];
+    for (&i, d) in live.iter().zip(dark) {
+        hidden[i] = d;
+    }
+    // A triangle goes along with most of its neighbours, which keeps the border short.
+    for _ in 0..3 {
+        let next = spread(&live, |&i| {
+            let t = this.t[i];
+            let (mut same, mut other) = (1, 0);
+            for e in 0..3 {
+                for j in this.on_edge(t[e], t[(e + 1) % 3]) {
+                    if j != i {
+                        if hidden[j] == hidden[i] { same += 1 } else { other += 1 }
+                    }
+                }
+            }
+            hidden[i] != (other > same)
+        });
+        for (&i, h) in live.iter().zip(next) {
+            hidden[i] = h;
+        }
+    }
+    seal(w, &hidden, opts.dent.max(0.01) * diag, opts.dent * diag)
+}
+
+/// Take out every connected patch of the marked triangles and close what it leaves with a skin over each
+/// rim, whose new edges are no longer than `span`. A patch with a wider rim stays. What lay at the bottom of
+/// a closed dent can end as a loose bit behind the skin; one smaller than `loose` goes too. Returns how
+/// many triangles went.
+fn seal(w: &mut Work, marked: &[bool], span: f64, loose: f64) -> usize {
+    let before = w.t.len();
+    let mut own = vec![false; before];
+    for piece in w.pieces() {
+        if w.piece_size(&piece) < loose {
+            piece.iter().for_each(|&i| own[i] = true);
+        }
+    }
+    let mut seen = vec![false; w.t.len()];
+    let mut gone = 0;
+    for s in 0..marked.len() {
+        if !marked[s] || seen[s] || !w.live[s] {
+            continue;
+        }
+        seen[s] = true;
+        let mut patch = vec![s];
+        let mut k = 0;
+        while k < patch.len() {
+            let t = w.t[patch[k]];
+            k += 1;
+            for e in 0..3 {
+                for i in w.on_edge(t[e], t[(e + 1) % 3]) {
+                    if marked[i] && !std::mem::replace(&mut seen[i], true) {
+                        patch.push(i);
+                    }
+                }
+            }
+        }
+        let held: HashSet<usize> = patch.iter().copied().collect();
+        let Some(rims) = patch_rims(w, &patch, &held) else { continue };
+        let Some(caps) = rims.iter().map(|r| cap(w, r, &held, span)).collect::<Option<Vec<_>>>() else { continue };
+        // Two caps must not use the same new edge.
+        let mut runs = HashSet::new();
+        if !caps.iter().flatten().flat_map(|t| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]).all(|e| runs.insert(e)) {
+            continue;
+        }
+        if rims.len() > 1 && parts(w, &rims, &held, loose) {
+            continue;
+        }
+        let src = w.src[patch[0]];
+        gone += patch.len();
+        for i in patch {
+            w.kill(i);
+        }
+        for t in caps.into_iter().flatten() {
+            w.push(t, src);
+        }
+    }
+    for piece in w.pieces() {
+        if w.piece_size(&piece) < loose && !piece.iter().any(|&i| i < before && own[i]) {
+            gone += piece.len();
+            piece.iter().for_each(|&i| w.kill(i));
+        }
+    }
+    gone
+}
+
+/// Would taking out a patch with these rims part the surface into two or more bits of at least `least`? A
+/// feather can hang on the body by nothing but a pocket between two others.
+fn parts(w: &Work, rims: &[Vec<usize>], held: &HashSet<usize>, least: f64) -> bool {
+    // The triangles just outside each rim. A cap will join them.
+    let outside: Vec<Vec<usize>> = rims
+        .iter()
+        .map(|r| (0..r.len()).flat_map(|k| w.on_edge(r[k], r[(k + 1) % r.len()])).filter(|i| !held.contains(i)).collect())
+        .collect();
+    let mut rim_of: HashMap<usize, SmallVec<[usize; 2]>> = HashMap::new();
+    for (k, o) in outside.iter().enumerate() {
+        o.iter().for_each(|&i| rim_of.entry(i).or_default().push(k));
+    }
+    let mut met = vec![false; rims.len()];
+    let mut seen = HashSet::new();
+    let mut large = 0;
+    while let Some(s) = met.iter().position(|m| !m) {
+        let mut side = Vec::new();
+        let mut reach = vec![s];
+        let mut k = 0;
+        loop {
+            // Every rim met brings in all the triangles round it.
+            while let Some(r) = reach.pop() {
+                if !std::mem::replace(&mut met[r], true) {
+                    side.extend(outside[r].iter().copied().filter(|&i| seen.insert(i)));
+                }
+            }
+            if large == 0 && met.iter().all(|m| *m) && s == 0 {
+                return false;
+            }
+            let Some(&i) = side.get(k) else { break };
+            k += 1;
+            reach.extend(rim_of.get(&i).into_iter().flatten().copied().filter(|&r| !met[r]));
+            let t = w.t[i];
+            for e in 0..3 {
+                for j in w.on_edge(t[e], t[(e + 1) % 3]) {
+                    if !held.contains(&j) && seen.insert(j) {
+                        side.push(j);
+                    }
+                }
+            }
+        }
+        large += usize::from(w.piece_size(&side) >= least);
+    }
+    large > 1
+}
+
+/// The rims of a patch as loops of vertices, in the direction its triangles run. Nothing when the patch
+/// reaches an open edge or a tangle.
+fn patch_rims(w: &Work, patch: &[usize], held: &HashSet<usize>) -> Option<Vec<Vec<usize>>> {
+    let outer = |a: usize, b: usize| w.left_of(b, a).is_none_or(|(i, _)| !held.contains(&i));
+    let mut starts: Vec<(usize, usize)> = Vec::new();
+    for &i in patch {
+        let t = w.t[i];
+        for e in 0..3 {
+            let (a, b) = (t[e], t[(e + 1) % 3]);
+            if w.on_edge(a, b).len() != 2 || w.left_of(b, a).is_none() {
+                return None;
+            }
+            if outer(a, b) {
+                starts.push((a, b));
+            }
+        }
+    }
+    let mut used = HashSet::new();
+    let mut rims = Vec::new();
+    for s in starts {
+        if used.contains(&s) {
+            continue;
+        }
+        let (mut a, mut b) = s;
+        let mut rim = Vec::new();
+        while used.insert((a, b)) {
+            rim.push(a);
+            // Turn round `b` inside the patch until the next rim edge leaves it.
+            let mut at = a;
+            loop {
+                let (_, next) = w.left_of(at, b).filter(|(i, _)| held.contains(i))?;
+                if outer(b, next) {
+                    (a, b) = (b, next);
+                    break;
+                }
+                at = next;
+            }
+        }
+        if (a, b) != s {
+            return None;
+        }
+        rims.push(rim);
+    }
+    Some(rims)
+}
+
+/// Triangles over a rim, made by cutting the corner with the shortest new edge over and over.
+fn cap(w: &Work, rim: &[usize], held: &HashSet<usize>, span: f64) -> Option<Vec<[usize; 3]>> {
+    let n = rim.len();
+    if n < 3 {
+        return None;
+    }
+    let (mut prev, mut next): (Vec<usize>, Vec<usize>) = ((0..n).map(|k| (k + n - 1) % n).collect(), (0..n).map(|k| (k + 1) % n).collect());
+    let mut ver = vec![0u32; n];
+    let long = |a: usize, b: usize| (w.v[rim[a]] - w.v[rim[b]]).len();
+    let mut heap: BinaryHeap<Item> = (0..n).map(|k| Item { cost: long(prev[k], next[k]), u: k, v: 0, ver: (0, 0), level: 0, ticket: 0 }).collect();
+    let mut new = HashSet::new();
+    let mut out = Vec::with_capacity(n - 2);
+    let mut left = n;
+    while left > 3 {
+        let Item { cost, u: k, ver: (r, _), .. } = heap.pop()?;
+        if r != ver[k] {
+            continue;
+        }
+        if cost > span {
+            return None;
+        }
+        let (p, q) = (prev[k], next[k]);
+        let (a, b) = (rim[p], rim[q]);
+        // The new edge may not be there already.
+        if a == b || new.contains(&(a.min(b), a.max(b))) || w.on_edge(a, b).iter().any(|i| !held.contains(i)) {
+            continue;
+        }
+        new.insert((a.min(b), a.max(b)));
+        out.push([a, rim[k], b]);
+        (next[p], prev[q]) = (q, p);
+        ver[k] = u32::MAX;
+        left -= 1;
+        for c in [p, q] {
+            ver[c] += 1;
+            heap.push(Item { cost: long(prev[c], next[c]), u: c, v: 0, ver: (ver[c], 0), level: 0, ticket: 0 });
+        }
+    }
+    let k = (0..n).find(|&k| ver[k] != u32::MAX)?;
+    let t = [rim[prev[k]], rim[k], rim[next[k]]];
+    (t[0] != t[1] && t[1] != t[2] && t[0] != t[2]).then(|| {
+        out.push(t);
+        out
+    })
+}
+
+fn clean_up(mut w: Work, diag: f64, opts: &ReduceOptions, rep: &mut ReduceReport) -> Work {
+    drop_crumbs(&mut w, diag, opts, rep);
+
+    // An edge may hold two triangles that run opposite ways. Keep the largest such pair.
+    for (a, b) in w.edges() {
+        let mut on = w.on_edge(a, b);
+        let runs = |w: &Work, i: usize| (0..3).any(|k| w.t[i][k] == a && w.t[i][(k + 1) % 3] == b);
+        if on.len() < 2 || (on.len() == 2 && runs(&w, on[0]) != runs(&w, on[1])) {
+            continue;
+        }
+        on.sort_by(|&i, &j| w.area(j).total_cmp(&w.area(i)).then(i.cmp(&j)));
+        let keep = [on.iter().copied().find(|&i| runs(&w, i)), on.iter().copied().find(|&i| !runs(&w, i))];
+        for i in on {
+            if !keep.contains(&Some(i)) {
+                w.kill(i);
+                rep.extra_sheet_triangles += 1;
+            }
+        }
+    }
+
+    split_fans(&mut w);
+    rep.hidden_triangles = drop_hidden(&mut w, diag, opts);
+    split_fans(&mut w);
 
     // Holes: after the split each rim vertex has one way out.
     let mut next: HashMap<usize, (usize, usize)> = HashMap::new();
@@ -768,6 +1051,14 @@ fn clean_up(mut w: Work, diag: f64, opts: &ReduceOptions, rep: &mut ReduceReport
         let n = rim.len();
         let long: f64 = (0..n).map(|k| (w.v[rim[k].0] - w.v[rim[(k + 1) % n].0]).len()).sum();
         if long >= opts.hole * diag {
+            // A long crack can still be closed across its narrow side.
+            let corners: Vec<usize> = rim.iter().map(|r| r.0).collect();
+            if let Some(skin) = cap(&w, &corners, &HashSet::new(), opts.hole * diag * 0.3) {
+                rep.holes_filled += 1;
+                for t in skin {
+                    w.push(t, rim[0].1);
+                }
+            }
             continue;
         }
         rep.holes_filled += 1;
@@ -887,9 +1178,54 @@ fn fill_dents(w: &mut Work, diag: f64, opts: &ReduceOptions) -> usize {
     }
     let tree = Tree::new(w.live_tris().map(|i| w.pts(i)).collect());
     let seen = sky(w, &tree, diag, opts.dent * diag);
+    // A dent with one rim and no handles can be drawn out to a skin. Anything else, such as a narrow
+    // tunnel or a pocket joined to another, would shrink to a string or a point and hold its triangles
+    // there for good; it is cut out and its rims are closed instead.
+    let mut deep: Vec<bool> = (0..w.v.len()).map(|a| seen[a] < opts.dent_sky && !w.vt[a].is_empty() && !w.is_open(a)).collect();
+    let mut count = deep.iter().filter(|d| **d).count();
+    let mut marked = vec![false; w.t.len()];
+    let mut done = vec![false; w.v.len()];
+    let mut stay = Vec::new();
+    for s in 0..w.v.len() {
+        if !deep[s] || done[s] {
+            continue;
+        }
+        done[s] = true;
+        let mut verts = vec![s];
+        let mut k = 0;
+        while k < verts.len() {
+            for b in w.ring(verts[k]) {
+                if deep[b] && !std::mem::replace(&mut done[b], true) {
+                    verts.push(b);
+                }
+            }
+            k += 1;
+        }
+        // Vertices inside minus edges that touch them plus triangles that touch them: 1 for a disc.
+        let mut tris: Vec<usize> = verts.iter().flat_map(|&a| w.vt[a].iter().copied()).collect();
+        tris.sort_unstable();
+        tris.dedup();
+        let mut edges: Vec<(usize, usize)> = verts.iter().flat_map(|&a| w.ring(a).into_iter().map(move |b| (a.min(b), a.max(b)))).collect();
+        edges.sort_unstable();
+        edges.dedup();
+        if verts.len() as i64 - edges.len() as i64 + tris.len() as i64 != 1 {
+            tris.iter().for_each(|&i| marked[i] = true);
+            stay.extend(verts);
+        }
+    }
+    let before = w.t.len();
+    seal(w, &marked, opts.dent * 2.0 * diag, opts.dent * diag);
+    for a in stay {
+        // Cut out, or left as it was.
+        deep[a] = false;
+        if !w.vt[a].is_empty() && w.vt[a].iter().all(|&i| i < before) {
+            count -= 1;
+        }
+    }
+    split_fans(w);
+    deep.resize(w.v.len(), false);
     // Rims of open sheets hold the outline.
-    let inside: Vec<(usize, Ring)> =
-        (0..w.v.len()).filter(|&a| seen[a] < opts.dent_sky && !w.vt[a].is_empty() && !w.is_open(a)).map(|a| (a, w.ring(a))).collect();
+    let inside: Vec<(usize, Ring)> = (0..w.v.len()).filter(|&a| deep[a] && !w.vt[a].is_empty()).map(|a| (a, w.ring(a))).collect();
     let still = (diag * 1e-6).powi(2);
     for _ in 0..1000 {
         let mut most = 0.0f64;
@@ -902,7 +1238,7 @@ fn fill_dents(w: &mut Work, diag: f64, opts: &ReduceOptions) -> usize {
             break;
         }
     }
-    inside.len()
+    count
 }
 
 /// Error planes of the outline at each vertex, before weighting: for each viewing direction, each edge
@@ -955,7 +1291,11 @@ struct Grid {
 }
 
 impl Grid {
-    fn new(w: &Work, cell: f64) -> Self {
+    /// Cells about as large as a triangle: much smaller ones make every look-up for a large triangle
+    /// visit thousands.
+    fn new(w: &Work, diag: f64) -> Self {
+        let area: f64 = w.live_tris().map(|i| w.area(i)).sum();
+        let cell = (area / w.count.max(1) as f64).sqrt().max(diag * 5e-4) * 2.0;
         let mut g = Self { cell, cells: HashMap::new(), stamp: Vec::new(), now: 0 };
         for i in w.live_tris() {
             g.insert(i, w.pts(i));
@@ -1020,6 +1360,10 @@ struct Item {
     u: usize,
     v: usize,
     ver: (u32, u32),
+    /// How far the guards are loosened for this try.
+    level: u8,
+    /// Only the newest entry of an edge counts.
+    ticket: u32,
 }
 
 impl PartialEq for Item {
@@ -1038,6 +1382,11 @@ impl Ord for Item {
         o.cost.total_cmp(&self.cost).then_with(|| o.u.cmp(&self.u)).then_with(|| o.v.cmp(&self.v))
     }
 }
+
+/// How many times cheaper a collapse that needs looser guards must be than one that does not, for each
+/// step of loosening. Less lets crossings into shapes that never needed them; more keeps triangles stuck
+/// in crevices while the outline pays.
+const LOOSE: f64 = 30.0;
 
 /// New triangles that would replace old ones: vertex numbers and places.
 type Patch = SmallVec<[([usize; 3], [Vec3; 3]); 16]>;
@@ -1127,19 +1476,26 @@ struct Collapser<'a> {
     q: Vec<Quadric>,
     ver: Vec<u32>,
     heap: BinaryHeap<Item>,
+    /// How often each edge was put in the heap. Without it a refused edge comes back twice for every
+    /// change near it, and its entries double each time.
+    tickets: HashMap<(usize, usize), u32>,
     /// Refused edges by endpoint, tried again when that neighbourhood changes.
     refused: Vec<SmallVec<[usize; 4]>>,
     grid: Grid,
     diag: f64,
     opts: &'a ReduceOptions,
-    level: u8,
+    /// Rings known to separate a limb. A collapse does not change that, a cut may: each cut empties it.
+    limbs: HashSet<[usize; 3]>,
+    /// Which side of a trial cut each vertex was last found on.
+    mark: Vec<u32>,
+    marks: u32,
 }
 
 impl<'a> Collapser<'a> {
     fn new(w: Work, q: Vec<Quadric>, diag: f64, opts: &'a ReduceOptions) -> Self {
         let n = w.v.len();
-        let grid = Grid::new(&w, diag / 100.0);
-        let mut c = Self { q, ver: vec![0; n], heap: BinaryHeap::new(), refused: vec![SmallVec::new(); n], grid, diag, opts, level: 0, w };
+        let grid = Grid::new(&w, diag);
+        let mut c = Self { q, ver: vec![0; n], heap: BinaryHeap::new(), tickets: HashMap::new(), refused: vec![SmallVec::new(); n], grid, diag, opts, limbs: HashSet::new(), mark: vec![0; n], marks: 0, w };
         c.push_all();
         c
     }
@@ -1170,11 +1526,13 @@ impl<'a> Collapser<'a> {
             cost = cost.min(q.eval(p));
         }
         cost += (pu - pv).len_sq() * self.diag * self.diag * 1e-12;
-        self.heap.push(Item { cost, u, v, ver: (self.ver[u], self.ver[v]) });
+        let ticket = self.tickets.entry((u, v)).or_default();
+        *ticket += 1;
+        self.heap.push(Item { cost, u, v, ver: (self.ver[u], self.ver[v]), level: 0, ticket: *ticket });
     }
 
     /// Would moving `u` and `v` to `p` keep the neighbourhood sound?
-    fn allowed(&mut self, u: usize, v: usize, p: Vec3) -> bool {
+    fn allowed(&mut self, u: usize, v: usize, p: Vec3, level: u8) -> bool {
         let old: Ring = self.w.vt[u].iter().chain(self.w.vt[v].iter().filter(|&&i| !self.w.t[i].contains(&u))).copied().collect();
         let mut new = Patch::new();
         for &i in &old {
@@ -1189,7 +1547,7 @@ impl<'a> Collapser<'a> {
             }
             new.push((t.map(|x| if x == v { u } else { x }), b));
         }
-        sound(&self.w, &mut self.grid, &old, &new, self.opts, self.diag, self.level)
+        sound(&self.w, &mut self.grid, &old, &new, self.opts, self.diag, level)
     }
 
     fn collapse(&mut self, u: usize, v: usize, p: Vec3) {
@@ -1242,6 +1600,12 @@ impl<'a> Collapser<'a> {
             return false;
         }
         let ring = [u, v, x];
+        let mut key = ring;
+        key.sort_unstable();
+        if self.limbs.contains(&key) {
+            return false;
+        }
+        let spoke = self.holds_body(ring);
         // Triangles on the left of the ring at each corner.
         let mut left: [Ring; 3] = Default::default();
         for k in 0..3 {
@@ -1274,27 +1638,33 @@ impl<'a> Collapser<'a> {
             self.relabel(&left[k], a, base + k);
         }
         let caps = [self.w.push(ring, self.w.src[left[0][0]]), self.w.push([base + 2, base + 1, base], self.w.src[left[0][0]])];
-        if let Some(side) = self.smaller_side(u, base) {
-            let crumb = self.opts.crumb * self.diag;
-            if self.w.piece_size(&side) < crumb {
-                rep.bumps_cut += 1;
-                for i in side {
-                    self.w.kill(i);
-                }
-            } else {
-                for i in caps {
-                    self.w.kill(i);
-                }
-                for k in 0..3 {
-                    self.relabel(&left[k], base + k, ring[k]);
-                    self.q[ring[k]] = self.q[ring[k]].scaled(2.0);
-                    self.ver[base + k] = u32::MAX;
-                }
-                return false;
+        let side = self.smaller_side(u, base);
+        let size = side.as_ref().map(|s| self.w.piece_size(s));
+        let crumb = self.opts.crumb * self.diag;
+        // Cut off a bump or close a tunnel, but never part a limb or a spoke.
+        if size.map_or(spoke, |s| s >= crumb) {
+            for i in caps {
+                self.w.kill(i);
             }
-        } else {
-            rep.tunnels_closed += 1;
+            for k in 0..3 {
+                self.relabel(&left[k], base + k, ring[k]);
+                self.q[ring[k]] = self.q[ring[k]].scaled(2.0);
+                self.ver[base + k] = u32::MAX;
+            }
+            // Much larger than a crumb, it will not shrink to one.
+            if size.is_some_and(|s| s > crumb * 2.0) {
+                self.limbs.insert(key);
+            }
+            return false;
         }
+        match side {
+            Some(side) => {
+                rep.bumps_cut += 1;
+                side.into_iter().for_each(|i| self.w.kill(i));
+            }
+            None => rep.tunnels_closed += 1,
+        }
+        self.limbs.clear();
         for i in caps {
             if self.w.live[i] {
                 self.grid.insert(i, self.w.pts(i));
@@ -1302,6 +1672,20 @@ impl<'a> Collapser<'a> {
         }
         self.touch(&[u, v, x, base, base + 1, base + 2]);
         true
+    }
+
+    /// The surface at the ring faces away from its middle: the ring goes round a spoke, a rung or a limb, and
+    /// cutting there would part it. Round a tunnel the surface faces the middle.
+    fn holds_body(&self, ring: [usize; 3]) -> bool {
+        let p = ring.map(|a| self.w.v[a]);
+        let mid = (p[0] + p[1] + p[2]) * (1.0 / 3.0);
+        let side: f64 = (0..3)
+            .map(|k| {
+                let n = self.w.vt[ring[k]].iter().fold(Vec3::ZERO, |s, &i| s + tri_cross(self.w.pts(i)));
+                n.normalized().dot((p[k] - mid).normalized())
+            })
+            .sum();
+        side > 0.0
     }
 
     fn relabel(&mut self, tris: &[usize], from: usize, to: usize) {
@@ -1318,8 +1702,11 @@ impl<'a> Collapser<'a> {
 
     /// The smaller of two parts when `a` and `b` are no longer connected. Both sides grow in turn, so
     /// the search ends after a few steps when either is small.
-    fn smaller_side(&self, a: usize, b: usize) -> Option<Vec<usize>> {
-        let mut owner: HashMap<usize, usize> = HashMap::from([(a, 0), (b, 1)]);
+    fn smaller_side(&mut self, a: usize, b: usize) -> Option<Vec<usize>> {
+        self.mark.resize(self.w.v.len(), 0);
+        self.marks += 2;
+        let mine = [self.marks, self.marks + 1];
+        (self.mark[a], self.mark[b]) = (mine[0], mine[1]);
         let mut lists = [vec![a], vec![b]];
         let mut at = [0usize; 2];
         loop {
@@ -1331,31 +1718,31 @@ impl<'a> Collapser<'a> {
                     return Some(tris);
                 };
                 at[s] += 1;
-                for y in self.w.ring(x) {
-                    match owner.get(&y) {
-                        None => {
-                            owner.insert(y, s);
+                for &i in &self.w.vt[x] {
+                    for y in self.w.t[i] {
+                        if self.mark[y] == mine[1 - s] {
+                            return None;
+                        }
+                        if std::mem::replace(&mut self.mark[y], mine[s]) != mine[s] {
                             lists[s].push(y);
                         }
-                        Some(&o) if o != s => return None,
-                        _ => {}
                     }
                 }
             }
         }
     }
 
-    fn run(&mut self, goal: usize, rep: &mut ReduceReport) {
+    fn run(&mut self, goal: usize, rep: &mut ReduceReport, watch: &mut Option<Watch>) {
+        let mut next = self.w.count * 7 / 10;
         while self.w.count > goal {
-            let Some(Item { u, v, ver, .. }) = self.heap.pop() else {
-                if self.level == 2 {
-                    break;
-                }
-                self.level += 1;
-                self.push_all();
-                continue;
-            };
-            if self.ver[u] != ver.0 || self.ver[v] != ver.1 {
+            if self.w.count <= next {
+                show(watch, "collapse", &self.w);
+                next = self.w.count * 7 / 10;
+                // The triangles have grown, and the old grid is full of places they have left.
+                self.grid = Grid::new(&self.w, self.diag);
+            }
+            let Some(Item { cost, u, v, ver, level, ticket }) = self.heap.pop() else { break };
+            if self.ver[u] != ver.0 || self.ver[v] != ver.1 || self.tickets.get(&(u, v)) != Some(&ticket) {
                 continue;
             }
             match self.w.link(u, v) {
@@ -1371,16 +1758,25 @@ impl<'a> Collapser<'a> {
                     at.sort_by(|a, b| a.0.total_cmp(&b.0));
                     // A fallback point must not cost far more than the score the edge was picked for.
                     let limit = at[0].0 * 2.0 + self.diag.powi(2) * 1e-12;
-                    if let Some(&(_, p)) = at.iter().find(|&&(c, p)| (c <= limit || self.level > 0) && self.allowed(u, v, p)) {
+                    if let Some(&(_, p)) = at.iter().find(|&&(c, p)| (c <= limit || level > 0) && self.allowed(u, v, p, level)) {
                         self.collapse(u, v, p);
-                        rep.guards_loosened = rep.guards_loosened.max(self.level);
+                        rep.guards_loosened = rep.guards_loosened.max(level);
+                        rep.loosened += usize::from(level > 0);
                         continue;
+                    }
+                    // A fold or a sliver where nothing shows is better than a dent where it does: try again
+                    // with looser guards, but only once everything much cheaper is done.
+                    if level < 2 {
+                        self.heap.push(Item { cost: cost * LOOSE, u, v, ver, level: level + 1, ticket });
                     }
                 }
                 _ => {}
             }
-            self.refused[u].push(v);
-            self.refused[v].push(u);
+            for (a, b) in [(u, v), (v, u)] {
+                if !self.refused[a].contains(&b) {
+                    self.refused[a].push(b);
+                }
+            }
         }
     }
 }
@@ -1492,7 +1888,7 @@ struct Refiner<'a> {
 
 impl<'a> Refiner<'a> {
     fn new(w: Work, dense: &'a Dense, diag: f64, opts: &'a ReduceOptions) -> Self {
-        let grid = Grid::new(&w, diag / 100.0);
+        let grid = Grid::new(&w, diag);
         let (slit, out) = ((opts.slit * diag).powi(2), facing(&w));
         let mut r = Self { w, grid, dense, diag, opts, on: Vec::new(), err: Vec::new(), back: Vec::new(), slit, out };
         r.assign();
@@ -1975,6 +2371,26 @@ fn part_touching(w: &mut Work, diag: f64) {
 /// Reduce `mesh` to at most `opts.faces` triangles while keeping its outline and thin parts. See the
 /// module notes for the method. Corner colours and UVs are not carried over; materials and tags are.
 pub fn reduce_mesh(mesh: &PolyMesh, opts: &ReduceOptions, op_id: u32) -> Result<(PolyMesh, ReduceReport), String> {
+    reduce_mesh_watched(mesh, opts, op_id, None)
+}
+
+/// Told after each pass: its name and the mesh as it stands then.
+pub type Watch<'a> = &'a mut dyn FnMut(&str, &PolyMesh);
+
+fn show(watch: &mut Option<Watch>, name: &str, w: &Work) {
+    if let Some(f) = watch {
+        let mut m = PolyMesh::new();
+        let mut map: HashMap<usize, usize> = HashMap::new();
+        for i in w.live_tris() {
+            let t = w.t[i].map(|a| *map.entry(a).or_insert_with(|| m.add_vert(w.v[a])));
+            m.add_face(SmallVec::from_slice(&t), 0, None);
+        }
+        f(name, &m);
+    }
+}
+
+/// [`reduce_mesh`], showing the mesh after each pass to `watch`.
+pub fn reduce_mesh_watched(mesh: &PolyMesh, opts: &ReduceOptions, op_id: u32, mut watch: Option<Watch>) -> Result<(PolyMesh, ReduceReport), String> {
     opts.check()?;
     let mut rep = ReduceReport::default();
     let w = gather(mesh);
@@ -1986,7 +2402,9 @@ pub fn reduce_mesh(mesh: &PolyMesh, opts: &ReduceOptions, op_id: u32) -> Result<
     if !diag.is_finite() || diag <= 0.0 {
         return Err("reduce: the mesh has no size".into());
     }
+    show(&mut watch, "input", &w);
     let mut w = clean_up(w, diag, opts, &mut rep);
+    show(&mut watch, "clean", &w);
 
     let area: f64 = w.live_tris().map(|i| w.area(i)).sum();
     let mut pieces = w.pieces();
@@ -2016,6 +2434,12 @@ pub fn reduce_mesh(mesh: &PolyMesh, opts: &ReduceOptions, op_id: u32) -> Result<
     }
 
     rep.dent_vertices = fill_dents(&mut w, diag, opts);
+    if rep.dent_vertices > 0 {
+        // A closed dent can leave its floor loose behind the new skin.
+        rep.hidden_triangles += drop_hidden(&mut w, diag, opts);
+        split_fans(&mut w);
+    }
+    show(&mut watch, "dents", &w);
     let tree = Tree::new(w.live_tris().map(|i| w.pts(i)).collect());
     let thick = if opts.thin > 0.0 { thickness(&w, &tree, diag) } else { Vec::new() };
     let boost = |a: usize| match thick.get(a) {
@@ -2052,12 +2476,18 @@ pub fn reduce_mesh(mesh: &PolyMesh, opts: &ReduceOptions, op_id: u32) -> Result<
 
     let dense = (opts.refine > 0).then(|| Dense::new(&w, &q, tree));
     let mut c = Collapser::new(w, q, diag, opts);
-    c.run(opts.faces, &mut rep);
+    show(&mut watch, "weights", &c.w);
+    c.run(opts.faces, &mut rep, &mut watch);
     let mut w = c.w;
+    show(&mut watch, "collapsed", &w);
     if let Some(dense) = &dense {
+        // Cutting bumps, closing tunnels and parting sheets can leave bits of their own. The refinement
+        // can spend their triangles better.
+        drop_crumbs(&mut w, diag, opts, &mut rep);
         let mut r = Refiner::new(w, dense, diag, opts);
         r.run(&mut rep);
         w = r.w;
+        show(&mut watch, "refined", &w);
     }
 
     part_touching(&mut w, diag);
@@ -2069,7 +2499,7 @@ pub fn reduce_mesh(mesh: &PolyMesh, opts: &ReduceOptions, op_id: u32) -> Result<
     rep.floor = pieces.iter().map(|p| w.piece_floor(p)).sum();
     rep.triangles = w.count;
     rep.reached = w.count <= opts.faces;
-    let mut grid = Grid::new(&w, diag / 100.0);
+    let mut grid = Grid::new(&w, diag);
     let tris: Vec<usize> = w.live_tris().collect();
     rep.crossing_triangles = tris.iter().filter(|&&i| grid.crossings(&w, w.t[i], w.pts(i), &[i]) > 0).count();
     rep.slivers = tris.iter().filter(|&&i| tri_shape(w.pts(i)) < opts.min_shape).count();

@@ -919,3 +919,41 @@ bridge started with `--allow-accept` on the scratch settings, `model_search` lis
 Still untested: a quiet machine, Qwen download times, and why some meshes come out turned. The flat, sheet and
 proportion limits are untested on real generated hard-surface props (block-built ones pass); a false alarm can be turned off
 (`sheet_share` null turns it off).
+
+## 13. Cutting a generated mesh down (`sculta reduce`)
+
+**What went wrong, 2026-12-14.** A milk cart made from words (170,564 triangles: an open barrel on two spoked wheels) came out of
+`sculta reduce` as shards, after 84 minutes. The mesh was good. A generated mesh holds layers no one sees (here 1.76 times the area of its
+outer skin), joined through pinholes, and our reducer handled those badly:
+
+- filling narrow dents shrank cavities and tunnels to points, whose triangles stayed and ate the budget;
+- a refused edge came back twice for each change near it, so the work doubled over and over;
+- looser guards were allowed only once nothing else was left, so wheels were crushed while crevices kept their triangles;
+- closing small tunnels also cut spokes, which are handles just as tunnels are, and the cut ends then ran through each other.
+
+**What it does now.** Surface that sees under 3% of the sky is taken out first (`--hidden`, 0 turns it off). Cavities and tunnels narrower than
+a dent are cut out and closed, unless that would part something larger than a dent from the body (a tail feather hung on by a pocket). An edge is
+in the queue once. A collapse that needs looser guards goes ahead where it is 30 times cheaper than one that does not. A small ring with the body
+inside it is a spoke and is never cut. `--steps DIR` saves the mesh after each pass.
+
+Shared outline with the dense mesh (both outlines over either, 26 directions; 1 is the same), measured 2026-12-15:
+
+| Mesh | Triangles | Before: mean (worst) | Now: mean (worst) |
+|---|---|---|---|
+| cart | 1,107 asked | 0.738 (0.644), 927 made | 0.982 (0.971) |
+| cart | 2,000 | not run | 0.989 (0.985) |
+| cart | 3,000 | not run | 0.992 (0.988) |
+| first hen | 1,107 asked | 0.987 (0.981) | 0.987 (0.984) |
+| TRELLIS.2 hens (three) | 1,107 asked | 0.981 to 0.984 | 0.984 to 0.991 |
+
+Every one of these cuts is one closed piece, unwraps, bakes and passes `judge/inspect.py`. The cart takes about a minute on the M5 Max, the hens 17 s
+to a minute, with light other load.
+
+**How many triangles.** At 1,107 the cart has all its parts, but the barrel's mouth has corners and the spokes are uneven. At 2,000 both are clean. 3,000 adds the hoops as
+shape, which the paint shows anyway. The default is unchanged: how many triangles each kind of asset gets is still open.
+
+**Tried and left out:** rebuilding one outer skin on a grid first, then reducing that. It also gives a good cart and fewer crossings, but at every count its outline
+was a little worse and its spokes rougher, also when its skin was fed to the reducer above.
+
+**Limits.** The 3% and the 30 times were set on one cart and four hens; fences, thin sheets and foliage are untested. A gap narrower than a dent (3% of the diagonal),
+such as where spokes meet the hub, closes on purpose.

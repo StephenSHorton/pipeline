@@ -1,20 +1,22 @@
 //! `sculta reduce`: cut a dense mesh down to a small triangle budget while keeping its outline.
 
-use sculta_core::reduce::{reduce_mesh, ReduceOptions};
+use sculta_core::reduce::{reduce_mesh_watched, ReduceOptions};
 use std::path::Path;
 
 pub const USAGE: &str = "--in DENSE.(glb|obj|stl) --faces N --out CUT.(glb|obj|stl) [--report JSON] \
-[--silhouette W] [--views N] [--thin P] [--thin-size S] [--thin-cap X] [--dent S] [--dent-sky X] [--slit S] [--crumb S] [--hole S] \
-[--tunnel S] [--max-fold DEG] [--min-shape Q] [--refine N] [--keep-pieces] [--json]\n\n  \
+[--silhouette W] [--views N] [--thin P] [--thin-size S] [--thin-cap X] [--dent S] [--dent-sky X] [--slit S] [--hidden X] [--crumb S] [--hole S] \
+[--tunnel S] [--max-fold DEG] [--min-shape Q] [--refine N] [--keep-pieces] [--steps DIR] [--json]\n\n  \
 Sizes (S) are shares of the bounding box diagonal.\n  \
 --silhouette  weight of the outline over all viewing directions; 1 = as much as the whole surface, 0 = off\n  \
 --thin        extra weight for thin parts, (thin-size / thickness)^P, at most --thin-cap; 0 = off\n  \
 --dent        fill dents narrower than about this before reducing; the bake still sees them; 0 = off\n  \
 --dent-sky    a dent is where this share of the sky or less is seen; a right-angled groove sees half\n  \
 --slit        cost of an inward fold past 90 degrees during refinement, as if its surroundings were this far off; 0 = off\n  \
+--hidden      take out surface that sees less of the sky than this share, such as inner skins; 0 = off\n  \
 --crumb --hole --tunnel  drop loose bits, fill holes and close tunnels smaller than this\n  \
 --refine      rounds of refitting, edge flips and triangle moves after the collapse\n  \
---keep-pieces never drop a whole piece, even when the pieces alone need more than --faces";
+--keep-pieces never drop a whole piece, even when the pieces alone need more than --faces\n  \
+--steps       save the mesh after each pass to this folder, and print what each pass took";
 
 fn number<T: std::str::FromStr>(flag: &str, value: &str) -> Result<T, String> {
     value.parse().map_err(|_| format!("{flag} got '{value}', which is not a valid number"))
@@ -24,7 +26,7 @@ fn number<T: std::str::FromStr>(flag: &str, value: &str) -> Result<T, String> {
 pub fn run(args: &[String]) -> Result<String, (i32, String)> {
     let usage = |e: String| (2, e);
     let mut opts = ReduceOptions::default();
-    let (mut input, mut out, mut report, mut faces, mut json) = (None, None, None, None, false);
+    let (mut input, mut out, mut report, mut faces, mut steps, mut json) = (None, None, None, None, None, false);
     let mut i = 0;
     while i < args.len() {
         let flag = args[i].as_str();
@@ -33,8 +35,8 @@ pub fn run(args: &[String]) -> Result<String, (i32, String)> {
             "--json" => json = true,
             _ => {
                 let known = [
-                    "--in", "--out", "-o", "--report", "--faces", "--silhouette", "--views", "--thin", "--thin-size",
-                    "--thin-cap", "--dent", "--dent-sky", "--slit", "--crumb", "--hole", "--tunnel", "--max-fold", "--min-shape", "--refine",
+                    "--in", "--out", "-o", "--report", "--steps", "--faces", "--silhouette", "--views", "--thin", "--thin-size",
+                    "--thin-cap", "--dent", "--dent-sky", "--slit", "--hidden", "--crumb", "--hole", "--tunnel", "--max-fold", "--min-shape", "--refine",
                 ];
                 if !known.contains(&flag) {
                     return Err(usage(format!("unknown argument '{flag}' for `sculta reduce`. Run `sculta help reduce`.")));
@@ -45,6 +47,7 @@ pub fn run(args: &[String]) -> Result<String, (i32, String)> {
                     "--in" => input = Some(value.clone()),
                     "--out" | "-o" => out = Some(value.clone()),
                     "--report" => report = Some(value.clone()),
+                    "--steps" => steps = Some(value.clone()),
                     "--faces" => faces = Some(number(flag, value).map_err(usage)?),
                     "--silhouette" => opts.silhouette = number(flag, value).map_err(usage)?,
                     "--views" => opts.views = number(flag, value).map_err(usage)?,
@@ -54,6 +57,7 @@ pub fn run(args: &[String]) -> Result<String, (i32, String)> {
                     "--dent" => opts.dent = number(flag, value).map_err(usage)?,
                     "--dent-sky" => opts.dent_sky = number(flag, value).map_err(usage)?,
                     "--slit" => opts.slit = number(flag, value).map_err(usage)?,
+                    "--hidden" => opts.hidden = number(flag, value).map_err(usage)?,
                     "--crumb" => opts.crumb = number(flag, value).map_err(usage)?,
                     "--hole" => opts.hole = number(flag, value).map_err(usage)?,
                     "--tunnel" => opts.tunnel = number(flag, value).map_err(usage)?,
@@ -72,7 +76,21 @@ pub fn run(args: &[String]) -> Result<String, (i32, String)> {
     let fail = |e: String| (1, e);
     let mesh = sculta_core::import::import_mesh(Path::new(&input)).map_err(fail)?;
     let start = std::time::Instant::now();
-    let (cut, rep) = reduce_mesh(&mesh, &opts, 1).map_err(fail)?;
+    let (mut count, mut trouble) = (0, None);
+    let mut save = |name: &str, m: &sculta_core::PolyMesh| {
+        let Some(dir) = &steps else { return };
+        eprintln!("[{:>9.1} s] {name}: {} triangles", start.elapsed().as_secs_f64(), m.faces.len());
+        let path = Path::new(dir).join(format!("{count:02}-{name}-{}.glb", m.faces.len()));
+        count += 1;
+        if let Err(e) = std::fs::create_dir_all(dir).map_err(|e| e.to_string()).and_then(|()| sculta_core::export::export_mesh(m, &path).map(|_| ())) {
+            trouble = Some(e);
+        }
+    };
+    let watch: Option<sculta_core::reduce::Watch> = if steps.is_some() { Some(&mut save) } else { None };
+    let (cut, rep) = reduce_mesh_watched(&mesh, &opts, 1, watch).map_err(fail)?;
+    if let Some(e) = trouble {
+        return Err(fail(format!("cannot save a step: {e}")));
+    }
     let ms = start.elapsed().as_secs_f64() * 1000.0;
     sculta_core::export::export_mesh(&cut, Path::new(&out)).map_err(fail)?;
     let full = serde_json::json!({ "ok": true, "elapsed_ms": ms, "in": input, "out": out, "options": opts, "result": rep });
@@ -91,8 +109,10 @@ pub fn run(args: &[String]) -> Result<String, (i32, String)> {
     if rep.pieces_dropped > 0 {
         text += &format!("\nWARN: dropped {} whole pieces to reach the count ({:.2}% of the area)", rep.pieces_dropped, rep.dropped_area_share * 100.0);
     }
-    if rep.guards_loosened > 0 {
-        text += &format!("\nWARN: guards loosened to level {} to reach the count", rep.guards_loosened);
+    if rep.guards_loosened > 1 {
+        text += &format!("\nWARN: {} collapses needed looser guards, some of them against self-crossings", rep.loosened);
+    } else if rep.loosened > 0 {
+        text += &format!("\n{} collapses in tight spots let a thin triangle or a sharp fold through", rep.loosened);
     }
     if !rep.reached {
         text += &format!("\nWARN: stopped above the count; the {} pieces need at least {} triangles", rep.pieces, rep.floor);
