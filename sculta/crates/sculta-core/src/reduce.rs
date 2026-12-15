@@ -17,7 +17,9 @@
 //! 4. **Refine** (after Hoppe 1993, "Mesh Optimization"): vertices are refitted to the dense surface,
 //!    edges flipped, and triangles moved from where they buy little to where they buy more. A slit, where
 //!    the surface folds inwards past a right angle, has a cost of its own: at this budget a small pit
-//!    of a generated mesh otherwise becomes a long black wedge.
+//!    of a generated mesh otherwise becomes a long black wedge. So has a tilt, where the cut faces another
+//!    way than the dense surface under it: a long triangle that climbs a low step is close to the surface
+//!    everywhere, yet under a light it shows as a sliver.
 //!
 //! Nothing here knows what the model is. All lengths in [`ReduceOptions`] are shares of the bounding
 //! box diagonal.
@@ -54,6 +56,10 @@ pub struct ReduceOptions {
     /// What a slit costs during refinement: an inward fold past 90 degrees counts like a patch as long
     /// and as wide as the fold that is this far off. `0` turns it off.
     pub slit: f64,
+    /// What a tilted triangle costs during refinement: cut surface that does not face the way the dense surface
+    /// under it faces counts as if it were this far off, times the length of the difference of the two unit normals.
+    /// `0` turns it off.
+    pub tilt: f64,
     /// Surface is taken out when it sees less of the sky than this, from both sides and through every
     /// opening. `0` keeps it all.
     pub hidden: f64,
@@ -86,6 +92,7 @@ impl Default for ReduceOptions {
             dent: 0.03,
             dent_sky: 0.35,
             slit: 0.01,
+            tilt: 0.01,
             hidden: 0.03,
             crumb: 0.01,
             hole: 0.1,
@@ -110,6 +117,7 @@ impl ReduceOptions {
             ("dent", self.dent, 1.0),
             ("dent_sky", self.dent_sky, 1.0),
             ("slit", self.slit, 1.0),
+            ("tilt", self.tilt, 1.0),
             ("hidden", self.hidden, 0.5),
             ("crumb", self.crumb, 1.0),
             ("hole", self.hole, 100.0),
@@ -174,7 +182,7 @@ pub struct ReduceReport {
     pub refine_moves: usize,
     pub refine_flips: usize,
     pub refine_swaps: usize,
-    /// Weighted squared error against the dense mesh, before and after refinement.
+    /// Weighted squared error against the dense mesh, before and after refinement, with the costs of slits and tilts.
     pub error_before_refine: f64,
     pub error_after_refine: f64,
 }
@@ -1934,6 +1942,8 @@ struct Refiner<'a> {
     back: Vec<f64>,
     /// Cost of a slit per unit of length squared.
     slit: f64,
+    /// Cost of a tilt per unit of area: this times the squared difference of the unit normals.
+    tilt: f64,
     /// 1 when the triangles face outwards, -1 when the whole mesh is inside out.
     out: f64,
 }
@@ -1941,8 +1951,8 @@ struct Refiner<'a> {
 impl<'a> Refiner<'a> {
     fn new(w: Work, dense: &'a Dense, diag: f64, opts: &'a ReduceOptions) -> Self {
         let grid = Grid::new(&w, diag);
-        let (slit, out) = ((opts.slit * diag).powi(2), facing(&w));
-        let mut r = Self { w, grid, dense, diag, opts, on: Vec::new(), err: Vec::new(), back: Vec::new(), slit, out };
+        let (slit, tilt, out) = ((opts.slit * diag).powi(2), (opts.tilt * diag).powi(2), facing(&w));
+        let mut r = Self { w, grid, dense, diag, opts, on: Vec::new(), err: Vec::new(), back: Vec::new(), slit, tilt, out };
         r.assign();
         r
     }
@@ -1993,7 +2003,8 @@ impl<'a> Refiner<'a> {
             for (a, share) in self.dense.t[i].iter().zip(d) {
                 q.add(&self.dense.unit[*a].scaled(share));
             }
-            sum += q.eval(x) * w;
+            // |n - dense n|^2, for unit normals
+            sum += (q.eval(x) + self.tilt * 2.0 * (1.0 - self.dense.tn[i].dot(n))) * w;
             if let Some((u, pull)) = &mut pull {
                 if let Some(e) = idx.iter().position(|a| a == u) {
                     pull.add(&q, x, b[e], w);
@@ -2605,5 +2616,33 @@ mod tests {
         drop_crumbs(&mut w, 3f64.sqrt(), &ReduceOptions::default(), &mut rep);
         assert_eq!((w.pieces().len(), w.count), (1, 12));
         assert_eq!((rep.crumbs_dropped, rep.crumb_triangles), (1, 2));
+    }
+
+    /// Over flat ground a triangle that leans costs its area times the tilt cost; one that lies flat costs nothing,
+    /// and neither does anything with the cost turned off.
+    #[test]
+    fn a_leaning_triangle_over_flat_ground_costs_its_tilt() {
+        let n = 20;
+        let v: Vec<Vec3> = (0..=n).flat_map(|i| (0..=n).map(move |j| Vec3::new(i as f64, j as f64, 0.0) / n as f64)).collect();
+        let id = |i: usize, j: usize| i * (n + 1) + j;
+        let t: Vec<[usize; 3]> = (0..n)
+            .flat_map(|i| (0..n).flat_map(move |j| [[id(i, j), id(i + 1, j), id(i + 1, j + 1)], [id(i, j), id(i + 1, j + 1), id(i, j + 1)]]))
+            .collect();
+        let src = vec![0; t.len()];
+        let ground = Work::new(v, t, src);
+        let tree = Tree::new(ground.live_tris().map(|i| ground.pts(i)).collect());
+        // No error planes: what is left is the tilt alone.
+        let dense = Dense::new(&ground, &vec![Quadric::default(); ground.v.len()], tree);
+        let cost = |lift: f64, tilt: f64| {
+            let p = [Vec3::new(0.2, 0.2, 0.0), Vec3::new(0.8, 0.2, 0.0), Vec3::new(0.2, 0.4, lift)];
+            let opts = ReduceOptions { tilt, ..Default::default() };
+            let r = Refiner::new(Work::new(p.to_vec(), vec![[0, 1, 2]], vec![0]), &dense, 1.0, &opts);
+            (r.back_error([0, 1, 2], p, None), tri_cross(p))
+        };
+        assert_eq!(cost(0.0, 0.01).0, 0.0);
+        assert_eq!(cost(0.1, 0.0).0, 0.0);
+        let (leaning, c) = cost(0.1, 0.01);
+        let want = 0.01f64.powi(2) * (c.normalized() - Vec3::new(0.0, 0.0, 1.0)).len_sq() * c.len() * 0.5;
+        assert!((leaning - want).abs() < want * 1e-9, "{leaning} {want}");
     }
 }

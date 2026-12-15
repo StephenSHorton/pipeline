@@ -4,7 +4,7 @@ use sculta_core::reduce::{reduce_mesh_watched, ReduceOptions};
 use std::path::Path;
 
 pub const USAGE: &str = "--in DENSE.(glb|obj|stl) --faces N --out CUT.(glb|obj|stl) [--report JSON] \
-[--silhouette W] [--views N] [--thin P] [--thin-size S] [--thin-cap X] [--dent S] [--dent-sky X] [--slit S] [--hidden X] [--crumb S] [--hole S] \
+[--silhouette W] [--views N] [--thin P] [--thin-size S] [--thin-cap X] [--dent S] [--dent-sky X] [--slit S] [--tilt S] [--hidden X] [--crumb S] [--hole S] \
 [--tunnel S] [--max-fold DEG] [--min-shape Q] [--refine N] [--keep-pieces] [--steps DIR] [--json]\n\n  \
 Sizes (S) are shares of the bounding box diagonal.\n  \
 --silhouette  weight of the outline over all viewing directions; 1 = as much as the whole surface, 0 = off\n  \
@@ -12,6 +12,7 @@ Sizes (S) are shares of the bounding box diagonal.\n  \
 --dent        fill dents narrower than about this before reducing; the bake still sees them; 0 = off\n  \
 --dent-sky    a dent is where this share of the sky or less is seen; a right-angled groove sees half\n  \
 --slit        cost of an inward fold past 90 degrees during refinement, as if its surroundings were this far off; 0 = off\n  \
+--tilt        cost of surface that faces another way than the dense mesh under it, as if it were this far off; 0 = off\n  \
 --hidden      take out surface that sees less of the sky than this share, such as inner skins; 0 = off\n  \
 --crumb --hole --tunnel  drop loose bits, fill holes and close tunnels smaller than this\n  \
               (a loose bit up to 2.5 crumbs long goes too when all of it lies within 1.25 crumbs of the body)\n  \
@@ -37,7 +38,7 @@ pub fn run(args: &[String]) -> Result<String, (i32, String)> {
             _ => {
                 let known = [
                     "--in", "--out", "-o", "--report", "--steps", "--faces", "--silhouette", "--views", "--thin", "--thin-size",
-                    "--thin-cap", "--dent", "--dent-sky", "--slit", "--hidden", "--crumb", "--hole", "--tunnel", "--max-fold", "--min-shape", "--refine",
+                    "--thin-cap", "--dent", "--dent-sky", "--slit", "--tilt", "--hidden", "--crumb", "--hole", "--tunnel", "--max-fold", "--min-shape", "--refine",
                 ];
                 if !known.contains(&flag) {
                     return Err(usage(format!("unknown argument '{flag}' for `sculta reduce`. Run `sculta help reduce`.")));
@@ -58,6 +59,7 @@ pub fn run(args: &[String]) -> Result<String, (i32, String)> {
                     "--dent" => opts.dent = number(flag, value).map_err(usage)?,
                     "--dent-sky" => opts.dent_sky = number(flag, value).map_err(usage)?,
                     "--slit" => opts.slit = number(flag, value).map_err(usage)?,
+                    "--tilt" => opts.tilt = number(flag, value).map_err(usage)?,
                     "--hidden" => opts.hidden = number(flag, value).map_err(usage)?,
                     "--crumb" => opts.crumb = number(flag, value).map_err(usage)?,
                     "--hole" => opts.hole = number(flag, value).map_err(usage)?,
