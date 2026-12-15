@@ -10,7 +10,8 @@ Every source runs this: a generated one (--generated) and a dropped one. Check l
   faces      sculta imports at most --max-faces triangles. Always FAIL when over.
   not flat   thinnest side over longest side on the principal axes of the vertices, against --flat-ratio.
              A generated source is also held to its drawing: with a drawn front and side, a mesh whose thinnest level
-             width is under a quarter of the drawn one is a card, whatever the ratio says (a real one measured 0.022).
+             width is under a quarter of the drawn one is a card when its ratio is under 0.05 too (a real one measured
+             0.022), and a warn when it is thicker: a gate is thin, and its side is often drawn at an angle.
   no sheet   a thin upright sheet through the middle, sticking out of the body (sheet.py). An upright interior slab with
              --sheet-share of the surface or more is a place to look, not a fault: a chair, a table or a house has one.
              FAIL only when it runs through the body, sticks out past it, and the drawn views have nothing there; or
@@ -122,6 +123,8 @@ def box_ratio(T: np.ndarray) -> tuple[float, np.ndarray]:
 
 
 CARD = 0.25  # of the drawn thinnest width over height; real hens kept 0.9 to 1.3 of it, the card 0.05
+CARD_RATIO = 0.05  # thinnest over longest: over this a mesh thinner than its drawing is a warn. Real cards: 0.004 and
+#                    0.022. A good five-bar gate: 0.094, its sides drawn three-quarter on, 0.88 of the height wide
 
 
 def thin_side(T: np.ndarray, views: dict[int, Path]) -> tuple[float, float] | None:
@@ -264,13 +267,15 @@ def main(argv=None) -> int:
         line("note", f"flat not checked (setting flat_ratio is null): thinnest side {m['box_ratio']:.3f} of the longest")
     else:
         ok = m["box_ratio"] >= a.flat_ratio
-        if ok and thin and thin[0] < CARD * thin[1]:
-            ok = False
-            drawing = f", and {thin[0]:.2f} of the height where the drawing has {thin[1]:.2f}"
+        thinner = ok and thin and thin[0] < CARD * thin[1]
+        drawing = f", and {thin[0]:.2f} of the height where the drawing has {thin[1]:.2f}" if thinner else ""
+        if thinner and m["box_ratio"] >= CARD_RATIO:
+            line("warn", f"thinner than drawn: thinnest side {m['box_ratio']:.3f} of the longest{drawing}. Right for a thin thing whose "
+                 "side was drawn at an angle; if it should be deep, draw it again with a new seed")
         else:
-            drawing = ""
-        line("ok" if ok else hard, f"{'not flat' if ok else 'flat card'}: thinnest side {m['box_ratio']:.3f} of the longest{drawing} "
-             f"(limit {a.flat_ratio}; setting flat_ratio, null turns it off)")
+            ok = ok and not thinner
+            line("ok" if ok else hard, f"{'not flat' if ok else 'flat card'}: thinnest side {m['box_ratio']:.3f} of the longest{drawing} "
+                 f"(limit {a.flat_ratio}; setting flat_ratio, null turns it off)")
     found = None
     if a.sheet_share is None:
         line("note", "sheet through the middle not checked (setting sheet_share is null)")

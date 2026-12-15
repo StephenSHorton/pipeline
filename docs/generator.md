@@ -536,6 +536,8 @@ Check lines (the run counts them, the app shows them):
   off)` (principal axes of the vertices). A generated source with a drawn front and a drawn side is also held to the
   drawing: a mesh whose thinnest level width over its height is under a quarter of the drawn one is a `flat card` too.
   The hen built from its front view alone came out as a card 0.022 thick, over the 0.02 limit; the drawing has 0.43.
+  That holds only under 0.05 of the longest side. Thicker and it is a `warn` (`thinner than drawn`): a good five-bar gate,
+  0.094 thick, was failed because both its side views were drawn three-quarter on (0.88 of the height wide).
 - `ok/warn/FAIL [source] no sheet through the middle` / `a sheet through the middle: 23.1% of the surface lies in one
   upright slab; it runs through the body and sticks out past the rest of the model by 73% of its outline, where none of
   the drawn views has anything` (setting sheet_share, null turns it off). `stages/generate/sheet.py`:
@@ -578,6 +580,8 @@ Check lines (the run counts them, the app shows them):
     `warn [source] facing unclear: ...` says so.
   - Nothing clear (a barrel, no side view, concept off): the same `warn`, left as built. That includes a subject as wide
     as it is long, such as a square crate with a door: the line is asked of outlines only.
+  - No turn fits all the views, but one line fits the front and back alone (the gate: 0.82 against 0.05): the side views were drawn at an
+    angle and have no say. Turned by the front and back, colours first, then a lopsided outline (the gate's brace: 0.86 against 0.78), always with the `warn`.
   A turn rewrites positions, normals and tangents. Tested on the two proof hens, the same with their side views swapped,
   and block shapes.
 - **Proportions, generated sources:** the mesh's width and length over its height against the drawn ones, once the line

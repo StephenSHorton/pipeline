@@ -59,6 +59,29 @@ def test_a_subject_drawn_thin_may_be_thin(tmp_path):
     assert p.returncode == 0 and status(rep, "not flat") == "ok" and rep["thin_side"], p.stdout
 
 
+def test_a_thin_thing_whose_side_is_drawn_at_an_angle_is_a_warn(tmp_path):
+    """The five-bar gate: 0.094 thick, both side views drawn three-quarter on and 0.88 of the height wide."""
+    gate, askew = meshes.box((1.0, 0.8, 0.1)), meshes.box((1.0, 0.8, 0.7))
+    p, rep, _ = check(tmp_path, meshes.glb(*gate), "--generated", "--views", str(prop_views(tmp_path, askew)))
+    assert p.returncode == 0 and status(rep, "thinner than drawn") == "warn", p.stdout
+
+
+@pytest.mark.parametrize("built", (0, 90, 180, 270))
+def test_side_views_drawn_at_an_angle_do_not_leave_a_thin_thing_edge_on(tmp_path, built):
+    """The five-bar gate: front and back drawn right, both sides three-quarter on, the mesh built a quarter turn off."""
+    parts = [meshes.box((0.1, 0.8, 0.1), (x, 0.4, 0)) for x in (-0.5, 0.5)] + [meshes.box((1.0, 0.06, 0.04), (0, y, 0)) for y in (0.1, 0.7)]
+    gate = meshes.join(*parts, meshes.box((0.3, 0.3, 0.04), (0.3, 0.4, 0)))  # lopsided, as a hinge or a brace is
+    askew = meshes.join(gate, meshes.box((0.1, 0.8, 0.8), (0.5, 0.4, 0)))  # seen from the side: 0.8 wide where the gate is 0.1
+    az = {"front": 0, "left": 90, "back": 180, "right": 270}
+    rec = views(tmp_path, draw=lambda v: meshes.prop_view(gate if v in ("front", "back") else askew, az[v]))
+    V, F = gate
+    c, w = round(np.cos(np.radians(built))), round(np.sin(np.radians(built)))
+    made = meshes.glb((V @ np.array([[c, 0, w], [0, 1, 0], [-w, 0, c]], float).T).astype(np.float32), F)
+    p, rep, _ = check(tmp_path, made, "--generated", "--views", str(rec))
+    assert p.returncode == 0 and rep["facing"]["turned"] == (360 - built) % 360, p.stdout
+    assert "the drawn side views fit no side of the mesh" in p.stdout
+
+
 def with_sheet():
     """The real fault on a block animal: an upright double-sided sheet on its middle plane, through the body and out of it."""
     V, F = meshes.plane((1.2, 0.8))

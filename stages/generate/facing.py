@@ -21,6 +21,9 @@ Colours are compared as differences: (drawn front - drawn back) against (mesh at
 correlation from -1 to 1, in Lab, each outline stretched onto a small square grid. A tint or a brightness that all of one
 side's pictures share drops out.
 
+When no turn fits all the views (under MATCH), the front and back are asked alone: a gate's side views came out
+three-quarter on. The side views then have no say, and the answer is marked unsure.
+
 Neither witness clear, or the line too close to call: no turn, and the mesh is left as it is.
 """
 from __future__ import annotations
@@ -193,6 +196,15 @@ def match(T: np.ndarray, views: dict[int, object], paint: tuple[np.ndarray, np.n
     end = {t: sum(overlap(boxed(drawn[az]), box[(az - t) % 360]) for az in sides) / len(sides) for t in TURNS}
     out["line"], out["end"] = ({str(t): round(v, 4) for t, v in d.items()} for d in (line, end))
     along_z, along_x = (line[0] + line[180]) / 2, (line[90] + line[270]) / 2
+    askew = False
+    if max(along_z, along_x) < MATCH:
+        # a thin thing's side is often drawn three-quarter on, and then fits no side of the mesh: ask the front and back alone
+        ends = [az for az in (0, 180) if az in drawn]
+        front = {t: sum(overlap(drawn[az], seen[(az - t) % 360]) for az in ends) / len(ends) for t in TURNS}
+        z, x = (front[0] + front[180]) / 2, (front[90] + front[270]) / 2
+        if max(z, x) >= MATCH and abs(z - x) >= LEAD:
+            askew, along_z, along_x = True, z, x
+            out["line"] = {str(t): round(v, 4) for t, v in front.items()}
     if max(along_z, along_x) < MATCH:
         return {**out, "why": f"the mesh matches the drawn outlines at no turn ({max(along_z, along_x):.2f}, needs {MATCH})"}
     if abs(along_z - along_x) < LEAD:
@@ -210,11 +222,18 @@ def match(T: np.ndarray, views: dict[int, object], paint: tuple[np.ndarray, np.n
     def vote(v: float | None, least: float) -> int:
         return 0 if v is None or abs(v) < least else (1 if v > 0 else -1)
     by_front = vote(front_back, AGREE)
+    if askew and not by_front:  # front and back outlines are mirror twins: one that is lopsided (a brace, a hinge) tells the end
+        by_front = vote(front[a] - front[a + 180], LEAD)
     by_outline, by_colour = vote(end[a] - end[a + 180], LEAD), vote(side, AGREE)
     quarrel = by_outline * by_colour < 0
-    by_side = 0 if quarrel else by_outline or by_colour
+    by_side = 0 if quarrel or askew else by_outline or by_colour
     out["turn"] = None if not (by_front or by_side) else a if (by_front or by_side) > 0 else a + 180
-    if by_front and by_side and by_front != by_side:
+    if askew:
+        why = "the drawn side views fit no side of the mesh (drawn at an angle?); " + (
+            "went by the front and back views" if by_front else "its front and back look alike or match the drawn ones poorly")
+        # which line the front lies on is known even when the end is not: better a gate seen from the back than edge-on
+        out["turn"] = a if out["turn"] is None else out["turn"]
+    elif by_front and by_side and by_front != by_side:
         why = "the drawn side views say the opposite end is the front; went by the front and back views"
     elif not by_front and by_side:
         why = "its front and back " + ("have no colours to tell them apart" if paint is None else "look alike or match the drawn ones poorly") \
