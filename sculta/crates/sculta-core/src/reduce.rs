@@ -5,7 +5,7 @@
 //! holes and ripples while toes and points turn into flat fins. This module is the separate path for
 //! that job:
 //!
-//! 1. **Clean-up:** crumbs are dropped, extra sheets on shared edges removed, skins no one can see taken
+//! 1. **Clean-up:** crumbs and specks are dropped, extra sheets on shared edges removed, skins no one can see taken
 //!    out, small holes filled. Narrow dents are drawn out to a skin, narrow tunnels and pockets closed.
 //! 2. **Weights from shape:** for many viewing directions, the edges that form the outline against an
 //!    empty background add an error plane that holds the edge and the direction, so moving the
@@ -57,7 +57,8 @@ pub struct ReduceOptions {
     /// Surface is taken out when it sees less of the sky than this, from both sides and through every
     /// opening. `0` keeps it all.
     pub hidden: f64,
-    /// Loose pieces smaller than this are dropped as crumbs, if together they hold under 1% of the area.
+    /// Loose pieces smaller than this are dropped as crumbs, if together they hold under 1% of the area. Pieces up to
+    /// two and a half times as long go too when they lie on the body, no point much further from it than this.
     pub crumb: f64,
     /// Holes with a shorter rim than this are filled.
     pub hole: f64,
@@ -143,6 +144,10 @@ pub struct ReduceReport {
     pub pieces: usize,
     pub crumbs_dropped: usize,
     pub crumb_triangles: usize,
+    /// Loose specks a little larger than a crumb that lay on the body in the input (see `drop_specks`).
+    pub specks_dropped: usize,
+    /// The largest of them, as a share of the diagonal.
+    pub largest_speck: f64,
     /// Bumps smaller than a crumb that a cut took off during the collapse.
     pub bumps_cut: usize,
     pub extra_sheet_triangles: usize,
@@ -698,6 +703,52 @@ fn drop_crumbs(w: &mut Work, diag: f64, opts: &ReduceOptions, rep: &mut ReduceRe
     }
 }
 
+/// A loose piece up to this many crumbs long can be a speck. Measured on code-built hollow skins: 1.1 to 2.3. The smallest
+/// parts that must stay are tested at 3.
+const SPECK: f64 = 2.5;
+/// And it lies on the body when no point of it is further from it than this many crumbs: the specks reached 0.5 to 1.05,
+/// the smallest part a coarse hen had really cut off 2.2.
+const ON_BODY: f64 = 1.25;
+
+/// Drops the loose specks of the input that are a little too large for a crumb: pieces under `SPECK` crumbs long that share
+/// no vertex with anything and lie on the body, no point of them further than `ON_BODY` crumbs from it. Without one the
+/// surface moves by no more than that anywhere, about what dropping a crumb may cost too. Left in, such a speck ends as
+/// four triangles in the air. A part that stands off the body, or is larger, stays whatever it is.
+///
+/// Only for the input: what the reduction itself cuts loose must stay in the result, where the checks see it.
+fn drop_specks(w: &mut Work, diag: f64, opts: &ReduceOptions, rep: &mut ReduceReport) {
+    let crumb = opts.crumb * diag;
+    let (mut small, mut body) = (Vec::new(), Vec::new());
+    for piece in w.pieces() {
+        let size = w.piece_size(&piece);
+        if size >= crumb * SPECK {
+            body.extend(piece);
+        } else if size >= crumb {
+            let own: HashSet<usize> = piece.iter().copied().collect();
+            if piece.iter().all(|&i| w.t[i].iter().all(|&a| w.vt[a].iter().all(|x| own.contains(x)))) {
+                small.push((piece, size));
+            }
+        }
+    }
+    if small.is_empty() || body.is_empty() {
+        return;
+    }
+    let tree = Tree::new(body.iter().map(|&i| w.pts(i)).collect());
+    small.retain(|(piece, _)| {
+        piece.iter().flat_map(|&i| w.pts(i)).all(|p| tree.closest(p, |_| true).is_some_and(|(d, ..)| d < (crumb * ON_BODY).powi(2)))
+    });
+    // Many of them are no stray bits but what the model is made of.
+    let total: f64 = w.live_tris().map(|i| w.area(i)).sum();
+    if small.iter().flat_map(|(piece, _)| piece).map(|&i| w.area(i)).sum::<f64>() >= 0.01 * total {
+        return;
+    }
+    for (piece, size) in small {
+        rep.specks_dropped += 1;
+        rep.largest_speck = rep.largest_speck.max(size / diag);
+        piece.into_iter().for_each(|i| w.kill(i));
+    }
+}
+
 /// Give every separate fan around a vertex its own vertex.
 fn split_fans(w: &mut Work) {
     for a in 0..w.v.len() {
@@ -1003,6 +1054,7 @@ fn cap(w: &Work, rim: &[usize], held: &HashSet<usize>, span: f64) -> Option<Vec<
 
 fn clean_up(mut w: Work, diag: f64, opts: &ReduceOptions, rep: &mut ReduceReport) -> Work {
     drop_crumbs(&mut w, diag, opts, rep);
+    drop_specks(&mut w, diag, opts, rep);
 
     // An edge may hold two triangles that run opposite ways. Keep the largest such pair.
     for (a, b) in w.edges() {

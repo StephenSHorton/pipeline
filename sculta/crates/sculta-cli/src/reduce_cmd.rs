@@ -14,6 +14,7 @@ Sizes (S) are shares of the bounding box diagonal.\n  \
 --slit        cost of an inward fold past 90 degrees during refinement, as if its surroundings were this far off; 0 = off\n  \
 --hidden      take out surface that sees less of the sky than this share, such as inner skins; 0 = off\n  \
 --crumb --hole --tunnel  drop loose bits, fill holes and close tunnels smaller than this\n  \
+              (a loose bit up to 2.5 crumbs long goes too when all of it lies within 1.25 crumbs of the body)\n  \
 --refine      rounds of refitting, edge flips and triangle moves after the collapse\n  \
 --keep-pieces never drop a whole piece, even when the pieces alone need more than --faces\n  \
 --steps       save the mesh after each pass to this folder, and print what each pass took";
@@ -106,6 +107,12 @@ pub fn run(args: &[String]) -> Result<String, (i32, String)> {
         rep.input_triangles, rep.triangles, opts.faces, rep.pieces, rep.tunnels_closed, rep.holes_filled,
         rep.crumbs_dropped, rep.bumps_cut, rep.open_edges, rep.crowded_edges, rep.crossing_triangles, rep.folded_edges, rep.slivers
     );
+    if rep.specks_dropped > 0 {
+        text += &format!(
+            "\ndropped {} loose speck(s) lying on the body, the largest {:.1}% of the diagonal",
+            rep.specks_dropped, rep.largest_speck * 100.0
+        );
+    }
     if rep.pieces_dropped > 0 {
         text += &format!("\nWARN: dropped {} whole pieces to reach the count ({:.2}% of the area)", rep.pieces_dropped, rep.dropped_area_share * 100.0);
     }

@@ -519,3 +519,55 @@ fn a_thin_spoke_is_not_cut_as_a_tunnel() {
     let (cut, rep) = reduce_mesh(&dense, &opts(60), 1).unwrap();
     assert_eq!((euler(&cut), rep.pieces, rep.tunnels_closed), (0, 1, 0), "{rep:?}");
 }
+
+/// A barrel-sized ball with one small loose thing beside it.
+fn ball_and(thing: PolyMesh) -> PolyMesh {
+    join([ball(60, 120, Vec3::ZERO, |_| 1.0), thing].into_iter())
+}
+
+#[test]
+fn a_loose_speck_on_the_body_goes_and_is_counted() {
+    // The diagonal is about 3.46: a speck 2.1% of it long, half sunk into the skin or just off it.
+    for at in [1.0, 1.01] {
+        let (cut, rep) = reduce_mesh(&ball_and(ball(4, 6, Vec3::new(at, 0.0, 0.0), |_| 0.021)), &opts(300), 1).unwrap();
+        assert_eq!((rep.specks_dropped, rep.pieces, rep.pieces_dropped), (1, 1, 0), "at {at}: {rep:?}");
+        assert!(rep.largest_speck > 0.01 && rep.largest_speck < 0.025, "{rep:?}");
+        assert!((cut.aabb().size().x - 2.0).abs() < 0.05);
+    }
+}
+
+#[test]
+fn a_small_separate_part_is_no_speck() {
+    let tilt = |m: PolyMesh, at: Vec3, k: f64| {
+        let mut m = m;
+        m.verts.iter_mut().for_each(|v| *v = at + Vec3::new(v.x, v.z, -v.y) * k);
+        m
+    };
+    for (what, thing) in [
+        // as small as a speck, but it hangs clear of the body
+        ("bead", ball(6, 12, Vec3::new(0.0, -1.04, 0.0), |_| 0.02)),
+        // 3% of the diagonal, against the body: a ring through which a hook goes, a boss on a shield
+        ("ring", tilt(torus(24, 8, 0.03, 0.008), Vec3::new(0.0, 1.035, 0.0), 1.0)),
+        ("boss", ball(8, 16, Vec3::new(1.034, 0.0, 0.0), |_| 0.032)),
+        // larger ones: a lantern on its own, a wheel that touches nothing, a bucket's handle
+        ("lantern", ball(10, 20, Vec3::new(1.15, 0.0, 0.0), |_| 0.08)),
+        ("wheel", tilt(torus(40, 10, 0.2, 0.03), Vec3::new(0.0, 0.0, 1.1), 1.0)),
+        ("handle", tilt(torus(60, 8, 1.1, 0.02), Vec3::ZERO, 1.0)),
+    ] {
+        let (_, rep) = reduce_mesh(&ball_and(thing), &opts(500), 1).unwrap();
+        assert_eq!((rep.specks_dropped, rep.crumbs_dropped, rep.pieces), (0, 0, 2), "{what}: {rep:?}");
+    }
+}
+
+#[test]
+fn a_model_made_of_small_bits_on_one_body_keeps_them() {
+    // Studs all over a ball: each one is speck-sized and lies on it, together they are 4% of the surface.
+    let studs = (0..120).map(|i| {
+        let (z, a) = (1.0 - (i as f64 + 0.5) / 60.0, 2.4 * i as f64);
+        let r = (1.0 - z * z).sqrt();
+        ball(4, 6, Vec3::new(r * a.cos(), r * a.sin(), z), |_| 0.021)
+    });
+    let m = join(std::iter::once(ball(60, 120, Vec3::ZERO, |_| 1.0)).chain(studs));
+    let (_, rep) = reduce_mesh(&m, &opts(2000), 1).unwrap();
+    assert_eq!((rep.specks_dropped, rep.pieces), (0, 121), "{rep:?}");
+}
