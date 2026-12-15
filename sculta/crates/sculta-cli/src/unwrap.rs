@@ -1,14 +1,17 @@
 //! `sculta unwrap`: texel-exact UVs for a low-poly GLB.
 
+use sculta_core::bake::PaintedMesh;
 use sculta_core::export_opts::write_glb_bytes_opts_named;
-use sculta_core::import::{read_glb_bytes, read_glb_parts};
-use sculta_core::texel_uv::{unwrap_texels, TexelUvOptions, TexelUvReport};
+use sculta_core::import::{read_glb_bytes, read_glb_bytes_with_opts, read_glb_parts};
+use sculta_core::texel_uv::{unwrap_texels, unwrap_texels_to_paint, PaintGuide, TexelUvOptions, TexelUvReport};
 use sculta_core::{GlbOptions, PolyMesh, Unit};
 use serde_json::{json, Value};
 use std::process;
 use std::str::FromStr;
 
-pub const USAGE: &str = "--in FILE.glb --out FILE.glb [--size PX] [--padding TEXELS] [--density TEXELS_PER_METRE] [--shading flat|soft] [--soft-angle DEG] [--max-stretch RATIO] [--max-span SHARE] [--rotations N] [--pack-tries N] [--report FILE.json]";
+pub const USAGE: &str = "--in FILE.glb --out FILE.glb [--size PX] [--padding TEXELS] [--density TEXELS_PER_METRE] [--shading flat|soft] [--soft-angle DEG] [--max-stretch RATIO] [--max-span SHARE] [--rotations N] [--pack-tries N] [--lines PAINTED.glb [--ray 0.015]] [--report FILE.json]\n\n  \
+--lines  The painted mesh the bake will read. Charts are turned so that lines painted on it, such as the gaps between\n           planks, run along the pixels. Charts without clear lines are turned freely, as they all are without this.\n           Never leaves more triangles without a texel, and gives up at most 3% of the texel density\n  \
+--ray    The bake's: how far in front of and behind the cut to look for the paint, in metres";
 
 fn usage_error(msg: &str) -> ! {
     eprintln!("ERR: {msg}. Run `sculta unwrap --help`.");
@@ -23,13 +26,15 @@ struct Job {
     input: String,
     output: String,
     report: Option<String>,
+    /// The painted mesh whose lines the charts follow, and how far from the cut to look for it.
+    lines: Option<(String, f64)>,
     /// `None` is flat; `Some(angle)` smooths across creases up to that angle.
     smooth: Option<f64>,
     options: TexelUvOptions,
 }
 
 fn parse(args: &[String]) -> Job {
-    let (mut input, mut output, mut report) = (None, None, None);
+    let (mut input, mut output, mut report, mut lines, mut ray) = (None, None, None, None, None);
     // Above 90 degrees, corners on thin folded parts get normals that face away from their triangle.
     let (mut soft, mut soft_angle) = (false, 90.0f64);
     let mut options = TexelUvOptions::default();
@@ -45,6 +50,8 @@ fn parse(args: &[String]) -> Job {
             "--in" | "-i" => input = Some(value.to_string()),
             "--out" | "-o" => output = Some(value.to_string()),
             "--report" => report = Some(value.to_string()),
+            "--lines" => lines = Some(value.to_string()),
+            "--ray" => ray = Some(number::<f64>(flag, value)),
             "--size" => options.size = number(flag, value),
             "--padding" => options.padding = number(flag, value),
             "--density" => options.density = Some(number(flag, value)),
@@ -67,10 +74,17 @@ fn parse(args: &[String]) -> Job {
     if !(soft_angle > 0.0 && soft_angle <= 180.0) {
         usage_error("--soft-angle must be above 0 and at most 180");
     }
+    if ray.is_some_and(|r| !r.is_finite() || r <= 0.0) {
+        usage_error("--ray must be above 0");
+    }
+    if ray.is_some() && lines.is_none() {
+        usage_error("--ray is for --lines");
+    }
     Job {
         input: input.unwrap_or_else(|| usage_error("--in is required")),
         output: output.unwrap_or_else(|| usage_error("--out is required")),
         report,
+        lines: lines.map(|l| (l, ray.unwrap_or(0.015))),
         smooth: soft.then_some(soft_angle),
         options,
     }
@@ -138,7 +152,17 @@ fn run_job(job: &Job) -> Result<(TexelUvReport, Value), String> {
     }
     let name = read_glb_parts(&bytes, None).ok().and_then(|p| p.into_iter().next()).map_or_else(|| "mesh".into(), |p| p.0);
 
-    let report = unwrap_texels(&mut mesh, &job.options)?;
+    let report = match &job.lines {
+        None => unwrap_texels(&mut mesh, &job.options)?,
+        Some((path, ray)) => {
+            let painted = std::fs::read(path).map_err(|e| format!("cannot read {path}: {e}"))?;
+            let paint = PaintedMesh::read(&painted, *ray).map_err(|e| format!("{path}: {e}"))?;
+            // The bake works in the file's own axes, so look the paint up there too.
+            let raw = read_glb_bytes_with_opts(&bytes, Some(false))?;
+            let corners: Vec<_> = raw.faces.iter().map(|f| [0, 1, 2].map(|k| raw.verts[f.verts[k]])).collect();
+            unwrap_texels_to_paint(&mut mesh, &job.options, &PaintGuide { paint: &paint, corners: &corners })?
+        }
+    };
 
     // Images were painted for the old UVs. Factors carry over as they were.
     let images_dropped = gltf.get("images").and_then(Value::as_array).map_or(0, Vec::len);
@@ -161,6 +185,10 @@ fn run_job(job: &Job) -> Result<(TexelUvReport, Value), String> {
     out["output"] = json!(job.output);
     out["shading"] = job.smooth.map_or_else(|| json!("flat"), |a| json!({ "soft_angle_deg": a }));
     out["old_images_dropped"] = json!(images_dropped);
+    if let Some((path, ray)) = &job.lines {
+        out["lines"]["paint"] = json!(path);
+        out["lines"]["ray"] = json!(ray);
+    }
     out["density_unit"] = json!("texels per metre");
     Ok((report, out))
 }
@@ -193,6 +221,19 @@ pub fn run(args: &[String]) {
                 l.min_chart_gap_texels.map_or_else(|| "n/a".into(), |g| format!("{g:.2} texels")),
                 l.unowned_triangles.len(),
             ));
+            if let Some(n) = &r.lines {
+                let density = if n.density_cost > 0.0 { "lower" } else { "higher" };
+                let by = n.density_cost.abs() * 100.0;
+                let density = if by < 0.05 { "same texel density".into() } else { format!("{by:.1}% {density} texel density") };
+                crate::write_stdout_line(&format!(
+                    "lines: {} of {} charts ({:.1}% of the surface) turned to the paint's lines; {:.0}% of painted edges follow the pixels, {:.0}% without; {density}",
+                    n.charts_lined_up,
+                    l.charts,
+                    n.surface_share * 100.0,
+                    n.edges_on_grid * 100.0,
+                    n.edges_on_grid_before * 100.0,
+                ));
+            }
         }
         Err(e) => {
             eprintln!("ERR: {e}");

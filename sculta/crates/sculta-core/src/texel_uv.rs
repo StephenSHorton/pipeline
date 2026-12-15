@@ -14,8 +14,13 @@
 //! - [`verify_layout`], which checks the coordinates as written, in integer arithmetic, and
 //!   shares no state with the packer.
 //!
-//! Mirrored charts are never made. Output depends only on the input mesh and the options.
+//! Given the paint as well ([`unwrap_texels_to_paint`]), charts are also turned so that painted lines, such
+//! as the gaps between planks, run along the pixels. A line at any other angle bakes as a saw's teeth.
+//!
+//! Mirrored charts are never made. Output depends only on the input mesh, the paint and the options.
 
+use crate::bake::lines::{measure, Lines, Tile};
+use crate::bake::PaintedMesh;
 use crate::math::Vec3;
 use crate::mesh::{edge_key, PolyMesh};
 use crate::uv::{relax_chart_arap, solve_chart_lscm};
@@ -31,6 +36,20 @@ const SUB: usize = 4;
 /// Extra clearance the packer keeps, in texels; covers the rounding to `UV_GRID`.
 const SNAP_SLACK: f64 = 0.002;
 const MAX_SIZE: u32 = 4096;
+
+/// A chart has lines to follow when this share of its paint's change runs within 5 degrees of one direction
+/// or across it. Even noise gives 0.12. On a generated hen 0.26 is the most of any big chart of feathers but one
+/// (0.36, 5% of the surface); on a plank cart and a gate the big plank charts are at 0.40 to 0.73, and wheel
+/// spokes, from 0.28, still look cleaner lined up. A ring, such as a barrel's rim, has no one direction: 0.26.
+const CLEAR_LINES: f64 = 0.28;
+/// Fewest measured texels that can show a direction; in less, a few flecks look like a line.
+const MIN_TEXELS: f64 = 16.0;
+/// Weakest lines that count, as change of colour per texel of 255. Less is lost when colours are cut to 6 bits.
+const MIN_CONTRAST: f64 = 2.0;
+/// Most texel density that lining up may cost.
+const MAX_DENSITY_COST: f64 = 0.03;
+/// Extra turns, in degrees, tried on a lined-up chart that leaves a triangle without a texel.
+const TILTS: [f64; 4] = [0.25, -0.25, 0.5, -0.5];
 
 /// Settings for [`unwrap_texels`].
 #[derive(Debug, Clone, Serialize)]
@@ -164,6 +183,71 @@ pub struct TexelUvReport {
     /// Triangles with no area in 3D; they cannot own a texel.
     pub zero_area_triangles: Vec<usize>,
     pub layout: LayoutCheck,
+    /// Only when the paint was given.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lines: Option<LineReport>,
+}
+
+/// What lining charts up with the paint's lines did.
+#[derive(Debug, Clone, Serialize)]
+pub struct LineReport {
+    /// Charts turned so that their painted lines follow the pixels.
+    pub charts_lined_up: usize,
+    /// Their share of the model's surface.
+    pub surface_share: f64,
+    /// Charts whose paint has a clear direction, and their share of the surface.
+    pub charts_with_lines: usize,
+    pub surface_with_lines: f64,
+    /// Charts with lines that were turned freely after all: to keep a texel for every triangle, or to keep
+    /// the texel density.
+    pub released_for_texels: usize,
+    pub released_for_density: usize,
+    /// Share of the paint's edges, weighted by contrast, within 5 degrees of the pixel grid, in the layout
+    /// made without looking at the paint and in this one.
+    pub edges_on_grid_before: f64,
+    pub edges_on_grid: f64,
+    /// Of the layout made without looking at the paint.
+    pub density_before: f64,
+    pub unowned_before: usize,
+    /// Share of the texel density given up; below 0 is a gain.
+    pub density_cost: f64,
+    /// The limits used.
+    pub clear_lines: f64,
+    pub max_density_cost: f64,
+    /// Every chart, largest first.
+    pub charts: Vec<ChartLines>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ChartLines {
+    /// Lowest triangle number in the chart.
+    pub first_triangle: usize,
+    pub triangles: usize,
+    pub surface_share: f64,
+    /// Share of the change in the paint that runs along or across the main direction.
+    pub strength: f64,
+    /// Change of colour from texel to texel along those lines, of 255.
+    pub contrast: f64,
+    pub measured_texels: f64,
+    pub result: LineResult,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LineResult {
+    LinedUp,
+    /// No clear direction, so the chart was turned freely.
+    NoLines,
+    ReleasedForTexels,
+    ReleasedForDensity,
+}
+
+/// The paint to line charts up with.
+pub struct PaintGuide<'a> {
+    pub paint: &'a PaintedMesh,
+    /// Every triangle's corners in the paint's own frame, in the mesh's order: the mesh may have been read
+    /// with its axes swapped.
+    pub corners: &'a [[Vec3; 3]],
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -890,30 +974,65 @@ fn tightest_box(uv: &[P2], outline: &[[usize; 2]]) -> (f64, f64) {
     (best.1, best.2)
 }
 
-/// Every chart's final corner points in texels (V up), or `None` if they do not all fit.
-fn pack(islands: &[Island], angles: &[f64], scale: f64, opt: &TexelUvOptions) -> Option<Vec<Vec<P2>>> {
+/// How a chart may be turned.
+#[derive(Clone, Copy)]
+struct Turn {
+    /// Where the free rotations start.
+    free: f64,
+    /// The turn that puts the paint's lines on the pixel grid. Only quarter turns from there are tried, unless
+    /// that leaves a triangle without a texel that a free turn would give one.
+    lined: Option<f64>,
+}
+
+/// A full set of charts in the atlas.
+struct Placed {
+    /// Every chart's corner points in texels (V up).
+    points: Vec<Vec<P2>>,
+    /// Charts that stayed on their lines.
+    lined: Vec<bool>,
+}
+
+/// Place every chart, or `None` if they do not all fit.
+fn pack(islands: &[Island], turns: &[Turn], scale: f64, opt: &TexelUvOptions) -> Option<Placed> {
     let size = opt.size as usize;
     let turn = std::f64::consts::TAU;
     // The charts' area is 1 at scale 1, so past this they cannot fit; do not draw them to find out.
     if scale > size as f64 {
         return None;
     }
-    let shapes: Vec<Vec<Shape>> = islands
+    let (shapes, lined): (Vec<Vec<Shape>>, Vec<bool>) = islands
         .iter()
-        .zip(angles)
-        .map(|(isl, &base)| {
-            let tries = |n: usize, steps: usize| -> Vec<(Vec<P2>, usize)> {
+        .zip(turns)
+        .map(|(isl, way)| {
+            let tries = |base: f64, n: usize, steps: usize| -> Vec<(Vec<P2>, usize)> {
                 (0..n).filter_map(|r| Shape::place(isl, base + turn * r as f64 / n as f64, scale, steps, opt.size)).collect()
             };
-            let mut found = tries(opt.rotations, 4);
-            if found.iter().all(|f| f.1 > 0) {
-                // Some triangle always misses: look harder before giving up on it.
-                found.extend(tries(opt.rotations.max(8) * 4, 8));
+            let fewest = |found: &[(Vec<P2>, usize)]| found.iter().map(|f| f.1).min().unwrap_or(usize::MAX);
+            let mut lined = Vec::new();
+            if let Some(base) = way.lined {
+                lined = tries(base, 4, 8);
+                for tilt in TILTS {
+                    if fewest(&lined) > 0 {
+                        lined.extend(tries(base + tilt.to_radians(), 4, 8));
+                    }
+                }
             }
-            let least = found.iter().map(|f| f.1).min().unwrap_or(0);
-            found.into_iter().filter(|f| f.1 == least).map(|(p, _)| Shape::new(isl, p, opt.padding)).collect()
+            let mut found = Vec::new();
+            if fewest(&lined) > 0 {
+                found = tries(way.free, opt.rotations, 4);
+                if found.iter().all(|f| f.1 > 0) {
+                    // Some triangle always misses: look harder before giving up on it.
+                    found.extend(tries(way.free, opt.rotations.max(8) * 4, 8));
+                }
+            }
+            let stays = !lined.is_empty() && fewest(&lined) <= fewest(&found);
+            if stays {
+                found = lined;
+            }
+            let least = fewest(&found);
+            (found.into_iter().filter(|f| f.1 == least).map(|(p, _)| Shape::new(isl, p, opt.padding)).collect(), stays)
         })
-        .collect();
+        .unzip();
     if shapes.iter().any(Vec::is_empty) {
         return None;
     }
@@ -921,7 +1040,7 @@ fn pack(islands: &[Island], angles: &[f64], scale: f64, opt: &TexelUvOptions) ->
     // The first try that works wins, whichever thread finishes first.
     let threads = if cfg!(target_arch = "wasm32") { 1 } else { std::thread::available_parallelism().map_or(1, usize::from) };
     if threads == 1 || opt.pack_tries == 1 {
-        return (0..opt.pack_tries).find_map(run);
+        return (0..opt.pack_tries).find_map(run).map(|points| Placed { points, lined });
     }
     let next = AtomicUsize::new(0);
     let winner = AtomicUsize::new(usize::MAX);
@@ -943,7 +1062,7 @@ fn pack(islands: &[Island], angles: &[f64], scale: f64, opt: &TexelUvOptions) ->
         handles.into_iter().flat_map(|h| h.join().expect("packing thread")).collect()
     });
     found.sort_by_key(|f| f.0);
-    found.into_iter().next().map(|f| f.1)
+    found.into_iter().next().map(|f| Placed { points: f.1, lined })
 }
 
 /// Place every chart in one order, each as low as it goes. `attempt` picks the order.
@@ -990,6 +1109,32 @@ fn pack_once(islands: &[Island], shapes: &[Vec<Shape>], attempt: usize, opt: &Te
 /// Fails, leaving the mesh as it was, if the charts do not fit at the asked density or if
 /// [`verify_layout`] finds a broken requirement in the result.
 pub fn unwrap_texels(mesh: &mut PolyMesh, opt: &TexelUvOptions) -> Result<TexelUvReport, String> {
+    unwrap(mesh, opt, None)
+}
+
+/// [`unwrap_texels`], with each chart turned so that the lines painted on it follow the pixel grid.
+///
+/// The layout without the paint is made first. The lined-up one replaces it only if it leaves no more
+/// triangles without a texel and costs at most a few percent of texel density; the charts with the faintest
+/// lines are let go until it does.
+pub fn unwrap_texels_to_paint(mesh: &mut PolyMesh, opt: &TexelUvOptions, guide: &PaintGuide) -> Result<TexelUvReport, String> {
+    if guide.corners.len() != mesh.faces.len() {
+        return Err("unwrap: the paint guide needs one set of corners per triangle".into());
+    }
+    unwrap(mesh, opt, Some(guide))
+}
+
+/// A layout that passed its own check.
+struct Layout {
+    /// Texels per normalized unit.
+    scale: f64,
+    placed: Placed,
+    /// Per triangle, as written.
+    uvs: Vec<[[f32; 2]; 3]>,
+    check: LayoutCheck,
+}
+
+fn unwrap(mesh: &mut PolyMesh, opt: &TexelUvOptions, guide: Option<&PaintGuide>) -> Result<TexelUvReport, String> {
     opt.validate()?;
     if mesh.faces.is_empty() {
         return Err("unwrap: empty mesh".into());
@@ -1006,16 +1151,16 @@ pub fn unwrap_texels(mesh: &mut PolyMesh, opt: &TexelUvOptions) -> Result<TexelU
     let topo = Topology::new(mesh, norm);
     let likely = opt.density.map_or(size * 0.75, |d| d / norm);
     let (islands, joined) = make_charts(&topo, opt, 0.02 / likely);
-    let angles: Vec<f64> = islands.iter().map(|i| tightest_box(&i.uv, &i.outline).0).collect();
+    let free: Vec<Turn> = islands.iter().map(|i| Turn { free: tightest_box(&i.uv, &i.outline).0, lined: None }).collect();
 
     // `scale` is texels per normalized unit; its square over the texel count is the used share.
-    let try_scale = |scale: f64| pack(&islands, &angles, scale, opt).map(|p| (scale, p));
-    let search = || {
-        let mut step = 1.10f64;
+    let try_scale = |turns: &[Turn], scale: f64| pack(&islands, turns, scale, opt).map(|p| (scale, p));
+    // Step down from `start` until the charts fit, then back up in ever smaller steps.
+    let search = |turns: &[Turn], start: f64, lowest: f64, mut step: f64| {
         let mut best = None;
-        let mut scale = size * 0.70;
-        while best.is_none() && scale > 1.0 {
-            best = try_scale(scale);
+        let mut scale = start;
+        while best.is_none() && scale > lowest {
+            best = try_scale(turns, scale);
             if best.is_none() {
                 scale /= step;
             }
@@ -1027,18 +1172,19 @@ pub fn unwrap_texels(mesh: &mut PolyMesh, opt: &TexelUvOptions) -> Result<TexelU
                 if next > size {
                     break;
                 }
-                let Some(found) = try_scale(next) else { break };
+                let Some(found) = try_scale(turns, next) else { break };
                 best = Some(found);
             }
         }
         best
     };
-    let (scale, placed) = match opt.density {
-        None => search().ok_or("unwrap: the charts do not fit; use a larger size or less padding")?,
-        Some(d) => match try_scale(d / norm) {
+    let full_search = || search(&free, size * 0.70, 1.0, 1.10);
+    let first = match opt.density {
+        None => full_search().ok_or("unwrap: the charts do not fit; use a larger size or less padding")?,
+        Some(d) => match try_scale(&free, d / norm) {
             Some(found) => found,
             None => {
-                let hint = search().map_or_else(String::new, |(s, _)| format!("; the highest density found is {:.2}", s * norm));
+                let hint = full_search().map_or_else(String::new, |(s, _)| format!("; the highest density found is {:.2}", s * norm));
                 return Err(format!("unwrap: the charts do not fit at {d} texels per unit{hint}"));
             }
         },
@@ -1046,30 +1192,58 @@ pub fn unwrap_texels(mesh: &mut PolyMesh, opt: &TexelUvOptions) -> Result<TexelU
 
     let old: Vec<Vec<[f32; 2]>> = mesh.faces.iter().map(|f| f.uvs.clone()).collect();
     let snap = |v: f64| ((v / size * UV_GRID).round() / UV_GRID) as f32;
-    let (mut scale, mut placed) = (scale, placed);
-    let mut tries = 0;
-    let layout = loop {
-        for (isl, pts) in islands.iter().zip(&placed) {
-            for (&f, c) in isl.faces.iter().zip(&isl.corners) {
-                mesh.faces[f].uvs = c.iter().map(|&i| [snap(pts[i][0]), snap(pts[i][1])]).collect();
+    let mut settle = |turns: &[Turn], (mut scale, mut placed): (f64, Placed)| -> Result<Layout, String> {
+        let mut tries = 0;
+        loop {
+            let mut uvs = vec![[[0.0f32; 2]; 3]; topo.tri.len()];
+            for (isl, pts) in islands.iter().zip(&placed.points) {
+                for (&f, c) in isl.faces.iter().zip(&isl.corners) {
+                    uvs[f] = c.map(|i| [snap(pts[i][0]), snap(pts[i][1])]);
+                }
             }
+            for (f, uv) in mesh.faces.iter_mut().zip(&uvs) {
+                f.uvs = uv.to_vec();
+            }
+            let check = verify_layout(mesh, opt.size)?;
+            let failures = check.failures(opt.padding);
+            if failures.is_empty() {
+                return Ok(Layout { scale, placed, uvs, check });
+            }
+            // An edge can land exactly on a texel centre. A hair's change of scale moves it off.
+            tries += 1;
+            let again = if tries < 6 { try_scale(turns, scale * (1.0 - 1e-5)) } else { None };
+            let Some(found) = again else {
+                return Err(format!("unwrap: the layout failed its own check: {}", failures.join("; ")));
+            };
+            (scale, placed) = found;
         }
-        let layout = verify_layout(mesh, opt.size)?;
-        let failures = layout.failures(opt.padding);
-        if failures.is_empty() {
-            break layout;
+    };
+    let made = settle(&free, first).map(|plain| match guide {
+        None => (plain, None),
+        Some(guide) => {
+            let lines = chart_lines(&islands, guide, likely);
+            let (layout, report) = line_up(&islands, &topo, &free, &lines, plain, norm, |turns, before| {
+                let found = match opt.density {
+                    None => search(turns, before, before * (1.0 - MAX_DENSITY_COST), 1.01),
+                    Some(_) => try_scale(turns, before),
+                };
+                settle(turns, found?).ok()
+            });
+            (layout, Some(report))
         }
-        // An edge can land exactly on a texel centre. A hair's change of scale moves it off.
-        tries += 1;
-        let again = if tries < 6 { try_scale(scale * (1.0 - 1e-5)) } else { None };
-        let Some(found) = again else {
+    });
+    let (Layout { scale, uvs, check: layout, .. }, lines) = match made {
+        Ok(done) => done,
+        Err(e) => {
             for (f, uv) in mesh.faces.iter_mut().zip(old) {
                 f.uvs = uv;
             }
-            return Err(format!("unwrap: the layout failed its own check: {}", failures.join("; ")));
-        };
-        (scale, placed) = found;
+            return Err(e);
+        }
     };
+    for (f, uv) in mesh.faces.iter_mut().zip(&uvs) {
+        f.uvs = uv.to_vec();
+    }
 
     let (mut density, mut stretch_sum, mut stretch_max) = (Vec::new(), 0.0, 1.0f64);
     let mut zero_area = Vec::new();
@@ -1112,7 +1286,119 @@ pub fn unwrap_texels(mesh: &mut PolyMesh, opt: &TexelUvOptions) -> Result<TexelU
         seam_length: seams.iter().map(|&h| topo.edge_len(h)).sum::<f64>() / norm,
         zero_area_triangles: zero_area,
         layout,
+        lines,
     })
+}
+
+/// Read the paint under every chart, at about the size its texels will have.
+fn chart_lines(islands: &[Island], guide: &PaintGuide, scale: f64) -> Vec<Lines> {
+    let charts: Vec<Vec<Tile>> = islands
+        .iter()
+        .map(|isl| {
+            let flat = |c: &[usize; 3]| c.map(|i| isl.uv[i].map(|v| v * scale));
+            isl.faces.iter().zip(&isl.corners).map(|(&f, c)| Tile { p: guide.corners[f], t: flat(c) }).collect()
+        })
+        .collect();
+    measure(guide.paint, &charts)
+}
+
+/// How far a placed chart was turned, in degrees.
+fn turned_by(isl: &Island, pts: &[P2]) -> f64 {
+    let far = |i: usize| (isl.uv[i][0] - isl.uv[0][0]).hypot(isl.uv[i][1] - isl.uv[0][1]);
+    let k = (0..isl.uv.len()).max_by(|&a, &b| far(a).total_cmp(&far(b))).unwrap_or(0);
+    let angle = |p: &[P2]| (p[k][1] - p[0][1]).atan2(p[k][0] - p[0][0]);
+    (angle(pts) - angle(&isl.uv)).to_degrees()
+}
+
+/// Turn the charts that have clear lines onto the grid, as many as the limits allow. `plain` is the layout
+/// made without the paint; `make` packs a set of turns near its scale.
+fn line_up(
+    islands: &[Island],
+    topo: &Topology,
+    free: &[Turn],
+    lines: &[Lines],
+    plain: Layout,
+    norm: f64,
+    mut make: impl FnMut(&[Turn], f64) -> Option<Layout>,
+) -> (Layout, LineReport) {
+    let found: Vec<(f64, f64)> = lines.iter().map(|l| l.main().unwrap_or((0.0, 0.0))).collect();
+    let clear = |i: usize| found[i].1 >= CLEAR_LINES && lines[i].texels() >= MIN_TEXELS && lines[i].contrast() >= MIN_CONTRAST;
+    // Most visible first: the longest, strongest lines show the worst teeth.
+    let mut order: Vec<usize> = (0..islands.len()).filter(|&i| clear(i)).collect();
+    let visible = |i: usize| found[i].1 * lines[i].weight();
+    order.sort_by(|&a, &b| visible(b).total_cmp(&visible(a)).then(a.cmp(&b)));
+
+    let mut attempt = |keep: usize| -> Option<Layout> {
+        let mut turns = free.to_vec();
+        for &i in &order[..keep] {
+            turns[i].lined = Some(-found[i].0.to_radians());
+        }
+        make(&turns, plain.scale).filter(|l| {
+            l.scale >= plain.scale * (1.0 - MAX_DENSITY_COST) && l.check.unowned_triangles.len() <= plain.check.unowned_triangles.len()
+        })
+    };
+    // All of them if that works; otherwise halve in on how many can stay.
+    let (mut good, mut bad) = (0, order.len() + 1);
+    let mut best = None;
+    let mut next = order.len();
+    for _ in 0..6 {
+        if next <= good {
+            break;
+        }
+        match attempt(next) {
+            Some(l) => (good, best) = (next, Some(l)),
+            None => bad = next,
+        }
+        next = (good + bad) / 2;
+    }
+
+    let on_grid = |l: &Layout| {
+        let all: f64 = lines.iter().map(Lines::weight).sum();
+        let on: f64 = islands.iter().zip(&l.placed.points).zip(lines).map(|((i, p), l)| l.on_grid(turned_by(i, p))).sum();
+        if all > 0.0 { on / all } else { 0.0 }
+    };
+    let (edges_on_grid_before, density_before, unowned_before) = (on_grid(&plain), plain.scale * norm, plain.check.unowned_triangles.len());
+    let layout = best.unwrap_or(plain);
+    let mut result = vec![LineResult::NoLines; islands.len()];
+    for (rank, &i) in order.iter().enumerate() {
+        result[i] = match (rank < good, layout.placed.lined[i]) {
+            (true, true) => LineResult::LinedUp,
+            (true, false) => LineResult::ReleasedForTexels,
+            (false, _) => LineResult::ReleasedForDensity,
+        };
+    }
+    let share: Vec<f64> = islands.iter().map(|i| i.faces.iter().map(|&f| topo.area[f]).sum()).collect();
+    let count = |r: LineResult| result.iter().filter(|&&x| x == r).count();
+    let area = |fits: &dyn Fn(LineResult) -> bool| (0..islands.len()).filter(|&i| fits(result[i])).map(|i| share[i]).sum();
+    let mut charts: Vec<ChartLines> = (0..islands.len())
+        .map(|i| ChartLines {
+            first_triangle: islands[i].faces[0],
+            triangles: islands[i].faces.len(),
+            surface_share: share[i],
+            strength: found[i].1,
+            contrast: lines[i].contrast(),
+            measured_texels: lines[i].texels(),
+            result: result[i],
+        })
+        .collect();
+    charts.sort_by(|a, b| b.surface_share.total_cmp(&a.surface_share).then(a.first_triangle.cmp(&b.first_triangle)));
+    let report = LineReport {
+        charts_lined_up: count(LineResult::LinedUp),
+        surface_share: area(&|r| r == LineResult::LinedUp),
+        charts_with_lines: order.len(),
+        surface_with_lines: area(&|r| r != LineResult::NoLines),
+        released_for_texels: count(LineResult::ReleasedForTexels),
+        released_for_density: count(LineResult::ReleasedForDensity),
+        edges_on_grid_before,
+        edges_on_grid: on_grid(&layout),
+        density_before,
+        unowned_before,
+        density_cost: 1.0 - layout.scale * norm / density_before,
+        clear_lines: CLEAR_LINES,
+        max_density_cost: MAX_DENSITY_COST,
+        charts,
+    };
+    (layout, report)
 }
 
 /// Measure the UVs on a triangle mesh at `size` texels, from the coordinates alone.
@@ -1525,5 +1811,203 @@ mod tests {
         assert_eq!((l.charts, l.mirrored_charts, l.flipped_triangles.len()), (1, 0, 0));
         assert_eq!(l.overlapping_triangle_pairs, 1);
         assert!(l.double_claimed_texels > 0);
+    }
+
+    // ---- paint -----------------------------------------------------------------------------
+
+    /// A file of `m` painted with stripes; `uv` gives each corner its place across (u) and along them.
+    fn painted(m: &PolyMesh, uv: impl Fn(usize, Vec3) -> [f64; 2], colors: [[u8; 3]; 2]) -> Vec<u8> {
+        use crate::mesh::{Material, Texture};
+        let mut m = m.clone();
+        let rgb: Vec<u8> = (0..128 * 128).flat_map(|i| colors[i % 128 / 8 % 2]).collect();
+        let png = crate::render::encode_png_rgb(128, 128, &rgb);
+        let tex = Texture { name: "stripes".into(), mime: "image/png", data: png.into(), sampler: [9728, 9728, 0, 0] };
+        m.assign_material(Material { name: "paint".into(), base_color_tex: Some(tex), ..Default::default() }, None);
+        for f in 0..m.faces.len() {
+            m.faces[f].uvs = m.faces[f].verts.iter().map(|&v| uv(f, m.verts[v]).map(|x| x as f32)).collect();
+        }
+        let opt = crate::GlbOptions::new(true, crate::Unit::Meter);
+        crate::export_opts::write_glb_bytes_opts(&m, &opt).expect("glb")
+    }
+
+    const DARK_AND_LIGHT: [[u8; 3]; 2] = [[70, 50, 40], [210, 190, 160]];
+
+    fn corners_of(glb: &[u8]) -> Vec<[Vec3; 3]> {
+        let raw = crate::import::read_glb_bytes_with_opts(glb, Some(false)).expect("read");
+        raw.faces.iter().map(|f| [0, 1, 2].map(|k| raw.verts[f.verts[k]])).collect()
+    }
+
+    fn unwrap_to(m: &mut PolyMesh, opt: &TexelUvOptions, glb: &[u8]) -> TexelUvReport {
+        let paint = PaintedMesh::read(glb, 0.05).expect("paint");
+        let corners = corners_of(glb);
+        let r = unwrap_texels_to_paint(m, opt, &PaintGuide { paint: &paint, corners: &corners }).expect("unwrap");
+        let l = verify_layout(m, opt.size).expect("verify");
+        assert!(l.failures(opt.padding).is_empty(), "{:?}", l.failures(opt.padding));
+        assert_eq!(l.unowned_triangles, r.layout.unowned_triangles);
+        r
+    }
+
+    /// How far a 3D direction lies from the nearest pixel axis on a triangle, in degrees.
+    fn off_grid(m: &PolyMesh, f: usize, d: Vec3) -> f64 {
+        let p = [0, 1, 2].map(|k| m.verts[m.faces[f].verts[k]]);
+        let t = [0, 1, 2].map(|k| m.faces[f].uvs[k].map(f64::from));
+        let (e, g) = (p[1] - p[0], p[2] - p[0]);
+        let (a, b, c, x, y) = (e.dot(e), e.dot(g), g.dot(g), e.dot(d), g.dot(d));
+        let det = a * c - b * b;
+        let (s, r) = ((c * x - b * y) / det, (a * y - b * x) / det);
+        let way = [0, 1].map(|k| s * (t[1][k] - t[0][k]) + r * (t[2][k] - t[0][k]));
+        let deg = way[1].atan2(way[0]).to_degrees().rem_euclid(90.0);
+        deg.min(90.0 - deg)
+    }
+
+    /// A box with every side cut in 8, its stripes at `deg` to the sides' edges. Returns each triangle's stripe direction.
+    fn striped_box(deg: f64, colors: [[u8; 3]; 2]) -> (PolyMesh, Vec<Vec3>, Vec<u8>) {
+        let m = crate::primitives::make_box(1.0, 1.4, 0.8, 1).triangulated();
+        let axes = |f: usize| {
+            let n = m.face_normal(f);
+            let u = if n.x.abs() > 0.5 { Vec3::Y } else { Vec3::X };
+            (u, n.cross(u))
+        };
+        let (s, c) = deg.to_radians().sin_cos();
+        let along: Vec<Vec3> = (0..m.faces.len()).map(|f| axes(f).0 * c + axes(f).1 * s).collect();
+        let glb = painted(&m, |f, p| {
+            let (u, v) = axes(f);
+            [p.dot(v * c - u * s), p.dot(along[f])]
+        }, colors);
+        (m, along, glb)
+    }
+
+    /// Sides stay charts of their own.
+    fn sides(size: u32) -> TexelUvOptions {
+        TexelUvOptions { max_span: 0.65, rotations: 16, ..quick(size, 2.0) }
+    }
+
+    #[test]
+    fn painted_stripes_end_up_along_the_pixels() {
+        // Tilted rectangles pack badly; a fixed density with room to spare keeps that out of this test.
+        let opt = TexelUvOptions { density: Some(22.0), ..sides(128) };
+        for deg in [31.0, 10.0, 45.0, 78.0] {
+            let (mut m, along, glb) = striped_box(deg, DARK_AND_LIGHT);
+            let worst = |m: &PolyMesh| (0..along.len()).map(|f| off_grid(m, f, along[f])).fold(0.0, f64::max);
+            let plain = unwrap_texels(&mut m, &opt).expect("unwrap");
+            assert!(plain.lines.is_none());
+            assert!(worst(&m) > 4.0 || deg == 45.0, "{deg}: without the paint they lie {}", worst(&m));
+            let r = unwrap_to(&mut m, &opt, &glb);
+            assert!(worst(&m) < 1.0, "{deg}: {} degrees off", worst(&m));
+            let l = r.lines.expect("lines");
+            assert_eq!((l.charts_lined_up, r.layout.charts), (6, 6), "{l:?}");
+            assert!((l.surface_share - 1.0).abs() < 1e-9 && l.edges_on_grid > 0.8, "{l:?}");
+        }
+    }
+
+    fn bits(m: &PolyMesh) -> Vec<u32> {
+        m.faces.iter().flat_map(|f| f.uvs.iter().flatten().map(|v| v.to_bits()).collect::<Vec<_>>()).collect()
+    }
+
+    #[test]
+    fn paint_without_lines_changes_nothing() {
+        // One colour, and two that nobody can tell apart.
+        for colors in [[[120, 90, 60]; 2], [[120, 90, 60], [121, 90, 60]]] {
+            let (mut m, _, glb) = striped_box(31.0, colors);
+            unwrap_texels(&mut m, &sides(64)).expect("unwrap");
+            let before = bits(&m);
+            let r = unwrap_to(&mut m, &sides(64), &glb);
+            assert_eq!(bits(&m), before);
+            let l = r.lines.expect("lines");
+            assert_eq!((l.charts_lined_up, l.charts_with_lines, l.density_cost), (0, 0, 0.0));
+        }
+        // No texture at all, only the material's colour.
+        let mut m = tube();
+        let glb = crate::export_opts::write_glb_bytes_opts(&m, &crate::GlbOptions::new(true, crate::Unit::Meter)).expect("glb");
+        unwrap_texels(&mut m, &quick(64, 1.0)).expect("unwrap");
+        let before = bits(&m);
+        assert_eq!(unwrap_to(&mut m, &quick(64, 1.0), &glb).lines.expect("lines").charts_lined_up, 0);
+        assert_eq!(bits(&m), before);
+    }
+
+    #[test]
+    fn planks_of_plain_materials_make_lines_too() {
+        use crate::mesh::Material;
+        // Planks of two materials without a texture, at an angle to a square sheet.
+        let (s, c) = 31f64.to_radians().sin_cos();
+        let mut planks = PolyMesh::new();
+        let ids = [[0.2f32, 0.15, 0.1, 1.0], [0.8, 0.7, 0.6, 1.0]]
+            .map(|color| planks.add_material(Material { name: format!("{color:?}"), color, ..Default::default() }));
+        for i in -12..12i32 {
+            let at = |a: f64, b: f64| Vec3::new(0.5 + a * c - b * s, 0.5 + a * s + b * c, 0.0);
+            let (lo, hi) = (f64::from(i) * 0.08, f64::from(i + 1) * 0.08);
+            let q = [at(-2.0, lo), at(2.0, lo), at(2.0, hi), at(-2.0, hi)].map(|p| planks.add_vert(p));
+            for t in [[q[0], q[1], q[2]], [q[0], q[2], q[3]]] {
+                planks.add_face(SmallVec::from_slice(&t), 0, None);
+                planks.faces.last_mut().expect("face").mat_id = ids[i.rem_euclid(2) as usize];
+            }
+        }
+        let opt = crate::GlbOptions::new(true, crate::Unit::Meter);
+        let glb = crate::export_opts::write_glb_bytes_opts(&planks, &opt).expect("glb");
+        // The last triangle has no area.
+        let mut sheet = mesh(&[[0., 0., 0.], [1., 0., 0.], [1., 1., 0.], [0., 1., 0.], [2., 0., 0.], [3., 0., 0.], [4., 0., 0.]], &[[0, 1, 2], [0, 2, 3], [4, 5, 6]]);
+        let paint = PaintedMesh::read(&glb, 0.05).expect("paint");
+        let corners: Vec<[Vec3; 3]> =
+            sheet.faces.iter().map(|f| [0, 1, 2].map(|k| sheet.verts[f.verts[k]]).map(|v| Vec3::new(v.x, v.z, -v.y))).collect();
+        let opt = TexelUvOptions { max_span: 2.0, rotations: 16, ..quick(64, 2.0) };
+        let r = unwrap_texels_to_paint(&mut sheet, &opt, &PaintGuide { paint: &paint, corners: &corners }).expect("unwrap");
+        assert_eq!(r.lines.expect("lines").charts_lined_up, 1);
+        assert!(off_grid(&sheet, 0, Vec3::new(c, s, 0.0)) < 1.0);
+        assert_eq!(r.layout.unowned_triangles, vec![2]);
+    }
+
+    #[test]
+    fn following_lines_never_costs_a_texel_or_much_density() {
+        for (name, mut m) in [("torus", torus()), ("tube", tube()), ("sphere", bumpy_sphere())] {
+            let glb = painted(&m, |_, p| [p.x * 1.3 + p.y * 0.8 + p.z * 0.4, 0.0], DARK_AND_LIGHT);
+            for size in [128, 48, 24] {
+                let opt = quick(size, 1.0);
+                let r = unwrap_to(&mut m, &opt, &glb);
+                let l = r.lines.clone().expect("lines");
+                assert!(r.layout.unowned_triangles.len() <= l.unowned_before, "{name} {size}");
+                assert!(l.density_cost <= MAX_DENSITY_COST + 1e-9, "{name} {size}: {}", l.density_cost);
+                let again = bits(&m);
+                unwrap_to(&mut m, &opt, &glb);
+                assert_eq!(bits(&m), again, "{name} {size}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_faintest_lines_are_let_go_first() {
+        // Four separate squares. The last has the strongest lines.
+        let mut verts = Vec::new();
+        let mut tris = Vec::new();
+        for i in 0..4 {
+            let x = 2.0 * i as f64;
+            verts.extend([[x, 0., 0.], [x + 1., 0., 0.], [x + 1., 1., 0.], [x, 1., 0.]]);
+            tris.extend([[4 * i, 4 * i + 1, 4 * i + 2], [4 * i, 4 * i + 2, 4 * i + 3]]);
+        }
+        let m = mesh(&verts, &tris);
+        let topo = Topology::new(&m, 0.5);
+        let opt = quick(64, 2.0);
+        let (islands, _) = make_charts(&topo, &opt, 1e-4);
+        let free = vec![Turn { free: 0.0, lined: None }; 4];
+        let lines: Vec<Lines> = islands.iter().map(|i| Lines::one_way(30, 1e4 * (1 + i.faces[0]) as f64, 1000)).collect();
+        let layout = |scale: f64, turns: &[Turn]| {
+            let mut m = m.clone();
+            unwrap_texels(&mut m, &opt).expect("unwrap");
+            Layout {
+                scale,
+                placed: Placed { points: islands.iter().map(|i| i.uv.clone()).collect(), lined: turns.iter().map(|t| t.lined.is_some()).collect() },
+                uvs: Vec::new(),
+                check: verify_layout(&m, 64).expect("verify"),
+            }
+        };
+        for fits in 0..=4 {
+            let (_, r) = line_up(&islands, &topo, &free, &lines, layout(40.0, &free), 0.5, |turns, scale| {
+                let n = turns.iter().filter(|t| t.lined.is_some()).count();
+                Some(layout(if n > fits { scale * 0.9 } else { scale * 0.99 }, turns))
+            });
+            assert_eq!((r.charts_lined_up, r.released_for_density), (fits, 4 - fits));
+            for c in &r.charts {
+                assert_eq!(c.result == LineResult::LinedUp, c.first_triangle / 2 >= 4 - fits, "{fits}: {c:?}");
+            }
+        }
     }
 }

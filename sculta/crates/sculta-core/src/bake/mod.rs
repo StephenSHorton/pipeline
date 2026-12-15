@@ -12,6 +12,7 @@
 //! setting with a report, relief strength, and texels that several triangles read.
 
 mod glb;
+pub(crate) mod lines;
 pub mod mikktspace;
 mod png;
 mod surface;
@@ -27,6 +28,7 @@ use std::f64::consts::TAU;
 use surface::{unit, Spot, Surface};
 
 pub use glb::StatedPbr;
+pub use lines::PaintedMesh;
 
 /// What to store in a texel that several triangles read.
 ///
@@ -296,7 +298,10 @@ struct Seen {
 impl Seen {
     fn look(surface: &Surface, low: &LowCut, cover: &Coverage, r: &Reader, at: [usize; 2], o: &BakeOptions, far: f64) -> Self {
         let tri = r.tri as usize;
-        let look = |w: [f64; 3]| find(surface, &frame(low, tri, w), o.ray, far, o.layer);
+        let look = |w: [f64; 3]| {
+            let f = frame(low, tri, w);
+            find(surface, f.p, f.n, o.ray, far, o.layer)
+        };
         let centre = look(r.point());
         let mut used: SmallVec<[Match; 16]> = SmallVec::new();
         if o.samples > 1 {
@@ -621,34 +626,34 @@ fn frame(low: &LowCut, tri: usize, w: [f64; 3]) -> Frame {
 
 /// Shoot from `ray` outside the cut to `ray` inside it and take the surface that `layer` picks among
 /// those that face the same way; otherwise take the nearest point.
-fn find(surface: &Surface, f: &Frame, ray: f64, far: f64, layer: Layer) -> Match {
-    let from = f.p + f.n * ray;
-    let Some((near_p, near_d, near_spot)) = surface.nearest(f.p) else {
+fn find(surface: &Surface, p: Vec3, n: Vec3, ray: f64, far: f64, layer: Layer) -> Match {
+    let from = p + n * ray;
+    let Some((near_p, near_d, near_spot)) = surface.nearest(p) else {
         let spot = Spot { tri: 0, bary: [1.0, 0.0, 0.0] };
-        return Match { p: f.p, n: f.n, spot, found: Found::NoHit, no_relief: true, far: false, over_45: false };
+        return Match { p, n, spot, found: Found::NoHit, no_relief: true, far: false, over_45: false };
     };
     let near_n = surface.normal(near_spot);
     let mut found = Found::NoHit;
-    let first = || surface.first_hit(from, f.n * -1.0, ray * 2.0);
+    let first = || surface.first_hit(from, n * -1.0, ray * 2.0);
     let hit = match layer {
         // When nothing on the ray faces the same way, the first hit tells which kind of miss it is.
-        Layer::Closest => surface.hit_nearest_to(from, f.n * -1.0, ray * 2.0, ray, |n| n.dot(f.n) > 0.05).or_else(first),
+        Layer::Closest => surface.hit_nearest_to(from, n * -1.0, ray * 2.0, ray, |m| m.dot(n) > 0.05).or_else(first),
         Layer::Outermost => first(),
     };
     if let Some((t, spot)) = hit {
         match surface.normal(spot) {
-            Some(n) if n.dot(f.n) > 0.05 => {
-                let over_45 = near_n.is_some_and(|m| m.dot(n) < std::f64::consts::FRAC_1_SQRT_2);
+            Some(m) if m.dot(n) > 0.05 => {
+                let over_45 = near_n.is_some_and(|near| near.dot(m) < std::f64::consts::FRAC_1_SQRT_2);
                 let far = (t - ray).abs() - near_d > far;
-                return Match { p: from - f.n * t, n, spot, found: Found::Hit, no_relief: false, far, over_45 };
+                return Match { p: from - n * t, n: m, spot, found: Found::Hit, no_relief: false, far, over_45 };
             }
             _ => found = Found::FacingAway,
         }
     }
-    let usable = near_n.filter(|n| n.dot(f.n) >= 0.0);
+    let usable = near_n.filter(|m| m.dot(n) >= 0.0);
     Match {
         p: near_p,
-        n: usable.unwrap_or(f.n),
+        n: usable.unwrap_or(n),
         spot: near_spot,
         found,
         no_relief: usable.is_none(),
@@ -962,22 +967,26 @@ fn pad(filled: &[bool], size: usize, rings: u32, maps: &mut [&mut Vec<u8>]) {
 
 /// `f(0..n)` over all cores, results in order.
 fn in_parallel<R: Send>(n: usize, f: impl Fn(usize) -> Option<R> + Sync) -> Vec<R> {
+    // Small blocks, handed out as workers come free: charts bunch up in parts of the atlas.
+    in_blocks(n, 256, f)
+}
+
+/// The same, handing out `block` numbers at a time.
+fn in_blocks<R: Send>(n: usize, block: usize, f: impl Fn(usize) -> Option<R> + Sync) -> Vec<R> {
     let workers = if cfg!(target_arch = "wasm32") { 1 } else { std::thread::available_parallelism().map_or(1, |x| x.get()) };
     if workers <= 1 {
         return (0..n).filter_map(f).collect();
     }
-    // Small blocks, handed out as workers come free: charts bunch up in parts of the atlas.
-    const BLOCK: usize = 256;
     let next = std::sync::atomic::AtomicUsize::new(0);
     let mut blocks: Vec<(usize, Vec<R>)> = std::thread::scope(|s| {
         let run = || {
             let mut out = Vec::new();
             loop {
                 let b = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                if b * BLOCK >= n {
+                if b * block >= n {
                     return out;
                 }
-                out.push((b, (b * BLOCK..((b + 1) * BLOCK).min(n)).filter_map(&f).collect()));
+                out.push((b, (b * block..((b + 1) * block).min(n)).filter_map(&f).collect()));
             }
         };
         let handles: Vec<_> = (0..workers).map(|_| s.spawn(run)).collect();
