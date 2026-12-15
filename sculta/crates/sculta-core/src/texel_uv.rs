@@ -38,10 +38,10 @@ const SNAP_SLACK: f64 = 0.002;
 const MAX_SIZE: u32 = 4096;
 
 /// A chart has lines to follow when this share of its paint's change runs within 5 degrees of one direction
-/// or across it. Even noise gives 0.12. On a generated hen 0.26 is the most of any big chart of feathers but one
-/// (0.36, 5% of the surface); on a plank cart and a gate the big plank charts are at 0.40 to 0.73, and wheel
-/// spokes, from 0.28, still look cleaner lined up. A ring, such as a barrel's rim, has no one direction: 0.26.
-const CLEAR_LINES: f64 = 0.28;
+/// or across it. Even noise gives 0.12; the big plank charts of a cart and a gate are at 0.40 to 0.73. It was 0.28
+/// first: the planks inside the cart's barrel (0.26), some wheel spokes (0.26) and a hen's wing edge (0.26) were then
+/// left at any angle and baked as a saw, and all three look clean lined up, at no more cost in density.
+const CLEAR_LINES: f64 = 0.24;
 /// Fewest measured texels that can show a direction; in less, a few flecks look like a line.
 const MIN_TEXELS: f64 = 16.0;
 /// Weakest lines that count, as change of colour per texel of 255. Less is lost when colours are cut to 6 bits.
