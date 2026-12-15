@@ -14,7 +14,7 @@ examples/hen/ is a worked example). Paths in settings.json are relative to ASSET
   delight   painted-in light out of the paint, Marigold (opt-in)       stages/bake/delight/        (setting delight)
   parts     per-part roughness map onto the paint                      stages/bake/parts.py        (setting parts)
   reduce    dense shape -> low-poly cut                                sculta reduce
-  unwrap    texel-exact UVs                                            sculta unwrap
+  unwrap    texel-exact UVs, turned to the paint's lines               sculta unwrap
   bake      normal, occlusion, colour (+ roughness) from the paint     sculta bake, three reliefs
   inspect   the three GLBs checked from the file alone                 stages/judge/inspect.py
   master    master.glb + asset.json, checked against the M9 contract   stages/export/master/
@@ -397,6 +397,7 @@ def main(argv=None) -> int:
         SHAPE, PAINT = OUT / "source" / "shape.glb", OUT / "source" / "paint.glb"
 
     # the paint is cleaned, delit and given parts in turn; each later step reads the last one made
+    RAW = PAINT
     if S["unspill"]:
         if on("unspill"):
             run([py, "-B", ST / "bake/unspill.py", "--in", PAINT, "--photo", PHOTO, "--out", OUT / "paint_clean.glb",
@@ -427,8 +428,11 @@ def main(argv=None) -> int:
         run([sculta, "reduce", "--in", SHAPE, "--faces", num(S["faces"]), "--dent", num(S["dent"]), "--dent-sky", num(S["dent_sky"]),
              "--slit", num(S["slit"]), "--out", OUT / "cut.glb", "--report", maps / "reduce.json"])
     if on("unwrap"):
+        # the lines come from the paint the bake reads. The app can cut before that paint is cleaned (its Reduce stage alone):
+        # then from the paint as it came, where the lines run the same way
+        lines = next((p for p in (PAINT, CLEAN, RAW) if p and p.is_file()), PAINT)
         run([sculta, "unwrap", "--in", OUT / "cut.glb", "--out", OUT / "cut_uv.glb", "--size", num(S["size"]), "--shading", S["shading"],
-             "--report", maps / "unwrap.json"])
+             "--lines", lines, "--ray", num(S["ray"]), "--report", maps / "unwrap.json"])
     names = ((S["relief"], stem, "half"), (1, f"{stem}_full", "full"), (0, f"{stem}_flat", "flat"))
     if on("bake"):
         for relief, name, folder in names:

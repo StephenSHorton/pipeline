@@ -64,7 +64,7 @@
   "colour_bits": 6,
   "_colour_bits_note": "bits per channel in the colour map; 5 is the real PlayStation's (on near-white feathers its rounding made faint pink patches)",
   "ray": 0.015,
-  "_ray_note": "metres the bake ray looks out from the cut",
+  "_ray_note": "metres the bake ray looks out from the cut; unwrap looks as far for the paint's lines",
   "edge": "share",
   "_edge_note": "share (texels on triangle edges hold the average of both sides) or own (dotted lines show)",
   "layer": "closest",

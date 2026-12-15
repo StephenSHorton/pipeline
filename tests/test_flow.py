@@ -27,8 +27,8 @@ case "$*" in
   *concept/run.py*) mkdir -p "$out"; echo x > "$out/sheet.png"; echo '{"key": "'"$key"'", "views": []}' > "$out/concept.json";;
   *generate/run.py*) mkdir -p "$out"; echo x > "$out/source.glb"; echo '{"key": "'"$key"'", "files": ["source.glb"]}' > "$out/generate.json";;
   *source.py*) echo '{}' > "$report"; case "$*" in *--ground*) mkdir -p "$out"; echo x > "$out/shape.glb"; echo x > "$out/paint.glb";; esac;;
-  *unspill.py*) for a; do [ "$prev" = --report ] && echo '{"changed_share": 0.1, "rebuilt": 2}' > "$a"; prev=$a; done;;
-  *parts.py*) for a; do [ "$prev" = --report ] && echo '{"missing": '"${FLOW_MISSING:-[]}"'}' > "$a"; prev=$a; done;;
+  *unspill.py*) echo x > "$out"; for a; do [ "$prev" = --report ] && echo '{"changed_share": 0.1, "rebuilt": 2}' > "$a"; prev=$a; done;;
+  *parts.py*) echo x > "$out"; for a; do [ "$prev" = --report ] && echo '{"missing": '"${FLOW_MISSING:-[]}"'}' > "$a"; prev=$a; done;;
   *delight/render.py*) set -- $*; mkdir -p "$4"; echo drawn;;
   *delight/infer.py*) [ -n "${FAKE_INFER_FAILS:-}" ] && exit 1; echo '{"net": "lighting"}';;
   *delight/look_ok.py*) [ -z "${FAKE_INFER_FAILS:-}" ] || exit 1;;
@@ -110,7 +110,7 @@ def test_hen_settings_give_make_sh_commands(tmp_path, tools):
     out = a / "out"
     by = {s: l for s, l in zip(steps(lines), lines)}
     assert f"--faces 1107 --dent 0.03 --dent-sky 0.35 --slit 0.01 --out {out}/cut.glb" in by["reduce"]
-    assert "--size 256 --shading flat" in by["unwrap"]
+    assert f"--size 256 --shading flat --lines {out}/paint_parts.glb --ray 0.015 --report" in by["unwrap"], "the paint and ray of the bake"
     bakes = [l for l in lines if l.startswith("sculta bake")]
     for l, (relief, name) in zip(bakes, (("0.5", "hen"), ("1", "hen_full"), ("0", "hen_flat"))):
         assert (f"--high {out}/paint_parts.glb --size 256 --ray 0.015 --colour-bits 6 --edge share --layer closest --samples 4 "
@@ -204,6 +204,17 @@ def test_source_check_runs_on_every_source(tmp_path, tools):
     (l,) = lines
     assert f"source.py --shape {a}/shape.glb --paint {a}/paint.glb --out {a}/out/source --report {a}/out/maps/source.json" in l
     assert "--max-faces 200000 --flat-ratio 0.02 --sheet-share 0.03" in l and "--generated" not in l and "--ground" not in l
+
+
+def test_a_cut_before_the_paint_is_cleaned_reads_the_paint_as_it_came(tmp_path, tools):
+    """The app's Reduce stage runs reduce and unwrap alone; the cleaned paint is made later, by its Bake stage."""
+    a = asset(tmp_path)
+    p, lines = run(a, tools, "--start-at", "reduce", "--stop-after", "unwrap")
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert f"--lines {a}/paint.glb " in lines[-1]
+    (a / "out" / "paint_clean.glb").write_bytes(b"x")
+    p, lines = run(a, tools, "--start-at", "unwrap", "--stop-after", "unwrap")
+    assert f"--lines {a}/out/paint_clean.glb " in lines[-1]
 
 
 def test_ground_feeds_the_moved_source_on(tmp_path, tools):
