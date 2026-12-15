@@ -100,6 +100,8 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
     () =>
       shell.listen((e) => {
         if (e.channel === "version-event" && samePath(e.event.asset, asset)) setRev((r) => r + 1);
+        // a show can name a version made outside this app, after the list was read
+        if (e.channel === "show" && samePath(e.event.asset, asset)) setRev((r) => r + 1);
         if (e.channel !== "run-event" || !shell.making || !samePath(shell.making.asset, asset)) return;
         const ev = e.event;
         // a step's own progress: the generating tile's percentage and words, and the sheet once it exists
