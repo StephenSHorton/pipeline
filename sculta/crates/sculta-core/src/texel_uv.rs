@@ -1369,7 +1369,7 @@ fn line_up(
     }
     let share: Vec<f64> = islands.iter().map(|i| i.faces.iter().map(|&f| topo.area[f]).sum()).collect();
     let count = |r: LineResult| result.iter().filter(|&&x| x == r).count();
-    let area = |fits: &dyn Fn(LineResult) -> bool| (0..islands.len()).filter(|&i| fits(result[i])).map(|i| share[i]).sum();
+    let area = |fits: &dyn Fn(LineResult) -> bool| (0..islands.len()).filter(|&i| fits(result[i])).fold(0.0, |sum, i| sum + share[i]);
     let mut charts: Vec<ChartLines> = (0..islands.len())
         .map(|i| ChartLines {
             first_triangle: islands[i].faces[0],
@@ -1897,6 +1897,20 @@ mod tests {
             let l = r.lines.expect("lines");
             assert_eq!((l.charts_lined_up, r.layout.charts), (6, 6), "{l:?}");
             assert!((l.surface_share - 1.0).abs() < 1e-9 && l.edges_on_grid > 0.8, "{l:?}");
+        }
+    }
+
+    #[test]
+    fn stripes_that_would_cost_too_much_density_are_let_go() {
+        // Upright rectangles fill the atlas well. Tilted by their stripes they do not.
+        let (mut m, along, glb) = striped_box(31.0, DARK_AND_LIGHT);
+        let r = unwrap_to(&mut m, &sides(128), &glb);
+        let l = r.lines.expect("lines");
+        assert_eq!(l.charts_with_lines, 6);
+        assert!(l.released_for_density > 0 && l.density_cost <= MAX_DENSITY_COST + 1e-9, "{l:?}");
+        assert_eq!(l.charts_lined_up + l.released_for_density + l.released_for_texels, 6);
+        for c in l.charts.iter().filter(|c| c.result == LineResult::LinedUp) {
+            assert!(off_grid(&m, c.first_triangle, along[c.first_triangle]) < 1.0, "{c:?}");
         }
     }
 
