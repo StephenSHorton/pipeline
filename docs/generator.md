@@ -622,8 +622,9 @@ re-runs only the later steps; a note that changes `seed`, `prompt`, `views` or t
   - A version made before this has no record, so the first new version from it runs the model once more.
 
 The `v` numbers rise whenever a step's code changes its output. Concept went from 3 to 4 when the side views were told apart (section 8). That
-changes nothing for a drawing without the `side` flaw, so such a drawing keeps its version-3 key and is reused, and so is the
-mesh built from it; one with the flaw is drawn and built again.
+changes nothing for a drawing without the `side` flaw. Every version-3 drawing keeps its key and is reused, and so is the mesh built
+from it: a new delight, triangle count or texture size must not change the model itself. One with the flaw also prints a `warn` saying
+its side views were settled by the older rule and that a new seed draws it again.
 
 ### 7.8 Progress lines
 

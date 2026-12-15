@@ -181,13 +181,17 @@ def reuse(step: str, key: str, base: Path | None, dest: Path) -> bool:
 
 
 def same_drawing(old_key: str, *folders: Path | None) -> bool:
-    """CONCEPT_V 3 to 4 changed only what is done when the two side views do not agree. A version-3 drawing without that
-    flaw is what version 4 would draw, so it keeps its key: the drawing is reused, and so is the mesh built from it."""
+    """CONCEPT_V 3 to 4 changed only what is done when the two side views do not agree. A version-3 drawing keeps its key,
+    so a change to a later setting (delight, triangles, texture size) keeps the drawing and the mesh the person was looking
+    at. One with the side flaw would be drawn differently now; that is said, and a new seed draws it again."""
     for d in folders:
         rec = d / "concept" / "concept.json" if d else None
         if rec and rec.is_file():
             doc = json.loads(rec.read_text())
-            if doc.get("key") == old_key and "side" not in doc.get("flaws", []):
+            if doc.get("key") == old_key:
+                if "side" in doc.get("flaws", []):
+                    print("  warn  [concept] the side views were settled by an older rule that could keep the wrong one; "
+                          "the drawing is kept, a new seed draws it again", flush=True)
                 return True
     return False
 

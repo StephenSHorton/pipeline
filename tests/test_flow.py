@@ -495,8 +495,8 @@ def test_only_a_model_run_waits_for_the_lock(lit, tmp_path, monkeypatch):
 
 
 # a drawing made before the side views were told apart -------------------------------------------------------------------------
-@pytest.mark.parametrize("flaws, ran", [([], ["source.py"]), (["colour"], ["source.py"]), (["side"], ["run.py", "run.py", "source.py"])])
-def test_a_version_3_drawing_is_kept_unless_its_sides_disagreed(tmp_path, tools, flaws, ran):
+@pytest.mark.parametrize("flaws, told", [([], False), (["colour"], False), (["side"], True)])
+def test_a_version_3_drawing_is_kept_and_an_old_side_rule_is_named(tmp_path, tools, flaws, told):
     a = gen_asset(tmp_path)
     m = load_make()
     version(a, tools, 1)
@@ -520,4 +520,8 @@ def test_a_version_3_drawing_is_kept_unless_its_sides_disagreed(tmp_path, tools,
     for n in (2, 3):  # and on from there
         log.unlink()
         p, lines = version(a, tools, n, base=n - 1, relief=0.1 * n)
-        assert p.returncode == 0 and steps(lines) == (ran if n == 2 else ["source.py"]), p.stdout + p.stderr
+        assert p.returncode == 0 and steps(lines) == ["source.py"], p.stdout + p.stderr
+        assert ("settled by an older rule" in p.stdout) == told
+    log.unlink()
+    p, lines = version(a, tools, 4, base=3, seed=99)  # a new seed draws and builds again
+    assert p.returncode == 0 and steps(lines) == ["run.py", "run.py", "source.py"], p.stdout + p.stderr
