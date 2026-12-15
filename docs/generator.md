@@ -949,8 +949,15 @@ Shared outline with the dense mesh (both outlines over either, 26 directions; 1 
 Every one of these cuts is one closed piece, unwraps, bakes and passes `judge/inspect.py`. The cart takes about a minute on the M5 Max, the hens 17 s
 to a minute, with light other load.
 
-**How many triangles.** At 1,107 the cart has all its parts, but the barrel's mouth has corners and the spokes are uneven. At 2,000 both are clean. 3,000 adds the hoops as
+**How many triangles.** At 1,107 the cart has all its parts, but the barrel's mouth has corners and the spokes are uneven. At 2,000 the spokes are even and the mouth nearly round. 3,000 adds the hoops as
 shape, which the paint shows anyway. The default is unchanged: how many triangles each kind of asset gets is still open.
+
+**Through the app.** Two more versions of the cart, from the drawing and mesh it already had (both reused, nothing drawn or built again), ran to engine files:
+1,106 and 2,000 triangles, each 97 checks ok, 3 warnings, none failed. The warnings are about the source: grey left on the cut edges of two views, and "facing
+unclear", which was a false alarm (the open end and the shaft face +z, as drawn). Delight ran again each time, as it is not reused.
+
+**What limits the cart now is the texture.** At 256 px the thin dark seams between planks bake as a woven zig-zag where a chart lies at an angle to them. At 512 px, on the
+same 2,000 triangles, most of them read as planks again. The default is unchanged (texture size per asset class is open in decisions.md).
 
 **Tried and left out:** rebuilding one outer skin on a grid first, then reducing that. It also gives a good cart and fewer crossings, but at every count its outline
 was a little worse and its spokes rougher, also when its skin was fed to the reducer above.
