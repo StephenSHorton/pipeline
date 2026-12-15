@@ -513,8 +513,10 @@ Inside, in order:
    `--view in/front.png:0`.
 4. Writes `OUT/generate/generate.json`:
    `{"version": 1, "key", "generator": "trellis2", "seed", "faces", "res", "views": [{"id", "file", "azimuth"}],
-   "command": [...], "seconds", "peak_bytes", "triangles", "trellis_cli_sha256", "models": {"<dest>": "<sha256>"}}`
-   and `OUT/generate/trellis.log`.
+   "command": [...], "seconds", "waited_seconds", "peak_bytes", "triangles", "trellis_cli_sha256", "models": {"<dest>": "<sha256>"}}`
+   and `OUT/generate/trellis.log`. `seconds` is trellis-cli's own run (`/usr/bin/time`, which starts once the model lock
+   is held) and `waited_seconds` the wait for that lock; the cut's record has both too, and `total_seconds` is everything.
+   In records from before 2026-12-15 `seconds` holds both: the cart's says 4,049 s for a build of 2,980 s.
 
 Progress: it forwards trellis.cpp's `[k/6]` lines as `@progress` lines (7.8).
 

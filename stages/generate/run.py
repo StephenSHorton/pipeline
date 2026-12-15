@@ -73,7 +73,7 @@ def has_alpha(path: Path) -> bool:
 
 
 def wrapped(cmd: list[str]) -> list[str]:
-    """/usr/bin/lockf -k LOCK /usr/bin/time -l CMD (the lock wait is not timed)."""
+    """/usr/bin/lockf -k LOCK /usr/bin/time -l CMD: time starts once the lock is held, so its "real" line is the work alone."""
     timed = (["/usr/bin/time", "-l"] if Path("/usr/bin/time").exists() else []) + cmd
     lock = os.environ.get("PIPELINE_MODEL_LOCK")
     return (["/usr/bin/lockf", "-k", lock] if lock else []) + timed
@@ -100,7 +100,9 @@ def pty_lines(fd: int):
 
 
 def run_tool(cmd: list[str], log, lo: float, hi: float, what: str) -> dict:
-    """Run one trellis-cli call, every line into the log, its [k/n] stage lines forwarded as @progress."""
+    """Run one trellis-cli call, every line into the log, its [k/n] stage lines forwarded as @progress. "seconds" is the
+    tool's own run; "waited_seconds" is what passed before it got the model lock (another make, or another app's). The
+    cart's record said 4,049 s for a build of 2,980 s, the rest spent waiting."""
     full = wrapped(cmd)
     print("+ " + " ".join(full), flush=True)
     log.write("+ " + " ".join(full) + "\n")
@@ -110,7 +112,7 @@ def run_tool(cmd: list[str], log, lo: float, hi: float, what: str) -> dict:
     master, slave = pty.openpty()
     p = subprocess.Popen(full, stdin=subprocess.DEVNULL, stdout=slave, stderr=slave, close_fds=True)
     os.close(slave)
-    peak = rss = None
+    peak = rss = real = None
     for line in pty_lines(master):
         log.write(line + "\n")
         m = re.match(r"^\[(\d+)/(\d+)\]\s*(.*)", line)
@@ -123,9 +125,17 @@ def run_tool(cmd: list[str], log, lo: float, hi: float, what: str) -> dict:
         m = re.match(r"^\s*(\d+)\s+maximum resident set size", line)
         if m:
             rss = int(m.group(1))
+        m = re.match(r"^\s*([\d.]+) real\s+[\d.]+ user\s", line)
+        if m:
+            real = float(m.group(1))
     code = p.wait()
     log.flush()
-    return {"code": code, "seconds": round(time.monotonic() - t0, 1), "peak_bytes": peak if peak is not None else rss, "command": full}
+    whole = time.monotonic() - t0
+    if real is None:  # no /usr/bin/time, or it was killed: the two cannot be told apart once there is a lock
+        waited = None if os.environ.get("PIPELINE_MODEL_LOCK") else 0.0
+    else:
+        waited = round(max(0.0, whole - real), 1)
+    return {"code": code, "seconds": round(whole if real is None else real, 1), "waited_seconds": waited, "peak_bytes": peak if peak is not None else rss, "command": full}
 
 
 def tail(log_path: Path, n: int = 6) -> str:
@@ -239,7 +249,7 @@ def main(argv=None) -> int:
             if cut_run["code"] or not all(f.is_file() for f in files):
                 log.close()
                 raise SystemExit(f"generate: the BiRefNet cut failed ({cut_run['code']}): {tail(log_path)}")
-            rec.write_text(json.dumps({"inputs": want, "run": {k: cut_run[k] for k in ("seconds", "peak_bytes", "command")}}, indent=2))
+            rec.write_text(json.dumps({"inputs": want, "run": {k: cut_run[k] for k in ("seconds", "waited_seconds", "peak_bytes", "command")}}, indent=2))
         for v, f in zip(need, files):
             v["cut"] = f
 
@@ -276,12 +286,13 @@ def main(argv=None) -> int:
         raise SystemExit(f"generate: trellis-cli failed ({build['code']}): {tail(log_path)}")
 
     n = triangles(glb)
-    check("ok", "generate", (f"built {n:,} triangles from {len(cleaned)} view(s)" if n is not None else "built source.glb") + f" in {build['seconds']:.0f} s")
+    check("ok", "generate", (f"built {n:,} triangles from {len(cleaned)} view(s)" if n is not None else "built source.glb") + f" in {build['seconds']:.0f} s"
+          + (f", after waiting {build['waited_seconds']:.0f} s for another model run" if (build["waited_seconds"] or 0) >= 1 else ""))
     doc = {"version": VERSION, "key": a.key, "generator": "trellis2", "seed": a.seed, "faces": a.faces, "res": a.res,
            "views": [{k: c[k] for k in ("id", "file", "azimuth", "cut", "clean")} for c in cleaned],
            "ground": cleaning.hex_colour(ground) if ground else None, "ground_from": ground_from,
            "input": str(a.concept) if a.concept else str(a.picture),
-           "command": build["command"], "seconds": build["seconds"], "peak_bytes": build["peak_bytes"],
+           "command": build["command"], "seconds": build["seconds"], "waited_seconds": build["waited_seconds"], "peak_bytes": build["peak_bytes"],
            "cut": cut_run, "total_seconds": round(time.monotonic() - t_all, 1), "triangles": n,
            "trellis_cli_sha256": sha256_file(cli), "models": trellis_files(models),
            "files": ["source.glb"] + [c["file"] for c in cleaned], "rows": ROWS}
