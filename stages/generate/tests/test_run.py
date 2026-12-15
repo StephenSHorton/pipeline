@@ -3,8 +3,11 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 import numpy as np
@@ -154,14 +157,25 @@ def test_waiting_for_the_model_lock_is_not_counted_as_work(tmp_path, fake_cli, m
     lock = tmp_path / "model.lock"
     monkeypatch.setenv("PIPELINE_MODEL_LOCK", str(lock))
     cj = write_concept(tmp_path / "concept")
-    holder = subprocess.Popen(["/usr/bin/lockf", "-k", str(lock), "/bin/sh", "-c", "echo held; sleep 4"], stdout=subprocess.PIPE, text=True)
+    holder = subprocess.Popen(["/usr/bin/lockf", "-k", str(lock), "/bin/sh", "-c", "echo held; read go"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     assert holder.stdout.readline() == "held\n"
+
+    def let_go():  # two seconds after the cut began to wait, however slow the machine is
+        log = tmp_path / "gen/trellis.log"
+        end = time.monotonic() + 60
+        while not (log.is_file() and "lockf" in log.read_text()) and time.monotonic() < end:
+            time.sleep(0.05)
+        time.sleep(2)
+        holder.communicate("go\n")
+    release = threading.Thread(target=let_go)
+    release.start()
     p = run("--out", tmp_path / "gen", "--key", "k", "--seed", 5, "--concept", cj)
-    holder.wait()
+    release.join()
     assert p.returncode == 0, p.stdout + p.stderr
     doc = json.loads((tmp_path / "gen/generate.json").read_text())
-    assert doc["cut"]["waited_seconds"] > doc["cut"]["seconds"], doc["cut"]
-    assert doc["waited_seconds"] < 2, "nothing held the lock by the time it built"
+    assert doc["cut"]["waited_seconds"] >= 1.5, doc["cut"]
+    real = [float(m) for m in re.findall(r"([\d.]+) real", (tmp_path / "gen/trellis.log").read_text())]
+    assert [doc["cut"]["seconds"], doc["seconds"]] == [round(r, 1) for r in real], "seconds is the tool's own time"
     assert doc["total_seconds"] >= doc["cut"]["waited_seconds"] + doc["cut"]["seconds"] + doc["seconds"] - 0.5
 
 
@@ -169,4 +183,4 @@ def test_without_a_lock_nothing_waits(tmp_path, fake_cli):
     cj = write_concept(tmp_path / "concept")
     p = run("--out", tmp_path / "gen", "--key", "k", "--seed", 5, "--concept", cj)
     doc = json.loads((tmp_path / "gen/generate.json").read_text())
-    assert p.returncode == 0 and doc["waited_seconds"] < 1 and doc["cut"]["waited_seconds"] < 1 and "waiting" not in p.stdout
+    assert p.returncode == 0 and doc["waited_seconds"] == 0 and doc["cut"]["waited_seconds"] == 0 and "waiting" not in p.stdout

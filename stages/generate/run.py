@@ -106,6 +106,7 @@ def run_tool(cmd: list[str], log, lo: float, hi: float, what: str) -> dict:
     full = wrapped(cmd)
     print("+ " + " ".join(full), flush=True)
     log.write("+ " + " ".join(full) + "\n")
+    log.flush()  # so the log says what it waits for while another run holds the lock
     t0 = time.monotonic()
     # trellis-cli's printf output is block-buffered into a pipe (measured: nothing arrived until it exited), so it
     # writes to a pseudo-terminal and its stage lines arrive as they happen.
@@ -131,8 +132,10 @@ def run_tool(cmd: list[str], log, lo: float, hi: float, what: str) -> dict:
     code = p.wait()
     log.flush()
     whole = time.monotonic() - t0
-    if real is None:  # no /usr/bin/time, or it was killed: the two cannot be told apart once there is a lock
-        waited = None if os.environ.get("PIPELINE_MODEL_LOCK") else 0.0
+    if not os.environ.get("PIPELINE_MODEL_LOCK"):
+        waited = 0.0
+    elif real is None:  # no /usr/bin/time, or it was killed: wait and work cannot be told apart
+        waited = None
     else:
         waited = round(max(0.0, whole - real), 1)
     return {"code": code, "seconds": round(whole if real is None else real, 1), "waited_seconds": waited, "peak_bytes": peak if peak is not None else rss, "command": full}
