@@ -614,7 +614,7 @@ re-runs only the later steps; a note that changes `seed`, `prompt`, `views` or t
   "v": 1, "paint_sha256": <the paint it reads, after source and unspill>, "settings": <delight_settings and any of delit.sh's
   variables set in the environment, without STRENGTH, OTHER, TAME and LIFT>, "code": <sha256 of delit.sh, render.py, infer.py,
   fuse.py, lane.py, look_ok.py>, "files": <the pinned weights>, "on_disk": <size and time of each weights file>, "tools": <versions
-  of both Pythons and their packages>}`. If any of it cannot be read there is no key and nothing is reused.
+  of both Pythons and all their packages>}`. If any of it cannot be read there is no key and nothing is reused.
   - It is written to `work/light/delight.json`, with the sha256 of the estimate, only after the model ran. The next version
     checks that sum, hard-links `lit_off.glb`, copies the small files and prints `delight: light estimate reused from Version 6`.
   - How much light comes out (`delight` itself and the four settings left out of the key) is `finish.py`'s work. It runs every time,
