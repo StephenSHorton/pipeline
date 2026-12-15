@@ -979,6 +979,9 @@ Shared outline with the dense mesh (both outlines over either, 26 directions; 1 
 | first hen | 1,107 asked | 0.987 (0.981) | 0.987 (0.984) |
 | TRELLIS.2 hens (four) | 1,107 asked | 0.981 to 0.984 | 0.984 to 0.991 |
 
+Every one of these cuts is one closed piece, unwraps, bakes and passes `judge/inspect.py`. The cart takes about a minute on the M5 Max, the hens 17 s
+to a minute, with light other load.
+
 **Loose specks.** The chair and the fence of the Limits below came out in four and three pieces: specks already loose in the
 input, 1.0% to 2.3% of the diagonal long, just over the 1% crumb size, each ending as four triangles in the air. A loose piece
 of the input now goes too when it is under 2.5% long, shares no vertex with anything, has no point further than 1.25% from
@@ -986,9 +989,6 @@ the body, and all such pieces together hold under 1% of the surface. Both now cu
 collapse, so a part that the reducer itself cuts loose still shows and fails the check. Tested to stay: a bead hanging clear, a 3% ring and boss on the body, a lantern, a loose
 wheel, a bucket's handle, and 120 studs on one ball. The cart, a hen, the tree, the lantern, the ladder, the bucket and a fence of separate parts cut to the same bytes as before.
 A single real part under 2.5% that lies flat on the body, such as one rivet modelled on its own, goes; its colour is still in the paint.
-
-Every one of these cuts is one closed piece, unwraps, bakes and passes `judge/inspect.py`. The cart takes about a minute on the M5 Max, the hens 17 s
-to a minute, with light other load.
 
 **How many triangles.** At 1,107 the cart has all its parts, but the barrel's mouth has corners and the spokes are uneven. At 2,000 the spokes are even and the mouth nearly round. 3,000 adds the hoops as
 shape, which the paint shows anyway. The default is unchanged: how many triangles each kind of asset gets is still open.
