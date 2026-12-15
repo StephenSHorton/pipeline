@@ -13,7 +13,8 @@ Every source runs this: a generated one (--generated) and a dropped one. Check l
              width is under a quarter of the drawn one is a card, whatever the ratio says (a real one measured 0.022).
   no sheet   a thin upright sheet through the middle, sticking out of the body (sheet.py). An upright interior slab with
              --sheet-share of the surface or more is a place to look, not a fault: a chair, a table or a house has one.
-             FAIL only when it runs through the body, sticks out past it, and the drawn views have nothing there. With
+             FAIL only when it runs through the body, sticks out past it, and the drawn views have nothing there; or
+             when it sticks out by more than the whole body and the drawn views plainly show the body without it. With
              no drawn views to ask it warns.
   facing     generated sources with --views: the mesh's outline and colours against the drawn views at the four
              quarter turns (facing.py). An answer that is not --front already turns the mesh (below). `warn facing unclear`

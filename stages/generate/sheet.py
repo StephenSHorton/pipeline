@@ -15,6 +15,9 @@ Only the sheet has both: 0.47 and 0.73 on that hen; the block props have at most
 look like it too (a saw blade in its table), so where drawn views exist they decide: what sticks out must also lie
 outside every drawn outline.
 
+A very large sheet hides from `through`: there is far more of it outside the body than in it. So one that sticks out by
+more than the whole body's outline is also the fault when the drawings plainly show the body without it (`left_out`).
+
 Only upright slabs are judged. A level plate through a lantern or a lid wider than its pot measures the same as a level
 sheet, no drawn view looks down on it, and the fault has not been seen lying level.
 """
@@ -34,6 +37,9 @@ UPRIGHT = 0.3  # an axis leaning more than this out of the level is not an uprig
 THROUGH = 0.2
 OUT = 0.1
 DRAWN_DEG = 20.0  # a slab turned further than this from the quarter views cannot be laid over them
+FAR = 1.0  # `out` from here on: more sheet outside the body than there is body
+BARE = 0.2  # and the body alone must match the drawn views by this much more than the body with the sheet does
+CLEAR = 0.5  # of 2: a way round this much worse at matching the body is ruled out (chair and tree: 1.0 and 1.6 worse)
 GROW = 0.02  # of the height: the drawn outline is widened by this before anything counts as outside it
 
 
@@ -89,9 +95,34 @@ def drawn_masks(views: dict, w: int, h: int) -> list[np.ndarray]:
     return out
 
 
+def left_out(body: np.ndarray, T: np.ndarray, axis: np.ndarray, views: dict) -> dict | None:
+    """Whether the drawings show the body (triangles) without the slab: {"body", "whole"}, the mean match (IoU, either
+    way round) of the drawn views that look at the slab's face with the body alone and with everything. None when the
+    drawings cannot tell: it takes views from two neighbouring sides.
+
+    Which drawn views those are is not known yet (the mesh may have come out turned), so the body's own two outlines say:
+    a post with a board looks bare in the view that sees the board edge-on, and that view must not be the one asked.
+    Unless one way round is plainly worse, the way that speaks least for the fault counts."""
+    sides = {line: [m for az, p in views.items() if az % 180 == line and (m := facing.drawn_outline(p)) is not None] for line in (0, 90)}
+    if not (sides[0] and sides[90] and len(body)):
+        return None
+    az = 90 if abs(axis[0]) > abs(axis[2]) else 0
+    face, edge, whole = facing.mesh_outline(body, az), facing.mesh_outline(body, 90 - az), facing.mesh_outline(T, az)
+    if face is None or edge is None or whole is None:
+        return None
+
+    def fit(o: np.ndarray, line: int) -> float:
+        return float(np.mean([max(facing.overlap(o, m), facing.overlap(o[:, ::-1], m)) for m in sides[line]]))
+    ways = [(fit(face, n) + fit(edge, 90 - n), fit(face, n), fit(whole, n)) for n in (0, 90)]
+    best = max(w[0] for w in ways)
+    _, bare, full = min((w for w in ways if w[0] >= best - CLEAR), key=lambda w: w[1] - w[2])
+    return {"body": round(bare, 4), "whole": round(full, 4)}
+
+
 def look(T: np.ndarray, principal: np.ndarray, limit: float, views: dict | None = None) -> dict | None:
     """The slab most like the fault, or None when no upright slab holds `limit` of the surface:
-    {"share", "axis", "through", "out", "undrawn": out, counted outside every drawn outline too, or None}."""
+    {"share", "axis", "through", "out", "undrawn": out, counted outside every drawn outline too, or None,
+    "left_out": left_out() of a slab that sticks out by FAR or more, or None}."""
     nrm, size = normals(T)
     found = []
     for axis in upright_axes(principal):
@@ -127,10 +158,12 @@ def look(T: np.ndarray, principal: np.ndarray, limit: float, views: dict | None 
             body = near | far
             sticks = sheet & ~body
             over = max(int(body.sum()), 1)
+            out = round(float(sticks.sum() / over), 4)
             found.append({"share": float(share[g].sum()), "axis": [round(float(v), 4) for v in axis],
                           "through": round(float((sheet & near & far).sum() / max(int(sheet.sum()), 1)), 4),
-                          "out": round(float(sticks.sum() / over), 4),
-                          "undrawn": round(min(float((sticks & ~m).sum() / over) for m in masks), 4) if masks else None})
+                          "out": out,
+                          "undrawn": round(min(float((sticks & ~m).sum() / over) for m in masks), 4) if masks else None,
+                          "left_out": left_out(T[(at > hi) | (at < lo)], T, axis, views) if masks and out >= FAR else None})
     # how much each is like the fault: its weaker sign against that sign's limit, then how far it sticks out
     return max(found, key=lambda f: (min(f["through"] / THROUGH, f["out"] / OUT), f["out"])) if found else None
 
@@ -148,5 +181,8 @@ def verdict(f: dict | None) -> tuple[str, str]:
             return "FAIL", f"{seen}; it runs through the body {past}, where none of the drawn views has anything"
         return "ok", f"{seen} and sticks out of the body, as it does in the drawn views"
     if f["undrawn"] is not None and f["undrawn"] >= OUT:
+        d = f["left_out"]
+        if d and d["body"] >= facing.MATCH and d["body"] >= d["whole"] + BARE:
+            return "FAIL", f"{seen} {past}, and the drawn views show the model without it (they match {d['body']:.2f} without, {d['whole']:.2f} with)"
         return "warn", f"{seen} {past}, where none of the drawn views has anything"
     return "ok", f"{seen}, a flat part of the model"

@@ -546,7 +546,12 @@ Check lines (the run counts them, the app shows them):
   3. The drawn views settle it, because a real part can measure the same (a saw blade in its table). What sticks out is
      laid over every drawn outline, both ways round, holes filled; the most forgiving fit counts. Still at least 0.1
      outside them all: `FAIL`. Inside one: `ok`. No drawn views (concept off, a dropped model): `warn`.
-     A flat part that only sticks out where nothing is drawn, without running through the body, is a `warn`.
+     A flat part that only sticks out where nothing is drawn, without running through the body, is a `warn`, unless step 4 fails it.
+  4. A sheet much larger than the body has little of itself inside it, so **through** misses it (0.08 and 0.00 for one put
+     through a dense chair and a tree, sticking out by 422% and 1306%). So it is a `FAIL` too when it sticks out by the body's whole outline or more,
+     at least 0.1 of that is outside every drawn outline, and the drawn views that look at its face match the body without it by 0.6 or more and by 0.2 more than with it
+     (chair 0.97 against 0.39, tree 0.93 against 0.15). It takes drawn views from two neighbouring sides, as a sail drawn only edge-on looks left out.
+     A real board or sail drawn at half its size still only warns; drawn at 40% or less it can FAIL.
   - **Not judged:** a level sheet (a lantern's plates and a lid measure the same, and no drawn view looks down on them;
     the fault has not been seen lying level) and a sheet wholly inside the body (never seen, and any thin box part
     measures the same). The limits come from one bad output and block shapes.
@@ -859,7 +864,8 @@ refuses without accept; first settings for a picture and for words (nonzero seed
 `front:0 left:90 back:180 right:270`, `--seed`, `--faces 190000`, `--res 1024`, `--webp off`,
 `--bg-removal threshold`; the cut call with `--bg-only --bg-removal birefnet`); clean on a synthetic blue square
 with a soft magenta fringe leaves no fringe colour and hard alpha; source check on synthetic meshes (a card fails
-flat; a block animal with the real fault's sheet FAILs against its drawn views and warns without them; eleven block props
+flat; a block animal with the real fault's sheet FAILs against its drawn views and warns without them; a sheet far larger
+than a chair FAILs, a sign, flag or sail drawn at half size does not; eleven block props
 pass alone, dropped and drawn; a sheet wholly inside a box, a closed box and a sphere pass; facing with the side views
 swapped, both drawn facing one way through the real concept step, a subject alike front and back, a stretched mesh);
 hen-gated (skips without `PIPELINE_ASSETS`): the flat-card output fails `flat`, the good 190k output passes both,
@@ -917,8 +923,8 @@ bridge started with `--allow-accept` on the scratch settings, `model_search` lis
 `sculta reduce`); Version 2 is the same source with no check failed. Step 4 (four views against one) was run later on the cleaned views (section 2).
 
 Still untested: a quiet machine, Qwen download times, and why some meshes come out turned. The flat, sheet and
-proportion limits are untested on real generated hard-surface props (block-built ones pass); a false alarm can be turned off
-(`sheet_share` null turns it off).
+proportion limits have met one real generated hard-surface prop, the cart of section 13, which passes all three (block-built ones
+pass too); a false alarm can be turned off (`sheet_share` null turns it off).
 
 ## 13. Cutting a generated mesh down (`sculta reduce`)
 
@@ -952,6 +958,9 @@ to a minute, with light other load.
 **How many triangles.** At 1,107 the cart has all its parts, but the barrel's mouth has corners and the spokes are uneven. At 2,000 the spokes are even and the mouth nearly round. 3,000 adds the hoops as
 shape, which the paint shows anyway. The default is unchanged: how many triangles each kind of asset gets is still open.
 
+**An older `sculta` still does the old thing.** The app's `sculta` setting (`SCULTA` for make-asset) wins over the checkout's `target/release/sculta`. If it points at a build from before
+this change, a make runs the old reducer and nothing says so: `sculta reduce --help` lists `--hidden` in a new build. Clear the setting to use the checkout's.
+
 **Through the app.** Two more versions of the cart, from the drawing and mesh it already had (both reused, nothing drawn or built again), ran to engine files:
 1,106 and 2,000 triangles, each 97 checks ok, 3 warnings, none failed. The warnings are about the source: grey left on the cut edges of two views, and "facing
 unclear", which was a false alarm (the open end and the shaft face +z, as drawn). Delight ran again each time, as it is not reused.
@@ -962,5 +971,7 @@ same 2,000 triangles, most of them read as planks again. The default is unchange
 **Tried and left out:** rebuilding one outer skin on a grid first, then reducing that. It also gives a good cart and fewer crossings, but at every count its outline
 was a little worse and its spokes rougher, also when its skin was fed to the reducer above.
 
-**Limits.** The 3% and the 30 times were set on one cart and a few hens; fences, thin sheets and foliage are untested. A gap narrower than a dent (3% of the diagonal),
+**Limits.** The 3% and the 30 times were set on one cart and a few hens. A fence, a ladder, a chair, a lantern, a bucket and a bare tree built in
+code (112,000 to 165,000 triangles) each cut to one closed piece at 500 to 1,107 triangles, unwrap, bake and pass `judge/inspect.py`; generated
+ones, thin sheets and leaves are untested. The printed sliver count is high on straight rails and legs (258 of the chair's 600 triangles): they need long thin triangles, so there it is not damage. A gap narrower than a dent (3% of the diagonal),
 such as where spokes meet the hub, closes on purpose.

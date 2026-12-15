@@ -88,9 +88,9 @@ def test_a_sheet_wholly_inside_is_not_this_fault(tmp_path):
     assert p.returncode == 0 and rep["slab"]["share"] > 0.03 and rep["sheet"]["out"] == 0 and status(rep, "no sheet through") == "ok"
 
 
-def prop_views(tmp_path, mesh) -> Path:
+def prop_views(tmp_path, mesh, ids=("front", "left", "back", "right")) -> Path:
     az = {"front": 0, "left": 90, "back": 180, "right": 270}
-    return views(tmp_path, draw=lambda v: meshes.prop_view(mesh, az[v]))
+    return views(tmp_path, ids, draw=lambda v: meshes.prop_view(mesh, az[v]))
 
 
 @pytest.mark.parametrize("prop", meshes.PROPS, ids=lambda f: f.__name__)
@@ -110,6 +110,44 @@ def test_a_blade_like_the_sheet_is_settled_by_the_drawing(tmp_path):
     assert status(rep, "a sheet through the middle") == "warn"
     p, rep, _ = check(tmp_path, meshes.glb(*mesh), "--generated", "--views", str(prop_views(tmp_path, mesh)), name="drawn")
     assert p.returncode == 0 and status(rep, "as it does in the drawn views") == "ok", p.stdout
+
+
+def big_sheet(mesh):
+    """A sheet half as large again as the prop, upright through its middle."""
+    V = mesh[0]
+    lo, hi = V.min(0), V.max(0)
+    S, F = meshes.box((*(hi - lo)[:2] * 1.5, 0.004), (lo + hi) / 2)
+    return meshes.join(mesh, (S, F))
+
+
+@pytest.mark.parametrize("turned", [0, 90])
+def test_a_sheet_far_larger_than_the_body_fails(tmp_path, turned):
+    """Most of it is outside the body, so hardly any of it runs through: the drawings showing none of it settle it."""
+    V, F = big_sheet(meshes.chair())
+    made, rec = meshes.glb(TURNED[turned](V), F), str(prop_views(tmp_path, meshes.chair()))
+    p, rep, _ = check(tmp_path, made, "--generated", "--views", rec)
+    assert p.returncode == 1 and status(rep, "show the model without it") == "FAIL", p.stdout
+    assert rep["sheet"]["through"] < 0.2 and rep["sheet"]["out"] > 1
+    p, rep, _ = check(tmp_path, made, "--views", rec, name="dropped")
+    assert p.returncode == 0 and status(rep, "a sheet through the middle") == "warn"
+
+
+@pytest.mark.parametrize("prop", [meshes.sign, meshes.flag, meshes.sailboat], ids=lambda f: f.__name__)
+def test_a_large_thin_part_drawn_too_small_does_not_fail(tmp_path, prop):
+    """A real board, flag or sail sticks out as far as that sheet does. Drawn at half its size it may warn, no more."""
+    V, F = prop()
+    drawn, part = V.copy(), slice(2 * 486, 3 * 486)  # the third box is the thin part; 486 vertices a box
+    mid = V[part].mean(0)
+    drawn[part] = (V[part] - mid) * 0.5 + mid
+    p, rep, _ = check(tmp_path, meshes.glb(V, F), "--generated", "--views", str(prop_views(tmp_path, (drawn, F))))
+    assert p.returncode == 0 and rep["sheet"]["out"] > 1, p.stdout
+
+
+def test_a_sail_seen_only_edge_on_does_not_fail(tmp_path):
+    """The front view alone shows the hull and the mast: it cannot say the sail was not drawn."""
+    boat = meshes.sailboat()
+    p, rep, _ = check(tmp_path, meshes.glb(*boat), "--generated", "--views", str(prop_views(tmp_path, boat, ("front", "back"))))
+    assert p.returncode == 0 and rep["sheet"]["out"] > 1 and rep["sheet"]["left_out"] is None, p.stdout
 
 
 @pytest.mark.parametrize("mesh", ["box", "sphere", "crate"])
