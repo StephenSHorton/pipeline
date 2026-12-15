@@ -67,7 +67,8 @@ command, `bin/make-asset`. Ticked below only what was measured on the Mac:
   s&box, Unreal and Roblox file). The only differing files are three reports that hold run times or the output
   path (`light.json` seconds, `reduce.json` elapsed time and output path, `unwrap.json` input and output paths).
   `asset.json` matched with its `made` time fixed through `SOURCE_DATE_EPOCH`. The run was two calls into one output folder: `--stop-after unspill`, then `--start-at delight`. Delight to the end:
-  645 s on the M5 Max (the Marigold step included, weights already on disk).
+  645 s on the M5 Max (the Marigold step included, weights already on disk). Since 2026-12-15 the UV cut and what is baked
+  on it differ: unwrap follows the paint's lines (generator.md section 13).
 - [x] M9's inspect step: the hen's master passes `check_master.py` (tangents equal the MikkTSpace C library's, worst
   0.000 degrees over 3,318 corners), and its 20 deliberately broken GLBs fail it (`stages/export/master/tests`).
 - [x] M10 exporters write their folders and pass their own checkers and the independent `verify.py` (46 ok, 0 FAIL on

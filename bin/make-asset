@@ -48,7 +48,8 @@ Tools, from the environment (machine settings, not asset settings):
   QWEN_IMAGE, QWEN_IMAGE_LORA, QWEN_EDIT, QWEN_EDIT_LORA, PIPELINE_Q8   passed through to the concept step
   PIPELINE_MODEL_LOCK  optional: every model process runs under /usr/bin/lockf -k on this file (one model at a time)
 By hand this runs no licence gate and finds nothing by itself: it uses only these paths and never downloads.
-This file replaces pipeline-assets a1/make.sh (milestone A1) and runs the same commands with the same arguments.
+This file replaces pipeline-assets a1/make.sh (milestone A1) and runs the same commands with the same arguments,
+but for unwrap's --lines and --ray (2026-12-15), so its UVs, and what is baked on them, are not that script's bytes.
 """
 from __future__ import annotations
 

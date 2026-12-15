@@ -439,7 +439,7 @@ With `generator` set, the `shape` and `paint` settings are ignored and both beco
 
 ### 7.3 New settings in `stages/flow.json`
 
-Defaults keep every existing asset's behaviour (the hen still reproduces byte for byte). `flow.json`'s `source`
+Defaults keep every existing asset's behaviour (the hen still reproduced byte for byte, until unwrap began to follow the paint's lines, section 13). `flow.json`'s `source`
 default stays `null`; `metallic` stays `"source"`.
 
 | Key | Default | Note (goes in `_<key>_note`) |
@@ -910,7 +910,7 @@ views of the same hen; a dropped model with a
 FAIL-level ratio prints `warn`, not `FAIL`; reuse: same key links the folder,
 a changed `seed` or brief does not, a changed `relief` does; the shared metal rule on the existing master test
 GLBs plus a TRELLIS-like 51%-metal GLB (inspect `warn`, check_master FAIL, same sentence); the existing suites
-(`tests/test_flow.py`, master, exporters) still pass, and the hen still reproduces byte for byte.
+(`tests/test_flow.py`, master, exporters) still pass, and the hen still reproduces byte for byte (true then; since 2026-12-15 its UVs differ, section 13).
 **Model runs allowed:** one `trellis-cli --bg-only --bg-removal birefnet` on one picture, to learn whether
 BiRefNet runs on Metal, on the CPU, or not at all (report time and peak memory).
 
@@ -1032,6 +1032,7 @@ that is baked on it differ from what older makes of the same asset wrote; the pa
 
 `maps/unwrap.json` holds this under `lines`, with every chart's strength and what became of it. It takes about 1.2 to 1.6 times as long (on a busy M5 Max: cart 48 to 57 s, gate 25 to 40 s,
 hen 5 to 6.5 s). What it can't mend: lines that bend within one chart, such as a barrel's rim, a wheel's tyre or the edge of a hen's wing, still step.
+Nor lines that run at a slant to a long straight-sided chart: tilted, it packs badly, so where that would cost over 3% it is let go (a test box with stripes at 31 degrees keeps none).
 The app's Reduce stage, run alone before the paint is cleaned, reads the paint as it came. An older `sculta` refuses `--lines` and the make stops there.
 
 **Tried and left out:** rebuilding one outer skin on a grid first, then reducing that. It also gives a good cart and fewer crossings, but at every count its outline
