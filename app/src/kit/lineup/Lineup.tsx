@@ -1,8 +1,7 @@
-// Lineup (docs/design-ui.md, "Set screen: the lineup"): the set's accepted versions standing together on one floor
-// under the set's one key light, with one light slider for all of them. Each piece once; under it, its state in
-// words ("Version 3 · accepted", "making · bake maps", "waiting for you"), which opens its light table. The style
-// brief (text, D18) sits on top, editable in place. A second tab, Sheets, holds the drawings; until drawing is in
-// the flow it says so in one line.
+// The set screen's parts (docs/design-ui.md, "Set screen"): the style line on top (text, D18), editable in place, and three
+// tabs. Pieces (kit/pieces) shows every piece as a picture. Lineup stands the accepted versions together on one floor under
+// the set's one key light, with one light slider for all of them; under each, its state in words, which opens its light
+// table. Sheets holds the drawings.
 // Look: bencho has no lineup (searched "gallery lineup of items on a floor with labels": cited-answer,
 // vinyl-player, nearby, card-fan, photo-flow; none stands models on a floor). The 3D is the twin view's stage (one
 // renderer, one camera, one light); drag orbits, the wheel zooms. Behaviour: UI SDK Tabs, Textarea, Button per piece,
@@ -14,69 +13,81 @@ import { useEffect, useId, useRef, useState } from "react";
 import { parseGlb, type Prepared, prepareModel } from "../psx-viewport/prepare";
 import { PsxStage } from "../twin-view/stage";
 import { DegreeSlider } from "../view-controls/ViewControls";
-import { labelsChanged } from "./layout";
+import { type PieceCard, Pieces } from "../pieces/Pieces";
+import { labelsChanged, labelSlot } from "./layout";
 import "../twin-view/twin-view.css";
 import "./lineup.css";
 
-export type LineupPiece = { key: string; name: string; glb: ArrayBuffer | null; words: string };
+/** `glb` null: nothing of it is accepted, so it does not stand on the floor. Undefined: its model is being read. */
+export type LineupPiece = { key: string; name: string; glb: ArrayBuffer | null | undefined; words: string };
 
 /** A piece's newest drawing for the Sheets tab: the sheet (a URL the page can show) and its checks in words. */
 export type LineupSheet = { key: string; name: string; version: number; src: string; lines: string[] };
 
+export type SetTab = "pieces" | "lineup" | "sheets";
+
 type Props = {
   setName: string;
+  /** Every piece as a card, in order; null until the set is read. */
+  cards: PieceCard[] | null;
+  /** Kept to the cards on screen (kit/pieces). */
+  seen?: { current: Set<string> };
+  /** The same pieces with their accepted models, for the floor. */
   pieces: LineupPiece[];
   light: number;
   onLightChange: (d: number) => void;
   onOpen: (key: string) => void;
   brief: string;
-  /** Called when the brief field loses focus with changed text. */
+  /** Called when the style line is left, or Enter pressed in it, with changed text. */
   onBriefCommit: (text: string) => void;
   /** Each piece's newest drawn sheet; empty: no piece was drawn yet. */
   sheets?: LineupSheet[];
-  tab?: "lineup" | "sheets";
-  onTabChange?: (t: "lineup" | "sheets") => void;
+  tab: SetTab;
+  onTabChange: (t: SetTab) => void;
 };
 
+const TABS: { id: SetTab; name: string }[] = [
+  { id: "pieces", name: "Pieces" },
+  { id: "lineup", name: "Lineup" },
+  { id: "sheets", name: "Sheets" },
+];
+
 export function Lineup(p: Props) {
-  const [tab, setTab] = useState<"lineup" | "sheets">(p.tab ?? "lineup");
-  const cur = p.tab ?? tab;
   const [brief, setBrief] = useState(p.brief);
   const briefId = useId();
+  const commit = () => brief.trim() !== p.brief && p.onBriefCommit(brief);
   useEffect(() => setBrief(p.brief), [p.brief]);
 
   return (
     <section className="lnp" aria-label={`Set ${p.setName}`}>
       <div className="lnp-brief">
-        <label className="section-label" htmlFor={briefId}>
-          Style brief
-        </label>
+        <label htmlFor={briefId}>Style for everything new in this set</label>
         <Textarea
           id={briefId}
           className="lnp-brief-text"
           value={brief}
-          rows={2}
-          placeholder="Say how every piece in this set should look, in words"
+          rows={1}
+          placeholder="Say how it should look, in words"
           onValueChange={setBrief}
-          onBlur={() => brief !== p.brief && p.onBriefCommit(brief)}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+            e.preventDefault();
+            commit();
+          }}
+          onBlur={commit}
         />
       </div>
-      <Tabs
-        className="lnp-tabs"
-        value={cur}
-        onValueChange={(v) => {
-          setTab(v as "lineup" | "sheets");
-          p.onTabChange?.(v as "lineup" | "sheets");
-        }}
-      >
+      <Tabs className="lnp-tabs" value={p.tab} onValueChange={(v) => v && p.onTabChange(v as SetTab)}>
         <TabsList className="lnp-tablist" aria-label="Set views">
-          <TabsTab className="lnp-tab mono" value="lineup">
-            Lineup
-          </TabsTab>
-          <TabsTab className="lnp-tab mono" value="sheets">
-            Sheets
-          </TabsTab>
+          {TABS.map((t) => (
+            <TabsTab key={t.id} className="lnp-tab" value={t.id}>
+              {t.name}
+            </TabsTab>
+          ))}
         </TabsList>
+        <TabsPanel className="lnp-panel lnp-pieces" value="pieces">
+          <Pieces cards={p.cards} onOpen={p.onOpen} seen={p.seen} />
+        </TabsPanel>
         <TabsPanel className="lnp-panel" value="lineup">
           <Floor pieces={p.pieces} light={p.light} onOpen={p.onOpen} />
           <div className="lnp-controls">
@@ -110,6 +121,9 @@ export function Lineup(p: Props) {
   );
 }
 
+/** Less room than this under a piece, in px, and a name would be no more than its first letters. */
+const LABEL_MIN = 96;
+
 function Floor({ pieces, light, onOpen }: { pieces: LineupPiece[]; light: number; onOpen: (k: string) => void }) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<HTMLDivElement>(null);
@@ -117,7 +131,12 @@ function Floor({ pieces, light, onOpen }: { pieces: LineupPiece[]; light: number
   const [xs, setXs] = useState<number[]>([]);
   const [ready, setReady] = useState(false);
   const onFloor = pieces.filter((x) => x.glb);
-  const off = pieces.filter((x) => !x.glb);
+  const loading = pieces.some((x) => x.glb === undefined);
+  const off = pieces.filter((x) => x.glb === null).length;
+  // the room under each piece: a long name is cut to it, and a full floor shows no names at all
+  const slot = labelSlot(xs);
+  // where they stand is known once the first frame is drawn: no names in the wrong places before it
+  const laid = xs.length === onFloor.length;
   const placed = useRef<string[]>([]);
 
   useEffect(() => {
@@ -135,6 +154,8 @@ function Floor({ pieces, light, onOpen }: { pieces: LineupPiece[]; light: number
     };
     const ro = new ResizeObserver(() => st.resize());
     ro.observe(host.current!);
+    // a line under the floor came or went: the view is another height
+    ro.observe(view.current!);
     return () => {
       ro.disconnect();
       st.dispose();
@@ -144,6 +165,8 @@ function Floor({ pieces, light, onOpen }: { pieces: LineupPiece[]; light: number
 
   const key = onFloor.map((x) => x.key).join("|");
   useEffect(() => {
+    // all of them at once: the floor is not laid out again for each model that arrives
+    if (loading) return;
     let gone = false;
     setReady(false);
     Promise.all(onFloor.map((x) => parseGlb(x.glb!).then(prepareModel))).then((ms: Prepared[]) => {
@@ -157,7 +180,7 @@ function Floor({ pieces, light, onOpen }: { pieces: LineupPiece[]; light: number
       gone = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [key, loading]);
   useEffect(() => stage.current?.setLight(light), [light]);
 
   const drag = useRef<{ x: number; y: number } | null>(null);
@@ -183,27 +206,26 @@ function Floor({ pieces, light, onOpen }: { pieces: LineupPiece[]; light: number
         }}
         onWheel={(e) => stage.current?.gesture({ kind: "zoom", deltaY: e.deltaY }, e.currentTarget.clientHeight)}
       >
-        {!onFloor.length && <span className="lnp-empty">{pieces.length ? "A piece stands here once you accept one of its versions" : "Nothing in this set yet: drop a picture or a model on Make, or type words"}</span>}
+        {!ready && (loading || onFloor.length > 0) && <span className="lnp-empty">loading</span>}
+        {!loading && !onFloor.length && <span className="lnp-empty">A piece stands here once you accept one of its versions</span>}
       </div>
-      <ul className="lnp-labels" hidden={!onFloor.length}>
-        {onFloor.map((x, i) => (
-          <li key={x.key} style={{ left: xs[i] != null && placed.current[i] === x.key ? `${xs[i]}px` : `${((i + 0.5) / onFloor.length) * 100}%` }}>
-            <Button className="lnp-piece" onClick={() => onOpen(x.key)}>
-              <span className="lnp-name">{x.name}</span>
-              <span className="lnp-words mono">{x.words}</span>
-            </Button>
-          </li>
-        ))}
-      </ul>
-      {off.length > 0 && (
-        <p className="lnp-off">
-          <span className="mono">{onFloor.length ? "Not on the floor yet:" : "In this set:"}</span>
-          {off.map((x) => (
-            <Button key={x.key} className="lnp-piece lnp-piece-inline" onClick={() => onOpen(x.key)}>
-              <span className="lnp-name">{x.name}</span>
-              <span className="lnp-words mono">{x.words}</span>
-            </Button>
+      {!onFloor.length || loading ? null : !laid || slot >= LABEL_MIN ? (
+        <ul className="lnp-labels" data-laid={laid || undefined}>
+          {onFloor.map((x, i) => (
+            <li key={x.key} style={{ maxWidth: slot, left: xs[i] != null && placed.current[i] === x.key ? `${xs[i]}px` : `${((i + 0.5) / onFloor.length) * 100}%` }}>
+              <Button className="lnp-piece" title={x.name} onClick={() => onOpen(x.key)}>
+                <span className="lnp-name">{x.name}</span>
+                <span className="lnp-words mono">{x.words}</span>
+              </Button>
+            </li>
           ))}
+        </ul>
+      ) : (
+        <p className="lnp-off lnp-many">{onFloor.length} pieces stand here, too many for a name under each. The Pieces tab has their names.</p>
+      )}
+      {!loading && onFloor.length > 0 && off > 0 && (
+        <p className="lnp-off">
+          {off} more {off === 1 ? "is" : "are"} not accepted yet, so not on the floor.
         </p>
       )}
     </div>

@@ -1,0 +1,106 @@
+.mkl {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--hairline-em);
+  border-radius: var(--r);
+  background: transparent;
+  font-size: 13px;
+  white-space: nowrap;
+  color: var(--ink);
+  cursor: pointer;
+}
+.mkl:hover,
+.mkl[data-open] {
+  background: var(--raised);
+}
+.kmenu.mkl-pop {
+  width: 400px;
+  max-width: 400px;
+  padding: 10px 4px 8px 12px;
+  gap: 8px;
+}
+.mkl-title {
+  margin: 0;
+}
+.mkl-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-right: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--hairline);
+}
+.mkl-left p {
+  flex: 1;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.mkl-pop .sfs-viewport {
+  height: auto;
+  max-height: min(420px, 60vh);
+}
+.mkl-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0 8px 0 0;
+  list-style: none;
+}
+.mkl-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 0;
+}
+.mkl-words {
+  display: grid;
+  justify-items: start;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.mkl-name {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  color: var(--ink);
+}
+button.mkl-name {
+  cursor: pointer;
+}
+button.mkl-name:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.mkl-what {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  color: var(--ink-2);
+}
+.mkl-why {
+  color: var(--warn);
+}
+.btn.mkl-go {
+  flex: none;
+  height: 26px;
+}
+.btn.mkl-x {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+}

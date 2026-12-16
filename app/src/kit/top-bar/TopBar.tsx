@@ -1,7 +1,7 @@
-// Top bar (docs/design-ui.md, "Top bar (every screen)"): 44px, panel. The logo and the set / asset breadcrumb, then the
+// Top bar (docs/design-ui.md, "Top bar (every screen)"): 44px, panel. The logo, the set's menu (kit/set-menu) and the asset, then the
 // Make field, labelled "New asset" with the button "Make new" so it is never taken for the note about the asset below
 // (D30; drop a picture or a model file, or type words: no kind picker, the one choice is the texture size, D28), the one
-// running make ("Making Hen": click opens it), "Needs you" with a count (a menu, never a page) and Settings. Answers and an
+// running make ("Making Hen": click opens it) and the makes that wait, "Needs you" with a count (a menu, never a page) and Settings. Answers and an
 // agent's queued show stand on their own line under the bar (kit/message-line).
 // Look: bencho `upload-dropzone` and `file-wheel` (drop a file), `ai-chat-input` (type and send) were read; all are
 // Bencho Pro and big gestures of their own, so the bar is written here from design-ui.md. Behaviour: UI SDK
@@ -11,9 +11,10 @@ import { Button as SdkButton } from "@ui-sdk/react/button";
 import { Input } from "@ui-sdk/react/input";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { ChevronDown, Paperclip, Settings, X } from "lucide-react";
-import { useRef } from "react";
+import { type ReactNode, useRef } from "react";
 import { Button } from "../button/Button";
 import { FileChip } from "../file-chip/FileChip";
+import { SetMenu, type SetMenuProps } from "../set-menu/SetMenu";
 import { SizePicker } from "../size-picker/SizePicker";
 import { canStart, type MakeField } from "../start-make/field";
 import "../menu.css";
@@ -22,15 +23,17 @@ import "./top-bar.css";
 export type Need = { id: string; text: string; sub?: string };
 
 type Props = {
-  setName: string | null;
+  /** The open set and the way to the others. Null while nothing is open. */
+  set: SetMenuProps | null;
   assetName: string | null;
   /** The asset's folder name, in the tooltip of its name in words. */
   assetTitle?: string;
-  onOpenSet?: () => void;
   /** The Make field. Null while nothing is open: then it stands in the middle of the window (kit/start-make). */
   make: MakeField | null;
   /** The one running make: what it makes ("Hen"), and all of it for the tooltip ("Hen · Version 5 · bake maps · 2:14"). */
   status?: { name: string; line: string; onOpen: () => void } | null;
+  /** The makes waiting in line (kit/make-line), beside the running one. */
+  line?: ReactNode;
   needs: Need[];
   onNeed: (id: string) => void;
   onSettings: () => void;
@@ -47,12 +50,8 @@ export function TopBar(p: Props) {
     <header className="tpb">
       <span className="tpb-logo" aria-hidden="true" />
       <nav className="tpb-crumbs mono" aria-label="Where you are">
-        {p.setName && (
-          <SdkButton className="tpb-crumb" onClick={p.onOpenSet} disabled={!p.onOpenSet}>
-            {p.setName}
-          </SdkButton>
-        )}
-        {p.setName && p.assetName && <span aria-hidden="true">/</span>}
+        {p.set && <SetMenu {...p.set} />}
+        {p.set && p.assetName && <span aria-hidden="true">/</span>}
         {p.assetName && (
           <span className="tpb-crumb" aria-current="page" title={p.assetTitle ?? p.assetName}>
             {p.assetName}
@@ -67,6 +66,7 @@ export function TopBar(p: Props) {
             <span>Making {p.status.name}</span>
           </SdkButton>
         )}
+        {p.line}
       </div>
       <Menu open={p.needsOpen} modal={false}>
         <MenuTrigger render={<SdkButton />} className="tpb-needs" data-some={p.needs.length > 0 || undefined}>

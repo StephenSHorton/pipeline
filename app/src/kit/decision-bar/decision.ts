@@ -1,18 +1,19 @@
 // The decision bar's rules, kept free of React so bun tests cover them.
-import { time12 } from "../words";
+import { setWords, startsWhen } from "../words";
 
-/** Make needs words in the note or another texture size picked (D28), and no make running anywhere. */
-export function canMake(note: string, makeRunning: boolean, size: number | null = null): boolean {
-  return (note.trim().length > 0 || size != null) && !makeRunning;
+/** Make needs words in the note or another texture size picked (D28). While a make runs it goes in line (D30). */
+export function canMake(note: string, size: number | null = null): boolean {
+  return note.trim().length > 0 || size != null;
 }
 
 /**
- * Why Make is off, beside it in words (D30): only when there is something to make and a running make holds it. With an empty
- * note the button itself says what it wants.
+ * What stands beside Make about the line (D30): what it would wait for, while there is something to make; else the notes on
+ * this asset that wait already, so a note that was sent can still be read.
  */
-export function whyOff(note: string, running: string | null, size: number | null): string | null {
-  if (!running || !canMake(note, false, size)) return null;
-  return `Make turns on when ${running} is done.${note.trim() ? " Your note is kept." : ""}`;
+export function lineSays(note: string, size: number | null, running: string | null, ahead: string[], sent: string[]): string | null {
+  if (canMake(note, size) && (running || ahead.length)) return `Makes run one at a time. ${startsWhen(running, ahead)}`;
+  if (sent.length) return `Waiting in line: ${sent.join(", ")}`;
+  return null;
 }
 
 /** "Make Version 7 from this note"; with only a size picked, "Make Version 7 at 1024 px". */
@@ -34,7 +35,19 @@ export function isTyping(focusInBar: boolean, note: string): boolean {
   return focusInBar && note.trim().length > 0;
 }
 
-/** The mono line under the bar. */
-export function engineLine(at: string | null): string {
-  return at ? `Engine files written ${time12(at)}` : "Engine files are written when the version finishes";
+/** Where a version with no game files stands; the line under the bar says this alone. */
+export function noFiles(state: string | null): string {
+  if (state === "failed" || state === "stopped") return "No game files: this version did not finish";
+  if (state === "waiting_for_agent") return "No game files: this version has not started";
+  return state === "done" ? "This version has no game files" : "Game files are written when the version finishes";
+}
+
+/**
+ * What Accept did, or will do (D30). The set holds one version of each piece, the newest accepted one (`standing`), so an
+ * older version says which one that is.
+ */
+export function inTheSet(set: string, now: number, standing: number | null): { words: string; there: boolean } {
+  if (standing === now) return { words: `In ${setWords(set)}`, there: true };
+  if (standing != null && standing > now) return { words: `Version ${standing} is in ${setWords(set)}`, there: false };
+  return { words: `Accept puts it in ${setWords(set)}`, there: false };
 }

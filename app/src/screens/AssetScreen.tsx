@@ -3,16 +3,17 @@
 // model comes from the core (list_versions, read_version, read_file); nothing here is a sample.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
-import type { RunDetail, VersionEntry, VersionModel, VersionView } from "../api/contract";
+import type { Asked, Engine, RunDetail, VersionEntry, VersionModel, VersionView } from "../api/contract";
 import { Button } from "../kit/button/Button";
 import { ChangeLine } from "../kit/change-line/ChangeLine";
 import { changeBetween } from "../kit/change-line/change";
 import { type CheckItem, Checks } from "../kit/checks/Checks";
 import { DecisionBar } from "../kit/decision-bar/DecisionBar";
 import { ignoreHeld } from "../kit/held";
-import { SheetTile } from "../kit/sheet-tile/SheetTile";
+import { Drawing, MakingTile, Redraw, SHEET_VIEWS } from "../kit/sheet-tile/SheetTile";
 import { madeSize, pickedSize } from "../kit/size-picker/sizes";
 import { StepLine } from "../kit/step-line/StepLine";
+import { Trouble } from "../kit/trouble/Trouble";
 import { TwinView, type TwinSide } from "../kit/twin-view/TwinView";
 import { START_LIGHT } from "../kit/twin-view/camera";
 import type { Look } from "../kit/twin-view/stage";
@@ -20,10 +21,10 @@ import { modelKey } from "../kit/version-thumbs/thumbs";
 import { useThumbs } from "../kit/version-thumbs/useThumbs";
 import { VersionsColumn } from "../kit/versions-column/VersionsColumn";
 import { ViewControls } from "../kit/view-controls/ViewControls";
-import { assetWords, checksToRead, makePin, messageLine } from "../kit/words";
+import { assetWords, checksToRead, makePin, waitingName, waitingWords } from "../kit/words";
 import { useShell } from "./App";
 import { notes, useNote } from "./notes";
-import { assetHash, attempt, checkItems, drawingStep, engineNotes, generatingWords, goBackTo, nextNumber, pickPair, putOn, samePath, stepLine, stepsDone, waitUntilIdle } from "./logic";
+import { assetHash, attempt, canRedraw, checkItems, doingWords, goBackTo, nextNumber, pickPair, putOn, robloxNote, samePath, stepLine, stepsDone, tileState } from "./logic";
 
 /** The bytes of the model a version shows, read once per file. */
 function useModel(asset: string, m: VersionModel | null | undefined): ArrayBuffer | null {
@@ -47,13 +48,24 @@ function useModel(asset: string, m: VersionModel | null | undefined): ArrayBuffe
 
 const NONE: VersionEntry[] = [];
 
-function emptyText(v: VersionEntry | undefined): string {
-  if (!v) return "No version";
-  if (v.state === "waiting_for_agent") return messageLine(v) ?? "Waiting for an agent to read your note";
-  if (v.state === "running") return "The cut shows here once it is reduced";
-  if (v.state === "failed") return `Version ${v.n} failed before it had a model`;
-  if (v.state === "stopped") return `Version ${v.n} was stopped before it had a model`;
-  return "No model in this version";
+/** A picture in the asset's folder as a URL the page can show; read again when `tick` changes. The old one stays up until
+ *  the new one is here. */
+function usePicture(asset: string, rel: string | null | undefined, tick = 0): string | null {
+  const [pic, setPic] = useState<{ rel: string; url: string } | null>(null);
+  useEffect(() => {
+    if (!rel) return setPic(null);
+    let gone = false;
+    api()
+      .read_file(rel, asset)
+      .then((b) => !gone && setPic({ rel, url: URL.createObjectURL(new Blob([b])) }))
+      .catch(() => undefined);
+    return () => {
+      gone = true;
+    };
+  }, [asset, rel, tick]);
+  const url = pic?.url;
+  useEffect(() => () => void (url && URL.revokeObjectURL(url)), [url]);
+  return pic && pic.rel === rel ? pic.url : null;
 }
 
 export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: string; before: number | null; now: number | null }) {
@@ -74,12 +86,11 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
   // a texture size picked for the next version: dropped once that make starts, or another version is shown
   const [pick, setPick] = useState<{ n: number; size: number } | null>(null);
   const [stopping, setStopping] = useState(false);
-  const [photo, setPhoto] = useState<string | null>(null);
   const [items, setItems] = useState<CheckItem[]>([]);
-  const [engine, setEngine] = useState<string[]>([]);
+  const [roblox, setRoblox] = useState<string | undefined>();
   const [detail, setDetail] = useState<RunDetail | null>(null);
-  const [sheet, setSheet] = useState<{ n: number; url: string } | null>(null);
-  const [redrawing, setRedrawing] = useState(false);
+  // the version a redraw stops: the screen goes on to the one made in its place as soon as that starts
+  const [redrawing, setRedrawing] = useState<number | null>(null);
 
   // the core's open asset follows the screen (the Make field's default set, the lab's sample files)
   useEffect(() => {
@@ -154,24 +165,9 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
   // (settings "reference", relative to the asset folder)
   const refSetting = nowOut?.settings?.reference;
   const photoRel = nowOut?.inputs.find((i) => i.key === "photo" && i.exists)?.rel ?? (typeof refSetting === "string" && refSetting ? refSetting : null);
-  useEffect(() => {
-    if (!photoRel) return setPhoto(null);
-    let url: string | null = null;
-    let gone = false;
-    a.read_file(photoRel, asset)
-      .then((b) => {
-        if (gone) return;
-        url = URL.createObjectURL(new Blob([b]));
-        setPhoto(url);
-      })
-      .catch(() => setPhoto(null));
-    return () => {
-      gone = true;
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [a, asset, photoRel]);
+  const photo = usePicture(asset, photoRel);
 
-  // the warn and FAIL lines, for the checks under the right picture; and the engine notes, once engine files exist
+  // the warn and FAIL lines, for the checks under the right picture; and what Roblox needs by hand, once its files exist
   const nowDir = nowV?.dir;
   const nowChecks = nowV?.checks ?? null;
   useEffect(() => {
@@ -185,35 +181,26 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
   const stem = nowOut?.stem;
   const engineAt = nowV?.engine_files_at ?? null;
   useEffect(() => {
-    setEngine([]);
+    setRoblox(undefined);
     if (!nowDir || !stem || !engineAt) return;
     a.read_file(`${nowDir}/export/${stem}/roblox/manifest.json`, asset)
-      .then((b) => setEngine(engineNotes(JSON.parse(new TextDecoder().decode(b)))))
+      .then((b) => setRoblox(robloxNote(JSON.parse(new TextDecoder().decode(b)))))
       .catch(() => undefined);
   }, [a, asset, nowDir, stem, engineAt]);
 
-  // the step line: only while this asset's make runs
+  // the step line and its bar: only while this asset's make runs
   const mk = shell.making && samePath(shell.making.asset, asset) ? shell.making : null;
-  const [runSteps, setRunSteps] = useState<{ n: number; steps: string[]; agent: boolean } | null>(null);
+  const line = mk && stepLine(mk.steps, mk.note);
   useEffect(() => {
-    if (!mk) {
-      setStopping(false);
-      return setRunSteps(null);
-    }
-    if (runSteps?.n === mk.n) return;
-    a.read_version(asset, mk.n)
-      .then((v) => setRunSteps({ n: mk.n, steps: v.outputs.steps.filter((s) => s.on).map((s) => s.step), agent: !!v.note }))
-      .catch(() => undefined);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [a, asset, mk?.n]);
-  const line = runSteps ? stepLine(runSteps.steps, runSteps.agent) : null;
+    if (mk?.n == null) setStopping(false);
+    setDetail((d) => (d && d.n === mk?.n ? d : null));
+    return () => setStopping(false);
+  }, [mk?.n]);
+  const far = mk ? Math.max(mk.done, (detail?.n === mk.n && detail.overall) || 0) : 0;
 
-  // the drawing (D17): shown as soon as concept/sheet.png exists. Read when a progress line names it, and once when
-  // the screen opens mid-make (the events before it opened are gone); at most every two seconds while it changes.
-  const mkStep = mk?.step ?? null;
-  const mkN = mk?.n ?? null;
-  const runDir = mkN != null ? byN.get(mkN)?.dir : undefined;
-  const sheetImage = detail && detail.n === mkN ? detail.image : null;
+  // the drawing (D17): shown as soon as there is one. A progress line names it before the list is read again, and may name
+  // it again when a flawed one is drawn a second time; it is read again at most every two seconds.
+  const sheetImage = mk && detail?.n === mk.n ? detail.image : null;
   const [sheetTick, setSheetTick] = useState(0);
   const lastRead = useRef(0);
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -229,32 +216,21 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
   useEffect(() => () => {
     if (pending.current) clearTimeout(pending.current);
   }, []);
-  useEffect(() => {
-    if (mkN == null || !runDir || !mkStep || !drawingStep(mkStep, true)) return;
-    let gone = false;
-    let url: string | null = null;
-    a.read_file(`${runDir}/${sheetImage ?? "concept/sheet.png"}`, asset)
-      .then((b) => {
-        if (gone) return;
-        url = URL.createObjectURL(new Blob([b], { type: "image/png" }));
-        setSheet((old) => {
-          if (old) URL.revokeObjectURL(old.url);
-          return { n: mkN, url: url! };
-        });
-      })
-      .catch(() => undefined);
-    return () => {
-      gone = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [a, asset, mkN, runDir, mkStep, sheetTick]);
-  useEffect(() => {
-    if (mk) return;
-    setDetail(null);
-    setRedrawing(false);
-  }, [mk]);
+  const drawingOf = (v: VersionEntry | undefined) => v?.drawing ?? (v && mk?.n === v.n && sheetImage ? `${v.dir}/${sheetImage}` : null);
+  // one version alone: what it is made from stands on the left (D30), the drawing or else the model dropped in
+  const lone = versions?.length === 1 ? nowV : undefined;
+  const nowSheet = usePicture(asset, drawingOf(nowV), mk?.n === now ? sheetTick : 0);
+  const beforeSheet = usePicture(asset, beforeV?.model ? null : drawingOf(beforeV));
+  const sourceGlb = useModel(asset, lone?.source && !lone.drawing ? { rel: lone.source, bytes: 0, modified: null, outline: [] } : null);
 
   const go = useCallback((b: number | null, n: number | null) => shell.go(assetHash(asset, b, n), true), [shell, asset]);
+
+  // the redraw has started: show it, with the one it replaces beside it
+  useEffect(() => {
+    if (redrawing == null || !mk || mk.n <= redrawing) return;
+    setRedrawing(null);
+    go(redrawing, mk.n);
+  }, [redrawing, mk, go]);
 
   // after going back, focus lands on the new version's row (which says what happened), not on a button that now offers
   // to undo it
@@ -278,57 +254,85 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
   }
   if (!versions) return <main className="app-empty" aria-busy="true" />;
 
-  const side = (role: "before" | "now", n: number | null, v: VersionEntry | undefined, glb: ArrayBuffer | null): TwinSide => ({
-    role,
-    label: n != null ? `Version ${n}` : "No earlier version",
-    bare: n == null,
-    glb,
-    empty: n == null ? (versions.length > 1 ? "Press Before on a version to compare" : "Only one version so far") : emptyText(v),
-    reason: v && v.state !== "waiting_for_agent" ? messageLine(v) : null,
-    failed: v?.state === "failed",
-  });
-
-  // the now tile while this version draws or builds its source (D17): the loader, then the sheet with the loader under it
-  const generating = mk && now === mk.n && mkStep && drawingStep(mkStep, !!(sheet && sheet.n === mk.n)) ? mk : null;
-  const words = generating ? generatingWords(mkStep!, detail && detail.n === generating.n ? detail : null) : null;
-  const redraw = async () => {
-    if (!generating) return;
-    const text = note.trim();
-    const from = generating.n;
-    setRedrawing(true);
-    try {
-      await a.stop_make();
-      await waitUntilIdle(() => a.making());
-      const n = await a.make_version(asset, text, pins, { from, size: picked });
-      notes.sent(asset, draft);
-      setPick(null);
-      go(from, n);
-      setRev((r) => r + 1);
-    } catch (e) {
-      shell.say({ kind: "refused", text: String((e as Error)?.message ?? e) });
-    } finally {
-      setRedrawing(false);
-    }
+  const here = shell.waiting.filter((w) => samePath(w.asset, asset));
+  /** A make of this asset was asked for: show it when it started; when it waits, the bar below says so. */
+  const asked = (r: Asked, from: number | null) => {
+    if (r.n != null) go(from !== r.n ? from : before, r.n); // the same number: its note is read into the version shown
+    setRev((k) => k + 1);
   };
+  const troubleOf = (v: VersionEntry | undefined, under = false) =>
+    v?.trouble && (
+      <Trouble
+        key={v.n}
+        trouble={v.trouble}
+        stopped={v.state === "stopped"}
+        under={under}
+        inLine={here.some((w) => w.again === v.n)}
+        onGetClaude={a.open_claude_page}
+        onAgain={() => attempt(shell.say, async () => asked(await a.try_again(asset, v.n), v.n))}
+      />
+    );
+  const redraw =
+    mk && now === mk.n && canRedraw(mk.step)
+      ? {
+          ready: !!note.trim(),
+          busy: redrawing === mk.n,
+          onRedraw: async () => {
+            setRedrawing(mk.n);
+            try {
+              const r = await a.make_version(asset, note.trim(), pins, { from: mk.n, size: picked, instead: true });
+              notes.sent(asset, draft);
+              setPick(null);
+              if (r.n != null) {
+                setRedrawing(null);
+                asked(r, mk.n);
+              }
+            } catch (e) {
+              setRedrawing(null);
+              shell.say({ kind: "refused", text: String((e as Error)?.message ?? e) });
+            }
+          },
+        }
+      : undefined;
+
+  /** What a version's tile holds: its model; else what is happening, what went wrong, or its drawing. */
+  const side = (role: "before" | "now", v: VersionEntry | undefined, glb: ArrayBuffer | null, sheet: string | null): TwinSide => {
+    if (!v) return { role, label: "No earlier version", bare: true, glb: null, empty: versions.length > 1 ? "Press Before on a version to compare" : "Only one version so far" };
+    const base: TwinSide = { role, label: `Version ${v.n}`, ...tileState(v), glb, empty: v.model ? "loading" : "No model in this version" };
+    if (v.model) return { ...base, under: troubleOf(v, true) };
+    if (mk?.n === v.n) {
+      const shown = lone ? null : sheet;
+      return { ...base, caption: shown && SHEET_VIEWS, content: <MakingTile doing={doingWords(mk)} note={mk.phase === "agent" ? v.note : null} sheet={shown} redraw={lone ? undefined : redraw} /> };
+    }
+    // a stopped one's drawing is worth a look beside the next one's; a failed one says what to do in the middle
+    if (v.state === "stopped" && sheet && !lone) return { ...base, content: <Drawing src={sheet} />, caption: SHEET_VIEWS, under: troubleOf(v, true) };
+    return { ...base, content: troubleOf(v) };
+  };
+  const madeFrom = (): TwinSide | null => {
+    if (!lone) return null;
+    const left = { role: "before" as const, bare: true };
+    const draws = !!lone.drawing || !!nowSheet || (mk?.n === lone.n && mk.steps.includes("concept"));
+    if (draws)
+      return {
+        ...left,
+        label: "The drawing it is made from",
+        glb: null,
+        empty: "The drawing shows here once it is drawn",
+        caption: nowSheet && SHEET_VIEWS,
+        content: nowSheet ? <Drawing src={nowSheet} /> : undefined,
+        action: redraw && <Redraw {...redraw} />,
+      };
+    return lone.source ? { ...left, label: "The model it is made from", glb: sourceGlb, empty: "loading" } : null;
+  };
+
   const nowSide: TwinSide = {
-    ...side("now", now, nowV, nowGlb),
+    ...side("now", nowV, nowGlb, nowSheet),
     foot: <Checks key={now} checks={nowChecks} state={nowV?.state ?? null} items={items} />,
-    content:
-      generating && words ? (
-        <SheetTile
-          value={words.value}
-          doing={words.doing}
-          sheet={sheet && sheet.n === generating.n ? sheet.url : null}
-          onRedraw={mkStep === "concept" || mkStep === "generate" ? redraw : undefined}
-          noteReady={!!note.trim()}
-          redrawing={redrawing}
-        />
-      ) : undefined,
   };
 
   const backTo = goBackTo(beforeV, nowV);
-  const beforeSide: TwinSide = {
-    ...side("before", before, beforeV, beforeGlb),
+  const beforeSide: TwinSide = madeFrom() ?? {
+    ...side("before", beforeV, beforeGlb, beforeSheet),
     action: backTo != null && (
       <Button
         disabled={!!mk}
@@ -368,7 +372,7 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
         />
         <div className="asc-main" data-running={(mk && line) ? true : undefined}>
           {mk && line && (
-            <StepLine n={mk.n} steps={line.labels} done={stepsDone(line.groupOf, mk)} state={stopping ? "stopping" : "running"} onStop={() => {
+            <StepLine n={mk.n} steps={line.labels} done={stepsDone(line.groupOf, mk)} value={far} long={mk.long} waiting={shell.waiting.some((w) => !w.held)} state={stopping ? "stopping" : "running"} onStop={() => {
               setStopping(true);
               a.stop_make().catch((e) => shell.say({ kind: "refused", text: String(e?.message ?? e) }));
             }} />
@@ -387,9 +391,10 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
       {now != null && (
         <DecisionBar
           now={now}
-          nowState={nowV?.state ?? null}
+          // a note being read is a make going on; one nobody can read has not started
+          nowState={nowV?.state === "waiting_for_agent" && !nowV.trouble ? "running" : (nowV?.state ?? null)}
           nowAccepted={!!nowV?.accepted}
-          next={nextNumber(versions)}
+          next={nextNumber(versions, here.filter((w) => !w.held).length)}
           note={note}
           onNoteChange={(t) => setDraft({ note: t })}
           pins={pins}
@@ -400,11 +405,10 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
           onPick={(px) => setPick({ n: now, size: px })}
           onMake={async (text, ps, px) => {
             try {
-              const n = await a.make_version(asset, text || null, ps, { from: now, size: px });
+              const r = await a.make_version(asset, text || null, ps, { from: now, size: px });
               notes.sent(asset, draft);
               setPick(null);
-              go(now, n);
-              setRev((r) => r + 1);
+              asked(r, now);
             } catch (e) {
               shell.say({ kind: "refused", text: String((e as Error)?.message ?? e) });
             }
@@ -422,9 +426,26 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
             })
           }
           running={shell.making ? (mk ? `Version ${mk.n}` : assetWords(shell.making.name)) : null}
-          engineFilesAt={engineAt}
-          onShowInFinder={a.reveal && nowDir && stem && engineAt ? () => void a.reveal!(`${asset}/${nowDir}/export/${stem}`) : undefined}
-          engineNotes={engine}
+          ahead={shell.waiting.filter((w) => !w.held).map(waitingName)}
+          sent={here.map(waitingWords)}
+          set={shell.setName ? { name: shell.setName, standing: versions.reduce<number | null>((m, v) => (v.accepted ? Math.max(m ?? 0, v.n) : m), null) } : null}
+          files={
+            nowOut?.export.some((e) => e.files > 0)
+              ? {
+                  n: now,
+                  engines: nowOut.export.filter((e) => e.files > 0).map((e) => e.engine as Engine),
+                  at: engineAt,
+                  after: { roblox },
+                  onOpen: async (e) => {
+                    shell.say(null);
+                    return a.open_files(asset, now, e).catch((x) => {
+                      shell.say({ kind: "refused", text: String(x?.message ?? x) });
+                      return null;
+                    });
+                  },
+                }
+              : null
+          }
           onTypingChange={shell.setTyping}
         />
       )}

@@ -1,26 +1,26 @@
 # Pipeline app
 
 Pipeline's desktop app: the screens of docs/design-ui.md, "Screens" (the top bar, the Asset screen or light table, the Set
-screen or lineup) in the "Dither" look, inside a Tauri 2 shell (docs/decisions.md D15), plus the UI kit's lab pages.
+screen) in the "Dither" look, inside a Tauri 2 shell (docs/decisions.md D15), plus the UI kit's lab pages.
 macOS first; nothing here needs the Windows PC.
 
 ## Layout
 
 | Path | What it holds |
 |---|---|
-| `src/screens/` | The app screens: `App.tsx` (the top bar on every screen, the running make, `pipeline show` requests, Needs you, the routes), `AssetScreen.tsx` (the light table), `SetScreen.tsx` (the lineup and Sheets), `logic.ts` (routes, the step line's words, which two versions show, Needs you, check lines; covered by `screens.test.ts`). Built only from the kit parts. |
+| `src/screens/` | The app screens: `App.tsx` (the top bar on every screen, the running make, `pipeline show` requests, Needs you, the routes), `AssetScreen.tsx` (the light table), `SetScreen.tsx` (Pieces, Lineup and Sheets), `logic.ts` (routes, the step line's words, which two versions show, Needs you, check lines; covered by `screens.test.ts`). Built only from the kit parts. |
 | `src/api/` | The versions contract with the core (D16 to D20): `contract.ts` (types mirrored from `core/src/versions.rs`, `sets.rs`, `show.rs`, `make.rs`), `client.ts` (the commands and the three events over Tauri or the dev bridge), `samples.ts` (made-up data for lab pages only); `backend.ts` and `types.ts`, the asset-state commands the lab's 3D pages use. |
 | `src/kit/` | The parts. Each folder has the component, its CSS and a plain `.ts` file with the logic the tests cover. `tokens.css` holds the Dither tokens. |
 | `src/lab/` | The lab: one page per part, at `#/<part>`. |
 | `core/` | Rust crate `pipeline-app-core`: every command the app serves, with no Tauri types (settings, flow mapping and make-asset arguments, asset state, files, the runner, versions, the note agent, the make gate, sets, `pipeline show`, the model registry, licence accepts, model installs and the model gate of docs/generator.md). `src/bin/bridge.rs` is the dev bridge. |
-| `src-tauri/` | The Tauri 2 shell: one `#[tauri::command]` per core command, the `run-event`, `version-event`, `show` and `model-event` events, the folder picker, `reveal` (Show in Finder; the window only). |
-| `scripts/` | `shot.ts` (one headless shot once the page is ready), `shots.sh` (every lab page), `a11y.ts` (keyboard pass), `prove-screens.ts` (the screens end to end on a copy of an asset), `prove-start.ts` (the first Make from new settings: it starts its own bridge and stand-in make-asset), `prove-agreements.ts` (the agreements screen end to end on scratch settings and a scratch checkout copy). |
+| `src-tauri/` | The Tauri 2 shell: one `#[tauri::command]` per core command, the `run-event`, `version-event`, `show`, `model-event` and `line-event` events, the folder picker, `open_files` (a version's game files in Finder; the dev bridge only says where they are). |
+| `scripts/` | `shot.ts` (one headless shot once the page is ready), `shots.sh` (every lab page), `a11y.ts` (keyboard pass), `prove-screens.ts` (the screens end to end on a copy of an asset), `prove-start.ts` (the first Make from new settings: it starts its own bridge and stand-in make-asset), `prove-set.ts` (the game files line and the set screen, also with thirty pieces), `prove-walk.ts` (the whole app once as a new person), `stand-in.ts` (the pretend Mac and make-asset of `prove-walk.ts` and `prove-making.ts`), `prove-making.ts` (the same way: the long wait, failures and Try again, makes in line, the app killed and opened again), `prove-agreements.ts` (the agreements screen end to end on scratch settings and a scratch checkout copy). |
 
 ## Screens and routes
 
 - `#/asset?asset=<folder>&before=N&now=M`: the light table. Without `now` the newest version is the now; without
   `before`, the one before it. Clicking a version row sets the before.
-- `#/set?set=<folder>`: the lineup (each piece's accepted version under one light, its state in words, the style brief)
+- `#/set?set=<folder>`: the set (every piece as a picture, the lineup, the drawings, the style line)
   and the Sheets tab.
 - An empty hash opens the last asset, or its set when the asset is gone (`last_place`); there is no home screen between
   (D16). With nothing to open it shows the start screen: the Make field in the middle of the window (D30). Any other
@@ -98,8 +98,43 @@ pins or settings changes; `agent-prompt.txt` and `agent-answer.txt` stay with th
 the copy's own files; `concept/`, `generate/`, `work/` and run.log are copied to the byte, so a later make reuses them.
 The copy is made in `takes/.copy-*` and renamed into place once whole; a failed one is removed.
 
-**One make at a time**, anywhere in the app: `make_version` and `start_make_from_file` are refused with "One make at
-a time: hen Version 5 is running" while a make (its agent or its run) or a stage run is going.
+**One make at a time**, anywhere in the app, and the others wait in line (D30; `core/src/line.rs`, `submit` and `pump` in
+`service.rs`). `make_version`, `start_make_from_file` and `try_again` start at once when nothing runs and nothing waits;
+else they answer with a place in the line (`waits`, an id). What could not start anyway (no such version, a model not
+ready) is refused at the press. The rules:
+
+- A waiting make is only a request. No asset folder, no version folder and no number exist until it starts, so removing it
+  undoes nothing. A dropped file is copied to `line/<id>/` beside the settings, so it may be moved meanwhile.
+- When a make ends, done, failed, stopped or waiting for an agent, the next one starts. Stop ends only the one running.
+- One that cannot start when its turn comes is `held` with its `problem`; the one after it goes.
+- The same asset may wait more than once: each starts from the version it was asked on (`from`) and gets the next number when
+  it starts. The very same request twice is one.
+- The line is kept in `line.json`. After a restart everything in it is `held`: nothing starts until `start_waiting`. A new
+  make pressed then starts at once and does not set the others going.
+
+**Nothing runs two at once, also across a restart.** make-asset runs in its own process group, so it would outlive the
+app. On quit the app stops the group and waits for it; the version reads "The app closed while this version was being made".
+An app that was killed cannot: the run holds a lock (`make.lock`) for as long as any of it lives, so no other can start,
+and `make.json` names it; the next start of the app stops what is left of exactly that run first. A run is over only when
+every process of its group is gone (killed after 3 seconds), so a slow one never meets the next make. While another copy of
+the app makes something on the same settings, a make here waits in line and starts by itself.
+
+**One bar** (`core/src/progress.rs`): `making().done` is how far the whole make is, 0 to 1, and never goes down. Each step
+weighs about the minutes it took in the fifteen makes kept from 2026-12-13 to 2026-12-16 (drawing 5, building 30, taking
+the light out 12, everything else 2 together). Steps the settings turn off, and steps make-asset says it reused, leave it.
+
+**When a version did not finish**, `core/src/trouble.rs` says why in one sentence and what Try again does, from what the
+folder holds (`message`, run.log), so older versions read the same way. The same seed and settings draw and build the same
+thing, and a finished drawing and mesh are reused, so:
+
+| What happened | Try again |
+|---|---|
+| a flat card, a sheet through the middle, an unusable drawing, a cut, bake or check that failed, on a mesh this version built | a new version with a new seed: a new drawing and shape |
+| the same, on a mesh reused from a version that finished, or on a dropped model | none: it would fail the same way; the hint says to change something |
+| no disk space, a missing tool or file, a killed process, models not ready, anything unknown | a new version with the same settings |
+| the note's reader timed out or gave an unusable answer, or Stop came before it answered | a new version, the note read again |
+| nobody here reads notes | the same version: its note is read into it |
+| stopped, or the app closed | a new version with the same settings; it reuses the drawing if that was finished |
 
 **A note becomes the next version through an agent** (D20). `make_version` with a note writes the version as
 `waiting_for_agent`, then runs the note agent: a shell command from the settings (`note_agent`), with the prompt on
@@ -140,28 +175,34 @@ Stephen's own app: test it through the dev bridge (`POST /api/show`) and the uni
 
 | Command | Arguments | Returns |
 |---|---|---|
-| `list_versions` | `asset` | `Version[]`, oldest first: version.json + `dir` (`takes/<n>` or `out`) + `legacy` + `model` (`{rel, bytes, modified, outline}`: the model it shows, the finished one or else the reduced cut, and its outermost points to frame it by; null when it has none). A version left `running` by an app that closed mid-make reads as `stopped`. |
+| `list_versions` | `asset` | `Version[]`, oldest first: version.json + `dir` (`takes/<n>` or `out`) + `legacy` + `model` (`{rel, bytes, modified, outline}`: the model it shows, the finished one or else the reduced cut, and its outermost points to frame it by; null when it has none) + `drawing` (its sheet) and `source` (a dropped model), relative to the asset folder, + `trouble` (`{say, hint, again, get_claude, details}`, null when nothing is wrong). A version left `running` by an app that closed mid-make reads as `stopped`. |
 | `read_version` | `asset`, `n` | the same + `outputs`: an AssetState read from the version's folder with its own settings (model, reports, maps, steps, export) |
-| `make_version` | `asset`, `note` (string or null), `pins` (array, may be omitted), `from` (number or null, optional), `by` (who asks; default "you", written to `why.by`), `changes` (`[{path, to, reason}]`, optional: an agent's own settings changes; the note agent is skipped and each `from` is the merged value the base version ran with), `size` (optional: the texture size the person picked, one of `texture-size.json`'s; recorded in `settings_change`, and it wins over `changes` and the note agent, D28) | the new version's number, at once; then events. Refused before any folder when the settings need a model that is not ready ("Accept the model licences in Settings first: DINOv3, BiRefNet") or the size is not in the list |
-| `stop_make` | none | null; error "No make is running" |
-| `making` | none | null, or `{asset, name, n, phase: agent|run, run, step, started}` for the status line |
+| `make_version` | `asset`, `note` (string or null), `pins` (array, may be omitted), `from` (number or null, optional), `by` (who asks; default "you", written to `why.by`), `changes` (`[{path, to, reason}]`, optional: an agent's own settings changes; the note agent is skipped and each `from` is the merged value the base version ran with), `size` (optional: the texture size the person picked, one of `texture-size.json`'s; recorded in `settings_change`, and it wins over `changes` and the note agent, D28), `instead` (optional, true: in place of this asset's version being made now, which is stopped; it goes to the front of the line) | `{n, asset, waits}`: the new version's number at once, or its id in the line; then events. Refused before any folder when the settings need a model that is not ready ("Accept the model licences in Settings first: DINOv3, BiRefNet") or the size is not in the list |
+| `stop_make` | none | null; error "No make is running". The next in line starts |
+| `making` | none | null, or `{asset, name, n, phase: agent|run, run, step, started, steps, note, done, long}`: the steps its settings run, whether a note is read first, how far the whole make is (0 to 1), and whether it draws or builds in 3D |
+| `try_again` | `asset`, `n` | as `make_version`: a version that did not finish made again the way its `trouble.again` says; refused when that is null |
+| `waiting_makes` | none | the line, in order: `[{id, asset, name, note, from, again, size, by, since, held, problem}]`; `asset` is null for a new one |
+| `remove_waiting` | `id` | null |
+| `start_waiting` | `id` (or null: all that are held) | null |
 | `accept_version` | `asset`, `n` | the version (only a `done` one can be accepted; `unaccept_version` undoes it) |
 | `unaccept_version` | `asset`, `n` | the version, no longer accepted; `list_set` falls back to the version accepted before it, or none. Refused when it is not accepted |
 | `go_back_to_version` | `asset`, `n` | the new version, a copy of Version n (only a `done` one; refused while this asset is being made or a stage run is going) |
 | `set_brief` | `set` (folder), `text` | `{name, brief}` |
-| `list_set` | `set` (folder) | the pieces: `[{asset, name, stem, accepted, accepted_model, latest, state, making, making_step, waiting, to_judge}]`; `state` is the newest version's, `accepted_model` is relative to the piece's folder; `waiting` lists every version waiting for an agent, `to_judge` the newest finished version newer than the accepted one and than any version made by going back, which Stephen chose himself (Needs you lists both, not only the newest version) |
+| `list_set` | `set` (folder) | the pieces: `[{asset, name, stem, accepted, accepted_model, latest, state, making, making_step, waiting, to_judge, failed, picture}]`; `picture` is the version its card shows and that model (`{n, rel, bytes, modified, outline}`), or null; `state` is the newest version's, `accepted_model` is relative to the piece's folder; `waiting` lists every version waiting for an agent, `to_judge` the newest finished version newer than the accepted one and than any version made by going back, which Stephen chose himself (Needs you lists both, not only the newest version); `failed` is `{n, say, closed}` for a newest version that failed or that the app closed on |
 | `read_set` | `set` (folder) | `{name, path, brief}` |
 | `create_set` | `name` (optional; default "My set") | `{name, path, brief}`: a new, empty set in the sets folder (below). Never writes into a folder that is there: the next free name is taken ("My set 2") |
 | `list_sets` | none | `[{name, path}]`: the sets this app knows that are still there, the one opened last first |
 | `open_set` | `path` (a set's folder, or an asset's folder in one) | `{name, path, brief, asset}`; `asset` is the piece picked, else null. Writes nothing in it; a folder with no assets is refused in words |
 | `last_place` | none | `{asset, set}`: the last asset if its folder is still there, else the last set; both null when nothing is open |
-| `start_make_from_file` | `path` (a file path, or the words typed), `set` (optional; default the open asset's set, and with nothing open a new first set, made only once the make can start), `size` (optional; the new asset's texture size, default 512, refused when not in `texture-size.json`) | `{ok, message, asset, n, needs}`: a `.glb` becomes `<set>/<name>/` (copied in as source.glb, shape = paint = it, no photo, unspill off) and its Version 1 starts (`needs` may be `["marigold-iid"]`: delight stays off, never blocking); a `.png`/`.jpg`/`.jpeg`/`.webp` or words: when every needed model is accepted and installed and trellis.cpp (and the Concept Python) are set up, a new asset with `generator: "trellis2"`, the picture copied in as `reference.<ext>`, a random `seed`, `metallic` 0, `ground` true, `unspill` 0, and its Version 1 starts; otherwise `{ok: false, message, needs}` and nothing is created; another picture type: "Save it as PNG or JPEG first" |
+| `start_make_from_file` | `path` (a file path, or the words typed), `set` (optional; default the open asset's set, and with nothing open a new first set, made only once the make can start), `size` (optional; the new asset's texture size, default 512, refused when not in `texture-size.json`) | `{ok, message, asset, n, waits, needs}` (while a make runs: `waits`, and `asset` and `n` null): a `.glb` becomes `<set>/<name>/` (copied in as source.glb, shape = paint = it, no photo, unspill off) and its Version 1 starts (`needs` may be `["marigold-iid"]`: delight stays off, never blocking); a `.png`/`.jpg`/`.jpeg`/`.webp` or words: when every needed model is accepted and installed and trellis.cpp (and the Concept Python) are set up, a new asset with `generator: "trellis2"`, the picture copied in as `reference.<ext>`, a random `seed`, `metallic` 0, `ground` true, `unspill` 0, and its Version 1 starts; otherwise `{ok: false, message, needs}` and nothing is created; another picture type: "Save it as PNG or JPEG first" |
 | `list_models` | none | `ModelView[]`: `{id, name, for, steps, licence: {name, url, text, sha256}, size_bytes, accepted, accept_valid, state, done_bytes, message, found_at}`; `state` is `missing`, `checking`, `downloading`, `ready`, `failed` or `cancelled` |
 | `read_licence` | `id` | `{id, name, url, text, sha256}`; refused when the bundled text does not hash to the registry's value |
 | `licences_due` | none | `{models: [{id, name, for, licence: {name, url, sha256}}], again}`: the licences not validly accepted; while there is one the app shows only the agreements screen (D29). `again`: something was accepted before |
 | `accept_licences` | `licences` (`[{id, sha256}]`, exactly what the screen listed) | `[{model, licence_sha256, accepted_at}]`, all or nothing; starts no download, only a check of files already on this Mac; the dev bridge serves it only with `--allow-accept`, and refuses that flag on the real app settings |
 | `install_models` | `ids` | null; refused unless every id has a valid accept. Finds the files on this Mac by sha256 (`models_dir`, `model_search`, the Hugging Face cache), else downloads them; progress as `model-event` |
+| `open_files` | `asset`, `n`, `engine` (optional: `sbox`, `unreal` or `roblox`; none: all of them) | `{folder, opened}`; the window opens that folder of the version's game files in Finder, the bridge opens nothing and says `opened: false` |
 | `open_licence_page` | `id` | null; opens the licence's source page in the browser (app window only, not served by the bridge) |
+| `open_claude_page` | none | null; opens the page Claude Code is got from in the browser (app window only) |
 | `cancel_install` | `id` | null; a download stops between chunks and keeps its `.part` for a later resume |
 | `pending_show` | none | `ShowRequest[]`: `{id (string), asset, name, before, now, by, at, held}` |
 | `dismiss_show` | `id` (string) | null |
@@ -169,7 +210,8 @@ Stephen's own app: test it through the dev bridge (`POST /api/show`) and the uni
 | `read_file` | `rel`, `asset` (optional: a file in another asset folder, for the lineup) | bytes (bridge: `GET /api/file?rel=R&asset=DIR`) |
 
 Events: `run-event` (as before, each now with `n`: the version its run makes, null for a stage run),
-`version-event` (`{asset, name, n, state, message}` whenever a version.json changes), `show` (a ShowRequest) and
+`version-event` (`{asset, name, n, state, message}` whenever a version.json changes), `show` (a ShowRequest),
+`line-event` (the line as `waiting_makes` gives it, on every change) and
 `model-event` (`{model, state, file, done_bytes, total_bytes, message}`, at most every 250 ms per model and on every
 state change). A run event with `kind: "detail"` (`{run, n, step, done, what, image}`) carries a step's own
 `@progress` line (docs/generator.md 7.8). The
@@ -255,7 +297,7 @@ all (or a `licences-accepted.json` from an earlier scratch run) before `shot.ts`
 with it on the real app settings, so only Stephen's own click in the app ever writes a real accept record.
 
 Work on a `cp -R` copy of an asset folder (symlinks stay links): a make writes `takes/<n>/` into it and the first one
-moves its `out/`. The bridge never opens a window, and `reveal` (Show in Finder) is not served by it.
+moves its `out/`. The bridge never opens a window: its `open_files` only says where the game files are.
 
 Lab pages: `#/dither`, `#/stage-picker`, `#/budget-slider`, `#/image-compare`, `#/map-chips`, `#/pixel-loader`,
 `#/viewport-toolbar`, `#/buttons`, `#/readouts`, `#/set-rail`, `#/run-log`, `#/light-rows`, `#/psx-viewport`, and the
@@ -274,6 +316,9 @@ CARGO_TARGET_DIR=$PWD/../target cargo clippy --workspace --all-targets
 bun run a11y http://localhost:5287                    # keyboard pass over the lab (dev server up, no bridge needed)
 bun run shots http://localhost:5287                   # lab screenshots into app/shots/ (git-ignored)
 bun scripts/prove-start.ts ../target/debug/pipeline-bridge MODEL.glb NEW_SCRATCH_DIR shots/start 5487   # the first Make, no model runs
+bun scripts/prove-making.ts ../target/debug/pipeline-bridge COPY/of/asset/takes/N NEW_SCRATCH_DIR shots/making 5490   # no model runs
+bun scripts/prove-walk.ts ../target/debug/pipeline-bridge COPY/of/asset/takes/N NEW_SCRATCH_DIR shots/walk 5490   # no model runs
+bun scripts/prove-set.ts http://localhost:5287 COPY/of/a/set shots/set --many COPY/of/a/set/of/thirty
 bun scripts/prove-screens.ts http://localhost:5287 /path/to/COPY/of/asset shots/screens open|make|judge|back|thumbs|compare|set|size|hold
                                                       # the screens end to end, headless; `make` runs the whole flow
                                                       # (with delight on it loads Marigold: one heavy job at a time)

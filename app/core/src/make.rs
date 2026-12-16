@@ -292,9 +292,12 @@ impl Maker {
                 m.info.name, m.info.n
             ));
         }
-        runner
-            .running()
-            .map(|_| "One make at a time: a stage run is going; stop it or wait".to_string())
+        if runner.running().is_some() {
+            return Some("One make at a time: a stage run is going; stop it or wait".into());
+        }
+        runner.held_elsewhere().then(|| {
+            "One make at a time: another copy of Pipeline is still making something".into()
+        })
     }
 
     /// Refuse now if a make is running (before any folder is made).

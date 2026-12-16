@@ -1,8 +1,8 @@
 // The app screens' rules (docs/design-ui.md, "Screens"), kept free of React so bun tests cover them: the routes, the
 // step line's words, which two versions are shown, the "Needs you" menu and the check lines of a run log.
-import type { Making, PendingShow, SetPiece, Version } from "../api/contract";
+import type { Making, PendingShow, SetPiece, Version, VersionEntry, Waiting } from "../api/contract";
 import type { CheckItem } from "../kit/checks/Checks";
-import { assetWords } from "../kit/words";
+import { assetWords, READING, stepWord } from "../kit/words";
 
 // ---- routes: #/asset?asset=<folder>&before=N&now=M and #/set?set=<folder> ----
 
@@ -91,59 +91,9 @@ export function goBackTo(before: Pick<Version, "n" | "state"> | undefined, now: 
 
 // ---- the step line ----
 
-/**
- * The step line groups make-asset's sixteen steps the way design-ui.md writes it ("Draw views · Build source · Check
- * source · Clean source · Cut to budget · Bake maps · Write engine files"); a group shows only if one of its steps
- * runs. Sixteen labels do not fit one line.
- */
-const STEP_GROUP: Record<string, string> = {
-  concept: "Draw views",
-  generate: "Build source",
-  source: "Check source",
-  unspill: "Clean source",
-  delight: "Clean source",
-  match: "Clean source",
-  parts: "Clean source",
-  reduce: "Cut to budget",
-  unwrap: "Cut to budget",
-  bake: "Bake maps",
-  inspect: "Bake maps",
-  master: "Write engine files",
-  sbox: "Write engine files",
-  unreal: "Write engine files",
-  roblox: "Write engine files",
-  verify: "Write engine files",
-};
-
-/** The top bar's status line names the exact step. */
-const STEP_DETAIL: Record<string, string> = {
-  concept: "Draw four views",
-  generate: "Build the source mesh",
-  source: "Check the source",
-  unspill: "Clean the key colour",
-  delight: "Take painted light out",
-  match: "Match the drawing's colours",
-  parts: "Roughness by part",
-  reduce: "Cut to budget",
-  unwrap: "Unwrap",
-  bake: "Bake maps",
-  inspect: "Check the models",
-  master: "Write the master",
-  sbox: "Write s&box files",
-  unreal: "Write Unreal files",
-  roblox: "Write Roblox files",
-  verify: "Verify",
-};
-
-export const AGENT_STEP = "Agent reads the note";
-
-export function stepWord(step: string): string {
-  return STEP_GROUP[step] ?? step;
-}
-
 /** The step line for a make: only the steps that really run, in words, neighbours with the same words merged. */
 export function stepLine(steps: string[], withAgent: boolean): { labels: string[]; groupOf: Map<string, number> } {
-  const labels: string[] = withAgent ? [AGENT_STEP] : [];
+  const labels: string[] = withAgent ? [READING] : [];
   const groupOf = new Map<string, number>();
   for (const s of steps) {
     const w = stepWord(s);
@@ -160,10 +110,37 @@ export function stepsDone(groupOf: Map<string, number>, making: Pick<Making, "ph
   return groupOf.get(making.step) ?? 0;
 }
 
-/** The top bar's status line: "hen · Version 2 · bake maps · 2:14". */
-export function makingStep(m: Making): string | null {
-  if (m.phase === "agent") return AGENT_STEP;
-  return m.step ? (STEP_DETAIL[m.step] ?? m.step) : null;
+/** The top bar's status line: "hen · Version 2 · painting · 2:14". */
+export function makingStep(m: Pick<Making, "phase" | "step">): string | null {
+  if (m.phase === "agent") return READING;
+  return m.step ? stepWord(m.step) : null;
+}
+
+/** What the tile of a version with no model yet says is happening. */
+const DOING: Record<string, string> = {
+  Drawing: "Drawing four views",
+  "Building in 3D": "Building it in 3D",
+  Tidying: "Tidying the 3D shape",
+  Simplifying: "Simplifying it to few triangles",
+};
+
+export function doingWords(m: Pick<Making, "phase" | "step">): string {
+  if (m.phase === "agent") return READING;
+  return m.step ? (DOING[stepWord(m.step)] ?? stepWord(m.step)) : "Starting";
+}
+
+/** While it draws or builds, the drawing is the newest thing: that is when Redraw makes sense. */
+export const canRedraw = (step: string | null): boolean => step === "concept" || step === "generate";
+
+/** The shown model is the bare cut, with no paint on it yet. */
+export const unpainted = (model: { rel: string } | null | undefined): boolean => !!model && /(^|\/)cut\.glb$/.test(model.rel);
+
+/** After the version's name in its tile's heading. */
+export function tileState(v: Pick<VersionEntry, "state" | "model" | "trouble">): { state: string | null; bad: boolean } {
+  if (v.state === "failed") return { state: "failed", bad: true };
+  if (v.state === "stopped") return { state: "stopped", bad: false };
+  if (v.state === "waiting_for_agent" && v.trouble) return { state: "not started", bad: false };
+  return { state: unpainted(v.model) ? "not painted yet" : null, bad: false };
 }
 
 export function secondsSince(iso: string, now = Date.now()): number {
@@ -186,11 +163,17 @@ export function modelsRefusal(text: string, waiting: number, needed: number): st
 /** The core's refusal of a new version for want of downloads (gate.rs `refusal`): it names the models, Settings gets them. */
 export const leadsToSettings = (text: string) => text.startsWith("Download the models in Settings first");
 
+/** The entry that opens the line of waiting makes. */
+export const LINE_NEED = "line";
+
 /**
- * What waits on Stephen in the open set: agents' shows, finished versions to judge, notes waiting for an agent.
+ * What waits on Stephen: makes held in the line; then in the open set agents' shows, finished versions to judge, notes
+ * nobody could read, and the newest version of an asset when it failed.
  */
-export function needsList(pieces: SetPiece[], shows: PendingShow[]): NeedItem[] {
+export function needsList(pieces: SetPiece[], shows: PendingShow[], line: Waiting[] = []): NeedItem[] {
   const out: NeedItem[] = [];
+  const held = line.filter((w) => w.held).length;
+  if (held) out.push({ id: LINE_NEED, text: held === 1 ? "A make waits for you to start it" : `${held} makes wait for you to start them`, sub: "in line", asset: "", before: null, now: null });
   for (const s of shows)
     out.push({ id: `show:${s.id}`, text: `${s.by} wants to show you ${assetWords(s.name)}`, sub: s.before != null ? `Version ${s.before} against ${s.now}` : `Version ${s.now}`, asset: s.asset, before: s.before, now: s.now });
   // Every version that waits, not only each piece's newest: an older version left waiting for an agent, or a
@@ -198,10 +181,13 @@ export function needsList(pieces: SetPiece[], shows: PendingShow[]): NeedItem[] 
   for (const p of pieces) {
     const busy = p.making ? p.latest : null;
     if (p.to_judge != null && p.to_judge !== busy)
-      out.push({ id: `judge:${p.asset}:${p.to_judge}`, text: `${assetWords(p.name)} Version ${p.to_judge} is finished`, sub: "judge it", asset: p.asset, before: p.accepted, now: p.to_judge });
+      out.push({ id: `judge:${p.asset}:${p.to_judge}`, text: `${assetWords(p.name)} Version ${p.to_judge} is finished`, sub: "ready to judge", asset: p.asset, before: p.accepted, now: p.to_judge });
     for (const n of p.waiting ?? [])
-      if (n !== busy)
-        out.push({ id: `agent:${p.asset}:${n}`, text: `${assetWords(p.name)} Version ${n} waits for an agent`, sub: "no agent read the note", asset: p.asset, before: null, now: n });
+      if (n !== busy && !line.some((w) => samePath(w.asset, p.asset) && w.again === n))
+        out.push({ id: `agent:${p.asset}:${n}`, text: `${assetWords(p.name)} Version ${n} has not started`, sub: "nobody read your note", asset: p.asset, before: null, now: n });
+    // a failure counts until something newer is made of it, or waits in line to be
+    if (p.failed && !p.making && !line.some((w) => samePath(w.asset, p.asset)))
+      out.push({ id: `failed:${p.asset}:${p.failed.n}`, text: `${assetWords(p.name)} Version ${p.failed.n} ${p.failed.closed ? "was cut off" : "failed"}`, sub: p.failed.say, asset: p.asset, before: null, now: p.failed.n });
   }
   return out;
 }
@@ -222,41 +208,15 @@ export function checkItems(log: string): CheckItem[] {
 
 // ---- the decision bar ----
 
-export function nextNumber(vs: Version[]): number {
-  return vs.reduce((m, v) => Math.max(m, v.n), 0) + 1;
+/** The number the next make gets, after this asset's makes that wait in line (`waiting`). */
+export function nextNumber(vs: Version[], waiting = 0): number {
+  return vs.reduce((m, v) => Math.max(m, v.n), 0) + 1 + waiting;
 }
 
-/** Engine notes from the Roblox manifest: its resample mode has to be set by hand after import. */
-export function engineNotes(robloxManifest: { settings?: { resample_mode?: string } } | null): string[] {
-  const m = robloxManifest?.settings?.resample_mode;
-  return m ? [`Roblox: set ResampleMode to ${m} after import`] : [];
-}
-
-// ---- the generating state (docs/generator.md 9.3) ----
-
-/** Steps that draw or build the source: the now tile shows the loader. Later steps show the sheet while it exists. */
-export function drawingStep(step: string, haveSheet: boolean): boolean {
-  if (step === "concept" || step === "generate") return true;
-  // after Generate, until the cut exists, the drawn sheet still says what is being made
-  return haveSheet && (step === "source" || step === "unspill" || step === "delight" || step === "match" || step === "parts" || step === "reduce");
-}
-
-/** The loader's words and percentage: the step's own progress line when it matches, else the step's plain name. */
-export function generatingWords(step: string, d: { step: string; done: number | null; what: string | null } | null): { doing: string; value: number | null } {
-  const plain: Record<string, string> = { concept: "Drawing four views", generate: "Building the source mesh" };
-  const mine = d && d.step === step ? d : null;
-  const value = mine?.done != null && Number.isFinite(mine.done) ? Math.max(0, Math.min(100, Math.round(mine.done * 100))) : null;
-  return { doing: mine?.what?.trim() || plain[step] || (STEP_DETAIL[step] ?? step), value };
-}
-
-/** Poll `making` until no make runs (after Stop), up to `ms`; refuses in words if it is still running. */
-export async function waitUntilIdle(making: () => Promise<unknown>, ms = 60_000, every = 400): Promise<void> {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    if ((await making().catch(() => null)) == null) return;
-    await new Promise((r) => setTimeout(r, every));
-  }
-  throw new Error("The make is still stopping: press Redraw again in a moment");
+/** What to do by hand after a Roblox import, from its manifest: the resample mode is not in the files. */
+export function robloxNote(manifest: { settings?: { resample_mode?: string } } | null): string | undefined {
+  const m = manifest?.settings?.resample_mode;
+  return m ? `After import, set ResampleMode to ${m}.` : undefined;
 }
 
 /** One press that asks the core for something: the last press's message goes away first, so an old refusal never

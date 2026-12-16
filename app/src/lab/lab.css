@@ -222,6 +222,16 @@
   display: grid;
   height: 640px;
 }
+.lab-sheet-tile.lab-center {
+  place-items: center;
+}
+/* room for the open list under its button */
+.lab-line-room {
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+  min-height: 300px;
+}
 .lab-sheet-tile {
   display: grid;
   width: 520px;

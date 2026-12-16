@@ -353,24 +353,35 @@ fn set_typing(svc: State<'_, Service>, typing: bool) {
     svc.set_typing(typing)
 }
 
-/// "Show in Finder" under the decision bar: reveal a version's engine files. Only the window has this; the dev bridge
-/// never opens windows.
+/// What `open_files` answers: the folder, and whether Finder opened it (the dev bridge never opens anything).
+#[derive(serde::Serialize)]
+struct OpenedFiles {
+    folder: String,
+    opened: bool,
+}
+
+/// The game file buttons under the decision bar: open one engine's folder, or the one all of them are in, in Finder.
 #[tauri::command]
-fn reveal(path: String) -> Result<(), String> {
-    let p = Path::new(&path);
-    if !p.exists() {
-        return Err(format!("no such file or folder: {path}"));
-    }
-    std::process::Command::new("open")
-        .arg("-R")
-        .arg(p)
+fn open_files(
+    svc: State<'_, Service>,
+    asset: String,
+    n: u32,
+    engine: Option<String>,
+) -> Result<OpenedFiles, String> {
+    let p = svc.files_folder(&asset, n, engine.as_deref())?;
+    // Finder by name: a folder called "x.app" must open as a folder
+    let s = std::process::Command::new("open")
+        .args(["-a", "Finder"])
+        .arg(&p)
         .status()
-        .map_err(|e| e.to_string())
-        .and_then(|s| {
-            s.success()
-                .then_some(())
-                .ok_or_else(|| "Finder could not show it".to_string())
-        })
+        .map_err(|e| e.to_string())?;
+    if !s.success() {
+        return Err(format!("Finder could not open {}", p.display()));
+    }
+    Ok(OpenedFiles {
+        folder: p.display().to_string(),
+        opened: true,
+    })
 }
 
 /// A launch's `pipeline show ...` arguments, from this launch or handed over by a second one.
@@ -443,7 +454,7 @@ pub fn start() {
             pending_show,
             dismiss_show,
             set_typing,
-            reveal
+            open_files
         ])
         .build(tauri::generate_context!())
         .expect("error while starting the Pipeline app")

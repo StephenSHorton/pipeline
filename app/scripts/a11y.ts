@@ -376,8 +376,28 @@ try {
   await wait(50);
   check((await page.$("[data-testid=dcb-readout][data-typing]")) === null, "decision bar: focus leaving the bar ends typing");
 
+  // Game files: the note after Roblox stays off the keyboard's way, and Escape closes it
+  await open("decision-bar");
+  check(await tabTo(page, ".gmf-btn", 8), "game files: Tab reaches the engines");
+  check(ringOk(await ringOn(page, ".gmf-btn")), "game files: real focus ring on an engine");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await wait(250);
+  check((await text("[data-testid=dcb-readout]")).includes("open roblox files"), "game files: Enter opens the engine's folder");
+  check(((await page.evaluate(() => document.activeElement?.textContent)) ?? "").includes("Roblox"), "game files: focus stays on the button");
+  check((await page.$$eval(".gmf-told", (els) => els.some((e) => (e as HTMLElement).innerText.includes("ResampleMode")))), "game files: Roblox says what to do after the import");
+
   // Top bar
   await open("top-bar");
+  check(await tabTo(page, ".stn"), "top bar: Tab reaches the set's menu");
+  check(ringOk(await ringOn(page, ".stn")), "top bar: real focus ring on the set's menu");
+  await page.keyboard.press("Enter");
+  await wait(150);
+  check((await focused(page, "role")) === "menuitemradio" && (await focused(page, "aria-checked")) === "true", "set menu: opens on the open set");
+  for (const k of ["ArrowDown", "ArrowDown", "ArrowDown", "Enter"] as const) await page.keyboard.press(k);
+  await wait(150);
+  check((await text(".lab-state:first-child .lab-readout")) === "last: new set", "set menu: the arrows go on to New set, Enter picks it");
   check(await tabTo(page, ".tpb-words"), "top bar: Tab reaches the Make field");
   await page.keyboard.type("a rusty lantern");
   await page.keyboard.press("Enter");
@@ -386,7 +406,7 @@ try {
   check((await page.evaluate(() => (document.querySelector(".lab-state:first-child .tpb-words") as HTMLInputElement).value)) === "a rusty lantern", "top bar: refused words stay in the field");
   check(await tabTo(page, ".lab-state:first-child .tpb .szp", 3), "top bar: Tab reaches the texture size");
   check((await focused(page, "aria-label")) === "Texture size for the new asset", "top bar: the texture size says what it is for");
-  check(await tabTo(page, ".lab-state:first-child .msg-go", 5), "top bar: Tab reaches Open Settings");
+  check(await tabTo(page, ".lab-state:first-child .msg-go", 6), "top bar: Tab reaches Open Settings");
   check(await tabTo(page, ".tpb-needs", 10), "top bar: Tab reaches Needs you");
   await page.keyboard.press("Enter");
   await wait(150);
@@ -425,11 +445,27 @@ try {
   check(await tabTo(page, ".stl-stop"), "step line: Tab reaches Stop");
   check((await page.$$(".stl-steps li button, .stl-steps li a, .stl-steps li[tabindex]")).length === 0, "step line: steps are not clickable");
 
-  // Lineup
+  // Set screen: Pieces, then the lineup
   await open("lineup");
-  await drawn(".lnp-floor[data-ready]", "lineup: its sample pieces are drawn");
+  await page.waitForSelector(".pcs-list[data-ready]", { timeout: 60_000 });
+  const cards = await page.$$eval(".pcs-card", (els) => els.map((e) => e.querySelector(".pcs-name")!.textContent));
+  check(cards.join() === "Gate,Lamp,Crate,Barrel", `pieces: what waits on the person first, then the one being made (${cards.join(", ")})`);
+  check((await page.$$eval(".pcs-pic", (els) => els.every((e) => e.getAttribute("aria-hidden") === "true"))), "pieces: a card is named by its name and state, not its picture");
+  await page.focus(".pcs-card");
+  check(ringOk(await ringOn(page, ".pcs-card")), "pieces: real focus ring on a card");
+  await page.keyboard.press("Enter");
+  await wait(50);
+  check((await page.evaluate(() => document.querySelector(".lab-state .lab-note")?.textContent)) === "last: open sample/gate", "pieces: Enter opens the piece");
+  // by way of another page: the keyboard starts at the top again
+  await open("size-picker");
+  await open("lineup");
+  await drawn(".lnp-floor[data-ready] .lnp-labels[data-laid]", "lineup: its sample pieces are drawn");
   check((await page.$$(".lab-lineup .lnp-labels .lnp-piece")).length === 3, "lineup: three pieces stand on the floor");
-  check(await tabTo(page, ".lnp-brief-text"), "lineup: Tab reaches the brief");
+  check(await tabTo(page, ".lnp-brief-text"), "lineup: Tab reaches the style line");
+  await page.keyboard.type("x");
+  await page.keyboard.press("Enter");
+  await wait(50);
+  check((await page.evaluate(() => document.querySelector(".lab-state .lab-note")?.textContent)) === "last: brief saved", "lineup: Enter saves the style line");
   check(await tabTo(page, ".lnp-tab", 5), "lineup: Tab reaches the tabs");
   check(await tabTo(page, ".lnp-piece", 10), "lineup: Tab reaches a piece");
   await page.keyboard.press("Enter");
@@ -473,7 +509,7 @@ try {
     check((await text(".lab-state:first-child .msg-say")) === "", "top bar: nothing is made before Make");
     await page.click(".lab-state:first-child .tpb-go");
     await wait(50);
-    check((await text(".lab-state:first-child .msg-say")) === "One make runs at a time. Your file is kept: press Make new when Hen is done.", `top bar: Make with a model file gets the one-at-a-time refusal here (${await text(".lab-state:first-child .msg-say")})`);
+    check((await text(".lab-state:first-child .msg-say")) === "“crate.glb” waits in line. It starts when Hen is done.", `top bar: Make with a model file goes in line, and says so, here (${await text(".lab-state:first-child .msg-say")})`);
     check((await text(".lab-state:first-child .fch")).startsWith("crate.glb"), "top bar: the refused file stays in the field for Make again");
     check(await tabTo(page, ".tpb-needs", 15), "top bar: Tab reaches Needs you (again)");
     await page.keyboard.press("Enter");
@@ -591,9 +627,37 @@ try {
 
   // Generating with the drawing: Redraw is reachable and waits for a note
   await open("sheet-tile");
-  check(await tabTo(page, ".sht-redo button:not([disabled])"), "sheet: Tab reaches Redraw with this note");
+  const redraw = () => page.evaluate(() => [document.activeElement?.textContent, document.activeElement?.getAttribute("aria-disabled")].join());
+  check((await tabTo(page, ".sht .btn")) && (await redraw()) === "Redraw with this note,true", "sheet: Tab reaches Redraw, off with no note");
+  check((await tabTo(page, ".sht .btn:not([aria-disabled=true])")) && (await redraw()) === "Redraw with this note,", "sheet: then one that is on");
   check(ringOk(await ringOn(page, ".btn")), "sheet: real focus ring on Redraw");
-  check((await page.evaluate(() => document.querySelectorAll(".sht-redo button[disabled]").length)) >= 1, "sheet: Redraw is off with no note");
+
+  // A version that did not finish: Try again, then Details, which opens on the tools' words
+  await open("trouble");
+  check((await tabTo(page, ".trb .btn")) && (await page.evaluate(() => document.activeElement?.textContent)) === "Try again", "what went wrong: Tab reaches Try again");
+  check(ringOk(await ringOn(page, ".btn")), "what went wrong: real focus ring on Try again");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await wait(300);
+  check((await text(".mor-pop")).includes("flat card"), "what went wrong: Enter opens Details");
+  await page.keyboard.press("Escape");
+  await wait(300);
+  check(await page.evaluate(() => !!document.activeElement?.classList.contains("mor")), "what went wrong: Escape closes it and gives focus back");
+  check((await page.$$eval(".trb", (els) => els[2]!.querySelectorAll(".btn").length)) === 0, "what went wrong: no button where it could not help");
+
+  // Makes in line: open, remove one with the keyboard, focus stays in the list
+  await open("make-line");
+  check(await tabTo(page, ".mkl"), "makes in line: Tab reaches the count");
+  await page.keyboard.press("Enter");
+  await wait(300);
+  check(await tabTo(page, ".mkl-x", 8), "makes in line: Tab reaches Remove");
+  check(ringOk(await ringOn(page, ".btn")), "makes in line: real focus ring on Remove");
+  await page.keyboard.press("Enter");
+  await wait(300);
+  check((await text(".lab-state:first-child .lab-readout")).startsWith("waiting: 2") && (await page.evaluate(() => !!document.activeElement?.matches(".mkl-x"))), "makes in line: Enter takes one out, focus goes to the next one's Remove");
+  await page.keyboard.press("Escape");
+  await wait(300);
+  check(await page.evaluate(() => !!document.activeElement?.matches(".mkl")), "makes in line: Escape closes it and gives focus back");
 
   check(asked.length === 0, `lab pages: nothing asked of the dev bridge (${asked.join(", ") || "none"})`);
 

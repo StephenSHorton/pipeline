@@ -3,8 +3,8 @@
 // "Make Version N+1 from this note" (off while the note is empty), the texture size beside it (D28: another size than
 // the shown version's makes the next version with no note, "Make Version N+1 at 1024 px"), and the only yellow button, "Accept Version N".
 // Once accepted it says "Version N accepted", with a plain "Undo" beside it.
-// Under it, in mono: "Engine files written 4:18 PM · Show in Finder" and any engine notes. It reports when Stephen
-// is typing, so an agent's show request waits (D19).
+// Under it: what Accept did or will do, and the game files with a button per engine (kit/game-files, D30). It reports when
+// Stephen is typing, so an agent's show request waits (D19).
 // Look: bencho `ai-chat-input` and `feedback-bar` were read (searched "bottom bar text input note with primary
 // action button"); both are chat or feedback widgets with their own motion and Bencho Pro, so the bar is written
 // here from design-ui.md. `confirm` (searched "undo button after confirm action") has an undo beside a spent button, on
@@ -14,8 +14,9 @@ import { MapPin, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { Pin } from "../../api/contract";
 import { Button } from "../button/Button";
+import { type FilesProps, GameFiles } from "../game-files/GameFiles";
 import { SizePicker } from "../size-picker/SizePicker";
-import { canAccept, canMake, engineLine, isTyping, makeLabel, whyOff } from "./decision";
+import { canAccept, canMake, inTheSet, isTyping, lineSays, makeLabel, noFiles } from "./decision";
 import "./decision-bar.css";
 
 type Props = {
@@ -41,11 +42,16 @@ type Props = {
   /** May return a promise: the button then waits for it and ignores presses meanwhile. */
   onAccept: () => unknown;
   onUndoAccept: () => unknown;
-  /** What is being made ("Hen", "Version 5"): Make waits for it (one make at a time), and says so. */
+  /** What is being made ("Hen", "Version 5"): a make pressed now waits for it, and the bar says so. */
   running?: string | null;
-  engineFilesAt: string | null;
-  onShowInFinder?: () => void;
-  engineNotes?: string[];
+  /** What waits in line already, in order: a make pressed now comes after them. */
+  ahead?: string[];
+  /** This asset's own makes in that line, in words. */
+  sent?: string[];
+  /** The set this asset is in, and the version of it that stands there now (the newest accepted one). */
+  set?: { name: string; standing: number | null } | null;
+  /** The shown version's game files; null when it has none. */
+  files: FilesProps | null;
   onTypingChange?: (typing: boolean) => void;
   /** Lab only. */
   sizeOpen?: boolean;
@@ -54,15 +60,17 @@ type Props = {
 
 export function DecisionBar(p: Props) {
   const [focused, setFocused] = useState(false);
-  const offId = useId();
+  const lineId = useId();
   const typing = isTyping(focused, p.note);
   const report = useRef(p.onTypingChange);
   report.current = p.onTypingChange;
   useEffect(() => report.current?.(typing), [typing]);
   // leaving the screen mid-note must not hold shows back for good
   useEffect(() => () => report.current?.(false), []);
-  const make = canMake(p.note, !!p.running, p.picked);
-  const off = whyOff(p.note, p.running ?? null, p.picked);
+  const make = canMake(p.note, p.picked);
+  const line = lineSays(p.note, p.picked, p.running ?? null, p.ahead ?? [], p.sent ?? []);
+  const stands = p.set ? inTheSet(p.set.name, p.now, p.set.standing) : null;
+  const says = p.nowState === "done" && stands ? `${stands.words} · ${noFiles(p.nowState)}` : noFiles(p.nowState);
   const accept = canAccept(p.nowState, p.nowAccepted);
   // Accept is spent once pressed and Undo is gone once pressed: focus goes to the other one, not to the page
   const acceptBtn = useRef<HTMLButtonElement>(null);
@@ -134,7 +142,7 @@ export function DecisionBar(p: Props) {
           own={p.size != null ? { size: p.size, name: `Version ${p.now}` } : null}
           open={p.sizeOpen}
         />
-        <Button className="dcb-make" disabled={!make} force={p.force?.make} onClick={send} focusableWhenDisabled={!!off} aria-describedby={off ? offId : undefined}>
+        <Button className="dcb-make" disabled={!make} force={p.force?.make} onClick={send} aria-describedby={make && line ? lineId : undefined}>
           {makeLabel(p.next, p.note, p.picked)}
         </Button>
         <Button className="dcb-accept" variant="primary" disabled={!accept} force={p.force?.accept} ref={acceptBtn} onClick={() => {
@@ -161,26 +169,10 @@ export function DecisionBar(p: Props) {
         )}
       </div>
       <div className="dcb-under">
-      <p className="dcb-engine mono">
-        <span>{engineLine(p.engineFilesAt)}</span>
-        {p.engineFilesAt && p.onShowInFinder && (
-          <>
-            <span aria-hidden="true"> · </span>
-            <Button variant="quiet" className="dcb-finder" onClick={p.onShowInFinder}>
-              Show in Finder
-            </Button>
-          </>
-        )}
-        {(p.engineNotes ?? []).map((n) => (
-          <span key={n} className="dcb-engine-note">
-            <span aria-hidden="true"> · </span>
-            {n}
-          </span>
-        ))}
-      </p>
-      {off && (
-        <p className="dcb-off" id={offId}>
-          {off}
+      {p.nowState === "done" && p.files ? <GameFiles key={p.now} set={stands?.words ?? null} there={!!stands?.there} files={p.files} /> : <p className="dcb-files">{says}</p>}
+      {line && (
+        <p className="dcb-line" id={lineId} title={line}>
+          {line}
         </p>
       )}
       </div>

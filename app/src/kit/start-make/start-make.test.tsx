@@ -32,7 +32,7 @@ describe("the start screen (D30)", () => {
     expect(h).toContain(">a cart</textarea>");
   });
   test("the top bar has no second Make field then", () => {
-    const bar = (make: MakeField | null) => renderToStaticMarkup(<TopBar make={make} setName={null} assetName={null} needs={[]} onNeed={noop} onSettings={noop} />);
+    const bar = (make: MakeField | null) => renderToStaticMarkup(<TopBar make={make} set={null} assetName={null} needs={[]} onNeed={noop} onSettings={noop} />);
     expect(bar(null)).not.toContain("tpb-words");
     expect(bar(field)).toContain("tpb-words");
   });

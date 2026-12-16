@@ -1,0 +1,50 @@
+.gmf,
+.gmf-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.gmf {
+  flex: none;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.gmf-set {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.gmf-set[data-there] {
+  color: var(--ink);
+}
+.btn.gmf-btn {
+  height: 28px;
+  padding: 0 10px;
+}
+.btn.gmf-all {
+  height: 28px;
+  padding: 0 4px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.kmenu.gmf-told {
+  max-width: 420px;
+  padding: 8px 12px;
+}
+.gmf-told-title,
+.gmf-told-say {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.gmf-told-title {
+  font-weight: 600;
+}
+.gmf-path {
+  display: block;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+  color: var(--ink-2);
+}

@@ -5,6 +5,8 @@ import { type CameraState, fitPoints, START_VIEW } from "../twin-view/camera";
 
 /** The picture's size on the page, and so in pixels: one drawn pixel per CSS pixel. */
 export const THUMB = 116;
+/** The same for a piece of a set (kit/pieces). */
+export const PIECE_THUMB = 136;
 
 /** A version's picture: a URL, null when it has no model to show, undefined while it is being made. */
 export type Thumb = string | null | undefined;
@@ -32,11 +34,9 @@ export function sharedCamera(vs: ThumbVersion[]): CameraState | null {
 /** The camera as part of a picture's key: a thousandth of a unit is far less than a pixel. */
 export const cameraKey = (c: CameraState | null) => (c ? [c.dist, ...c.target].map((x) => x.toFixed(3)).join() : "own");
 
-/** The next version to draw: rows on screen first, each group newest first. Null when none is left. */
-export function nextUp(waiting: number[], seen: ReadonlySet<number>): number | null {
-  const on = waiting.filter((n) => seen.has(n));
-  const from = on.length ? on : waiting;
-  return from.length ? Math.max(...from) : null;
+/** The next picture to draw from those left, in the list's own order: the ones on screen first. */
+export function nextUp<K>(left: K[], seen: ReadonlySet<K>): K | undefined {
+  return left.find((k) => seen.has(k)) ?? left[0];
 }
 
 /** Pictures kept in memory (never on disk), the least recently used dropped first. */

@@ -1,6 +1,6 @@
 // The words the Light Table parts show for the versions contract (docs/design-ui.md, "Screens"). Plain functions so
 // bun tests cover them. The app says "Version N", never "take".
-import type { CheckCounts, Pin, SetPiece, Version, VersionState } from "../api/contract";
+import type { CheckCounts, Pin, SetPiece, Version, VersionEntry, VersionState, Waiting } from "../api/contract";
 
 /** Whole degrees in 0..359, for the light and turn sliders. */
 export function wrapDeg(d: number): number {
@@ -35,14 +35,53 @@ export function dayTime(at: string): string {
 }
 
 /**
- * The core's plain message on a version ("No agent is set up", a failure), shown in its tile: only why it waits, failed
- * or stopped. A running or finished version's message (an agent's free text, "ok") is not shown.
+ * What a make is doing, in plain words (D30): make-asset's sixteen steps as the six a person waits for. The step line, the
+ * top bar and the set's pieces all use these.
  */
-export function messageLine(v: Version): string | null {
-  if (v.state === "running" || v.state === "done") return null;
-  // the tile already says "failed" or "stopped"
-  const m = (v.message ?? "").trim().replace(/^FAIL\s+/, "");
-  return m && m.toLowerCase() !== v.state ? m : null;
+const STEP_WORD: Record<string, string> = {
+  concept: "Drawing",
+  generate: "Building in 3D",
+  source: "Tidying",
+  unspill: "Tidying",
+  delight: "Tidying",
+  match: "Tidying",
+  parts: "Tidying",
+  reduce: "Simplifying",
+  unwrap: "Simplifying",
+  bake: "Painting",
+  inspect: "Painting",
+  master: "Saving game files",
+  sbox: "Saving game files",
+  unreal: "Saving game files",
+  roblox: "Saving game files",
+  verify: "Saving game files",
+};
+
+export const READING = "Reading your note";
+
+export const stepWord = (step: string): string => STEP_WORD[step] ?? step;
+
+/** "a", "a and b", "a, b and 2 more". */
+function listed(l: string[]): string {
+  if (l.length > 3) return `${l.slice(0, 2).join(", ")} and ${l.length - 2} more`;
+  return l.length < 2 ? (l[0] ?? "") : `${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}`;
+}
+
+/** The name of a waiting make: an asset's name as words, a new asset's own words, or its file's name. */
+export const waitingName = (w: Pick<Waiting, "asset" | "name">): string => (w.asset ? assetWords(w.name) : w.name);
+
+/** What a waiting make is, under its name. */
+export function waitingWords(w: Waiting): string {
+  if (!w.asset) return "New asset";
+  if (w.note) return `“${w.note}”`;
+  if (w.again != null) return `Version ${w.again} again`;
+  return w.size != null ? `New version at ${w.size} px` : "New version";
+}
+
+/** When a make put in line now would start: "It starts when Hen is done." */
+export function startsWhen(running: string | null, ahead: string[]): string {
+  const l = [...new Set([...(running ? [running] : []), ...ahead])];
+  return l.length ? `It starts when ${listed(l)} ${l.length > 1 ? "are" : "is"} done.` : "It starts in a moment.";
 }
 
 /**
@@ -67,9 +106,13 @@ export function assetWords(name: string): string {
   return w ? w[0]!.toUpperCase() + w.slice(1) : name;
 }
 
-/** What a version that is not finished is doing, or how it ended; a finished one needs no word. */
-export function stateWord(v: Pick<Version, "state">): string | null {
-  return { running: "Making", waiting_for_agent: "Waiting for an agent", failed: "Failed", stopped: "Stopped", done: null }[v.state];
+/**
+ * What a version that is not finished is doing, or how it ended; a finished one needs no word. A note being read is told
+ * apart from one nobody can read (D30): only the second has something to say (`trouble`).
+ */
+export function stateWord(v: Pick<VersionEntry, "state" | "trouble">): string | null {
+  if (v.state === "waiting_for_agent") return !v.trouble ? READING : v.trouble.get_claude ? "Needs Claude Code" : "Not started";
+  return { running: "Making", failed: "Failed", stopped: "Stopped", done: null }[v.state];
 }
 
 /**
@@ -93,27 +136,46 @@ export function checksToRead(c: CheckCounts | null): boolean {
 }
 
 /** Newest first. */
-export function newestFirst(vs: Version[]): Version[] {
+export function newestFirst<V extends { n: number }>(vs: V[]): V[] {
   return [...vs].sort((a, b) => b.n - a.n);
 }
 
-/** Under each piece of the lineup: "Version 3 · accepted", "making · bake maps", "waiting for you". */
-export function pieceWords(p: SetPiece): string {
-  if (p.making || p.state === "running") return p.making_step ? `making · ${p.making_step.toLowerCase()}` : "making";
-  if (p.state === "waiting_for_agent") return "waiting for an agent";
-  // a finished version to judge, even under a newer failed one (the same rule as Needs you)
-  if (p.to_judge != null) return "waiting for you";
-  if (p.accepted != null) return `Version ${p.accepted} · accepted`;
-  if (p.state === "failed") return "failed";
-  if (p.state === "stopped") return "stopped";
+const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+
+/** How a piece of a set stands: its words, whether it waits on the person, and the versions to open it on. */
+export type PieceStand = { words: string; needs: boolean; bad?: boolean; before: number | null; now: number | null };
+
+/**
+ * What stands under a piece, in the Pieces and the Lineup tab, by the rules of Needs you: "Ready to judge · Version 3",
+ * "Version 4 failed", "Making · painting", "Version 3 · accepted". `inLine`: a make of it waits in line, so its failure or
+ * unread note has its answer already.
+ */
+export function pieceStand(p: SetPiece, inLine = false): PieceStand {
+  const plain = { needs: false, before: null, now: null };
+  if (p.making || p.state === "running") return { ...plain, words: p.making_step ? `Making · ${lowerFirst(stepWord(p.making_step))}` : "Making" };
+  // a note nobody could read; the newest one when there are more
+  if (p.state === "waiting_for_agent" && !inLine) return { words: `Version ${p.latest} not started`, needs: true, before: null, now: p.latest };
+  // a finished version to judge, even under a newer failed one
+  if (p.to_judge != null) return { words: `Ready to judge · Version ${p.to_judge}`, needs: true, before: p.accepted, now: p.to_judge };
+  if (inLine) return { ...plain, words: "Waiting in line" };
+  if (p.failed) return { words: `Version ${p.failed.n} ${p.failed.closed ? "was cut off" : "failed"}`, needs: true, bad: !p.failed.closed, before: null, now: p.failed.n };
+  if (p.accepted != null) return { ...plain, words: `Version ${p.accepted} · accepted` };
+  if (p.latest == null) return { ...plain, words: "No versions yet" };
   // one he went back to: nothing waits, and nothing is accepted
-  if (p.latest != null) return `Version ${p.latest} · not accepted`;
-  return "no versions yet";
+  return { ...plain, words: p.state === "stopped" ? `Version ${p.latest} stopped` : `Version ${p.latest} · not accepted` };
 }
 
-/** The answer to Make new while a make runs: what is kept, and when to press again. */
-export function oneAtATime(asset: string, kept: "words" | "file"): string {
-  return `One make runs at a time. Your ${kept === "file" ? "file is" : "words are"} kept: press Make new when ${assetWords(asset)} is done.`;
+const byName = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+
+/** The set's pieces as its Pieces tab lists them: what waits on the person first, then what is being made, then by name. */
+export function pieceOrder<P extends { name: string; stand: PieceStand; making: boolean }>(ps: P[]): P[] {
+  const rank = (p: P) => (p.stand.needs ? 0 : p.making ? 1 : 2);
+  return [...ps].sort((a, b) => rank(a) - rank(b) || byName.compare(a.name, b.name));
+}
+
+/** A set in a sentence: "the farm set", but "My set", whose name says it is one. */
+export function setWords(name: string): string {
+  return /\bset( \d+)?$/i.test(name.trim()) ? name.trim() : `the ${name.trim()} set`;
 }
 
 const MODEL_EXT = ["glb", "gltf", "obj", "ply", "stl", "fbx", "usdz"];

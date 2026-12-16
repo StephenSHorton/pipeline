@@ -43,10 +43,10 @@ export function LightTableLab() {
           <div className="app-top">
           <TopBar
             make={{ words: "", onWordsChange: noop, file: null, onRemoveFile: noop, onPick: noop, size: 512, onSizeChange: noop, onMake: noop }}
-            setName="farm"
+            set={{ name: "farm", path: "/sets/app/farm", sets: [], onGo: noop, onNew: noop, onFolder: noop }}
             assetName="Hen"
-            status={{ name: "Hen", line: statusLine("hen", 5, "Bake maps", 134), onOpen: noop }}
-            needs={[{ id: "1", text: "Hen Version 4 is finished", sub: "judge it" }]}
+            status={{ name: "Hen", line: statusLine("hen", 5, "Painting", 134), onOpen: noop }}
+            needs={[{ id: "1", text: "Hen Version 4 is finished", sub: "ready to judge" }]}
             onNeed={noop}
             onSettings={noop}
           />
@@ -55,7 +55,7 @@ export function LightTableLab() {
           <div className="lab-lt-body">
             <SampleColumn versions={SAMPLE_VERSIONS_RUNNING} before={pair.before} now={pair.now} onPut={(s, n) => setPair(putOn(s, n, pair))} />
             <div className="lab-lt-main">
-              <StepLine n={5} steps={SAMPLE_STEPS} done={2} state="running" onStop={noop} />
+              <StepLine n={5} steps={SAMPLE_STEPS} done={4} value={0.95} long state="running" onStop={noop} />
               <TwinView
                 before={{ role: "before", ...side(pair.before) }}
                 now={{ role: "now", ...side(pair.now), foot: <Checks checks={now.checks} state={now.state} items={[SAMPLE_CHECK_ITEMS[1]!]} /> }}
@@ -84,9 +84,8 @@ export function LightTableLab() {
             onAccept={noop}
             onUndoAccept={noop}
             running="Version 5"
-            engineFilesAt={SAMPLE_VERSIONS_RUNNING[3]!.engine_files_at}
-            onShowInFinder={noop}
-            engineNotes={["Roblox: set ResampleMode to Pixelated after import"]}
+            set={{ name: "farm", standing: 3 }}
+            files={{ n: now.n, engines: ["sbox", "unreal", "roblox"], at: SAMPLE_VERSIONS_RUNNING[3]!.engine_files_at, onOpen: async () => null }}
             onTypingChange={setTyping}
           />
         </div>

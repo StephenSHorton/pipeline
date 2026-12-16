@@ -68,6 +68,12 @@
 .twv-tile[data-side="before"] .twv-title {
   color: var(--ink-2);
 }
+.twv-state {
+  color: var(--ink);
+}
+.twv-state[data-bad] {
+  color: var(--bad);
+}
 /* the one the decision bar is about */
 .twv-tile[data-side="now"] :is(.twv-head, .twv-view) {
   border-color: #ffffff55;
@@ -98,20 +104,6 @@
   text-align: center;
   font-size: 12px;
   color: var(--ink-2);
-}
-.twv-reason {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-  color: var(--ink-2);
-  user-select: text;
-}
-.twv-reason[data-failed] {
-  color: var(--bad);
-}
-.twv-foot .twv-reason {
-  margin: 2px 2px 0;
 }
 .twv-facts {
   display: flex;

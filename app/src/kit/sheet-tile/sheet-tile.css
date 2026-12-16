@@ -1,6 +1,5 @@
 /* Sheet tile (docs/generator.md 9.3). */
 .sht {
-  container-type: inline-size;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
   justify-items: center;
@@ -13,57 +12,35 @@
 .sht:not([data-sheet]) {
   grid-template-rows: 1fr;
 }
-.sht-figure {
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-  justify-items: center;
-  gap: 6px;
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  margin: 0;
-}
 .sht-img {
+  display: block;
   max-width: 100%;
   max-height: 100%;
   min-height: 0;
   object-fit: contain;
-  border: 1px solid var(--hairline-em);
-  background: var(--raised);
-}
-.sht-cap {
-  font-size: 11px;
-  color: var(--ink-2);
 }
 .sht-foot {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 12px 24px;
+  gap: 16px;
 }
-.sht-redo {
+.sht-words {
   display: grid;
-  justify-items: start;
   gap: 4px;
+  max-width: 360px;
+  font-size: 13px;
+  line-height: 1.4;
 }
-.sht-hint {
-  font-size: 11px;
+.sht-doing {
+  font-weight: 500;
+}
+.sht-note {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  line-clamp: 6;
+  overflow-wrap: anywhere;
   color: var(--ink-2);
-}
-/* a narrow tile: the loader and Redraw stay on one row, so the sheet keeps the height */
-@container (width < 500px) {
-  .sht[data-sheet] .sht-foot,
-  .sht-foot {
-    flex-wrap: nowrap;
-    gap: 16px;
-  }
-  .sht-foot .pxl-state {
-    width: auto;
-    flex: 1 1 200px;
-    min-width: 0;
-  }
-  .sht-redo {
-    flex: 0 0 162px;
-  }
 }

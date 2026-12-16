@@ -17,7 +17,6 @@ function open(): Booth {
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NoToneMapping;
   renderer.setClearColor(0x000000, 0);
-  renderer.setSize(THUMB, THUMB, false);
   const scene = new THREE.Scene();
   const key = new THREE.DirectionalLight();
   const hemi = new THREE.HemisphereLight();
@@ -45,10 +44,11 @@ function free(model: THREE.Object3D) {
 }
 
 /** A picture of a model as a PNG data URL. `cam` null: the file does not say its size, so it is framed on its own. */
-export async function drawThumb(glb: ArrayBuffer, cam: CameraState | null): Promise<string> {
+export async function drawThumb(glb: ArrayBuffer, cam: CameraState | null, size = THUMB): Promise<string> {
   const p = prepareModel(await parseGlb(glb), { wires: false });
   try {
     const { renderer, scene, camera } = open();
+    if (renderer.domElement.width !== size) renderer.setSize(size, size, false);
     const c = cam ?? framed(p.sphere.center.toArray(), p.sphere.radius, 1, START_VIEW).cam;
     camera.near = c.dist / 100;
     camera.far = c.dist * 10;

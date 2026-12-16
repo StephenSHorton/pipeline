@@ -31,6 +31,8 @@ import { LicencePanelLab } from "./pages/LicencePanelLab";
 import { AgreementsLab } from "./pages/AgreementsLab";
 import { SettingsLab } from "./pages/SettingsLab";
 import { SizePickerLab } from "./pages/SizePickerLab";
+import { MakeLineLab } from "./pages/MakeLineLab";
+import { TroubleLab } from "./pages/TroubleLab";
 import { SheetTileLab } from "./pages/SheetTileLab";
 import "./lab.css";
 
@@ -58,6 +60,8 @@ export const PAGES: { id: string; name: string; block: string; Page: ComponentTy
   { id: "change-line", name: "What changed", block: "hand-rolled", Page: ChangeLineLab },
   { id: "size-picker", name: "Texture size picker", block: "hand-rolled", Page: SizePickerLab },
   { id: "step-line", name: "Step line", block: "hand-rolled", Page: StepLineLab },
+  { id: "make-line", name: "Makes in line", block: "hand-rolled", Page: MakeLineLab },
+  { id: "trouble", name: "What went wrong", block: "hand-rolled", Page: TroubleLab },
   { id: "lineup", name: "Lineup", block: "hand-rolled (three.js)", Page: LineupLab },
   { id: "light-table", name: "Light table, together", block: "all of the above", Page: LightTableLab },
   { id: "sheet-tile", name: "Generating, with the drawing", block: "image-gen (ref)", Page: SheetTileLab },

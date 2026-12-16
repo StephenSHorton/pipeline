@@ -752,6 +752,12 @@ impl Service {
         let svc = self.clone();
         std::thread::spawn(move || {
             let mut l = svc.line.lock().unwrap();
+            // nothing of ours will say when another copy of the app is done: look again
+            while l.turn().is_some() && svc.runner.held_elsewhere() {
+                drop(l);
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                l = svc.line.lock().unwrap();
+            }
             while svc.maker.check_free(&svc.runner).is_ok()
                 && let Some(i) = l.turn()
             {
@@ -869,6 +875,35 @@ impl Service {
         versions::write(&a, &e.version)?;
         make::tell(&a, &e.version, sink.as_ref());
         Ok(e)
+    }
+
+    /// The folder that holds a version's game files for one engine ("sbox", "unreal", "roblox"), or all of them. The
+    /// window opens it; nothing else does.
+    pub fn files_folder(
+        &self,
+        asset: &str,
+        n: u32,
+        engine: Option<&str>,
+    ) -> crate::Result<PathBuf> {
+        let a = Self::asset_dir(asset)?;
+        let e = versions::read(&a, n)?;
+        let flow = self.get_settings().flow_json();
+        let own = versions::settings_file(&a, &e);
+        let stem = state::stem_of(&a, &state::merged_settings_from(&own, flow.as_deref()).0);
+        let mut p = a.join(&e.dir).join("export").join(stem);
+        if let Some(x) = engine {
+            if !state::ENGINES.contains(&x) {
+                return Err(format!("no such engine: {x}"));
+            }
+            p.push(x);
+        }
+        if !p.is_dir() {
+            return Err(format!(
+                "Version {n}'s game files are not on this Mac any more: {}",
+                p.display()
+            ));
+        }
+        Ok(p)
     }
 
     /// Go back to a finished version: a new version that is a copy of it. No version is changed or taken away.

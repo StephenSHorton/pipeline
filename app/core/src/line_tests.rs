@@ -495,3 +495,62 @@ fn a_note_without_an_agent_waits_and_is_read_into_the_same_version() {
     assert_eq!(w.svc.list_versions(&a).unwrap().len(), 2);
     assert!(set().waiting.is_empty());
 }
+
+/// Two copies of the app on one settings folder: the second one's make waits, leaves nothing on disk, and starts by itself.
+#[test]
+fn a_second_copy_of_the_app_waits_for_the_first() {
+    let w = World::new("off");
+    let (a, b) = (w.asset("a", "{}"), w.asset("b", "{}"));
+    w.make(&a, None, None);
+    let other = Service::new(w.w.settings_path.clone()).unwrap();
+    assert_eq!(w.making(), Some(("a".into(), 1)), "its run is not stopped");
+    let req = MakeRequest {
+        asset: b.clone(),
+        ..Default::default()
+    };
+    let ev = Arc::new(Ev::default());
+    assert!(other.make_version(&req, ev).unwrap().waits.is_some());
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!Path::new(&b).join("takes").exists());
+    assert!(other.waiting_makes().iter().all(|x| !x.held));
+    w.go("all");
+    wait("the other copy's make", || {
+        other.waiting_makes().is_empty() && other.making().is_none()
+    });
+    assert_eq!(w.order(), ["a 1", "b 1"]);
+    assert_eq!(version(&b, 1).state, VersionState::Done);
+}
+
+/// A process of the make that goes on after make-asset is gone (its output goes elsewhere) is waited for, then killed,
+/// before the next make starts.
+#[test]
+fn the_next_make_waits_for_all_of_the_one_before() {
+    let w = World::new("off");
+    let script = w.w.repo().join("bin/make-asset");
+    let linger = r#"sh -c 'trap "" TERM; echo "start model 1" >> "$0/log"; sleep 1; echo "end model 1" >> "$0/log"' "$here" > /dev/null 2>&1 &"#;
+    std::fs::write(
+        &script,
+        FAKE.replacen(
+            "while [ ! -e",
+            &format!("[ \"$name\" = a ] && {{ {linger} }}\nwhile [ ! -e"),
+            1,
+        ),
+    )
+    .unwrap();
+    let (a, b) = (w.asset("a", "{}"), w.asset("b", "{}"));
+    w.make(&a, None, None);
+    w.make(&b, None, None);
+    wait("the model", || w.log().iter().any(|l| l == "start model 1"));
+    w.svc.stop_make().unwrap();
+    w.go("b");
+    wait("b", || w.log().iter().any(|l| l == "start b 1"));
+    let l = w.log();
+    let at = |x: &str| l.iter().position(|y| y == x);
+    assert!(
+        at("end model 1").is_some_and(|m| m < at("start b 1").unwrap()),
+        "{l:?}"
+    );
+    w.idle();
+    assert_eq!(version(&b, 1).state, VersionState::Done);
+    assert!(w.svc.waiting_makes().is_empty());
+}

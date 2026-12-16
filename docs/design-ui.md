@@ -156,7 +156,7 @@ Decided 2026-12-13 after a UX round (decisions.md D16 to D20). The look above st
 - palette swatches or colour pickers anywhere (D18: the style brief is text);
 - Run and Next buttons in two places; more than one yellow button visible at once;
 - a kind picker or hidden "Options" on Make; a second home screen (a "desk") between Stephen and the asset;
-- two makes at once, or "make all".
+- two makes at once (more may wait in line, D30), or "make all".
 
 The six M12 kit parts stay in the kit with their lab pages; only `image-compare`'s handle and the dither
 pieces are expected on the main path. The budget slider and map chips may return inside Settings or a
@@ -179,7 +179,11 @@ screen: an app that has opened something opens the last asset, or its set when t
 
 ### Top bar (every screen)
 
-44px, panel, three things and nothing else besides the logo and the set / asset breadcrumb:
+44px, panel: the logo, the set's menu, the asset's name in words, then the parts below and nothing else.
+
+- **The set's name is a menu** (D30): the sets the app knows with the open one ticked, then **New set** and **Open a
+  folder**. Picking a set goes to its screen, and so does picking the open one: that is the way from an asset to its set.
+  Two sets with one name show their folders under it. New set makes "My set", "My set 2" and so on, and opens it.
 
 - **Make field:** labelled **"New asset"**, with the button **"Make new"**, so it is never taken for the note about the
   asset below (D30). Drop a picture or a model file, or type words, then "Make new". No kind picker. Between the field and
@@ -188,18 +192,18 @@ screen: an app that has opened something opens the last asset, or its set when t
   The paperclip opens the Mac's file picker, and a file dropped anywhere on the window lands in the field ("Drop to make"
   shows there while it is held over the window). A file waits in the field, in place of the words, until Make; taking it
   out brings the words back.
-  Starting a make while one runs is refused in words ("One make runs at a time. Your words are kept: press Make new when
-  Old cart is done."); the line goes by itself when that make ends.
+  While a make runs, Make new puts the next one in line and says so; that line goes by itself when its make starts.
   A picture or words start a make that draws the four-view sheet and builds from it (decisions.md D22,
   [generator.md](generator.md) section 9.1); a dense model file works as before. If a model the make needs is
   not installed, nothing is made: the make message names what is missing, with a link, "4 models to download first:
   TRELLIS.2, DINOv3, BiRefNet, Qwen-Image-Edit-2511 · Open Settings", which opens Settings on the first one.
   The Make field keeps the dropped file or typed words, so pressing Make again later just works.
 - **What is being made**, in one small button: "Making Old cart". Clicking it opens that asset; its tooltip and its name for
-  assistive tech hold the version, the step and the time so far. In a narrow window it and the breadcrumb shorten; the
+  assistive tech hold the version, the step and the time so far. Beside it stands "2 waiting", the makes in line (below). In a narrow window it and the breadcrumb shorten; the
   field's hint never does.
-- **"Needs you"** with a count, a menu of what waits on Stephen (a finished version to judge, a note waiting
-  for an agent, an agent asking to show him something). It is a menu, never a page.
+- **"Needs you"** with a count, a menu of what waits on Stephen (a finished version to judge, an asset's newest
+  version that failed or was cut off by the app closing, a note nobody could read, makes held in line, an agent asking to
+  show him something). A failure counts until something newer is made of that asset. It is a menu, never a page.
 - **Settings.**
 
 **The message line.** An answer to a press (a refusal, the models still to download, "Models ready") stands on its own full
@@ -217,7 +221,7 @@ One asset. Layout at 1440 x 900, 10px padding and gaps.
   - at the top, the reference picture (if any) small;
   - then one row per version, newest first: a 116px picture of that version's model, "Version 5", the day and time (today's
     say the time alone), the **Before / Now switch**, and short marks only (D26): "Accepted", "Went back to Version 4" with a small back arrow (D25), or "Failed",
-    "Stopped", "Making", "Waiting for an agent". Notes, settings changes and error text are not on the rows; they stay
+    "Stopped", "Making", "Reading your note", "Needs Claude Code". Notes, settings changes and error text are not on the rows; they stay
     in version.json;
   - all the pictures of one asset share one camera, framing, light and look: the angle and light the two views open
     with, in colour, with the app's hard pixels and no floor. The framing fits every version, so a bigger version looks
@@ -239,8 +243,7 @@ One asset. Layout at 1440 x 900, 10px padding and gaps.
     differ. At the right under the now tile, the checks: a quiet **"Checks passed"**, red only for a failure ("1 check
     failed"), "Checks so far" for a version that never finished. It opens on the count and every warning and failure in the
     checker's words;
-  - why a version failed or stopped is said in its tile when it is picked: in the middle when it has no model, else
-    under the triangle count;
+  - why a version failed or stopped is said in its tile when it is picked (below);
   - **what changed**, one line right under the two views (D30): "7 → 8" (the arrow points at the
     newer one), then what is recorded, and no more:
     - a note is quoted as a note: You asked: “The wheels should be rounder” (an agent's note carries the agent's name);
@@ -264,32 +267,86 @@ One asset. Layout at 1440 x 900, 10px padding and gaps.
   size the shown version was made with, also one that is not in the list (2048 px), and marks it with that version's
   name. Once another size is picked its border turns ink, and Make works with no note: "Make Version 6 at 1024 px". With
   a note too, Make reads as before and the picked size wins over the agent's. Making the version, or showing
-  another one, drops the pick. While a make runs Make is off, and once there is something to make the reason stands beside it
-  in words: "Make turns on when Old cart is done. Your note is kept." Under the bar, in mono: "Engine files written 4:18 PM · Show in Finder" and any engine note, for example Roblox's "Set ResampleMode to Pixelated after import".
-  The engine files exist when a version finishes, so Accept is the last click. Once accepted, the button reads
+  another one, drops the pick. While a make runs, Make puts this one in line, and once there is something to make the bar says
+  so: "Makes run one at a time. It starts when Old cart is done." The
+  game files exist when a version finishes, so Accept is the last click. Once accepted, the button reads
   "Version 5 accepted" with a plain "Undo" beside it (D25).
+- **The line under the bar** (D30): what Accept does, then the game files.
+  - "Accept puts it in the farm set", and once accepted "✓ In the farm set". The set holds one version of each piece, the
+    newest accepted one, so an older version says "Version 8 is in the farm set". A set named "My set" reads "In My set".
+  - "Game files for" **s&box**, **Unreal**, **Roblox**: a plain button for each engine that has files, which opens that
+    engine's folder in Finder. "All files" opens the folder they are all in; its tooltip has the time they were written.
+  - Only Roblox has something left to do by hand, so only pressing Roblox says it, in a small note over the button:
+    "Roblox files opened in Finder. After import, set ResampleMode to Pixelated." It stays while he is in Finder.
+  - A version with no game files says why instead: "Game files are written when the version finishes", "No game files: this
+    version did not finish".
 
 **While a make runs**, the same frame: the "now" tile shows the version being made as its steps finish
-(the reduced cut, then the baked model), the before tile stays. Above the tiles, one plain mono line of
-steps with ticks, only the steps that really run, for example
-"✓ Clean source · ✓ Cut to budget · Bake maps · Write engine files". Not boxes, not clickable. Stop sits at the
-end of that line. With a generator the line starts "Draw views · Build source · Check source". While the step is
-drawing or building, the "now" tile shows the Generating state ("Drawing four views" or "Building the source
-mesh", its percentage and bar); the drawn sheet shows in the tile as soon as it exists, with the loader under it
-and "Redraw with this note" (D17). A drawing reused from the version before is ticked at once.
+(the reduced cut, then the baked model), the before tile stays. Above the tiles, one plain line of
+steps with ticks, only the steps that really run, in plain words (D30): "✓ Drawing · ✓ Building in 3D · ✓ Tidying ·
+Simplifying · Painting · Saving game files", with "Reading your note" first when there is one. Not boxes, not clickable.
+At its end "You can leave it running." ("Can take over an hour." before it only once it really draws or builds in 3D) and
+Stop. Never a time left.
 
-**A note waiting for an agent** (D20): the new version's row reads "Waiting for an agent" and its tile
-"Waiting for an agent to read your note" until the agent writes its settings change; then the run starts.
+- **One bar for the whole make**, the 8px dither bar under that line. It only moves forward, and starts again for no step.
+  Each step counts for the share of the time it took in the makes kept so far; a step that is off, or whose result is
+  reused, does not count. No other percentage is shown.
+- **The first make** has nothing to stand beside, so while there is one version the left tile holds what it is made from:
+  "The drawing it is made from" (under it "Front · right · back · left"), or "The model it is made from" for a dropped
+  one. From Version 2 on the left is the earlier version.
+- **Before there is a model** the now tile holds the pixel grid with what is happening ("Drawing four views"). From Version
+  2 on the drawn sheet shows there as soon as it exists (D17).
+- **"Redraw with this note"** stands beside the drawing while the drawing is the newest thing (it draws or builds), off
+  until the note has words. It stops this make and makes the next version in its place, before anything that waits in line.
+- **The grey cut** is headed "Version 1 · not painted yet".
 
-### Set screen: the lineup
+**Makes wait in line** (D30). Make, Make new and Try again always work: while something is being made, what they ask for
+waits. Makes still run strictly one at a time.
 
-- The set's accepted versions stand together on one floor under the set's one key light, with one light
-  slider for all of them. Each piece is shown once.
-- Under each piece, its state in words: "Version 3 · accepted", "making · bake maps", "waiting for you".
-  A version made by going back never waits for him, here or in "Needs you": he chose it himself.
-  Clicking a piece opens its light table.
-- The set's style brief (text) at the top, editable in place (D18).
-- A second tab, **Sheets**: each piece's newest drawing (`concept/sheet.png`) side by side with its flaws in
+- **"2 waiting"** beside "Making Hen" in the top bar opens the list in the order they will start: each one's name, what it
+  is (the note in full, "New asset", "Version 7 again") and Remove. Nothing waiting: no button. No reordering.
+- **What was asked stays visible:** a new asset answers on the message line ("“a tin milk churn” waits in line. It starts
+  when Hen is done."), a note under the decision bar ("Waiting in line: “Shorter legs”"). The screen stays where it is.
+- **Version numbers** are given when a make starts, so "Make Version 7" counts this asset's makes that wait.
+- **A failed or stopped make** ends only itself; the next in line starts.
+- **One that cannot start** when its turn comes (a model is gone) stays in the list with the reason and a Start button, and
+  the next one goes.
+- **After the app was closed** the list is still there and nothing in it starts by itself: "2 were waiting when the app
+  closed. They start when you say so." Needs you counts them.
+
+**When a version did not finish** (D30), its tile's heading says so: "Version 7 · failed" in red, "· stopped", "· not
+started". In the middle of an empty tile, or in one row under a model that is there (never over it): one plain sentence, a
+hint, a button, and **Details** with the tools' own words.
+
+- **Try again** does what can work, and the hint says what that is: after a flat or broken shape a new drawing (the same
+  settings would give the same shape), after a full disk or a missing tool the same make. Where nothing would change by
+  itself there is no button, and the hint says what to do ("Say below what to change"). A stopped one says "Start again".
+- It adds a version; nothing is replaced.
+- The words come from the core (`app/core/src/trouble.rs`), never from the tool.
+
+**A note** (D20) is never out of sight. While it is read the now tile says "Reading your note" with its words. When nobody
+can read it the version is "not started": "Notes need Claude Code, which is not on this Mac. Install it, then try again."
+with "Get Claude Code" and "Try again", which reads the note into that same version. Once made, it stands on the
+what-changed line.
+
+### Set screen
+
+- **The style line** on top (D18): "Style for everything new in this set", then the words, editable in place. It is as
+  tall as its words. Enter or leaving it saves.
+- **Pieces**, the first tab (D30): every piece as a card with a picture, its name in words and how it stands. A click opens
+  its light table, on the version that waits if one does.
+  - What waits on him comes first, edged in ink: "Ready to judge · Version 6", "Version 3 failed", "Version 4 not started".
+    Then the one being made ("Making · painting"), then the rest by name ("Version 8 · accepted"). These are the rules of
+    Needs you. A version made by going back never waits for him: he chose it himself.
+  - The picture is of the version there is to judge, else the accepted one, else the newest with a model. It is drawn like
+    the versions list's pictures, by the same small renderer, one at a time, the cards on screen first. Each piece is framed
+    on its own; how big they are beside each other is for the Lineup. No model yet: the pixel grid while it is made, else
+    "No model yet".
+  - Nothing of the other two tabs is read until they are opened.
+- **Lineup**: the accepted versions stand together on one floor under the set's one key light, with one light slider for all
+  of them, each piece's name and state under it. A name is cut to the room under its piece; on a full floor (under 96px a
+  piece) there are none, and a line says the Pieces tab has them. Another line counts the pieces not accepted yet.
+- **Sheets**: each piece's newest drawing (`concept/sheet.png`) side by side with its flaws in
   words. Under D17 the make does not wait for this review.
 
 ### Agents showing Stephen a model (D19)
@@ -431,6 +488,8 @@ the reference's.
 - **Animation:** cells rest at opacity .15 and flash to 1 at 22 % of a 1.8s loop,
   `cubic-bezier(.45,0,.55,1)`, infinite. Each cell is delayed `(column + row) * 0.65 * 0.085` s, so the
   wave runs diagonally from the top left.
+- **On the app's screens** only the grid is used, with what is happening beside it: how far the make is, is the step line's
+  one bar (D30). The rest of this part is for a single step or model on its own.
 - **Beside it:** the percentage in accent mono 22px/700 and a line of what is happening ("Building the source
   mesh"). Under it, an 8px bar in a 75 % accent dither.
 - The rail's worker status shows the same percentage while it runs.

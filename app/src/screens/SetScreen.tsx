@@ -1,13 +1,17 @@
-// The Set screen (docs/design-ui.md, "Set screen: the lineup"): the set's accepted versions on one floor under one
-// light, each piece's state in words under it (click opens its light table), the style brief in place (D18), and the
-// Sheets tab. Pieces and models come from the core (read_set, list_set, read_file).
-import { useEffect, useState } from "react";
+// The Set screen (docs/design-ui.md, "Set screen"): every piece as a picture with what waits on the person first, the
+// accepted versions together on one floor (Lineup), the drawings (Sheets), and the set's style in one line (D18). Each
+// tab reads its files when it is opened, never before: a set can hold many pieces. Everything comes from the core
+// (read_set, list_set, read_file).
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { SetPiece } from "../api/contract";
-import { Lineup, type LineupPiece, type LineupSheet } from "../kit/lineup/Lineup";
-import { assetWords, type ConceptJson, pieceWords, sheetLines } from "../kit/words";
+import { Lineup, type LineupPiece, type LineupSheet, type SetTab } from "../kit/lineup/Lineup";
+import { cameraKey, modelKey, PIECE_THUMB } from "../kit/version-thumbs/thumbs";
+import { usePictures } from "../kit/version-thumbs/useThumbs";
+import { fitPoints, START_VIEW } from "../kit/twin-view/camera";
+import { assetWords, type ConceptJson, pieceOrder, pieceStand, sheetLines } from "../kit/words";
 import { useShell } from "./App";
-import { assetHash, baseName } from "./logic";
+import { assetHash, baseName, samePath } from "./logic";
 
 export function SetScreen({ set }: { set: string }) {
   const shell = useShell();
@@ -19,6 +23,7 @@ export function SetScreen({ set }: { set: string }) {
   const [error, setError] = useState<string | null>(null);
   const [light, setLight] = useState(40);
   const [rev, setRev] = useState(0);
+  const [tab, setTab] = useState<SetTab>("pieces");
 
   useEffect(() => {
     a.read_set(set)
@@ -45,8 +50,34 @@ export function SetScreen({ set }: { set: string }) {
     [shell],
   );
 
-  // each accepted model once; a new accepted version is a new key
-  const want = (pieces ?? []).filter((p) => p.accepted_model).map((p) => `${p.asset}\n${p.accepted_model}`);
+  // ---- Pieces: each one's picture, framed on its own (a lantern is as big as a cart here; Lineup shows their sizes) ----
+  const cards =
+    pieces &&
+    pieceOrder(
+      pieces.map((p) => ({
+        piece: p,
+        key: p.asset,
+        name: assetWords(p.name),
+        title: p.name,
+        making: p.making,
+        stand: pieceStand(p, shell.waiting.some((w) => samePath(w.asset, p.asset))),
+      })),
+    );
+  const seen = useRef(new Set<string>());
+  const thumbs = usePictures(
+    tab !== "pieces"
+      ? []
+      : (cards ?? []).flatMap(({ key, piece: { picture: m } }) => {
+          if (!m) return [];
+          const camera = m.outline.length ? fitPoints(m.outline, START_VIEW, 1) : null;
+          const model = `${key}\n${modelKey(m)}\n${PIECE_THUMB}`;
+          return [{ id: key, model, key: `${model}\n${cameraKey(camera)}`, camera, size: PIECE_THUMB, read: () => a.read_file(m.rel, key) }];
+        }),
+    seen,
+  );
+
+  // ---- Lineup: each accepted model once; a new accepted version is a new key ----
+  const want = tab === "lineup" ? (pieces ?? []).filter((p) => p.accepted_model).map((p) => `${p.asset}\n${p.accepted_model}`) : [];
   useEffect(() => {
     let gone = false;
     for (const k of want) {
@@ -62,11 +93,11 @@ export function SetScreen({ set }: { set: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [a, want.join("|")]);
 
-  // Sheets: each piece's newest drawing (concept/sheet.png and its concept.json), from the newest version that has
-  // one (a newer version may be waiting for an agent, or made from a model file). Only drawings found are kept; a
-  // piece without one yet is tried again when the set changes.
+  // ---- Sheets: each piece's newest drawing (concept/sheet.png and its concept.json), from the newest version that has
+  // one (a newer version may be waiting for an agent, or made from a model file). Only drawings found are kept; a piece
+  // without one yet is tried again when the set changes.
   const [sheets, setSheets] = useState<Record<string, LineupSheet>>({});
-  const sheetWant = (pieces ?? []).filter((p) => p.latest != null).map((p) => `${p.asset}\n${p.latest}`);
+  const sheetWant = tab === "sheets" ? (pieces ?? []).filter((p) => p.latest != null).map((p) => `${p.asset}\n${p.latest}`) : [];
   useEffect(() => {
     let gone = false;
     const readSheet = async (asset: string, n: number) => {
@@ -84,7 +115,6 @@ export function SetScreen({ set }: { set: string }) {
     for (const k of sheetWant) {
       if (k in sheets) continue;
       const [asset, last] = k.split("\n") as [string, string];
-      const piece = (pieces ?? []).find((p) => p.asset === asset);
       void (async () => {
         // newest first, a few versions back at most
         for (let n = Number(last); n >= Math.max(1, Number(last) - 9); n--) {
@@ -93,7 +123,7 @@ export function SetScreen({ set }: { set: string }) {
           if (!got) continue;
           if (gone) return;
           const src = URL.createObjectURL(new Blob([got.png], { type: "image/png" }));
-          setSheets((m) => ({ ...m, [k]: { key: asset, name: assetWords(piece?.name ?? baseName(asset)), version: n, src, lines: sheetLines(got.c) } }));
+          setSheets((m) => ({ ...m, [k]: { key: asset, name: assetWords(baseName(asset)), version: n, src, lines: sheetLines(got.c) } }));
           return;
         }
       })();
@@ -111,20 +141,27 @@ export function SetScreen({ set }: { set: string }) {
       </main>
     );
   }
-  const list: LineupPiece[] = (pieces ?? []).map((p) => ({
-    key: p.asset,
-    name: assetWords(p.name),
-    glb: p.accepted_model ? (models[`${p.asset}\n${p.accepted_model}`] ?? null) : null,
-    words: pieceWords(p),
+  const floor: LineupPiece[] = (cards ?? []).map(({ piece: p, key, name, stand }) => ({
+    key,
+    name,
+    glb: p.accepted_model ? models[`${key}\n${p.accepted_model}`] : null,
+    words: stand.words,
   }));
   return (
     <main className="ssc" aria-label={`Set ${name}`}>
       <Lineup
         setName={name}
-        pieces={list}
+        tab={tab}
+        onTabChange={setTab}
+        cards={cards?.map((c) => ({ ...c, thumb: thumbs.has(c.key) ? thumbs.get(c.key) : null })) ?? null}
+        seen={seen}
+        pieces={floor}
         light={light}
         onLightChange={setLight}
-        onOpen={(k) => shell.go(assetHash(k))}
+        onOpen={(k) => {
+          const s = cards?.find((c) => c.key === k)?.stand;
+          shell.go(assetHash(k, s?.before, s?.now));
+        }}
         brief={brief}
         sheets={sheetWant.map((k) => sheets[k]).filter((x): x is LineupSheet => !!x)}
         onBriefCommit={(t) =>

@@ -12,7 +12,7 @@
 import { Listbox, ListboxItem } from "@ui-sdk/react/listbox";
 import { Undo2 } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
-import type { Version } from "../../api/contract";
+import type { Version, VersionEntry } from "../../api/contract";
 import { ignoreHeld } from "../held";
 import { PixelGrid } from "../pixel-loader/PixelLoader";
 import { keepInSight } from "../soft-scroll/keep";
@@ -22,9 +22,11 @@ import { newestFirst, rowTime, stateWord } from "../words";
 import "./versions-column.css";
 
 export type Side = "before" | "now";
+/** `trouble` tells a note being read from one nobody can read. */
+type Row = Version & Pick<VersionEntry, "trouble">;
 
 type Props = {
-  versions: Version[];
+  versions: Row[];
   /** Each version's picture (useThumbs): a URL, null when it has no model, undefined while it is being made. */
   thumbs: Record<number, Thumb>;
   /** Filled with the versions whose rows are on screen, so their pictures are made first. */
@@ -42,7 +44,7 @@ type Props = {
 };
 
 /** What a row shows where its picture goes. A version with no picture says its state here, in words. */
-function Picture({ v, thumb }: { v: Version; thumb: Thumb }) {
+function Picture({ v, thumb }: { v: Row; thumb: Thumb }) {
   if (v.state === "running")
     return (
       <span className="vcol-pic" aria-hidden="true">

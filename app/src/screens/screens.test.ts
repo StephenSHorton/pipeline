@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { SetPiece } from "../api/contract";
-import { AGENT_STEP, assetHash, attempt, drawingStep, generatingWords, goBackTo, leadsToSettings, makingStep, modelsRefusal, settingsHash, waitUntilIdle, baseName, checkItems, engineNotes, needsList, parentDir, parseRoute, pickPair, putOn, samePath, setHash, stepLine, stepsDone } from "./logic";
+import { SAMPLE_LINE, SAMPLE_TROUBLE } from "../api/samples";
+import { READING } from "../kit/words";
+import { assetHash, attempt, canRedraw, doingWords, goBackTo, leadsToSettings, makingStep, modelsRefusal, nextNumber, settingsHash, tileState, unpainted, baseName, checkItems, needsList, parentDir, parseRoute, pickPair, putOn, robloxNote, samePath, setHash, stepLine, stepsDone } from "./logic";
 
 describe("routes", () => {
   test("asset and set routes round-trip; other hashes are the lab", () => {
@@ -80,18 +82,18 @@ describe("step line", () => {
   const steps = ["unspill", "delight", "match", "parts", "reduce", "unwrap", "bake", "inspect", "master", "sbox", "unreal", "roblox", "verify"];
   test("only the steps that run, engines merged, the agent first when there is a note", () => {
     const { labels, groupOf } = stepLine(steps, true);
-    expect(labels[0]).toBe(AGENT_STEP);
-    expect(labels).toContain("Write engine files");
-    expect(labels.filter((l) => l === "Write engine files")).toHaveLength(1);
+    expect(labels[0]).toBe(READING);
+    expect(labels).toContain("Saving game files");
+    expect(labels.filter((l) => l === "Saving game files")).toHaveLength(1);
     expect(groupOf.get("sbox")).toBe(groupOf.get("roblox"));
     expect(stepsDone(groupOf, { phase: "agent", step: null })).toBe(0);
-    expect(labels).toEqual([AGENT_STEP, "Clean source", "Cut to budget", "Bake maps", "Write engine files"]);
+    expect(labels).toEqual([READING, "Tidying", "Simplifying", "Painting", "Saving game files"]);
     expect(stepsDone(groupOf, { phase: "run", step: "delight" })).toBe(1);
     expect(stepsDone(groupOf, { phase: "run", step: "match" })).toBe(1);
-    expect(stepsDone(groupOf, { phase: "run", step: "bake" })).toBe(labels.indexOf("Bake maps"));
-    expect(stepLine(["reduce", "unwrap"], false).labels).toEqual(["Cut to budget"]);
-    expect(makingStep({ asset: "a", name: "hen", n: 2, phase: "run", run: 1, step: "delight", started: "" })).toBe("Take painted light out");
-    expect(makingStep({ asset: "a", name: "hen", n: 2, phase: "agent", run: null, step: null, started: "" })).toBe(AGENT_STEP);
+    expect(stepsDone(groupOf, { phase: "run", step: "bake" })).toBe(labels.indexOf("Painting"));
+    expect(stepLine(["reduce", "unwrap"], false).labels).toEqual(["Simplifying"]);
+    expect(makingStep({ phase: "run", step: "delight" })).toBe("Tidying");
+    expect(makingStep({ phase: "agent", step: null })).toBe(READING);
   });
 });
 
@@ -102,17 +104,32 @@ describe("Needs you", () => {
       [p({ asset: "/s/hen", name: "hen", latest: 2, accepted: 1, to_judge: 2 }), p({ name: "lamp", state: "waiting_for_agent", waiting: [1] }), p({ accepted: 1 }), p({ making: true, to_judge: 1 })],
       [{ id: "7", asset: "/s/hen", name: "hen", before: 1, now: 2, by: "Pipeline Lead" }],
     );
-    expect(l.map((x) => x.text)).toEqual(["Pipeline Lead wants to show you Hen", "Hen Version 2 is finished", "Lamp Version 1 waits for an agent"]);
+    expect(l.map((x) => x.text)).toEqual(["Pipeline Lead wants to show you Hen", "Hen Version 2 is finished", "Lamp Version 1 has not started"]);
     expect(l[1]).toMatchObject({ asset: "/s/hen", before: 1, now: 2 });
   });
   test("older versions still wait: an unaccepted Version 3 under a failed one, and every version left for an agent", () => {
     const l = needsList([p({ name: "hen", latest: 11, state: "failed", accepted: 1, to_judge: 3, waiting: [9, 10] })], []);
-    expect(l.map((x) => x.text)).toEqual(["Hen Version 3 is finished", "Hen Version 9 waits for an agent", "Hen Version 10 waits for an agent"]);
+    expect(l.map((x) => x.text)).toEqual(["Hen Version 3 is finished", "Hen Version 9 has not started", "Hen Version 10 has not started"]);
     expect(l[0]).toMatchObject({ before: 1, now: 3 });
+  });
+  test("a failed newest version counts until something is done about it", () => {
+    const hen = p({ asset: "/s/hen", name: "hen", latest: 7, state: "failed", failed: { n: 7, say: "The 3D shape came out flat, like a card.", closed: false } });
+    expect(needsList([hen], [])).toMatchObject([{ text: "Hen Version 7 failed", sub: "The 3D shape came out flat, like a card.", now: 7 }]);
+    expect(needsList([{ ...hen, failed: { ...hen.failed!, closed: true } }], [])[0]!.text).toBe("Hen Version 7 was cut off");
+    // its Try again waits in line
+    expect(needsList([hen], [], [{ ...SAMPLE_LINE[0]!, asset: "/s/hen" }])).toEqual([]);
+  });
+  test("makes held in the line wait for the person too", () => {
+    expect(needsList([], [], SAMPLE_LINE)).toEqual([]);
+    expect(needsList([], [], SAMPLE_LINE.map((w) => ({ ...w, held: true })))[0]!.text).toBe("3 makes wait for you to start them");
+  });
+  test("the next version's number counts this asset's makes in line", () => {
+    expect(nextNumber([], 0)).toBe(1);
+    expect(nextNumber([{ n: 5 }] as Parameters<typeof nextNumber>[0], 2)).toBe(8);
   });
   test("while a make runs, its own version is not listed but older waits are", () => {
     const l = needsList([p({ name: "hen", latest: 4, state: "waiting_for_agent", making: true, waiting: [2, 4], to_judge: 3 })], []);
-    expect(l.map((x) => x.text)).toEqual(["Hen Version 3 is finished", "Hen Version 2 waits for an agent"]);
+    expect(l.map((x) => x.text)).toEqual(["Hen Version 3 is finished", "Hen Version 2 has not started"]);
   });
 });
 
@@ -125,8 +142,8 @@ describe("checks and engine notes", () => {
     ]);
   });
   test("Roblox resample mode", () => {
-    expect(engineNotes({ settings: { resample_mode: "Pixelated" } })).toEqual(["Roblox: set ResampleMode to Pixelated after import"]);
-    expect(engineNotes(null)).toEqual([]);
+    expect(robloxNote({ settings: { resample_mode: "Pixelated" } })).toBe("After import, set ResampleMode to Pixelated.");
+    expect(robloxNote(null)).toBeUndefined();
   });
 });
 
@@ -139,21 +156,23 @@ describe("the generator in the screens (docs/generator.md 9)", () => {
     expect(parseRoute("#/settings")).toEqual({ kind: "settings", need: [], model: null });
     expect(parseRoute("#settings?need=birefnet")).toEqual({ kind: "settings", need: ["birefnet"], model: null });
   });
-  test("the three new steps have their groups and status words", () => {
+  test("every step has plain words; the tile says what is happening", () => {
     const l = stepLine(["concept", "generate", "source", "unspill", "reduce", "bake", "master"], false);
-    expect(l.labels).toEqual(["Draw views", "Build source", "Check source", "Clean source", "Cut to budget", "Bake maps", "Write engine files"]);
-    expect(makingStep({ asset: "a", name: "a", n: 1, phase: "run", run: 1, step: "concept", started: "" })).toBe("Draw four views");
-    expect(makingStep({ asset: "a", name: "a", n: 1, phase: "run", run: 1, step: "generate", started: "" })).toBe("Build the source mesh");
-    expect(makingStep({ asset: "a", name: "a", n: 1, phase: "run", run: 1, step: "source", started: "" })).toBe("Check the source");
+    expect(l.labels).toEqual(["Drawing", "Building in 3D", "Tidying", "Simplifying", "Painting", "Saving game files"]);
+    expect(doingWords({ phase: "run", step: "concept" })).toBe("Drawing four views");
+    expect(doingWords({ phase: "run", step: null })).toBe("Starting");
+    expect(doingWords({ phase: "agent", step: null })).toBe("Reading your note");
+    expect([canRedraw("concept"), canRedraw("generate"), canRedraw("source"), canRedraw(null)]).toEqual([true, true, false, false]);
   });
-  test("the generating tile's words and percentage", () => {
-    expect(generatingWords("concept", null)).toEqual({ doing: "Drawing four views", value: null });
-    expect(generatingWords("generate", { step: "generate", done: 0.42, what: "Building the source mesh" })).toEqual({ doing: "Building the source mesh", value: 42 });
-    expect(generatingWords("generate", { step: "concept", done: 0.9, what: "Drawing" })).toEqual({ doing: "Building the source mesh", value: null });
-    expect(drawingStep("concept", false)).toBe(true);
-    expect(drawingStep("source", false)).toBe(false);
-    expect(drawingStep("source", true)).toBe(true);
-    expect(drawingStep("bake", true)).toBe(false);
+  test("the heading says failed, stopped, not started or not painted yet", () => {
+    const model = (rel: string) => ({ rel, bytes: 1, modified: 1, outline: [] });
+    expect(unpainted(model("takes/1/cut.glb"))).toBe(true);
+    expect(unpainted(model("takes/1/uncut.glb"))).toBe(false);
+    expect(tileState({ state: "running", model: model("takes/1/cut.glb") })).toEqual({ state: "not painted yet", bad: false });
+    expect(tileState({ state: "failed", model: model("takes/1/cut.glb") })).toEqual({ state: "failed", bad: true });
+    expect(tileState({ state: "waiting_for_agent", trouble: SAMPLE_TROUBLE.claude }).state).toBe("not started");
+    expect(tileState({ state: "waiting_for_agent", trouble: null }).state).toBeNull();
+    expect(tileState({ state: "done", model: model("takes/1/hen.glb") }).state).toBeNull();
   });
   test("a press clears the last refusal before it works, and says its own", async () => {
     const said: (string | null)[] = [];
@@ -167,11 +186,5 @@ describe("the generator in the screens (docs/generator.md 9)", () => {
     // Tauri refuses with a plain string
     await attempt(say, () => Promise.reject("Version 8 is not accepted"));
     expect(said.slice(4)).toEqual([null, "Version 8 is not accepted"]);
-  });
-  test("Redraw waits until the stopped make is gone", async () => {
-    let calls = 0;
-    await waitUntilIdle(async () => (++calls < 3 ? { n: 1 } : null), 2000, 1);
-    expect(calls).toBe(3);
-    await expect(waitUntilIdle(async () => ({ n: 1 }), 20, 5)).rejects.toThrow("still stopping");
   });
 });

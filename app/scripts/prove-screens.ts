@@ -17,8 +17,8 @@
 //            stopped version's tile says, no WebGL context or memory left over, and the longest the page was held up
 //   compare  every pair --pairs names ("7-8,5-8,8-7"; default: the newest two): the headings, what stands under the two
 //            pictures, the what-changed line and its lists; the Before / Now switch with the pointer and the keys; then, with
-//            a running make faked in the page, Make new refused on its own line with the words kept, and why the note's Make
-//            is off
+//            a running make faked in the page, Make new put in line and said so on its own line, and what the note's Make
+//            would wait for
 //   set      the set screen (the asset's parent folder)
 //   size     the texture size pickers (D28): the top bar's menu, then the decision bar's, with another size picked by
 //            keyboard (--size N, default 1024), kept by a refused make and dropped by showing another version. With --make,
@@ -319,8 +319,8 @@ try {
       await ready(page);
       await wait(500);
       const tile = (await text(page, ".twv-tile")).replace(/\s+/g, " ");
-      const why = (v.message ?? "").replace(/^FAIL\s+/, "").replace(/\s+/g, " ");
-      must(/^stopped$/i.test(why) || tile.includes(why), `Version ${v.n} ${v.state}: its tile says "${tile}"`);
+      const t = (v as { trouble?: { say: string } }).trouble;
+      must(!!t && tile.includes(t.say) && tile.includes(`· ${v.state}`), `Version ${v.n} ${v.state}: its tile says "${tile}"`);
       const high = await page.$$eval(".twv-view", (els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
       must(high[0] === high[1], `both views ${high[0]} px high`);
       await shot(page, `g-${v.state}-${v.n}`);
@@ -360,9 +360,13 @@ try {
       await wait(500);
     };
     let busy: object | null = null;
+    let line: object[] | null = null;
     await page.setRequestInterception(true);
     page.on("request", (q) => {
-      if (busy && q.url().endsWith("/api/making")) return void q.respond({ status: 200, contentType: "application/json", body: JSON.stringify(busy) });
+      const fake = (b: unknown) => void q.respond({ status: 200, contentType: "application/json", body: JSON.stringify(b) });
+      if (busy && q.url().endsWith("/api/making")) return fake(busy);
+      if (busy && q.url().endsWith("/api/start_make_from_file")) return fake({ ok: true, message: null, asset: null, n: null, waits: "1", needs: [] });
+      if (busy && q.url().endsWith("/api/waiting_makes") && line) return fake(line);
       void q.continue();
     });
     const vs: { n: number }[] = await call("list_versions", { asset });
@@ -410,23 +414,22 @@ try {
     await drawn();
     must((await on()) === `Before ${b}, Now ${n}`, `Left swaps them back: ${await sides()}`);
     // a make runs somewhere else (faked in the page)
-    busy = { asset: `${set}/an-old-wooden-barrel-cart`, name: "an-old-wooden-barrel-cart", n: 1, phase: "run", run: 1, step: "bake", started: new Date(Date.now() - 134_000).toISOString() };
+    busy = { asset: `${set}/an-old-wooden-barrel-cart`, name: "an-old-wooden-barrel-cart", n: 1, phase: "run", run: 1, step: "bake", started: new Date(Date.now() - 134_000).toISOString(), steps: ["source", "reduce", "bake", "master"], note: false, done: 0.9, long: false };
     await page.reload({ waitUntil: "networkidle2" });
     await drawn();
     const words = "a tin milk churn";
+    line = [{ id: "1", asset: null, name: words, note: null, from: null, again: null, size: 512, by: "you", since: new Date().toISOString(), held: false, problem: null }];
     await page.type(".tpb-words", words);
     await page.keyboard.press("Enter");
     await page.waitForSelector(".msg-say", { timeout: 10_000 });
-    must((await said(".msg-say")) === "One make runs at a time. Your words are kept: press Make new when An old wooden barrel cart is done.", `under the bar: "${await said(".msg-say")}"`);
-    must((await page.$eval(".tpb-words", (e) => (e as HTMLInputElement).value)) === words, "and they are");
+    must((await said(".msg-say")) === `“${words}” waits in line. It starts when An old wooden barrel cart is done.`, `under the bar: "${await said(".msg-say")}"`);
+    must((await page.$eval(".tpb-words", (e) => (e as HTMLInputElement).value)) === "", "and the field is empty again");
     await page.type(".dcb-note", "Make the comb taller");
     await wait(200);
-    must((await said(".dcb-off")) === "Make turns on when An old wooden barrel cart is done. Your note is kept.", `beside Make: "${await said(".dcb-off")}"`);
-    const cut = await page.$$eval(".tpb-go, .tpb-status, .tpb-needs, .msg-say, .dcb-off", (els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > innerWidth).map((e) => e.className));
+    must((await said(".dcb-line")) === "Makes run one at a time. It starts when An old wooden barrel cart and a tin milk churn are done.", `under Make: "${await said(".dcb-line")}"`);
+    const cut = await page.$$eval(".tpb-go, .tpb-status, .mkl, .tpb-needs, .msg-say, .dcb-line", (els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > innerWidth).map((e) => e.className));
     must(!cut.length, `nothing cut off${cut.length ? `, but ${cut.join(", ")}` : ""}`);
     await shot(page, name("busy"));
-    await page.$eval(".tpb-words", (e) => (e as HTMLInputElement).select());
-    await page.keyboard.press("Backspace");
     const hint = await page.$eval(".tpb-words", (e) => {
       const c = document.createElement("canvas").getContext("2d")!;
       c.font = getComputedStyle(e).font;
@@ -441,9 +444,11 @@ try {
 
   if (phase === "set") {
     await page.goto(`${base}/#/set?set=${encodeURIComponent(set)}`, { waitUntil: "networkidle2" });
+    await page.waitForSelector(".pcs-list[data-ready]", { timeout: 60_000 });
+    await page.click('.lnp-tablist [role="tab"]:nth-child(2)');
     await page.waitForSelector(".lnp-floor[data-ready]", { timeout: 60_000 });
     log(`pieces: ${(await text(page, ".lnp")).replace(/\s+/g, " ").slice(0, 300)}`);
-    await page.click(".lnp-brief-text");
+    await page.click(".lnp-brief-text", { count: 3 }); // in place of what is there
     await page.keyboard.type("Farmyard animals, chalky whites and barn reds, worn by weather");
     await page.keyboard.press("Tab");
     await new Promise((r) => setTimeout(r, 500));
@@ -453,7 +458,7 @@ try {
     for (let k = 0; k < 6; k++) await page.keyboard.press("PageUp");
     await new Promise((r) => setTimeout(r, 400));
     await shot(page, "d-set-light");
-    await page.click('.lnp-tab[value="sheets"], .lnp-tablist [role="tab"]:nth-child(2)');
+    await page.click('.lnp-tablist [role="tab"]:nth-child(3)');
     await shot(page, "d-sheets");
   }
 

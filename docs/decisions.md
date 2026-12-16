@@ -331,6 +331,24 @@ These follow from the decisions above and the corrections below.
   its warnings are in the list it opens. Names are the folder's words and no shorter ("An old wooden cart", where the
   mock-up dropped the "An"). Answers stand on their own line under the top bar, which an agent's queued show shares. Our own
   pick, not Stephen's words: that line has a close button.
+- **As built, changes 4, 5 and 8.** The bar weighs each step by the time it took in the fifteen makes kept so far, and a
+  reused or skipped step does not count; "can take over an hour" shows only once a make really draws or builds. Try again
+  after a flat or broken shape takes a new seed and says it makes a new drawing, because the same settings give the same
+  shape. Where nothing could change (a dropped model, or a cut of a drawing an earlier version finished with) there is no
+  button, and the hint says what to change. A note nobody could read is read into its own version, which never started.
+  Our own picks for the line, not Stephen's words: Stop or a failure ends only that make and the next one starts; numbers
+  are given at the start; "Redraw with this note" goes before what waits; after the app was closed the line is still there,
+  but **nothing in it starts until the person says so**, and what was being made reads "The app closed before this version
+  was finished" with Start again. Quitting stops the running make, because it would otherwise go on unseen and a second one
+  could start beside it. A failure counts in Needs you until something newer is made of that asset.
+- **As built, changes 6 and 7.** The game files stand under the bar as soon as a version finishes, accepted or not; what
+  changes with Accept is "Accept puts it in the farm set" to "In the farm set". An older version says which one the set holds. Each button
+  opens the engine's own folder. In the set, "Ready to judge" also names its version, and failed and unread ones wait first too, by
+  the same rules as Needs you, which now says "ready to judge" as well. Names are the folder's words, so a long one takes two
+  lines where the mock-up had short ones. The pictures are the versions list's, so thirty pieces open no 3D view. The menu
+  has the mock-up's three things; New set asks for no name. Our own picks, not Stephen's words: the Lineup prints no
+  names when they would run into each other, and Enter saves the style line.
+- **Replaces** the refusal of a second make that came with D16's "one at a time". That stands: two never run at once.
 
 ## Open (not decided)
 

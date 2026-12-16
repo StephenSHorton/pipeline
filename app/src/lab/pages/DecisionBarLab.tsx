@@ -2,12 +2,14 @@ import { useState } from "react";
 import type { Pin } from "../../api/contract";
 import { SAMPLE_VERSIONS } from "../../api/samples";
 import { DecisionBar } from "../../kit/decision-bar/DecisionBar";
+import type { FilesProps } from "../../kit/game-files/GameFiles";
 import { makePin } from "../../kit/words";
 import { Page, State } from "../State";
 
 const noop = () => undefined;
 const engineAt = SAMPLE_VERSIONS[3]!.engine_files_at;
-const ROBLOX = "Roblox: set ResampleMode to Pixelated after import";
+const FOLDER = "farm/hen/takes/4/export/hen";
+const FILES: FilesProps = { n: 4, engines: ["sbox", "unreal", "roblox"], at: engineAt, after: { roblox: "After import, set ResampleMode to Pixelated." }, onOpen: async () => null };
 
 function Live() {
   const [note, setNote] = useState("");
@@ -40,9 +42,12 @@ function Live() {
           setAccepted(false);
           setLog("undid the accept");
         }}
-        engineFilesAt={engineAt}
-        onShowInFinder={() => setLog("show in Finder")}
-        engineNotes={[ROBLOX]}
+        set={{ name: "farm", standing: accepted ? 4 : 2 }}
+        // the lab opens nothing; it answers as the app's window does
+        files={{ ...FILES, onOpen: async (e) => {
+          setLog(`open ${e ?? "all"} files`);
+          return { folder: e ? `${FOLDER}/${e}` : FOLDER, opened: true };
+        } }}
         onTypingChange={setTyping}
       />
       <p className="lab-readout" data-testid="dcb-readout" data-typing={typing || undefined}>
@@ -66,8 +71,8 @@ const base = {
   onMake: noop,
   onAccept: noop,
   onUndoAccept: noop,
-  engineFilesAt: engineAt,
-  onShowInFinder: noop,
+  set: { name: "farm", standing: 2 as number | null },
+  files: FILES as FilesProps | null,
 };
 
 export function DecisionBarLab() {
@@ -80,7 +85,7 @@ export function DecisionBarLab() {
         <Live />
       </State>
       <State name="Note with a pin, field focused" note="Make on; Accept is still the only yellow." wide>
-        <DecisionBar {...base} note="tail tip missing" pins={[makePin(72, 105)]} force={{ note: "focus" }} engineNotes={[ROBLOX]} />
+        <DecisionBar {...base} note="tail tip missing" pins={[makePin(72, 105)]} force={{ note: "focus" }} />
       </State>
       <State name="Hover and pressed" note="Make hovered, Accept pressed." wide>
         <DecisionBar {...base} note="comb too flat" pins={[]} force={{ make: "hover", accept: "pressed" }} />
@@ -96,11 +101,25 @@ export function DecisionBarLab() {
           <DecisionBar {...base} size={2048} note="" pins={[]} sizeOpen />
         </div>
       </State>
-      <State name="A make is running" note="Make waits (one make at a time), and says so beside it; Accept is off because the shown version is still being made." wide>
-        <DecisionBar {...base} nowState="running" note="eye too dark" pins={[]} running="Old wooden cart" engineFilesAt={null} />
+      <State name="A make is running" note="Make puts it in line, and says what it waits for; Accept is off because the shown version is still being made." wide>
+        <DecisionBar {...base} nowState="running" note="eye too dark" pins={[]} running="Old wooden cart" files={null} />
       </State>
-      <State name="Already accepted" note="Accept is spent, with a plain Undo beside it; the line keeps the engine files." wide>
-        <DecisionBar {...base} nowAccepted note="" pins={[]} />
+      <State name="A note sent, waiting in line" note="It can still be read." wide>
+        <DecisionBar {...base} next={7} note="" pins={[]} running="Old wooden cart" ahead={["Hen"]} sent={["“comb looks flat under the lantern”"]} />
+      </State>
+      <State name="A version that failed" wide>
+        <DecisionBar {...base} nowState="failed" note="" pins={[]} files={null} />
+      </State>
+      <State name="Already accepted" note="Accept is spent, with a plain Undo beside it; the line says it is in the set." wide>
+        <DecisionBar {...base} nowAccepted set={{ name: "farm", standing: 4 }} note="" pins={[]} />
+      </State>
+      <State name="Accepted, and Roblox pressed" note="Only Roblox has something left to do by hand." wide>
+        <div className="lab-wide lab-menu-room-up">
+          <DecisionBar {...base} nowAccepted set={{ name: "My set", standing: 4 }} files={{ ...FILES, told: { engine: "roblox", folder: `${FOLDER}/roblox`, opened: true } }} note="" pins={[]} />
+        </div>
+      </State>
+      <State name="An older version, with a newer one in the set" wide>
+        <DecisionBar {...base} nowAccepted set={{ name: "farm", standing: 7 }} note="" pins={[]} />
       </State>
     </Page>
   );

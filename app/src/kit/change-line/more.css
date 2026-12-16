@@ -28,6 +28,7 @@
   max-width: 440px;
   padding: 10px 4px 10px 12px;
   gap: 6px;
+  text-align: left;
 }
 .mor-title {
   margin: 0;
