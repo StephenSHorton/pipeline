@@ -235,15 +235,32 @@ try {
   check(ringOk(await ringOn(page, ".vcol-row")), "versions: real focus ring on the row");
   await page.keyboard.press("ArrowUp");
   check((await page.evaluate(() => document.activeElement?.querySelector(".vcol-name")?.textContent)) === "Version 5", "versions: ArrowUp moves to the newer row");
-  check((await text("[data-testid=vcol-before]")) === "before: Version 4", "versions: moving does not change the before");
+  check((await text("[data-testid=vcol-pair]")) === "before: Version 4 · now: Version 5", "versions: moving changes neither side");
   await page.keyboard.press("Enter");
   await wait(50);
-  check((await text("[data-testid=vcol-before]")) === "before: Version 5", "versions: Enter makes it the before");
+  check((await text("[data-testid=vcol-pair]")) === "before: Version 4 · now: Version 5", "versions: Enter on the right one's row leaves it there");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Space");
   await wait(50);
-  check((await text("[data-testid=vcol-before]")) === "before: Version 3", "versions: Space also sets it");
+  check((await text("[data-testid=vcol-pair]")) === "before: Version 3 · now: Version 5", "versions: Space (and Enter) makes a row the Before");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowRight");
+  await wait(50);
+  check((await text("[data-testid=vcol-pair]")) === "before: Version 3 · now: Version 2", "versions: Right makes a row the Now");
+  await page.keyboard.press("ArrowLeft");
+  await wait(50);
+  check((await text("[data-testid=vcol-pair]")) === "before: Version 2 · now: Version 3", "versions: Left on the Now swaps the two");
+  const rowText = () => page.evaluate(() => (document.activeElement as HTMLElement).innerText.replace(/\s+/g, " "));
+  check((await rowText()).startsWith("Version 2 "), "versions: focus stays on the row");
+  // the switch, with the pointer
+  const put = (n: number, side: string) => page.click(`[data-testid=vcol-pair]`).then(() => page.click(`.lab-state:first-child .vcol-row[data-n="${n}"] .vcol-put [data-side=${side}]`));
+  await put(4, "now");
+  await wait(50);
+  check((await text("[data-testid=vcol-pair]")) === "before: Version 2 · now: Version 4", "versions: a press on Now puts that version on the right");
+  await put(3, "before");
+  await wait(50);
+  check((await text("[data-testid=vcol-pair]")) === "before: Version 3 · now: Version 4", "versions: a press on Before puts that version on the left");
   // a key still held from another control (Go back) picks nothing when focus lands here
   await page.evaluate(() => (document.activeElement as HTMLElement).blur());
   await page.keyboard.down("Enter");
@@ -251,7 +268,7 @@ try {
   await page.keyboard.down("Enter");
   await page.keyboard.up("Enter");
   await wait(50);
-  check((await text("[data-testid=vcol-before]")) === "before: Version 3", "versions: a held Enter picks no row");
+  check((await text("[data-testid=vcol-pair]")) === "before: Version 3 · now: Version 4", "versions: a held Enter picks no row");
   await page.keyboard.press("End");
   await wait(100);
   check(
@@ -265,10 +282,24 @@ try {
   const rowNames = await page.$$eval(".vcol-row", (els) => els.map((e) => (e as HTMLElement).innerText.replace(/\s+/g, " ").trim()));
   check(rowNames.every((n) => /^Version \d+ /.test(n)), "versions: each row's name starts with its version");
   check((await page.$$eval(".vcol-row img", (els) => els.every((e) => e.getAttribute("alt") === ""))) === true, "versions: the pictures add nothing to the names");
-  const checksBtn = await page.$(".vcol .vcol-checks-line[aria-expanded]");
-  await checksBtn!.click();
-  await wait(100);
-  check((await page.evaluate(() => document.querySelector(".vcol .vcol-checks-line")?.getAttribute("aria-expanded"))) === "true", "versions: the warned checks line opens its list");
+  const high = await page.$$eval(".vcol-words", (els) => els.filter((e) => e.scrollHeight > e.clientHeight).length);
+  check(high === 0, "versions: every mark fits its row");
+
+  // What changed, and the checks
+  await open("change-line");
+  check(await tabTo(page, ".mor"), "what changed: Tab reaches the settings");
+  check(ringOk(await ringOn(page, ".mor")), "what changed: real focus ring");
+  await page.keyboard.press("Enter");
+  await wait(200);
+  check((await text(".mor-pop ul")).length > 0, "what changed: Enter opens the list");
+  await page.keyboard.press("Escape");
+  await wait(200);
+  check(await page.evaluate(() => !!document.activeElement?.classList.contains("mor")), "what changed: Escape closes it and gives focus back");
+
+  // Message line
+  await open("message-line");
+  for (const [sel, what] of [[".msg-go", "Open Settings"], [".msg-show-go", "Show me"]] as const) check(await tabTo(page, sel, 12), `message line: Tab reaches ${what}`);
+  check((await page.$$eval(".msg-text", (els) => els.every((e) => e.scrollWidth <= e.clientWidth || getComputedStyle(e).display === "inline"))) && (await page.$$eval(".msg", (els) => els.every((e) => e.scrollWidth <= e.clientWidth))), "message line: nothing is cut off");
 
   // Decision bar
   await open("decision-bar");
@@ -351,11 +382,11 @@ try {
   await page.keyboard.type("a rusty lantern");
   await page.keyboard.press("Enter");
   await wait(50);
-  check((await text(".lab-state:first-child .tpb-msg-text")).startsWith("4 models to download first"), "top bar: words get the line naming the missing models");
+  check((await text(".lab-state:first-child .msg-text")).startsWith("4 models to download first"), "top bar: words get the line naming the missing models");
   check((await page.evaluate(() => (document.querySelector(".lab-state:first-child .tpb-words") as HTMLInputElement).value)) === "a rusty lantern", "top bar: refused words stay in the field");
   check(await tabTo(page, ".lab-state:first-child .tpb .szp", 3), "top bar: Tab reaches the texture size");
   check((await focused(page, "aria-label")) === "Texture size for the new asset", "top bar: the texture size says what it is for");
-  check(await tabTo(page, ".lab-state:first-child .tpb-msg-go", 5), "top bar: Tab reaches Open Settings");
+  check(await tabTo(page, ".lab-state:first-child .msg-go", 5), "top bar: Tab reaches Open Settings");
   check(await tabTo(page, ".tpb-needs", 10), "top bar: Tab reaches Needs you");
   await page.keyboard.press("Enter");
   await wait(150);
@@ -439,10 +470,10 @@ try {
     await page.click(".lab-state:first-child .tpb-pick");
     await wait(50);
     check((await text(".lab-state:first-child .fch")).startsWith("crate.glb"), "top bar: a picked model file waits in the field");
-    check((await text(".lab-state:first-child .tpb-msg")) === "", "top bar: nothing is made before Make");
+    check((await text(".lab-state:first-child .msg-say")) === "", "top bar: nothing is made before Make");
     await page.click(".lab-state:first-child .tpb-go");
     await wait(50);
-    check((await text(".lab-state:first-child .tpb-msg")) === "One make at a time: hen Version 5 is running", `top bar: Make with a model file gets the one-at-a-time refusal here (${await text(".lab-state:first-child .tpb-msg")})`);
+    check((await text(".lab-state:first-child .msg-say")) === "One make runs at a time. Your file is kept: press Make new when Hen is done.", `top bar: Make with a model file gets the one-at-a-time refusal here (${await text(".lab-state:first-child .msg-say")})`);
     check((await text(".lab-state:first-child .fch")).startsWith("crate.glb"), "top bar: the refused file stays in the field for Make again");
     check(await tabTo(page, ".tpb-needs", 15), "top bar: Tab reaches Needs you (again)");
     await page.keyboard.press("Enter");

@@ -186,7 +186,7 @@ try {
   // an unsent note and its pin stay with their asset
   const openAsset = async (dir: string) => {
     await page.evaluate((h) => (location.hash = h), `#/asset?asset=${encodeURIComponent(dir)}`);
-    await page.waitForFunction((n) => document.querySelector(".tpb-crumb[aria-current]")?.textContent === n && !!document.querySelector(".dcb-note"), { timeout: 10_000 }, dir.split("/").at(-1)!);
+    await page.waitForFunction((n) => document.querySelector(".tpb-crumb[aria-current]")?.getAttribute("title") === n && !!document.querySelector(".dcb-note"), { timeout: 10_000 }, dir.split("/").at(-1)!);
   };
   await openAsset(cart);
   await page.type(".dcb-note", "the wheels are too thin");

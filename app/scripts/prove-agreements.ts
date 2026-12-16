@@ -155,13 +155,13 @@ try {
   await page.waitForSelector(".twv[data-ready]", { timeout: 60_000 });
   await page.type(".tpb-words", "a rusty lantern");
   await page.keyboard.press("Enter");
-  await page.waitForSelector(".tpb-msg");
+  await page.waitForSelector(".msg-say");
   await wait(300);
-  must(/^4 models to download first: TRELLIS\.2, DINOv3, BiRefNet, Qwen-Image-2512 · Open Settings$/.test(await text(".tpb-msg")), `refused: "${await text(".tpb-msg")}"`);
-  const cut = await page.$eval(".tpb-msg-text", (e) => e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight + 1);
+  must(/^4 models to download first: TRELLIS\.2, DINOv3, BiRefNet, Qwen-Image-2512 Open Settings$/.test(await text(".msg-say")), `refused: "${await text(".msg-say")}"`);
+  const cut = await page.$eval(".msg-text", (e) => e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight + 1);
   must(!cut, `the refusal is ${cut ? "CUT OFF" : "shown whole"}`);
   await shot("5-refused");
-  await page.click(".tpb-msg-go");
+  await page.click(".msg-go");
   await page.waitForSelector(".lcp pre");
   await wait(300);
   must((await text(".lcp-head h2")) === "TRELLIS.2" && (await text(".lcp-foot .btn")).startsWith("Download ("), `Open Settings leads to ${await text(".lcp-head h2")}: ${await text(".lcp-foot .btn")}`);
@@ -177,7 +177,7 @@ try {
   await shot("7-changed");
   await acceptAll();
   must((await page.$eval(".tpb-words", (e) => (e as HTMLInputElement).value)) === "a rusty lantern", "the words are still in the Make field");
-  must((await text(".tpb-msg")) === "", "the old refusal is gone");
+  must((await text(".msg-say")) === "", "the old refusal is gone");
 
   // changed between two starts, with an agent's show waiting: the app goes on to the show
   changeDino(2);

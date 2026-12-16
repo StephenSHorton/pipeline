@@ -15,6 +15,10 @@
 //   thumbs   the pictures in the versions list: rows keep their size from the first paint, the rows on screen get theirs
 //            first, an orbit changes none of them, each row's name, typing a name finds its row, what each failed or
 //            stopped version's tile says, no WebGL context or memory left over, and the longest the page was held up
+//   compare  every pair --pairs names ("7-8,5-8,8-7"; default: the newest two): the headings, what stands under the two
+//            pictures, the what-changed line and its lists; the Before / Now switch with the pointer and the keys; then, with
+//            a running make faked in the page, Make new refused on its own line with the words kept, and why the note's Make
+//            is off
 //   set      the set screen (the asset's parent folder)
 //   size     the texture size pickers (D28): the top bar's menu, then the decision bar's, with another size picked by
 //            keyboard (--size N, default 1024), kept by a refused make and dropped by showing another version. With --make,
@@ -29,7 +33,7 @@ const opt = (k: string, d: string) => {
   return i >= 0 ? process.argv[i + 1]! : d;
 };
 if (!base || !asset || !out || !phase) {
-  console.error("usage: bun scripts/prove-screens.ts BASE ASSET_DIR OUT_DIR open|make|judge|back|thumbs|set|size|hold [--note words] [--window WxH]");
+  console.error("usage: bun scripts/prove-screens.ts BASE ASSET_DIR OUT_DIR open|make|judge|back|thumbs|compare|set|size|hold [--note words] [--window WxH]");
   process.exit(2);
 }
 const t0 = Date.now();
@@ -164,7 +168,7 @@ try {
       log(`${ok ? "ok  " : "FAIL"} ${what}`);
       if (!ok) code = 1;
     };
-    const refused = () => page.$eval(".tpb-msg", (e) => e.textContent ?? "").catch(() => "");
+    const refused = () => page.$eval(".msg-say", (e) => e.textContent ?? "").catch(() => "");
     // the next call of `cmd` answers as the bridge answers a refusal; every later one goes through
     const refuse = new Map<string, string>();
     await page.setRequestInterception(true);
@@ -181,8 +185,8 @@ try {
       await page.focus(sel);
       const on = await focus();
       await page.keyboard.press("Enter");
-      await page.waitForSelector(".tpb-msg", { timeout: 10_000 });
-      must((await refused()).includes(why), `refused, the top bar says "${await refused()}"`);
+      await page.waitForSelector(".msg-say", { timeout: 10_000 });
+      must((await refused()).includes(why), `refused, the line under it says "${await refused()}"`);
       must((await focus()) === on, `focus stays on "${await focus()}"`);
     };
     const labels = () => page.$$eval(".twv-label", (els) => els.map((e) => e.textContent));
@@ -217,7 +221,7 @@ try {
     must(JSON.stringify(after.slice(0, -1)) === JSON.stringify(vs), `all ${vs.length} versions are still there, unchanged`);
     must(after.length === vs.length + 1 && after[after.length - 1]!.went_back_to === to, `one new version, marked as Version ${to}`);
     must((await focus()).includes(`Went back to Version ${to}`), `focus is on the new row: "${await focus()}"`);
-    must((await refused()) === "", "the refusal is gone from the top bar");
+    must((await refused()) === "", "the refusal is gone");
     await shot(page, "f-after");
     await pressRefused("accept_version", ".dcb-accept", "could not write version.json");
     await page.click(".dcb-accept");
@@ -339,6 +343,100 @@ try {
     });
     // one texture stays, however many pictures were made: not a model's, which are all freed
     must(gl.off === 1 && gl.held?.geometries === 0 && gl.held.textures <= 1, `pictures: ${gl.off} context, holding ${JSON.stringify(gl.held)}; contexts still alive: ${gl.alive}`);
+  }
+
+  if (phase === "compare") {
+    const must = (ok: boolean, what: string) => {
+      log(`${ok ? "ok  " : "FAIL"} ${what}`);
+      if (!ok) code = 1;
+    };
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const said = async (sel: string) => (await text(page, sel)).replace(/\s+/g, " ").trim();
+    const name = (s: string) => `i-${s}-${width}`;
+    const sides = () => page.$$eval(".twv-title", (els) => els.map((e) => e.textContent).join(" | "));
+    const on = () => page.$$eval(".vcol-put [data-on]", (els) => els.map((e) => `${e.textContent} ${(e.closest(".vcol-row") as HTMLElement).dataset.n}`).sort().join(", "));
+    const drawn = async () => {
+      await ready(page);
+      await wait(500);
+    };
+    let busy: object | null = null;
+    await page.setRequestInterception(true);
+    page.on("request", (q) => {
+      if (busy && q.url().endsWith("/api/making")) return void q.respond({ status: 200, contentType: "application/json", body: JSON.stringify(busy) });
+      void q.continue();
+    });
+    const vs: { n: number }[] = await call("list_versions", { asset });
+    const last = vs.slice(-2).map((v) => v.n).join("-");
+    for (const pair of opt("--pairs", last).split(",")) {
+      const [b, n] = pair.split("-").map(Number);
+      await page.goto("about:blank");
+      await page.goto(assetUrl(`&before=${b}&now=${n}`), { waitUntil: "networkidle2" });
+      await drawn();
+      must((await sides()) === `Before · Version ${b} | Now · Version ${n}` && (await on()) === `Before ${b}, Now ${n}`, `${await sides()}; on the rows: ${await on()}`);
+      log(`under them: ${await page.$$eval(".twv-facts", (els) => els.map((e) => e.innerHTML.replace(/<(?!\/?b>)[^>]+>/g, "")).join(" | "))}`);
+      log(`the line: ${await said(".chl")}`);
+      must((await page.$eval(".dcb-note", (e) => (e as HTMLInputElement).placeholder)) === `What's still wrong with Version ${n}?`, "the note names the right one");
+      await shot(page, name(pair));
+      for (const [sel, what] of [[".chl .mor", "settings"], [".chk", "checks"]] as const) {
+        if (!(await page.$(sel))) continue;
+        await page.click(sel);
+        await wait(300);
+        log(`${what}: ${(await said(".mor-pop")).slice(0, 400)}`);
+        await shot(page, name(`${pair}-${what}`));
+        await page.keyboard.press("Escape");
+        await wait(300);
+      }
+    }
+    // any version on either side: the pointer, then the keys
+    const [b, n] = last.split("-").map(Number) as [number, number];
+    await page.evaluate((h) => void (location.hash = h), assetUrl(`&before=${b}&now=${n}`).split("#")[1]!);
+    await drawn();
+    const old = [...vs].reverse().find((v) => v.n !== b && v.n !== n)?.n;
+    if (old != null) {
+      await page.click(`.vcol-row[data-n="${old}"] .vcol-put [data-side=now]`);
+      await drawn();
+      must((await on()) === `Before ${b}, Now ${old}`, `a press on Now of Version ${old}: ${await sides()}`);
+      log(`the line: ${await said(".chl")}`);
+      await shot(page, name("older-on-the-right"));
+      await page.focus(`.vcol-row[data-n="${n}"]`);
+      await page.keyboard.press("ArrowRight");
+      await drawn();
+    }
+    await page.focus(`.vcol-row[data-n="${b}"]`);
+    await page.keyboard.press("ArrowRight");
+    await drawn();
+    must((await on()) === `Before ${n}, Now ${b}`, `Right on the Before swaps the two: ${await sides()}`);
+    await page.keyboard.press("ArrowLeft");
+    await drawn();
+    must((await on()) === `Before ${b}, Now ${n}`, `Left swaps them back: ${await sides()}`);
+    // a make runs somewhere else (faked in the page)
+    busy = { asset: `${set}/an-old-wooden-barrel-cart`, name: "an-old-wooden-barrel-cart", n: 1, phase: "run", run: 1, step: "bake", started: new Date(Date.now() - 134_000).toISOString() };
+    await page.reload({ waitUntil: "networkidle2" });
+    await drawn();
+    const words = "a tin milk churn";
+    await page.type(".tpb-words", words);
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(".msg-say", { timeout: 10_000 });
+    must((await said(".msg-say")) === "One make runs at a time. Your words are kept: press Make new when An old wooden barrel cart is done.", `under the bar: "${await said(".msg-say")}"`);
+    must((await page.$eval(".tpb-words", (e) => (e as HTMLInputElement).value)) === words, "and they are");
+    await page.type(".dcb-note", "Make the comb taller");
+    await wait(200);
+    must((await said(".dcb-off")) === "Make turns on when An old wooden barrel cart is done. Your note is kept.", `beside Make: "${await said(".dcb-off")}"`);
+    const cut = await page.$$eval(".tpb-go, .tpb-status, .tpb-needs, .msg-say, .dcb-off", (els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > innerWidth).map((e) => e.className));
+    must(!cut.length, `nothing cut off${cut.length ? `, but ${cut.join(", ")}` : ""}`);
+    await shot(page, name("busy"));
+    await page.$eval(".tpb-words", (e) => (e as HTMLInputElement).select());
+    await page.keyboard.press("Backspace");
+    const hint = await page.$eval(".tpb-words", (e) => {
+      const c = document.createElement("canvas").getContext("2d")!;
+      c.font = getComputedStyle(e).font;
+      return { need: Math.ceil(c.measureText((e as HTMLInputElement).placeholder).width), has: e.clientWidth };
+    });
+    must(hint.need <= hint.has, `the field's hint takes ${hint.need} of ${hint.has} px`);
+    await page.click(".msg-x");
+    await wait(100);
+    must(!(await page.$(".msg-say")), "the line closes");
+    await shot(page, name("busy-hint"));
   }
 
   if (phase === "set") {
@@ -471,11 +569,11 @@ try {
     await new Promise((r) => setTimeout(r, 500));
     const req = await call("show", { args: ["show", asset, "--before", String(b), "--now", String(n), "--by", "Pipeline Lead"], cwd: set });
     log(`pipeline show answered: held ${req.held}, id ${req.id}`);
-    await page.waitForSelector(".tpb-show", { timeout: 10_000 });
+    await page.waitForSelector(".msg[data-show]", { timeout: 10_000 });
     const url1 = page.url();
-    log(`top bar: ${(await text(page, ".tpb-show")).replace(/\s+/g, " ")}; route unchanged: ${url1 === assetUrl(`&now=${b}`)}; note still: "${await page.$eval(".dcb-note", (e) => (e as HTMLInputElement).value)}"`);
+    log(`top bar: ${(await text(page, ".msg[data-show]")).replace(/\s+/g, " ")}; route unchanged: ${url1 === assetUrl(`&now=${b}`)}; note still: "${await page.$eval(".dcb-note", (e) => (e as HTMLInputElement).value)}"`);
     await shot(page, "e-held");
-    await page.click(".tpb-show-go");
+    await page.click(".msg-show-go");
     await page.waitForFunction((want) => location.hash.includes(want), { timeout: 10_000 }, `before=${b}&now=${n}`);
     await ready(page);
     await new Promise((r) => setTimeout(r, 500));
