@@ -1,0 +1,12 @@
+[trellis] generating model with seed 2525025291 (auto)
+[trellis] FlashAttention precision: auto (F16 fast on HTP; BF16/F32 otherwise)
+[mv] 4 views, front-axis -y, tau 2.00, yaw offset 0.0, stages ss shape tex
+[1/6] preprocess view 1/4 /out/front.png (BiRefNet bg removal, 1024 cascade)
+[1/6] preprocess view 2/4 /out/left.png (BiRefNet bg removal, 1024 cascade)
+[1/6] preprocess view 3/4 /out/back.png (BiRefNet bg removal, 1024 cascade)
+[1/6] preprocess view 4/4 /out/right.png (BiRefNet bg removal, 1024 cascade)
+      bg-removal cutout -> /out/cut_cutout.png
+      bg-removal cutout -> /out/cut_cutout_v1.png
+      bg-removal cutout -> /out/cut_cutout_v2.png
+      bg-removal cutout -> /out/cut_cutout_v3.png
+[bg-only] done (1092.1s)

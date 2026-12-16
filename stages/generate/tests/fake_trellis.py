@@ -29,7 +29,10 @@ def main(argv: list[str]) -> int:
         for i, _ in enumerate(views):
             Path(stem + ("_cutout.png" if i == 0 else f"_cutout_v{i}.png")).write_bytes(
                 meshes.png(meshes.fringed_square(premultiplied=True)))
-        print("[1/6] preprocess (BiRefNet bg removal, 1024 cascade)\n[bg-only] done (0.1s)", flush=True)
+        for i, v in enumerate(views):
+            tag = f"view {i + 1}/{len(views)} " if len(views) > 1 else ""
+            print(f"[1/6] preprocess {tag}{v} (BiRefNet bg removal, 1024 cascade)", flush=True)
+        print("[bg-only] done (0.1s)", flush=True)
         return 0
     for k in range(1, 8):
         print(f"[{k}/{6 if k < 4 else 7}] stage {k}", flush=True)
