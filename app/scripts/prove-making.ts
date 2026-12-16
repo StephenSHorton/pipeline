@@ -217,7 +217,9 @@ try {
   await page.keyboard.press("Escape");
   // Stop ends this one; the next starts
   hold("early");
-  await press("Stop");
+  // a press a little below the small button counts too
+  const stop = await page.$eval(".stl-stop", (e) => e.getBoundingClientRect().toJSON() as DOMRect);
+  await page.mouse.click(stop.x + stop.width / 2, stop.bottom + 5);
   await until("the churn", async () => (await making())?.name === "a-tin-milk-churn-with-a");
   must((await call("list_versions", { asset: hen }))[4].state === "stopped", "Stop stopped Version 5, and the next in line started");
   await says(".mkl", "1 waiting");

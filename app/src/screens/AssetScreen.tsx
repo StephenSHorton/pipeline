@@ -47,6 +47,8 @@ function useModel(asset: string, m: VersionModel | null | undefined): ArrayBuffe
 }
 
 const NONE: VersionEntry[] = [];
+/** How long a press on Stop is believed. */
+const STOP_WAIT = 15_000;
 
 /** A picture in the asset's folder as a URL the page can show; read again when `tick` changes. The old one stays up until
  *  the new one is here. */
@@ -199,7 +201,11 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
     let gone = false;
     if (mk)
       a.making()
-        .then((m) => !gone && m?.detail && m.n === mk.n && samePath(m.asset, asset) && setDetail((d) => d ?? m.detail))
+        .then((m) => {
+          if (gone || !m || m.n !== mk.n || !samePath(m.asset, asset)) return;
+          setDetail((d) => d ?? m.detail);
+          if (m.stopping) setStopping(true);
+        })
         .catch(() => undefined);
     return () => {
       gone = true;
@@ -207,6 +213,27 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [a, asset, mk?.n]);
+  // a make is gone seconds after Stop (the core ends it by force after three): when it is not, say so and give Stop back
+  const stoppingN = stopping && mk ? mk.n : null;
+  const say = shell.say;
+  const notStopped = useRef(false);
+  // it is over after all: the message that it is not goes
+  useEffect(
+    () => () => {
+      if (notStopped.current) say(null);
+      notStopped.current = false;
+    },
+    [mk?.n, say],
+  );
+  useEffect(() => {
+    if (stoppingN == null) return;
+    const t = setTimeout(() => {
+      setStopping(false);
+      notStopped.current = true;
+      say({ kind: "refused", text: `Version ${stoppingN} has not stopped yet. Press Stop again.` });
+    }, STOP_WAIT);
+    return () => clearTimeout(t);
+  }, [stoppingN, say]);
   const far = mk ? Math.max(mk.done, (detail?.n === mk.n && detail.overall) || 0) : 0;
 
   // the drawing (D17): shown as soon as there is one. A progress line names it before the list is read again, and may name
@@ -385,7 +412,11 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
           {mk && line && (
             <StepLine n={mk.n} steps={line.labels} done={stepsDone(line.groupOf, mk)} value={far} long={mk.long} waiting={shell.waiting.some((w) => !w.held)} state={stopping ? "stopping" : "running"} onStop={() => {
               setStopping(true);
-              a.stop_make().catch((e) => shell.say({ kind: "refused", text: String(e?.message ?? e) }));
+              shell.say(null);
+              a.stop_make().catch((e) => {
+                setStopping(false);
+                shell.say({ kind: "refused", text: String(e?.message ?? e) });
+              });
             }} />
           )}
           <TwinView

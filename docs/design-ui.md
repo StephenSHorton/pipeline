@@ -286,7 +286,8 @@ One asset. Layout at 1440 x 900, 10px padding and gaps.
 steps with ticks, only the steps that really run, in plain words (D30): "✓ Drawing · ✓ Building in 3D · ✓ Tidying ·
 Simplifying · Painting · Saving game files", with "Reading your note" first when there is one. Not boxes, not clickable.
 At its end "You can leave it running." ("Can take over an hour." before it only once it really draws or builds in 3D) and
-Stop. Never a time left.
+Stop. Never a time left. Stop reads "Stopping" at once, also on a screen opened after the press; a press just above or below it counts,
+and when the make is still there 15 seconds later the message line says so and Stop can be pressed again.
 
 - **One bar for the whole make**, the 8px dither bar under that line. It only moves forward, and starts again for no step.
   Each step counts for the share of the time it took in the makes kept so far; a step that is off, or whose result is

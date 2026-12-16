@@ -143,6 +143,8 @@ export type Making = {
   long: boolean;
   /** The last thing the running step said, for a screen opened after that: it can say nothing new for many minutes. */
   detail: RunDetail | null;
+  /** Stop was pressed, and it has not ended yet. */
+  stopping: boolean;
 };
 
 /**
