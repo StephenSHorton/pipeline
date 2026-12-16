@@ -1,14 +1,14 @@
 //! The flow as `bin/make-asset` runs it, and the app's six stages mapped onto it.
 //!
-//! make-asset's steps, in its order: concept, generate, source, unspill, delight, parts, reduce, unwrap, bake,
+//! make-asset's steps, in its order: concept, generate, source, unspill, delight, match, parts, reduce, unwrap, bake,
 //! inspect, master, sbox, unreal, roblox, verify (docs/generator.md 7.1; concept and generate run only when the asset
 //! has a `generator`). The Workbench shows six stages (docs/design-ui.md, "Workbench"). Bake's steps are not one stretch of that order (reduce and unwrap sit between parts and bake), so a
 //! Bake run is two make-asset runs: unspill..parts, then bake..bake.
 use serde::Serialize;
 use std::path::Path;
 
-pub const STEPS: [&str; 15] = [
-    "concept", "generate", "source", "unspill", "delight", "parts", "reduce", "unwrap", "bake",
+pub const STEPS: [&str; 16] = [
+    "concept", "generate", "source", "unspill", "delight", "match", "parts", "reduce", "unwrap", "bake",
     "inspect", "master", "sbox", "unreal", "roblox", "verify",
 ];
 
@@ -190,6 +190,8 @@ pub fn step_from_line(line: &str) -> Option<&'static str> {
         "unspill"
     } else if has("delit.sh") {
         "delight"
+    } else if has("bake/match.py") {
+        "match"
     } else if has("bake/parts.py") {
         "parts"
     } else if sculta("reduce") {
@@ -225,7 +227,7 @@ mod tests {
         assert_eq!(stage_ranges("generate")[0].steps(), ["generate", "source"]);
         assert_eq!(stage_ranges("reduce")[0].steps(), ["reduce", "unwrap"]);
         let bake: Vec<_> = stage_ranges("bake").iter().flat_map(Range::steps).collect();
-        assert_eq!(bake, ["unspill", "delight", "parts", "bake"]);
+        assert_eq!(bake, ["unspill", "delight", "match", "parts", "bake"]);
         assert_eq!(stage_ranges("judge")[0].steps(), ["inspect"]);
         assert_eq!(
             stage_ranges("export")[0].steps(),
@@ -332,6 +334,7 @@ mod tests {
                 "+ sh /r/stages/bake/delight/delit.sh a b c",
                 Some("delight"),
             ),
+            ("+ /py -B /r/stages/bake/match.py --in x", Some("match")),
             ("+ /py -B /r/stages/bake/parts.py --in x", Some("parts")),
             ("+ /r/target/release/sculta reduce --in x", Some("reduce")),
             ("+ /r/target/release/sculta unwrap --in x", Some("unwrap")),

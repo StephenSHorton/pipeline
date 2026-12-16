@@ -28,7 +28,7 @@ pub struct AssetState {
     pub steps: Vec<StepState>,
     /// The furthest stage whose outputs are all there: reduce, bake or export (None: nothing made yet).
     pub stage: Option<String>,
-    /// The reports in out/maps, by step: unspill, light (delight), parts, reduce, unwrap, bake (maps/half).
+    /// The reports in out/maps, by step: unspill, light (delight), match, parts, reduce, unwrap, bake (maps/half).
     pub reports: Map<String, Value>,
     /// out/<stem>.glb, the finished model (relief as set).
     pub model: Option<Model>,
@@ -296,6 +296,11 @@ pub fn step_outputs_in(step: &str, s: &Value, stem: &str, out: &str) -> (bool, V
             truthy(&s["delight"]),
             vec![o("paint_unlit.glb"), o("maps/light.json")],
         ),
+        // only for a generated asset with its drawing (bin/make-asset)
+        "match" => (
+            generated && crate::models::concept_on(s) && truthy(&s["match"]),
+            vec![o("paint_matched.glb"), o("maps/match.json")],
+        ),
         "parts" => (
             truthy(&s["parts"]),
             vec![
@@ -474,6 +479,7 @@ pub fn read_state_in(
     for (key, rel) in [
         ("unspill", "maps/unspill.json"),
         ("light", "maps/light.json"),
+        ("match", "maps/match.json"),
         ("parts", "maps/parts.json"),
         ("reduce", "maps/reduce.json"),
         ("unwrap", "maps/unwrap.json"),
@@ -586,6 +592,13 @@ mod tests {
         let s = serde_json::json!({"unspill": 1, "delight": 0, "parts": null, "exporters": ["roblox"], "verify": false});
         assert!(step_outputs("unspill", &s, "hen").0);
         assert!(!step_outputs("delight", &s, "hen").0);
+        // match: a generated asset with its drawing, and turned on
+        assert!(!step_outputs("match", &s, "hen").0);
+        let m = |v: &str| step_outputs("match", &serde_json::from_str(v).unwrap(), "hen").0;
+        assert!(m(r#"{"generator": "trellis2", "concept": 1, "match": 1}"#));
+        assert!(!m(r#"{"generator": "trellis2", "concept": 1, "match": 0}"#));
+        assert!(!m(r#"{"generator": "trellis2", "concept": 0, "match": 1}"#));
+        assert!(!m(r#"{"generator": null, "concept": 1, "match": 1}"#));
         assert!(!step_outputs("parts", &s, "hen").0);
         assert!(!step_outputs("sbox", &s, "hen").0);
         assert!(step_outputs("roblox", &s, "hen").0);

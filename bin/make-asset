@@ -12,6 +12,7 @@ examples/hen/ is a worked example). Paths in settings.json are relative to ASSET
   source    fail fast on a broken source; face it, stand it up         stages/generate/source.py  (always)
   unspill   key colour out of the paint, judged against the photo      stages/bake/unspill.py      (setting unspill)
   delight   painted-in light out of the paint, Marigold (opt-in)       stages/bake/delight/        (setting delight)
+  match     the paint's hues back to the approved drawing's            stages/bake/match.py        (setting match)
   parts     per-part roughness map onto the paint                      stages/bake/parts.py        (setting parts)
   reduce    dense shape -> low-poly cut                                sculta reduce
   unwrap    texel-exact UVs, turned to the paint's lines               sculta unwrap
@@ -21,7 +22,7 @@ examples/hen/ is a worked example). Paths in settings.json are relative to ASSET
   sbox, unreal, roblox   one folder per engine, from the master only   stages/export/<engine>/
   verify    the independent checker (setting verify)                   stages/export/verify/verify.py
 
-Writes into --out (default ASSET_DIR/out): paint_clean.glb, paint_unlit.glb, paint_parts.glb, cut.glb, cut_uv.glb,
+Writes into --out (default ASSET_DIR/out): paint_clean.glb, paint_unlit.glb, paint_matched.glb, paint_parts.glb, cut.glb, cut_uv.glb,
 <stem>.glb, <stem>_full.glb, <stem>_flat.glb, maps/, work/ and export/<stem>/ (master.glb, asset.json, sbox/,
 unreal/, roblox/). --start-at reuses what an earlier run left in --out. With a generator: concept/, generate/ and
 source/ too (docs/generator.md section 7).
@@ -70,7 +71,7 @@ SCULTA_MAX_FACES = 200000  # sculta's import limit; the source check holds every
 CONCEPT_V, GENERATE_V, DELIGHT_V = 5, 1, 1  # raise when a step's code changes its output (the reuse keys carry them)
 DELIGHT_CODE = ("delit.sh", "render.py", "infer.py", "fuse.py", "lane.py", "look_ok.py")  # what makes the light estimate
 FINISH_ONLY = {"STRENGTH", "OTHER", "TAME", "LIFT"}  # delight settings that only finish.py reads, after the estimate
-STEPS = ["concept", "generate", "source", "unspill", "delight", "parts", "reduce", "unwrap", "bake", "inspect", "master", "sbox", "unreal", "roblox", "verify"]
+STEPS = ["concept", "generate", "source", "unspill", "delight", "match", "parts", "reduce", "unwrap", "bake", "inspect", "master", "sbox", "unreal", "roblox", "verify"]
 
 
 def settings(asset: Path, sets: list[str], file: Path | None = None) -> dict:
@@ -313,6 +314,9 @@ def main(argv=None) -> int:
     delight = 0 if S["delight"] is None else S["delight"]
     if isinstance(delight, bool) or not isinstance(delight, (int, float)) or not 0 <= delight <= 1:
         raise SystemExit("delight must be a number from 0 to 1")
+    match = 0 if S["match"] is None else S["match"]
+    if isinstance(match, bool) or not isinstance(match, (int, float)) or not 0 <= match <= 1:
+        raise SystemExit("match must be a number from 0 to 1")
     gen = S.get("generator")
     if gen not in (None, "trellis2"):
         raise SystemExit(f"generator {gen!r}: the only generator is \"trellis2\" (or null: use shape and paint)")
@@ -397,7 +401,7 @@ def main(argv=None) -> int:
     if S["ground"] or (gen and (OUT / "source" / "shape.glb").is_file()):  # source.py always writes both for a generator
         SHAPE, PAINT = OUT / "source" / "shape.glb", OUT / "source" / "paint.glb"
 
-    # the paint is cleaned, delit and given parts in turn; each later step reads the last one made
+    # the paint is cleaned, delit, matched to the drawing and given parts in turn; each later step reads the last one made
     RAW = PAINT
     if S["unspill"]:
         if on("unspill"):
@@ -413,6 +417,13 @@ def main(argv=None) -> int:
             estimate_light(PAINT, OUT / "paint_unlit.glb", work, num(S["delight"]), S["delight_settings"], py, base)
             shutil.copyfile(work / "finish.json", maps / "light.json")
         PAINT = OUT / "paint_unlit.glb"
+    UNLIT = PAINT
+    # only ever to a drawing: with concept 0 the view is the person's own picture, which never colours the paint
+    if match and gen and int(S["concept"] or 0):
+        if on("match"):
+            run([py, "-B", ST / "bake/match.py", "--in", PAINT, "--views", OUT / "generate" / "generate.json", f"--front={S['front']}",
+                 "--strength", num(match), "--out", OUT / "paint_matched.glb", "--report", maps / "match.json"])
+        PAINT = OUT / "paint_matched.glb"
     mapcheck = []
     if PARTS:   # the parts are read from the paint before the light came out, so they do not move with delight
         if on("parts"):
@@ -431,7 +442,7 @@ def main(argv=None) -> int:
     if on("unwrap"):
         # the lines come from the paint the bake reads. The app can cut before that paint is cleaned (its Reduce stage alone):
         # then from the paint as it came, where the lines run the same way
-        lines = next((p for p in (PAINT, CLEAN, RAW) if p and p.is_file()), PAINT)
+        lines = next((p for p in (PAINT, UNLIT, CLEAN, RAW) if p and p.is_file()), PAINT)
         run([sculta, "unwrap", "--in", OUT / "cut.glb", "--out", OUT / "cut_uv.glb", "--size", num(S["size"]), "--shading", S["shading"],
              "--lines", lines, "--ray", num(S["ray"]), "--report", maps / "unwrap.json"])
     names = ((S["relief"], stem, "half"), (1, f"{stem}_full", "full"), (0, f"{stem}_flat", "flat"))

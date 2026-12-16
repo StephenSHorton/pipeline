@@ -63,7 +63,7 @@ one entry command runs them in order for an asset folder.
 |---|---|
 | `sculta/` | The sculta fork (Rust workspace), brought in with its upstream history at upstream main `95595b2`, plus the fork's `reduce`, `unwrap` and `bake` commands. Rebase on upstream on purpose (`git subtree pull --prefix=sculta`). Built by `bin/build-sculta` into `target/release/sculta`. |
 | `stages/flow.json` | Every flow setting with its default and a note. Nothing asset-specific. |
-| `stages/bake/` | Paint preparation before the sculta bake: `unspill.py` (key-colour spill), `delight/` (3D delighting with Marigold, opt-in), `parts.py` (per-part roughness map). |
+| `stages/bake/` | Paint preparation before the sculta bake: `unspill.py` (key-colour spill), `delight/` (3D delighting with Marigold, opt-in), `match.py` (hues back to the drawing's), `parts.py` (per-part roughness map). |
 | `stages/judge/` | `inspect.py` (checks a finished GLB from the file alone), `check_uv.py` (an independent UV check sharing no code with `sculta unwrap`), `hens.py` (judge picture sheets through the patched Jolteon; camera and shots come from the asset's `judge.json`). |
 | `stages/export/` | `master/` (master GLB + `asset.json`, `check_master.py`, M9 contract), `sbox/`, `unreal/`, `roblox/` (one exporter each, its `settings.json`, its checker, its tests), `verify/` (an independent checker sharing no code with the exporters). |
 | `bin/` | `make-asset` (the entry command), `build-sculta`, `test`, `build-trellis` (builds trellis.cpp into `target/trellis-cpp`) and `setup-concept` (the drawing Python). |
@@ -78,7 +78,7 @@ one entry command runs them in order for an asset folder.
 
 **An asset folder** holds the inputs (`shape.glb` dense unpainted, `paint.glb` dense painted, `photo.png`), the
 asset's `settings.json` (overrides of `stages/flow.json`) and any per-asset files it names. `bin/make-asset ASSET_DIR`
-runs, in this order: unspill, delight (opt-in), parts, `sculta reduce`, `sculta unwrap`, `sculta bake` (three reliefs),
+runs, in this order: unspill, delight (opt-in), match (generated assets: the hues back to the drawing's), parts, `sculta reduce`, `sculta unwrap`, `sculta bake` (three reliefs),
 inspect, master (+ check), the s&box, Unreal and Roblox exporters, and optionally the independent checker. Output goes
 to `ASSET_DIR/out/`, the export to `ASSET_DIR/out/export/<stem>/`. Tool paths are machine settings from the
 environment (`PY`, `SCULTA`, `MARIGOLD_PY`, `MARIGOLD_MODELS`, `PIPELINE_MIKK`, `PIPELINE_JOLTEON`), never asset

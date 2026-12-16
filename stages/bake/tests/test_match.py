@@ -6,7 +6,7 @@ from PIL import Image
 HERE = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(HERE), str(HERE / "delight")]
 from lane import Mesh  # noqa: E402
-from match import lab, linear, render  # noqa: E402
+from match import apply, lab, linear, render  # noqa: E402
 from lane import srgb  # noqa: E402
 
 
@@ -50,14 +50,14 @@ def run(tmp, shade=1., black=False):
             c[:60] = 0
         Image.fromarray((np.dstack([c, h * 1.]) * 255).astype(np.uint8)).save(tmp / f"{i}.png"); V.append(dict(id=i, azimuth=az, file=f"{i}.png"))
     (tmp / "g.json").write_text(json.dumps(dict(views=V)))
-    subprocess.run([sys.executable, "-B", str(HERE / "match.py"), "--in", str(tmp / "paint.glb"), "--views", str(tmp / "g.json"), "--out", str(tmp / "out.glb"), "--white", "0"], check=True)
+    subprocess.run([sys.executable, "-B", str(HERE / "match.py"), "--in", str(tmp / "paint.glb"), "--views", str(tmp / "g.json"), "--out", str(tmp / "out.glb"), "--report", str(tmp / "r.json")], check=True)
     o = lab(Mesh(tmp / "out.glb").img / 255.)
     return o
 
 
 def test_hues_come_back(tmp_path):
     o = run(tmp_path)
-    assert np.abs(np.median(o[:, :70], (0, 1)) - [84, 1, 12]).max() < 1.5      # hue as drawn, lightness as painted
+    assert np.abs(np.median(o[:, :70], (0, 1)) - [88, 1, 12]).max() < 1.5      # hue as drawn, and the light end as light
     assert np.abs(np.median(o[:, 90:], (0, 1))[1:] - [50, 30]).max() < 4
 
 
@@ -65,3 +65,47 @@ def test_the_drawings_shade_is_not_copied(tmp_path):
     o = run(tmp_path, shade=.5, black=True)
     assert np.ptp(o[:, :70, 0]) < 1.5 and np.ptp(o[:, :70, 1]) < 1.5           # one colour stays one colour, whatever falls on it
     assert np.median(o[:, :70, 1]) > -1.5
+
+
+def match(tmp, *args):
+    p = subprocess.run([sys.executable, "-B", str(HERE / "match.py"), "--in", str(tmp / "paint.glb"), "--views", str(tmp / "g.json"), "--out", str(tmp / "out.glb"),
+                        "--report", str(tmp / "r.json"), *args], capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr
+    return p.stdout, json.loads((tmp / "r.json").read_text())
+
+
+def test_no_view_fits(tmp_path):
+    """a drawing of something else: the paint comes through byte for byte, with a warning"""
+    run(tmp_path)
+    for v in ("front", "left", "back", "right"):
+        a = np.zeros((300, 300, 4), np.uint8); a[140:160, 10:290] = 255
+        Image.fromarray(a).save(tmp_path / f"{v}.png")
+    out, rep = match(tmp_path)
+    assert "warn  [match] no drawn view fits" in out and not rep["matched"]
+    assert (tmp_path / "out.glb").read_bytes() == (tmp_path / "paint.glb").read_bytes()
+
+
+def test_views_turn_with_the_front(tmp_path):
+    """an asset declared to face +x: the same drawings, taken a quarter turn round the mesh"""
+    run(tmp_path)
+    J = json.loads((tmp_path / "g.json").read_text())
+    for v in J["views"]:
+        v["azimuth"] = (v["azimuth"] - 90) % 360
+    (tmp_path / "g.json").write_text(json.dumps(J))
+    _, rep = match(tmp_path, "--front=+x")
+    assert min(v["fit"] for v in rep["views"].values()) > .95
+    assert "warn" not in match(tmp_path, "--front=-x")[0]
+
+
+def test_strength(tmp_path):
+    run(tmp_path); match(tmp_path, "--strength", "0.5")
+    o = lab(Mesh(tmp_path / "out.glb").img / 255.)
+    assert abs(np.median(o[:, :70, 1]) - -2) < 1.2                             # half way from -5 to 1
+
+
+def test_only_the_light_end_is_raised():
+    """a gain lifts white paint and leaves dark paint where it is"""
+    grey = np.rint(srgb(linear(np.array([[[20., 0, 0], [35, 0, 0], [60, 0, 0], [85, 0, 0]]]))) * 255).astype(np.uint8)
+    still = lambda L: np.zeros((len(L), 2))
+    before, after = lab(grey / 255.)[0, :, 0], lab(apply(grey, still, 1.3, 1.) / 255.)[0, :, 0]
+    assert np.abs(after[:2] - before[:2]).max() < .6 and after[3] > before[3] + 6 and np.all(np.diff(after) > 0)

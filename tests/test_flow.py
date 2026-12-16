@@ -28,6 +28,7 @@ case "$*" in
   *generate/run.py*) mkdir -p "$out"; echo x > "$out/source.glb"; echo '{"key": "'"$key"'", "files": ["source.glb"]}' > "$out/generate.json";;
   *source.py*) echo '{}' > "$report"; case "$*" in *--ground*) mkdir -p "$out"; echo x > "$out/shape.glb"; echo x > "$out/paint.glb";; esac;;
   *unspill.py*) echo x > "$out"; for a; do [ "$prev" = --report ] && echo '{"changed_share": 0.1, "rebuilt": 2}' > "$a"; prev=$a; done;;
+  *bake/match.py*) echo x > "$out"; echo '{}' > "$report";;
   *parts.py*) echo x > "$out"; for a; do [ "$prev" = --report ] && echo '{"missing": '"${FLOW_MISSING:-[]}"'}' > "$a"; prev=$a; done;;
   *delight/render.py*) set -- $*; mkdir -p "$4"; echo drawn;;
   *delight/infer.py*) [ -n "${FAKE_INFER_FAILS:-}" ] && exit 1; echo '{"net": "lighting"}';;
@@ -274,6 +275,46 @@ def test_generator_runs_concept_generate_source(tmp_path, tools):
     assert f"--shape {out}/generate/source.glb --paint {out}/generate/source.glb" in src and "--generated --ground" in src
     assert f"--views {out}/generate/generate.json --front=+z" in src
     assert f"--in {out}/source/shape.glb" in red
+
+
+def test_match_reads_the_drawing_and_feeds_the_bake(tmp_path, tools):
+    """match: after delight, against the drawn views; the unwrap's lines, the parts and the bake read its paint."""
+    a = gen_asset(tmp_path, delight=0.5, match=1, parts="p.json", photo="reference.png")
+    (a / "p.json").write_text('{"parts": []}')
+    p, lines = gen_run(a, tools, "--stop-after", "bake")
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert steps(lines) == ["run.py", "run.py", "source.py", "delit.sh", "match.py", "parts.py", "reduce", "unwrap", "bake", "bake", "bake"]
+    out, by = a / "out", {s: l for s, l in zip(steps(lines), lines)}
+    assert (f"--in {out}/paint_unlit.glb --views {out}/generate/generate.json --front=+z --strength 1 "
+            f"--out {out}/paint_matched.glb --report {out}/maps/match.json") in by["match.py"]
+    assert f"--in {out}/paint_matched.glb --labels-from {out}/source/paint.glb" in by["parts.py"]
+
+
+def test_match_paint_is_what_is_unwrapped_and_baked(tmp_path, tools):
+    a = gen_asset(tmp_path, match=1)
+    p, lines = gen_run(a, tools, "--stop-after", "bake")
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert f"--in {a}/out/source/paint.glb" in next(l for l in lines if "match.py" in l)
+    assert all(f"{a}/out/paint_matched.glb" in l for l in lines if l.startswith(("sculta unwrap", "sculta bake")))
+
+
+def test_match_needs_a_drawing(tmp_path, tools):
+    """off by default; never run on the person's own picture (concept 0) or on a model given as it is"""
+    a = gen_asset(tmp_path)
+    assert "match.py" not in steps(gen_run(a, tools, "--stop-after", "bake")[1])
+    (tmp_path / "log.txt").unlink()
+    p, lines = gen_run(a, tools, "--stop-after", "bake", "--set", "concept=0", "--set", "match=1")
+    assert p.returncode == 0 and "match.py" not in steps(lines)
+    (tmp_path / "log.txt").unlink()
+    b = tmp_path / "given"
+    b.mkdir()
+    for f in ("shape.glb", "paint.glb", "photo.png"):
+        (b / f).write_bytes(b"x")
+    (b / "settings.json").write_text('{"match": 1}')
+    p, lines = run(b, tools, "--stop-after", "bake")
+    assert p.returncode == 0 and "match.py" not in steps(lines)
+    p, _ = gen_run(a, tools, "--set", "match=2")
+    assert p.returncode != 0 and "match must be a number from 0 to 1" in p.stderr
 
 
 def test_words_only_and_escape_hatch(tmp_path, tools):

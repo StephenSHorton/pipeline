@@ -1,23 +1,27 @@
 #!/usr/bin/env python3
-"""Bring the paint's hues back to the approved drawing's (prototype).
+"""Step match: bring the paint's hues back to the approved drawing's (docs/generator.md 7.10). No model.
 
-    match.py --in paint.glb --views generate.json --out out.glb [--strength 1 --reach 4 --white 1] [--report r.json]
+    match.py --in paint.glb --views generate.json --out out.glb [--front=+z] [--strength 1] [--report r.json]
 
 TRELLIS.2 paints every asset greener and duller than the views it was shown. This step measures that and takes it out:
 1. The paint is drawn square-on from each quarter view (the source step has already turned the mesh to its front) and
-   stretched to the drawn view's outline. A view whose outline does not fit (--fit) has no say.
+   stretched to the drawn view's outline. A view whose outline does not fit (FIT) has no say.
 2. Both pictures are blurred a little, and each pixel inside both gives a pair: this paint colour, that drawn colour.
-3. For every colour of a Lab grid, the drawn hue that pixels of about that paint colour (--reach) most agree on.
+3. For every colour of a Lab grid, the drawn hue that pixels of about that paint colour (REACH) most agree on.
    "Most agree" is a weighted median, so parts that do not line up are outvoted.
 4. Every texel is moved by its own colour's shift, read from that grid.
 
 It is one rule from colour to colour. It never knows where on the model a texel is, so nothing of the drawing's light,
-lines or outline can be copied, and where a part sits slightly off in the mesh does not matter. Lightness is left as it
-is, but for --white: how far the paint's light end goes up to the drawing's, by one gain for the whole model, never down.
+lines or outline can be copied, and where a part sits slightly off in the mesh does not matter. Lightness stays as it
+is, but for the light end: that goes up to the drawing's, never down, and takes nothing dark with it (one gain for the
+whole paint turned a hen's dark tail paler).
+
+--views is generate.json: the cut-out drawn views, never the person's own picture (make-asset skips the step when there
+is no drawing). When no drawn view fits the mesh the paint is copied as it is, with a warn line.
 
 Three numbers for the whole model (a white balance) were tried instead: as good on the hen's feathers, but they turned a
 cart's cream planks lilac, because its wheels and its planks are off by different amounts."""
-import argparse, json, sys, time
+import argparse, json, shutil, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / "delight"))
 import numpy as np
@@ -27,6 +31,12 @@ from lane import Mesh, fill, lin, srgb
 
 M = np.array([[.4124564, .3575761, .1804375], [.2126729, .7151522, .0721750], [.0193339, .1191920, .9503041]])
 WP = np.array([.95047, 1, 1.08883])
+FRONT_AZ = {"+z": 0, "+x": 90, "-z": 180, "-x": 270}  # as stages/generate/facing.py: where the asset's front lies
+FIT = .75      # a drawn view sharing less than this of its outline with the mesh has no say (hens' side views: .765 to .83)
+REACH = 4.     # Lab distance over which paint colours count as about the same
+BLUR = 3.      # pixels of 160
+OTHER = 25.    # a hue this far off is another part, not the same one shifted
+DARK, LIGHT = 40., 80.  # Lab lightness under which the light end's gain does nothing, and over which it is whole
 
 
 def lab(c):
@@ -75,57 +85,98 @@ def wmedian(v, w):
     return v[o][(c >= .5 * c[:, -1:]).argmax(1)]
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--in", dest="src", required=True); ap.add_argument("--views", required=True); ap.add_argument("--out", required=True)
-    ap.add_argument("--report"); ap.add_argument("--strength", type=float, default=1.); ap.add_argument("--reach", type=float, default=4.)
-    ap.add_argument("--fit", type=float, default=.75); ap.add_argument("--white", type=float, default=1.); ap.add_argument("--measure", help="measure the shift on this paint instead of --in")
-    ap.add_argument("--blur", type=float, default=3.); ap.add_argument("--other", type=float, default=25.)
-    o = ap.parse_args(); t0 = time.time()
-    m = Mesh(o.src); p = Mesh(o.measure) if o.measure else m
+def pairs(m, doc, folder, front):
+    """every drawn view against the paint seen from the same side: (paint colours, drawn colours, what each view said)"""
     P, Q, used = [], [], {}
-    for v in json.loads(Path(o.views).read_text())["views"]:
-        a = np.asarray(Image.open(Path(o.views).parent / v["file"]).convert("RGBA")) / 255.
-        c, h = render(p, v["azimuth"])
+    for v in doc["views"]:
+        a = np.asarray(Image.open(folder / v["file"]).convert("RGBA")) / 255.
+        c, h = render(m, v["azimuth"] + FRONT_AZ[front])
+        if not (a[..., 3] > .5).any() or not h.any():
+            continue
         asp = [(np.ptp(np.nonzero(x)[1]) + 1) / (np.ptp(np.nonzero(x)[0]) + 1) for x in (a[..., 3] > .5, h)]
-        (dl, dm), (pl, pm) = box(a[..., :3], a[..., 3] > .5, 160, o.blur), box(c, h, 160, o.blur)
+        (dl, dm), (pl, pm) = box(a[..., :3], a[..., 3] > .5, 160, BLUR), box(c, h, 160, BLUR)
         # a side view drawn facing the wrong way lines up mirrored: take the way round whose colours are nearer
-        far = [float(np.linalg.norm((x - pl)[y & pm], axis=1).mean()) for x, y in ((dl, dm), (dl[:, ::-1], dm[:, ::-1]))]
+        both = [(dl, dm), (dl[:, ::-1], dm[:, ::-1])]
+        far = [float(np.linalg.norm((x - pl)[y & pm], axis=1).mean()) if (y & pm).any() else 1e9 for x, y in both]
         turned = far[1] < .9 * far[0]
-        if turned:
-            dl, dm = dl[:, ::-1], dm[:, ::-1]
-        iou = float((dm & pm).sum() / (dm | pm).sum()); ok = bool(iou >= o.fit and .6 < asp[0] / asp[1] < 1.67)
-        used[v["id"]] = dict(fit=round(iou, 3), shape=[round(float(x), 2) for x in asp], used=ok, mirrored=turned)
+        dl, dm = both[turned]
+        iou = float((dm & pm).sum() / max((dm | pm).sum(), 1))
+        ok = bool(iou >= FIT and .6 < asp[0] / asp[1] < 1.67)
+        used[v["id"]] = dict(fit=round(iou, 3), shape=[round(float(x), 2) for x in asp], used=ok, mirrored=bool(turned))
         if ok:
-            s = dm & pm; P.append(pl[s]); Q.append(dl[s])
-    if not P:
-        raise SystemExit("no drawn view fits the mesh: the colours cannot be compared")
-    P, Q = np.concatenate(P), np.concatenate(Q); n = len(P)
-    if n > 9000:     # more pairs say nothing new
-        k = np.random.default_rng(0).choice(n, 9000, replace=False); P, Q = P[k], Q[k]
+            s = dm & pm
+            P.append(pl[s]); Q.append(dl[s])
+    return (np.concatenate(P), np.concatenate(Q), used) if P else (None, None, used)
+
+
+def shifts(P, Q):
+    """the hue shift (a, b) of every colour of a Lab grid: read(L) -> (n, 2). None where the paint has no such colour."""
+    if len(P) > 9000:     # more pairs say nothing new
+        k = np.random.default_rng(0).choice(len(P), 9000, replace=False); P, Q = P[k], Q[k]
     d = Q - P
-    # the colour grid, only where the paint has colours
-    n, lo, hi = np.array([11, 17, 17]), np.array([0, -64, -64.]), np.array([100, 64, 64.]); st = (hi - lo) / (n - 1)
+    n, lo, hi = np.array([11, 17, 17]), np.array([0, -64, -64.]), np.array([100, 64, 64.])
+    st = (hi - lo) / (n - 1)
     g = np.stack(np.meshgrid(*[np.linspace(lo[i], hi[i], n[i]) for i in range(3)], indexing="ij"), -1).reshape(-1, 3)
     sc = np.array([.6, 1, 1])     # lightness tells parts apart less well than hue does: light changes it
-    same = 1 / (1 + (np.hypot(d[:, 1], d[:, 2]) / o.other) ** 4)     # a hue this far off is another part, not the same one shifted
-    w = np.exp(-.5 * (((g[:, None] - P[None]) * sc) ** 2).sum(-1) / o.reach ** 2) * same; sup = w.sum(1)
+    same = 1 / (1 + (np.hypot(d[:, 1], d[:, 2]) / OTHER) ** 4)
+    w = np.exp(-.5 * (((g[:, None] - P[None]) * sc) ** 2).sum(-1) / REACH ** 2) * same
+    sup = w.sum(1)
     sh = np.stack([wmedian(d[:, k], w + 1e-30) for k in (1, 2)], -1)
-    trust = sup / (sup + .002 * len(P)); field = (sh * trust[:, None]).reshape(*n, 2)
-    tr = trust.reshape(n); field = np.stack([gaussian_filter(field[..., k] * 1., .5) for k in (0, 1)], -1)
-    # the light end
-    y = lambda L: np.percentile(L[:, 0], 85); lw = lambda L: ((L + 16) / 116) ** 3
-    gain = max(1., float((lw(y(Q)) / lw(y(P))) ** o.white)) if o.white else 1.     # never down: a drawing darker than the paint is mostly its shade
-    C, inv = np.unique(m.img.reshape(-1, 3), axis=0, return_inverse=True); L = lab(C / 255.); u = ((L - lo) / st).T
-    s = np.stack([map_coordinates(field[..., k], u, order=1, mode="nearest") for k in (0, 1)], -1) * o.strength
-    N = L.copy(); N[:, 1:] += s; new = linear(N); Y = new @ M[1]; top = new.max(1); new = new.clip(0) * gain
-    z = new.max(1); knee, ceil = .8, .97; b = z > knee; new[b] *= ((knee + (ceil - knee) * np.tanh((z[b] - knee) / (ceil - knee))) / z[b])[:, None]
-    m.write(o.out, np.rint(srgb(new) * 255).clip(0, 255).astype(np.uint8)[inv.ravel()].reshape(m.img.shape))
-    rep = dict(views=used, pairs=len(P), shift_before=[round(float(x), 2) for x in np.median(d, 0)], white_gain=round(gain, 3), seconds=round(time.time() - t0, 1),
-               settings=dict(strength=o.strength, reach=o.reach, fit=o.fit, white=o.white, blur=o.blur, other=o.other))
-    print(json.dumps(rep))
+    field = (sh * (sup / (sup + .002 * len(P)))[:, None]).reshape(*n, 2)
+    field = np.stack([gaussian_filter(field[..., k], .5) for k in (0, 1)], -1)
+    return lambda L: np.stack([map_coordinates(field[..., k], ((L - lo) / st).T, order=1, mode="nearest") for k in (0, 1)], -1)
+
+
+def light_gain(P, Q):
+    """how much brighter (linear) the drawing's light end is than the paint's; never under 1: a drawing darker than the
+    paint is mostly its shade"""
+    y = lambda L: ((np.percentile(L[:, 0], 85) + 16) / 116) ** 3
+    return max(1., float(y(Q) / y(P)))
+
+
+def apply(img, shift, gain, strength):
+    """a (S, S, 3) byte picture with the shift and the light end's gain"""
+    C, inv = np.unique(img.reshape(-1, 3), axis=0, return_inverse=True)
+    N = lab(C / 255.)
+    N[:, 1:] += shift(N) * strength
+    t = np.clip((N[:, 0] - DARK) / (LIGHT - DARK), 0, 1)
+    new = linear(N).clip(0) * (gain ** (strength * t * t * (3 - 2 * t)))[:, None]
+    z, knee, ceil = new.max(1), .8, .97     # what goes over the top is bent back under it, its hue kept
+    b = z > knee
+    new[b] *= ((knee + (ceil - knee) * np.tanh((z[b] - knee) / (ceil - knee))) / z[b])[:, None]
+    return np.rint(srgb(new) * 255).clip(0, 255).astype(np.uint8)[inv.ravel()].reshape(img.shape)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--in", dest="src", required=True)
+    ap.add_argument("--views", type=Path, required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--front", choices=FRONT_AZ, default="+z")
+    ap.add_argument("--strength", type=float, default=1.)
+    ap.add_argument("--report", type=Path)
+    o = ap.parse_args()
+    t0 = time.time()
+    m = Mesh(o.src)
+    P, Q, used = pairs(m, json.loads(o.views.read_text()), o.views.parent, o.front)
+    said = ", ".join(f"{k} {v['fit']:.2f}" + (" mirrored" if v["mirrored"] else "") for k, v in used.items())
+    rep = dict(matched=P is not None, views=used, strength=o.strength)
+    if P is None:
+        shutil.copyfile(o.src, o.out)
+        print(f"  warn  [match] no drawn view fits the mesh ({said or 'no views'}; {FIT} needed): the paint's colours stay as they are", flush=True)
+    else:
+        shift, gain = shifts(P, Q), light_gain(P, Q)
+        m.write(o.out, apply(m.img, shift, gain, o.strength))
+        before = np.median(np.abs(Q - P)[:, 1:], 0)
+        new = P.copy(); new[:, 1:] += shift(P) * o.strength
+        after = np.median(np.abs(Q - new)[:, 1:], 0)
+        rep.update(pairs=len(P), off_before=[round(float(x), 2) for x in before], off_after=[round(float(x), 2) for x in after], light_gain=round(gain, 3))
+        left = [k for k, v in used.items() if not v["used"]]
+        print(f"  ok    [match] hues matched to the drawing: off by {np.hypot(*before):.1f} before, {np.hypot(*after):.1f} after (fit: {said}"
+              + (f"; {' and '.join(left)} did not fit and had no say" if left else "") + ")", flush=True)
+    rep["seconds"] = round(time.time() - t0, 1)
     if o.report:
-        Path(o.report).write_text(json.dumps(rep, indent=1))
+        o.report.write_text(json.dumps(rep, indent=1))
 
 
 if __name__ == "__main__":

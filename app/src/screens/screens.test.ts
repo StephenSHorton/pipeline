@@ -56,7 +56,7 @@ describe("go back", () => {
 });
 
 describe("step line", () => {
-  const steps = ["unspill", "delight", "parts", "reduce", "unwrap", "bake", "inspect", "master", "sbox", "unreal", "roblox", "verify"];
+  const steps = ["unspill", "delight", "match", "parts", "reduce", "unwrap", "bake", "inspect", "master", "sbox", "unreal", "roblox", "verify"];
   test("only the steps that run, engines merged, the agent first when there is a note", () => {
     const { labels, groupOf } = stepLine(steps, true);
     expect(labels[0]).toBe(AGENT_STEP);
@@ -66,6 +66,7 @@ describe("step line", () => {
     expect(stepsDone(groupOf, { phase: "agent", step: null })).toBe(0);
     expect(labels).toEqual([AGENT_STEP, "Clean source", "Cut to budget", "Bake maps", "Write engine files"]);
     expect(stepsDone(groupOf, { phase: "run", step: "delight" })).toBe(1);
+    expect(stepsDone(groupOf, { phase: "run", step: "match" })).toBe(1);
     expect(stepsDone(groupOf, { phase: "run", step: "bake" })).toBe(labels.indexOf("Bake maps"));
     expect(stepLine(["reduce", "unwrap"], false).labels).toEqual(["Cut to budget"]);
     expect(makingStep({ asset: "a", name: "hen", n: 2, phase: "run", run: 1, step: "delight", started: "" })).toBe("Take painted light out");

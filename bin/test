@@ -6,7 +6,7 @@
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); PY=${PY:-python3}; code=0
 export PYTHONDONTWRITEBYTECODE=1
-for d in stages/generate stages/concept stages/export/master stages/export/sbox stages/export/unreal stages/export/roblox .; do
+for d in stages/generate stages/concept stages/bake stages/export/master stages/export/sbox stages/export/unreal stages/export/roblox .; do
   [ -d "$ROOT/$d/tests" ] || { echo "== $d/tests: not there yet, skipped"; continue; }
   echo "== $d/tests"
   tmp="$ROOT/target/pytest/$(echo "$d" | tr ./ _x)"; rm -rf "$tmp"; mkdir -p "$ROOT/target/pytest"

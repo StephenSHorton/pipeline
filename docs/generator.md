@@ -32,7 +32,7 @@ Make field: picture or words
        concept   Qwen draws the sheet (front, right, back, left) on light grey          stages/concept/run.py
        generate  BiRefNet cuts each view, clean the edge, trellis-cli builds the mesh  stages/generate/run.py
        source    fail fast: faces, flat card, sheet through the middle; face it, stand it on 0  stages/generate/source.py
-       unspill, delight, parts, reduce, unwrap, bake, inspect, master, sbox, unreal, roblox, verify (as today)
+       unspill, delight, match, parts, reduce, unwrap, bake, inspect, master, sbox, unreal, roblox, verify (as today)
 ```
 
 **Escape hatch, not the default:** the asset setting `"concept": 0` feeds one picture straight to Generate as a
@@ -417,8 +417,8 @@ vendored, and named in NOTICE (with ggml, MIT).
 
 ### 7.1 Step list
 
-`STEPS = concept, generate, source, unspill, delight, parts, reduce, unwrap, bake, inspect, master, sbox, unreal,
-roblox, verify` (15). The core's `flow.rs` `STEPS` mirrors this list (owner: core). `concept` and `generate`
+`STEPS = concept, generate, source, unspill, delight, match, parts, reduce, unwrap, bake, inspect, master, sbox, unreal,
+roblox, verify` (16). The core's `flow.rs` `STEPS` mirrors this list (owner: core). `concept` and `generate`
 run only when `generator` is set; `source` always runs.
 
 `make-asset` stops checking that `shape` and `paint` exist up front when `generator` is set: Generate makes them.
@@ -638,13 +638,41 @@ it exists). The core runner turns each into a `RunEvent::Detail` (7.9) and keeps
 
 ### 7.9 Core side of the run (owner: core)
 
-- `flow.rs`: the 15 steps; `step_from_line` maps `+ ... stages/concept/run.py` to `concept`,
+- `flow.rs`: the 16 steps; `step_from_line` maps `+ ... stages/concept/run.py` to `concept`,
   `stages/generate/run.py` to `generate`, `stages/generate/source.py` to `source`; `stage_ranges("concept")` is
   `concept..concept`, `stage_ranges("generate")` is `generate..source`.
 - `make_version_command` adds `--reuse-from <dir>` when the base version folder exists.
 - `RunEvent::Detail {run, n, step, done, what, image}` with `"kind": "detail"` on the wire.
 - Before a run: when `generator` is set, refuse a `seed` that is not a whole number from 1 to 2147483647 ("seed must
   be a whole number from 1 to 2147483647").
+
+### 7.10 Step `match`: the paint's hues back to the drawing's
+
+```
+$PY stages/bake/match.py --in <the paint after delight> --views OUT/generate/generate.json --front=+z --strength 1
+    --out OUT/paint_matched.glb --report OUT/maps/match.json
+```
+
+**Why.** TRELLIS.2 paints every asset greener and duller than the views it is shown. On the hen's Version 9 (side view,
+median Lab) the body went from 95 / -0.8 / 10 in the drawing to 84 / -4.1 / 9 in the raw paint: cream became greenish white.
+The cart and the gate lean the same way. Delight, the bake, its size and its colour bits each move it by 0.5 at most. Why the
+generator does it is not known; the port's texture constants match Microsoft's published ones.
+
+**What it does.** The paint is drawn from the four quarter views and laid on the drawn views by outline. For each paint
+colour, the hue the drawing most often has there gives one shift; every texel moves by its own colour's shift. It is a
+rule from colour to colour, so nothing of the drawing's light, lines or outline can be copied. The light end is raised to
+the drawing's, never lowered, and dark paint stays as dark as it is.
+
+- Setting `match`, 0 to 1, **0 in `flow.json`**: every asset made before it keeps its colours. The app writes 1 into a new asset
+  made from a picture or words.
+- It runs only for a generated asset with its drawing. With `concept` 0 the view is the person's own picture, which never
+  colours the paint, so the step does not run.
+- No model, no licence, no lock: about a minute on a busy Mac. Unwrap's lines, the parts and the bake read its paint.
+- A drawn view sharing under 0.75 of its outline with the mesh has no say; one drawn the wrong way round is mirrored first. None
+  fits: the paint is copied as it is, with `warn [match] no drawn view fits the mesh`. Otherwise `ok [match] hues matched to the
+  drawing: off by 6.0 before, 3.8 after (fit: front 0.90, left 0.77, ...)`.
+- **What it cannot bring back:** detail the generator never painted (an eye's rim, feather stripes, a patch of red).
+- Tried instead: one white balance for the whole model. As good on the hen, but it turned the cart's cream planks lilac.
 
 ## 8. Step `concept`: the drawing (owner: concept-stage)
 
@@ -752,13 +780,13 @@ the picture copied in as `reference.<ext>` byte for byte, and first settings:
 ```json
 {"_about": "Made by the Pipeline app from hen.png",
  "generator": "trellis2", "concept": 1, "prompt": "<the words, or null>", "reference": "reference.png",
- "seed": 1418210377, "metallic": 0, "ground": true, "photo": null, "unspill": 0, "delight": 0.5}
+ "seed": 1418210377, "metallic": 0, "ground": true, "photo": null, "unspill": 0, "match": 1, "delight": 0.5}
 ```
 
 `prompt`: the typed words; with none, the picture's original file stem with `-` and `_` turned into spaces when it
 has letters (`a-ps1-style-graphics-of-a-chicken-2` becomes "a ps1 style graphics of a chicken 2"), else null.
 `seed`: random, 1 to 2147483647. `metallic` 0 is written into **this asset's own** settings, the way D21 writes
-delight (TRELLIS.2 paints metal everywhere; `flow.json` keeps `"source"`). `unspill` 0 because `unspill.py` stops
+delight (TRELLIS.2 paints metal everywhere; `flow.json` keeps `"source"`). `match` 1: section 7.10. `unspill` 0 because `unspill.py` stops
 on a grey border; fringe is cleaned in 2D (7.5). `delight` is on by D21's rule, now needing the `marigold-iid`
 accept, but at **0.5**, not 1: the sheet is drawn in flat light already, so there is little light to take out, and at 1
 the hen's grey tail came out cream. A dropped model keeps 1 (D21). The 0.5 is the Pipeline Lead's pick from renders of
@@ -892,7 +920,7 @@ deletes the part, cancel keeps the part, one install at a time; adoption from `m
 layout, a wrong-hash candidate ignored, strays hard-linked into one root; size/mtime change triggers a re-hash;
 gate: `start_make_from_file` with needs creates no folder, `make_version`, `run` and `plan` refuse, `install_models`
 refuses without accept; first settings for a picture and for words (nonzero seed, `metallic` 0, `ground` true,
-`unspill` 0, `delight` by the Marigold rule, `reference` copied byte for byte); `--reuse-from` passed;
+`unspill` 0, `match` 1, `delight` by the Marigold rule, `reference` copied byte for byte); `--reuse-from` passed;
 `@progress` becomes `Detail`; `step_from_line` for the three new steps; `MakeRequest.changes` records
 `from: "source"` for `metallic`; `by` lands in `why.by`. One real fetch of `ilintar/trellis2-gguf`
 `README.md` at the pinned revision (675 bytes, sha256 `82ec95a68b49648749fecacba7cf425b055373771b74970c318fa704c9a29511`).

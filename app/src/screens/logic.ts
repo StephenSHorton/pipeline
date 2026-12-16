@@ -82,9 +82,9 @@ export function goBackTo(before: Pick<Version, "n" | "state"> | undefined, now: 
 // ---- the step line ----
 
 /**
- * The step line groups make-asset's fifteen steps the way design-ui.md writes it ("Draw views · Build source · Check
+ * The step line groups make-asset's sixteen steps the way design-ui.md writes it ("Draw views · Build source · Check
  * source · Clean source · Cut to budget · Bake maps · Write engine files"); a group shows only if one of its steps
- * runs. Fifteen labels do not fit one line.
+ * runs. Sixteen labels do not fit one line.
  */
 const STEP_GROUP: Record<string, string> = {
   concept: "Draw views",
@@ -92,6 +92,7 @@ const STEP_GROUP: Record<string, string> = {
   source: "Check source",
   unspill: "Clean source",
   delight: "Clean source",
+  match: "Clean source",
   parts: "Clean source",
   reduce: "Cut to budget",
   unwrap: "Cut to budget",
@@ -111,6 +112,7 @@ const STEP_DETAIL: Record<string, string> = {
   source: "Check the source",
   unspill: "Clean the key colour",
   delight: "Take painted light out",
+  match: "Match the drawing's colours",
   parts: "Roughness by part",
   reduce: "Cut to budget",
   unwrap: "Unwrap",
@@ -231,7 +233,7 @@ export function engineNotes(robloxManifest: { settings?: { resample_mode?: strin
 export function drawingStep(step: string, haveSheet: boolean): boolean {
   if (step === "concept" || step === "generate") return true;
   // after Generate, until the cut exists, the drawn sheet still says what is being made
-  return haveSheet && (step === "source" || step === "unspill" || step === "delight" || step === "parts" || step === "reduce");
+  return haveSheet && (step === "source" || step === "unspill" || step === "delight" || step === "match" || step === "parts" || step === "reduce");
 }
 
 /** The loader's words and percentage: the step's own progress line when it matches, else the step's plain name. */

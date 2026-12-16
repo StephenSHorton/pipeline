@@ -2,7 +2,7 @@
 //! (`src/bin/bridge.rs`) both call these, so what the browser shows in development is what the app serves.
 //!
 //! - [`settings`]: the app settings file (tool locations; never hard-coded paths).
-//! - [`flow`]: the flow's fifteen steps, the six stages mapped onto them, and the `bin/make-asset` command line.
+//! - [`flow`]: the flow's sixteen steps, the six stages mapped onto them, and the `bin/make-asset` command line.
 //! - [`state`]: what an asset folder holds: which steps have outputs, its reports, triangle count, texture size.
 //! - [`glb`]: just enough of a GLB reader for the counts.
 //! - [`files`]: list files and read one, inside the open asset folder.
