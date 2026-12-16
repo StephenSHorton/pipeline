@@ -181,33 +181,42 @@ screen: an app that has opened something opens the last asset, or its set when t
 
 44px, panel, three things and nothing else besides the logo and the set / asset breadcrumb:
 
-- **Make field:** drop a picture or a model file, or type words, then "Make". No kind picker. Between the field and
-  Make stands the one choice, the new asset's **texture size** ("Texture 512 px", a list of 128, 256, 512 and 1024 px,
+- **Make field:** labelled **"New asset"**, with the button **"Make new"**, so it is never taken for the note about the
+  asset below (D30). Drop a picture or a model file, or type words, then "Make new". No kind picker. Between the field and
+  Make new stands the one choice, the new asset's **texture size** ("Texture 512 px", a list of 128, 256, 512 and 1024 px,
   D28). It is back at 512 px once a make starts; a refused make keeps it, like the words in the field.
   The paperclip opens the Mac's file picker, and a file dropped anywhere on the window lands in the field ("Drop to make"
   shows there while it is held over the window). A file waits in the field, in place of the words, until Make; taking it
   out brings the words back.
-  Starting a make while one runs is refused in words ("One make at a time: hen Version 5 is running").
+  Starting a make while one runs is refused in words ("One make runs at a time. Your words are kept: press Make new when
+  Old cart is done."); the line goes by itself when that make ends.
   A picture or words start a make that draws the four-view sheet and builds from it (decisions.md D22,
   [generator.md](generator.md) section 9.1); a dense model file works as before. If a model the make needs is
   not installed, nothing is made: the make message names what is missing, with a link, "4 models to download first:
   TRELLIS.2, DINOv3, BiRefNet, Qwen-Image-Edit-2511 · Open Settings", which opens Settings on the first one.
   The Make field keeps the dropped file or typed words, so pressing Make again later just works.
-- **Status line** (mono) for the one make that is running: asset, version, current step, time so far.
-  Clicking it opens that asset.
+- **What is being made**, in one small button: "Making Old cart". Clicking it opens that asset; its tooltip and its name for
+  assistive tech hold the version, the step and the time so far. In a narrow window it and the breadcrumb shorten; the
+  field's hint never does.
 - **"Needs you"** with a count, a menu of what waits on Stephen (a finished version to judge, a note waiting
   for an agent, an agent asking to show him something). It is a menu, never a page.
 - **Settings.**
+
+**The message line.** An answer to a press (a refusal, the models still to download, "Models ready") stands on its own full
+line right under the bar, wrapped rather than cut, with its one link and a close button (D30). An agent's queued show
+(D19) uses the same place. With nothing to say the line is not there.
+
+**Names.** An asset is shown by its folder name as words: "an-old-wooden-cart" reads "An old wooden cart". Only on screen:
+the folder, the files and the game files keep their names, and the breadcrumb's tooltip has the folder name.
 
 ### Asset screen: the light table (main screen)
 
 One asset. Layout at 1440 x 900, 10px padding and gaps.
 
 - **Versions column** (left, about 240px, panel), a `nav` labelled "Versions":
-  - at the top, the reference picture (if any) small, and the checks for the shown version in one line
-    ("46 ok · 0 failed"); it opens a list only when something failed or warned;
-  - then one row per version, newest first: a 116px picture of that version's model, "Version 5", the time, and short
-    marks only (D26): "Now", "Before", "Accepted", "Went back to Version 4" with a small back arrow (D25), or "Failed",
+  - at the top, the reference picture (if any) small;
+  - then one row per version, newest first: a 116px picture of that version's model, "Version 5", the day and time (today's
+    say the time alone), the **Before / Now switch**, and short marks only (D26): "Accepted", "Went back to Version 4" with a small back arrow (D25), or "Failed",
     "Stopped", "Making", "Waiting for an agent". Notes, settings changes and error text are not on the rows; they stay
     in version.json;
   - all the pictures of one asset share one camera, framing, light and look: the angle and light the two views open
@@ -215,27 +224,47 @@ One asset. Layout at 1440 x 900, 10px padding and gaps.
     bigger. Orbiting, the light and the turn never change them;
   - a version with no model shows its state in words in the picture's place ("Failed", "No model"); while one is being
     made, the pixel loader stands there. Rows keep one height from the first paint, with "loading" inside;
-  - click a row to make it the **before**; the newest is the **now** unless he picks otherwise. Keyboard: arrow
-    keys move, Enter sets before.
-- **Two views** (the rest of the width), side by side, each labelled "Version 4" and "Version 5" in mono at the
-  top edge of its tile (inside the tile border, not floating over the model):
+  - **any version goes on either side** (D30): press Before or Now on its row. Putting the version of one side on the other
+    swaps the two. Both shown rows have the current-row look. A click on a row still makes it the before; the newest is the
+    now unless he picks otherwise. Keyboard: Up and Down move, Left makes the row the Before (as Enter does), Right the
+    Now. With one version there is no switch.
+- **Two views** (the rest of the width), side by side, labelled "Before · Version 4" and "Now · Version 5" in mono, the
+  switch's own two words, at the top edge of its tile (inside the tile border, not floating over the model):
   - the left tile's heading has a plain button, "Go back to Version 4", when that version is finished (D25). It adds a
     new version, a copy of that one, which becomes the now; the version he left becomes the before. No question first:
     nothing is lost. While this asset is being made the button is off and says why;
   - one camera, locked across both: orbit, pan or zoom in either moves both;
-  - nearest-sampled textures, PSX look, the 16px grid floor, triangle count under each tile;
+  - nearest-sampled textures, PSX look, the 16px grid floor;
+  - under each tile what its model is made of, read from the drawn model: "2,000 triangles · 512 px", in bold where the two
+    differ. At the right under the now tile, the checks: a quiet **"Checks passed"**, red only for a failure ("1 check
+    failed"), "Checks so far" for a version that never finished. It opens on the count and every warning and failure in the
+    checker's words;
   - why a version failed or stopped is said in its tile when it is picked: in the middle when it has no model, else
     under the triangle count;
-  - under the two views, docked (not floating): a **light slider** (sweeps the key light round the model),
+  - **what changed**, one line right under the two views (D30): "7 → 8", then what is recorded, and no more:
+    - a note is quoted as a note: You asked: “The wheels should be rounder” (an agent's note carries the agent's name);
+    - a reason an agent wrote carries its name: "Claude: The spokes are uneven";
+    - nothing changed: "Made again with the same settings." and the recorded reason, if there is one. A setting named with
+      the value it already had is not a change. It never says two versions look alike, or what a picture shows;
+    - the left one is not what the right one was made from: "Version 8 was made from Version 7. ..." comes first. When the
+      left one was made from the right one, the line speaks of the left one;
+    - gone back: "Version 9 is a copy of Version 7: you went back to it.";
+    - "7 settings" at its end opens each change: the setting, from and to, and its reason. Words longer than two lines are
+      whole in there;
+    - the two lists ("7 settings", "Checks passed") open over the view like the Shaded menu does and close on Escape or a
+      press outside. They are not panels: nothing stays over the model;
+  - under that, docked (not floating): a **light slider** (sweeps the key light round the model),
     a **turn slider** (turns both models), "Colour / Grey", and a small "Shaded" menu with Wire and Normals.
-- **Decision bar** (bottom, full width, panel): a text field "What's still wrong?", the plain button
+- **Decision bar** (bottom, full width, panel): a text field that names its version, "What's still
+  wrong with Version 5?" (D30), the plain button
   "Make Version 6 from this note", and the only yellow button, "Accept Version 5". A pin button adds what he is
   looking at to the note ("Light 72° · turn 105°"). An unsent note and its pins stay with their asset while the app is
   open (D30). Beside Make is the same **texture size** picker (D28): it says the
   size the shown version was made with, also one that is not in the list (2048 px), and marks it with that version's
   name. Once another size is picked its border turns ink, and Make works with no note: "Make Version 6 at 1024 px". With
   a note too, Make reads as before and the picked size wins over the agent's. Making the version, or showing
-  another one, drops the pick. Under the bar, in mono: "Engine files written 4:18 PM · Show in Finder" and any engine note, for example Roblox's "Set ResampleMode to Pixelated after import".
+  another one, drops the pick. While a make runs Make is off, and once there is something to make the reason stands beside it
+  in words: "Make turns on when Old cart is done. Your note is kept." Under the bar, in mono: "Engine files written 4:18 PM · Show in Finder" and any engine note, for example Roblox's "Set ResampleMode to Pixelated after import".
   The engine files exist when a version finishes, so Accept is the last click. Once accepted, the button reads
   "Version 5 accepted" with a plain "Undo" beside it (D25).
 
@@ -266,7 +295,7 @@ and "Redraw with this note" (D17). A drawing reused from the version before is t
 
 An agent runs `pipeline show <asset folder> [--before N] [--now M]`. If the app is open it comes forward on that
 asset with those two versions; if not, it opens. If Stephen is typing in the decision bar, nothing moves: the
-request waits as one line in the top bar ("Pipeline Lead wants to show you hen, Version 4 against 5 · Show
+request waits as one line under the top bar ("Pipeline Lead wants to show you hen, Version 4 against 5 · Show
 me"). Build agents testing the app never run this against Stephen's own app.
 
 ### Agreements: before anything else
@@ -303,7 +332,7 @@ and Hunyuan a later opt-in, D22.) Full spec: [generator.md](generator.md) sectio
   (607 MB)"** (or "Check the files on this Mac" when they are found there). While installing: the 8px dither bar, mono
   "1.2 GB of 2.6 GB", a plain "Cancel". Failed: the one-line message and a plain "Try again".
 - No modal, no overlay on any 3D view, no checkbox wall. Licences are accepted on the agreements screen, never here.
-- When every needed model is ready, the top bar line reads "Models ready · Make again".
+- When every needed model is ready, the line under the top bar reads "Models ready · Make again".
 
 ## Interaction details (from the reference)
 

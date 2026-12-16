@@ -36,8 +36,8 @@ What only the real window can prove: the Mac's picker opening, and a drop from F
 are kept per asset in memory (`src/screens/notes.ts`). A make, Stop, Accept, its Undo, Go back, the note and its pins go to
 `make_version`, `stop_make`, `accept_version`, `unaccept_version`, `go_back_to_version`. The screens listen to `version-event` and run events and read the core again; nothing is
 cached across a change, because the first make moves an old `out/` to `takes/1/`. While the decision bar is being
-typed in (focus in it and words in the note) the app calls `set_typing(true)`, so `pipeline show` requests wait in
-the top bar; one that does not wait opens at once and is dismissed.
+typed in (focus in it and words in the note) the app calls `set_typing(true)`, so `pipeline show` requests wait on
+the line under the top bar; one that does not wait opens at once and is dismissed.
 
 ## Stage runs (core only)
 
@@ -131,7 +131,7 @@ The Tauri single-instance plugin hands a second launch's arguments to the runnin
 from the bundle identifier, so a build with the same identifier reaches the same app) and the second launch exits; with
 no app running, the launch becomes the app and reads its own arguments. The request comes forward (window shown and
 focused, `show` event with `held: false`) unless the UI has said the note field is being typed in (`set_typing`):
-then it waits (`held: true`) for the top bar line "<by> wants to show you <name>, Version <before> against <now> ·
+then it waits (`held: true`) for the line under the top bar, "<by> wants to show you <name>, Version <before> against <now> ·
 Show me". Requests stay in `pending_show()` until `dismiss_show(id)`, so a window that opens after the request still
 finds it; a newer request for the same asset replaces the older one. Build agents never run `pipeline show` against
 Stephen's own app: test it through the dev bridge (`POST /api/show`) and the unit tests.
@@ -259,7 +259,7 @@ moves its `out/`. The bridge never opens a window, and `reveal` (Show in Finder)
 
 Lab pages: `#/dither`, `#/stage-picker`, `#/budget-slider`, `#/image-compare`, `#/map-chips`, `#/pixel-loader`,
 `#/viewport-toolbar`, `#/buttons`, `#/readouts`, `#/set-rail`, `#/run-log`, `#/light-rows`, `#/psx-viewport`, and the
-Light Table parts: `#/twin-view`, `#/view-controls`, `#/versions-column`, `#/decision-bar`, `#/start-make`, `#/top-bar`, `#/step-line`,
+Light Table parts: `#/twin-view`, `#/view-controls`, `#/versions-column`, `#/decision-bar`, `#/start-make`, `#/top-bar`, `#/message-line`, `#/change-line`, `#/step-line`,
 `#/lineup`, `#/soft-scroll`, `#/light-table` (all of them together). The models on the twin view, lineup, versions column
 and light table pages are built in code (`src/lab/sampleMeshes.ts`: a lamp, a crate, a barrel), so those pages look the
 same with or without a bridge. Only `#/psx-viewport` reads the bridge's open asset.
@@ -274,7 +274,7 @@ CARGO_TARGET_DIR=$PWD/../target cargo clippy --workspace --all-targets
 bun run a11y http://localhost:5287                    # keyboard pass over the lab (dev server up, no bridge needed)
 bun run shots http://localhost:5287                   # lab screenshots into app/shots/ (git-ignored)
 bun scripts/prove-start.ts ../target/debug/pipeline-bridge MODEL.glb NEW_SCRATCH_DIR shots/start 5487   # the first Make, no model runs
-bun scripts/prove-screens.ts http://localhost:5287 /path/to/COPY/of/asset shots/screens open|make|judge|back|thumbs|set|size|hold
+bun scripts/prove-screens.ts http://localhost:5287 /path/to/COPY/of/asset shots/screens open|make|judge|back|thumbs|compare|set|size|hold
                                                       # the screens end to end, headless; `make` runs the whole flow
                                                       # (with delight on it loads Marigold: one heavy job at a time)
 ```

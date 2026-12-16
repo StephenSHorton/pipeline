@@ -65,7 +65,10 @@ Re-checked on 2026-12-13 against the installed 0.1.0-beta.25 (its bundled docs i
 | PSX viewport (three.js) | none: searched "3D model viewer viewport canvas" (flow-canvas, pillars, toolbar, image-gen; none draws a mesh) | none for the canvas (pointer = orbit or light drag, `role="img"`); its controls are the viewport toolbar | built: `app/src/kit/psx-viewport/` | `#/psx-viewport` |
 | Twin view (Light Table, two versions under one camera) | none: searched "two 3D views side by side synced camera compare" (image-compare, resizable-panels, pillars, orbit-cards; none draws 3D) | none for the canvas (one three.js renderer drawing both tiles with scissor, `role="img"` per tile); keyboard control is the view controls; a heading's action (Go back) is the kit `Button` (searched "version history restore / revert button with undo": nothing close) | built: `app/src/kit/twin-view/` | `#/twin-view` |
 | View controls (light, turn, Colour / Grey, Shaded) | `scrubber` (tick ruler) and `drip-slider` (value readout), both Bencho Pro: read as reference, written from design-ui.md. Searched "slider with degrees value scrub" | `Slider` per degree slider (`step` 1, `largeStep` 15, `format` "N degrees"); `SegmentedControl` for Colour / Grey; `Menu` + `MenuCheckboxItem` for Shaded | built: `app/src/kit/view-controls/` | `#/view-controls` |
-| Versions column (with a picture per version) | none close: searched "version history list timeline rows" (reply-versions is a pager, timeline is a Gantt, liq-arrange and roster are other lists) and "version history list with thumbnail previews per row" (the same ones, and image-gen) | `Listbox activation="manual"` (arrows move, Enter / Space sets the before); `Collapsible` for the checks list | built: `app/src/kit/versions-column/` | `#/versions-column` |
+| Versions column (with a picture per version) | none close: searched "version history list timeline rows" (reply-versions is a pager, timeline is a Gantt, liq-arrange and roster are other lists) and "version history list with thumbnail previews per row" (the same ones, and image-gen) | `Listbox activation="manual"` (Up and Down move, Enter / Space or Left makes a row the Before, Right the Now). The Before / Now switch on each row is the pointer's way to the same two (searched "two-way switch in each list row, pick left or right side to compare": nothing close) | built: `app/src/kit/versions-column/` | `#/versions-column` |
+| What changed (the line under the two views, D30) | none close: searched "one line summary of what changed between two versions with a button that opens the full list" (reply-versions, pay-button, access-request) | `Popover` with the kit soft scroll (`More.tsx`) | built: `app/src/kit/change-line/` (`change.ts` writes the words) | `#/change-line` |
+| Checks (under the now tile, D30) | (the what-changed line's quiet word and list) | `Popover` | built: `app/src/kit/checks/` | `#/change-line` |
+| Message line (under the top bar, D30) | none close: searched "full width notice bar under a header with an action link and a close button" (format-bar, tab-bar) | UI SDK `Button` for the link, kit `Button` for Show me and the close button | built: `app/src/kit/message-line/` | `#/message-line` |
 | Decision bar | `ai-chat-input`, `feedback-bar` read (searched "bottom bar text input note with primary action button"); chat and feedback widgets, Bencho Pro: not used | `Input` for the note; kit `Button` (UI SDK `Button`) for Pin, Make, Accept, Undo, Show in Finder (searched "undo button after confirm action": `confirm`, Bencho Pro, an undo on a timer: not used) | built: `app/src/kit/decision-bar/` | `#/decision-bar` |
 | Start screen (the Make field in the middle while nothing is open, D30) | `ai-chat-input`, `upload-dropzone` read (searched "large prompt box in the middle of an empty screen with attach file and send button", "empty state first run screen, one big input and a primary button, drop a file anywhere"); Bencho Pro, gestures of their own: not used | `Textarea`, the texture size picker, kit `Button` for Choose and Make (the screen's one yellow button), UI SDK `Button` for the links | built: `app/src/kit/start-make/` (`field.ts` is the Make field's state, shared with the top bar) | `#/start-make` |
 | File chip (a file waiting in the Make field) | (a piece of the top bar and the start screen) | UI SDK `Button` for its x | built: `app/src/kit/file-chip/` | `#/top-bar`, `#/start-make` |
@@ -143,6 +146,8 @@ still takes its behaviour from the UI SDK and still gets a lab page.
 | View controls (`app/src/kit/view-controls/`) | `scrubber` and `drip-slider` fit but are Bencho Pro: the tick ruler is our own geometry. | `Slider`, `SegmentedControl`, `Menu` |
 | Versions column (`app/src/kit/versions-column/`) | Nothing close (searches above). The `Listbox` scrolls only itself, so `soft-scroll/keep.ts` keeps the focused row in sight. | `Listbox`, `Collapsible` |
 | Version pictures (`app/src/kit/version-thumbs/`) | Nothing in bencho draws 3D. One offscreen three.js renderer, shared by every screen. | none (pictures) |
+| What changed (`app/src/kit/change-line/`), checks (`app/src/kit/checks/`) | Nothing close (searches above). | `Popover`, soft scroll |
+| Message line (`app/src/kit/message-line/`) | Nothing close (search above). | `Button` |
 | Decision bar (`app/src/kit/decision-bar/`) | Nothing close; the input blocks are chat widgets. | `Input`, `Button` |
 | Top bar (`app/src/kit/top-bar/`) | The drop blocks are Bencho Pro and big gestures; design-ui.md asks for a plain field. | `Input`, `Menu`, `Button` |
 | Step line (`app/src/kit/step-line/`) | design-ui.md asks for a plain line, not the list or checkboxes of the bencho matches. | `Button` (line display-only) |
@@ -178,6 +183,9 @@ Small pieces of behaviour that the UI SDK does not provide, added on top of a UI
   view and lineup share the model prep (`psx-viewport/prepare.ts`: nearest, no mipmaps, bare geometry as grey clay).
 - **Frame rate.** Measured only in headless Chrome (SwiftShader): one draw of both hen-size tiles took about 0.3 to
   0.4 ms of script time. A real GPU frame rate on the Mac is **untested**.
+- **The Before / Now switch is not two buttons.** An option of a listbox may not hold buttons, and two more tab stops per row
+  would make a long list slow. So the row itself takes Left and Right, its name ends in "Before" or "Now", and the switch
+  drawn on it is for the pointer (`aria-hidden`).
 - **One yellow button.** Colour / Grey, the Accepted tag and the Wire / Normals ticks use the ink selected style; only
   Accept is accent. `bun test` and `bun run a11y` (`#/light-table`) check it.
 - **Lineup floor.** The pieces stand on one solid disc (a 3D grid seen low and wide aliased into stripes). The twin
@@ -230,7 +238,7 @@ strong hairline for a selected-but-disabled item, and `cursor: not-allowed`. Ope
   app (hidden and `inert`), so typed words survive.
 - **Outside links** go through `OutsideLink`: the app window opens no second window (Tauri denies it by default), so there
   the core opens the registry's page in the person's browser.
-- **A refusal may take two lines** in the top bar before it is cut, so every missing model is named at 1200 px too.
+- **A refusal** stands on the message line under the top bar and wraps, so every missing model is named at 1200 px too.
 - **Sizes** are decimal, as Finder counts: DINOv3's 606,773,440 bytes read "607 MB" (generator.md writes "579 MB",
   a binary count).
 - **"Found on this Mac".** `ModelView` has no adopted flag, so the list says "Ready · found on this Mac" when
@@ -259,7 +267,7 @@ strong hairline for a selected-but-disabled item, and `cursor: not-allowed`. Ope
   one that waits says which it is in line after.
 - **The licence text is never changed.** Hard-wrapped texts (MIT, Apache) keep their line breaks in mono; long lines wrap
   in the body font; the Markdown marks in Meta's text become bold and headings. A test compares the words with the file.
-- **Top bar under pressure.** A long asset name shrinks first, then the Make field. On Settings the gear becomes Close
+- **Top bar under pressure.** A long asset name and "Making ..." shrink; the New asset field keeps room for its whole hint. On Settings the gear becomes Close
   Settings and goes back to where it was opened from.
 - **Version pictures.** `useThumbs` makes them one at a time when the page is idle and no drag, wheel or key came for
   150 ms, rows on screen first. `draw.ts` keeps one renderer for the whole app and frees each model after its picture.

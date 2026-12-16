@@ -323,6 +323,14 @@ These follow from the decisions above and the corrections below.
   Not in Documents: macOS asks before an app may write there, and iCloud may copy Documents off the Mac, where one set can
   be many gigabytes. Where it goes is our pick, not Stephen's words. A file comes from the Mac's own picker or a drop anywhere on the
   window, both with a real path. An unsent note stays with its asset while the app is open.
+- **As built, changes 2 and 3.** The line says only what `version.json` records: a note quoted under its writer's name, an
+  agent's reason under the agent's, "Made again with the same settings" when no value changed, and which version the right
+  one was made from when that is not the left one. So the mock-up's "so they should look alike" is not said. Triangles and
+  texture size are read from the two models drawn. The Before / Now switch swaps the two when a version is put where the
+  other one stands. The versions list holds no checks line any more: "Checks passed" stands under the right picture, and
+  its warnings are in the list it opens. Names are the folder's words and no shorter ("An old wooden cart", where the
+  mock-up dropped the "An"). Answers stand on their own line under the top bar, which an agent's queued show shares. Our own
+  pick, not Stephen's words: that line has a close button.
 
 ## Open (not decided)
 

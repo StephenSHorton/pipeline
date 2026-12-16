@@ -826,7 +826,7 @@ so after Accept all the app goes on to it.
 **Settings** is a screen at `#settings`, opened by the top bar's Settings button, with one section now, **Models**, about
 files only. Nothing else goes in it without a design pass.
 
-- **Reached from the Make field:** a make whose models are missing is refused in the top bar's make message, naming them:
+- **Reached from the Make field:** a make whose models are missing is refused on the line under the top bar, naming them:
   "4 models to download first: TRELLIS.2, DINOv3, BiRefNet, Qwen-Image-Edit-2511 · Open Settings". It opens
   `#settings?need=trellis2,dinov3,birefnet,qwen-image-edit-2511` with the first one selected. The Make field
   keeps the dropped file or typed words, so pressing Make again later just works.
@@ -841,7 +841,7 @@ files only. Nothing else goes in it without a design pass.
   (the pixel-loader's bar), mono "1.2 GB of 2.6 GB", and a plain "Cancel". Failed: the one-line message and a plain
   "Try again".
 - No modal, no overlay on any 3D view, no checkbox wall.
-- After all the needed models are ready, the top bar line reads "Models ready · Make again" (plain).
+- After all the needed models are ready, the line under the top bar reads "Models ready · Make again" (plain).
 
 ### 9.3 Generating state (ui)
 
