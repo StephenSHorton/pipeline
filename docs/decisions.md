@@ -331,6 +331,17 @@ These follow from the decisions above and the corrections below.
   its warnings are in the list it opens. Names are the folder's words and no shorter ("An old wooden cart", where the
   mock-up dropped the "An"). Answers stand on their own line under the top bar, which an agent's queued show shares. Our own
   pick, not Stephen's words: that line has a close button.
+- **As built, changes 4, 5 and 8.** The bar weighs each step by the time it took in the fifteen makes kept so far, and a
+  reused or skipped step does not count; "can take over an hour" shows only once a make really draws or builds. Try again
+  after a flat or broken shape takes a new seed and says it makes a new drawing, because the same settings give the same
+  shape. Where nothing could change (a dropped model, or a cut of a drawing an earlier version finished with) there is no
+  button, and the hint says what to change. A note nobody could read is read into its own version, which never started.
+  Our own picks for the line, not Stephen's words: Stop or a failure ends only that make and the next one starts; numbers
+  are given at the start; "Redraw with this note" goes before what waits; after the app was closed the line is still there,
+  but **nothing in it starts until the person says so**, and what was being made reads "The app closed before this version
+  was finished" with Start again. Quitting stops the running make, because it would otherwise go on unseen and a second one
+  could start beside it. A failure counts in Needs you until something newer is made of that asset.
+- **Replaces** the refusal of a second make that came with D16's "one at a time". That stands: two never run at once.
 
 ## Open (not decided)
 

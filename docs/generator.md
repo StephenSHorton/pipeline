@@ -391,7 +391,7 @@ Commands (same names over Tauri and the dev bridge `POST /api/<name>`):
 | `install_models` | `{ids: string[]}` | `null`; progress comes as `model-event` |
 | `cancel_install` | `{id}` | `null` |
 | `start_make_from_file` | `{path, set, size}` (unchanged name; `path` is a file path or typed words) | `MakeFromFile` with new `needs` |
-| `make_version` | as today plus `by`, `changes`, `size` (section 9.4) | version number |
+| `make_version` | as today plus `by`, `changes`, `size` (section 9.4) and `instead` (D30) | `{n, asset, waits}`: the version number, or its place in the line |
 
 ```ts
 type ModelState = "missing" | "checking" | "downloading" | "ready" | "failed" | "cancelled";
@@ -845,12 +845,12 @@ files only. Nothing else goes in it without a design pass.
 
 ### 9.3 Generating state (ui)
 
-While the step is `concept` or `generate`, the "now" tile shows the `pixel-loader` (design-ui.md "Generating
-state"): label "Drawing four views" or "Building the source mesh" (from `RunEvent::Detail.what`), the percentage
-from `done`, and the 8px bar. When a `Detail` carries `image`, the tile shows that picture (the sheet) with the
-loader under it (D17: the drawing shows as soon as it exists). The step line adds groups: `concept` "Draw views",
-`generate` "Build source", `source` "Check source"; the status line's details: "Draw four views", "Build the
-source mesh", "Check the source". When Concept was reused, the step line shows it ticked at once. The Set
+Until a version has a model its tile shows the pixel grid with the step in plain words ("Drawing four views", "Building it in
+3D"; `logic.ts`, `doingWords`), never `RunEvent::Detail.what`, which is for the log. When a `Detail` carries `image`, the
+sheet shows (D17): on the left while there is one version, else in that tile. A step's `done` moves the one bar for the
+whole make (`app/core/src/progress.rs`; decisions.md D30), sent as `overall` on `Progress` and `Detail` events and as
+`done` in `making`. The step line's words are in `words.ts` (`stepWord`). When Concept was reused, the step line shows it
+ticked at once. The Set
 screen's **Sheets** tab shows each piece's newest `concept/sheet.png` with its flaws in words (it already
 exists in design-ui.md; until now it said drawing is not in the flow).
 

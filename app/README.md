@@ -98,8 +98,41 @@ pins or settings changes; `agent-prompt.txt` and `agent-answer.txt` stay with th
 the copy's own files; `concept/`, `generate/`, `work/` and run.log are copied to the byte, so a later make reuses them.
 The copy is made in `takes/.copy-*` and renamed into place once whole; a failed one is removed.
 
-**One make at a time**, anywhere in the app: `make_version` and `start_make_from_file` are refused with "One make at
-a time: hen Version 5 is running" while a make (its agent or its run) or a stage run is going.
+**One make at a time**, anywhere in the app, and the others wait in line (D30; `core/src/line.rs`, `submit` and `pump` in
+`service.rs`). `make_version`, `start_make_from_file` and `try_again` start at once when nothing runs and nothing waits;
+else they answer with a place in the line (`waits`, an id). What could not start anyway (no such version, a model not
+ready) is refused at the press. The rules:
+
+- A waiting make is only a request. No asset folder, no version folder and no number exist until it starts, so removing it
+  undoes nothing. A dropped file is copied to `line/<id>/` beside the settings, so it may be moved meanwhile.
+- When a make ends, done, failed, stopped or waiting for an agent, the next one starts. Stop ends only the one running.
+- One that cannot start when its turn comes is `held` with its `problem`; the one after it goes.
+- The same asset may wait more than once: each starts from the version it was asked on (`from`) and gets the next number when
+  it starts. The very same request twice is one.
+- The line is kept in `line.json`. After a restart everything in it is `held`: nothing starts until `start_waiting`. A new
+  make pressed then starts at once and does not set the others going.
+
+**Nothing runs two at once, also across a restart.** make-asset runs in its own process group, so it would outlive the
+app. On quit the app stops the group and waits for it; the version reads "The app closed while this version was being made".
+An app that was killed cannot: the run holds a lock (`make.lock`) for as long as any of it lives, so no other can start,
+and `make.json` names it; the next start of the app stops what is left of exactly that run first.
+
+**One bar** (`core/src/progress.rs`): `making().done` is how far the whole make is, 0 to 1, and never goes down. Each step
+weighs about the minutes it took in the fifteen makes kept from 2026-12-13 to 2026-12-16 (drawing 5, building 30, taking
+the light out 12, everything else 2 together). Steps the settings turn off, and steps make-asset says it reused, leave it.
+
+**When a version did not finish**, `core/src/trouble.rs` says why in one sentence and what Try again does, from what the
+folder holds (`message`, run.log), so older versions read the same way. The same seed and settings draw and build the same
+thing, and a finished drawing and mesh are reused, so:
+
+| What happened | Try again |
+|---|---|
+| a flat card, a sheet through the middle, an unusable drawing, a cut, bake or check that failed, on a mesh this version built | a new version with a new seed: a new drawing and shape |
+| the same, on a mesh reused from a version that finished, or on a dropped model | none: it would fail the same way; the hint says to change something |
+| no disk space, a missing tool or file, a killed process, models not ready, anything unknown | a new version with the same settings |
+| the note's reader timed out or gave an unusable answer, or Stop came before it answered | a new version, the note read again |
+| nobody here reads notes | the same version: its note is read into it |
+| stopped, or the app closed | a new version with the same settings; it reuses the drawing if that was finished |
 
 **A note becomes the next version through an agent** (D20). `make_version` with a note writes the version as
 `waiting_for_agent`, then runs the note agent: a shell command from the settings (`note_agent`), with the prompt on
@@ -140,28 +173,33 @@ Stephen's own app: test it through the dev bridge (`POST /api/show`) and the uni
 
 | Command | Arguments | Returns |
 |---|---|---|
-| `list_versions` | `asset` | `Version[]`, oldest first: version.json + `dir` (`takes/<n>` or `out`) + `legacy` + `model` (`{rel, bytes, modified, outline}`: the model it shows, the finished one or else the reduced cut, and its outermost points to frame it by; null when it has none). A version left `running` by an app that closed mid-make reads as `stopped`. |
+| `list_versions` | `asset` | `Version[]`, oldest first: version.json + `dir` (`takes/<n>` or `out`) + `legacy` + `model` (`{rel, bytes, modified, outline}`: the model it shows, the finished one or else the reduced cut, and its outermost points to frame it by; null when it has none) + `drawing` (its sheet) and `source` (a dropped model), relative to the asset folder, + `trouble` (`{say, hint, again, get_claude, details}`, null when nothing is wrong). A version left `running` by an app that closed mid-make reads as `stopped`. |
 | `read_version` | `asset`, `n` | the same + `outputs`: an AssetState read from the version's folder with its own settings (model, reports, maps, steps, export) |
-| `make_version` | `asset`, `note` (string or null), `pins` (array, may be omitted), `from` (number or null, optional), `by` (who asks; default "you", written to `why.by`), `changes` (`[{path, to, reason}]`, optional: an agent's own settings changes; the note agent is skipped and each `from` is the merged value the base version ran with), `size` (optional: the texture size the person picked, one of `texture-size.json`'s; recorded in `settings_change`, and it wins over `changes` and the note agent, D28) | the new version's number, at once; then events. Refused before any folder when the settings need a model that is not ready ("Accept the model licences in Settings first: DINOv3, BiRefNet") or the size is not in the list |
-| `stop_make` | none | null; error "No make is running" |
-| `making` | none | null, or `{asset, name, n, phase: agent|run, run, step, started}` for the status line |
+| `make_version` | `asset`, `note` (string or null), `pins` (array, may be omitted), `from` (number or null, optional), `by` (who asks; default "you", written to `why.by`), `changes` (`[{path, to, reason}]`, optional: an agent's own settings changes; the note agent is skipped and each `from` is the merged value the base version ran with), `size` (optional: the texture size the person picked, one of `texture-size.json`'s; recorded in `settings_change`, and it wins over `changes` and the note agent, D28), `instead` (optional, true: in place of this asset's version being made now, which is stopped; it goes to the front of the line) | `{n, asset, waits}`: the new version's number at once, or its id in the line; then events. Refused before any folder when the settings need a model that is not ready ("Accept the model licences in Settings first: DINOv3, BiRefNet") or the size is not in the list |
+| `stop_make` | none | null; error "No make is running". The next in line starts |
+| `making` | none | null, or `{asset, name, n, phase: agent|run, run, step, started, steps, note, done, long}`: the steps its settings run, whether a note is read first, how far the whole make is (0 to 1), and whether it draws or builds in 3D |
+| `try_again` | `asset`, `n` | as `make_version`: a version that did not finish made again the way its `trouble.again` says; refused when that is null |
+| `waiting_makes` | none | the line, in order: `[{id, asset, name, note, from, again, size, by, since, held, problem}]`; `asset` is null for a new one |
+| `remove_waiting` | `id` | null |
+| `start_waiting` | `id` (or null: all that are held) | null |
 | `accept_version` | `asset`, `n` | the version (only a `done` one can be accepted; `unaccept_version` undoes it) |
 | `unaccept_version` | `asset`, `n` | the version, no longer accepted; `list_set` falls back to the version accepted before it, or none. Refused when it is not accepted |
 | `go_back_to_version` | `asset`, `n` | the new version, a copy of Version n (only a `done` one; refused while this asset is being made or a stage run is going) |
 | `set_brief` | `set` (folder), `text` | `{name, brief}` |
-| `list_set` | `set` (folder) | the pieces: `[{asset, name, stem, accepted, accepted_model, latest, state, making, making_step, waiting, to_judge}]`; `state` is the newest version's, `accepted_model` is relative to the piece's folder; `waiting` lists every version waiting for an agent, `to_judge` the newest finished version newer than the accepted one and than any version made by going back, which Stephen chose himself (Needs you lists both, not only the newest version) |
+| `list_set` | `set` (folder) | the pieces: `[{asset, name, stem, accepted, accepted_model, latest, state, making, making_step, waiting, to_judge, failed}]`; `state` is the newest version's, `accepted_model` is relative to the piece's folder; `waiting` lists every version waiting for an agent, `to_judge` the newest finished version newer than the accepted one and than any version made by going back, which Stephen chose himself (Needs you lists both, not only the newest version); `failed` is `{n, say, closed}` for a newest version that failed or that the app closed on |
 | `read_set` | `set` (folder) | `{name, path, brief}` |
 | `create_set` | `name` (optional; default "My set") | `{name, path, brief}`: a new, empty set in the sets folder (below). Never writes into a folder that is there: the next free name is taken ("My set 2") |
 | `list_sets` | none | `[{name, path}]`: the sets this app knows that are still there, the one opened last first |
 | `open_set` | `path` (a set's folder, or an asset's folder in one) | `{name, path, brief, asset}`; `asset` is the piece picked, else null. Writes nothing in it; a folder with no assets is refused in words |
 | `last_place` | none | `{asset, set}`: the last asset if its folder is still there, else the last set; both null when nothing is open |
-| `start_make_from_file` | `path` (a file path, or the words typed), `set` (optional; default the open asset's set, and with nothing open a new first set, made only once the make can start), `size` (optional; the new asset's texture size, default 512, refused when not in `texture-size.json`) | `{ok, message, asset, n, needs}`: a `.glb` becomes `<set>/<name>/` (copied in as source.glb, shape = paint = it, no photo, unspill off) and its Version 1 starts (`needs` may be `["marigold-iid"]`: delight stays off, never blocking); a `.png`/`.jpg`/`.jpeg`/`.webp` or words: when every needed model is accepted and installed and trellis.cpp (and the Concept Python) are set up, a new asset with `generator: "trellis2"`, the picture copied in as `reference.<ext>`, a random `seed`, `metallic` 0, `ground` true, `unspill` 0, and its Version 1 starts; otherwise `{ok: false, message, needs}` and nothing is created; another picture type: "Save it as PNG or JPEG first" |
+| `start_make_from_file` | `path` (a file path, or the words typed), `set` (optional; default the open asset's set, and with nothing open a new first set, made only once the make can start), `size` (optional; the new asset's texture size, default 512, refused when not in `texture-size.json`) | `{ok, message, asset, n, waits, needs}` (while a make runs: `waits`, and `asset` and `n` null): a `.glb` becomes `<set>/<name>/` (copied in as source.glb, shape = paint = it, no photo, unspill off) and its Version 1 starts (`needs` may be `["marigold-iid"]`: delight stays off, never blocking); a `.png`/`.jpg`/`.jpeg`/`.webp` or words: when every needed model is accepted and installed and trellis.cpp (and the Concept Python) are set up, a new asset with `generator: "trellis2"`, the picture copied in as `reference.<ext>`, a random `seed`, `metallic` 0, `ground` true, `unspill` 0, and its Version 1 starts; otherwise `{ok: false, message, needs}` and nothing is created; another picture type: "Save it as PNG or JPEG first" |
 | `list_models` | none | `ModelView[]`: `{id, name, for, steps, licence: {name, url, text, sha256}, size_bytes, accepted, accept_valid, state, done_bytes, message, found_at}`; `state` is `missing`, `checking`, `downloading`, `ready`, `failed` or `cancelled` |
 | `read_licence` | `id` | `{id, name, url, text, sha256}`; refused when the bundled text does not hash to the registry's value |
 | `licences_due` | none | `{models: [{id, name, for, licence: {name, url, sha256}}], again}`: the licences not validly accepted; while there is one the app shows only the agreements screen (D29). `again`: something was accepted before |
 | `accept_licences` | `licences` (`[{id, sha256}]`, exactly what the screen listed) | `[{model, licence_sha256, accepted_at}]`, all or nothing; starts no download, only a check of files already on this Mac; the dev bridge serves it only with `--allow-accept`, and refuses that flag on the real app settings |
 | `install_models` | `ids` | null; refused unless every id has a valid accept. Finds the files on this Mac by sha256 (`models_dir`, `model_search`, the Hugging Face cache), else downloads them; progress as `model-event` |
 | `open_licence_page` | `id` | null; opens the licence's source page in the browser (app window only, not served by the bridge) |
+| `open_claude_page` | none | null; opens the page Claude Code is got from in the browser (app window only) |
 | `cancel_install` | `id` | null; a download stops between chunks and keeps its `.part` for a later resume |
 | `pending_show` | none | `ShowRequest[]`: `{id (string), asset, name, before, now, by, at, held}` |
 | `dismiss_show` | `id` (string) | null |
@@ -169,7 +207,8 @@ Stephen's own app: test it through the dev bridge (`POST /api/show`) and the uni
 | `read_file` | `rel`, `asset` (optional: a file in another asset folder, for the lineup) | bytes (bridge: `GET /api/file?rel=R&asset=DIR`) |
 
 Events: `run-event` (as before, each now with `n`: the version its run makes, null for a stage run),
-`version-event` (`{asset, name, n, state, message}` whenever a version.json changes), `show` (a ShowRequest) and
+`version-event` (`{asset, name, n, state, message}` whenever a version.json changes), `show` (a ShowRequest),
+`line-event` (the line as `waiting_makes` gives it, on every change) and
 `model-event` (`{model, state, file, done_bytes, total_bytes, message}`, at most every 250 ms per model and on every
 state change). A run event with `kind: "detail"` (`{run, n, step, done, what, image}`) carries a step's own
 `@progress` line (docs/generator.md 7.8). The
