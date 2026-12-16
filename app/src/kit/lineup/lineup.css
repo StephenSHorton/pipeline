@@ -6,27 +6,43 @@
   height: 100%;
   min-height: 0;
 }
+/* one line: what it is for, then the words, as tall as they need */
 .lnp-brief {
-  display: grid;
-  gap: 4px;
-}
-.lnp-brief .section-label {
-  margin: 0;
-}
-.lnp-brief-text {
-  width: 100%;
-  min-height: 44px;
-  padding: 8px 10px;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+  padding: 0 12px;
   border: 1px solid var(--hairline-em);
   border-radius: var(--r);
-  background: var(--body);
-  color: var(--ink);
-  font: 400 14px/1.45 var(--font-ui);
-  resize: vertical;
 }
-.lnp-brief-text:focus-visible {
+.lnp-brief:hover {
+  border-color: var(--hairline-strong);
+}
+.lnp-brief:focus-within {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+.lnp-brief label {
+  flex: none;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.lnp-brief-text {
+  flex: 1;
+  min-width: 0;
+  max-height: 110px;
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: 400 14px/20px var(--font-ui);
+  outline: none;
+  resize: none;
+  field-sizing: content;
+}
+.lnp-brief-text::placeholder {
+  color: var(--ink-2);
 }
 .lnp-tabs {
   display: grid;
@@ -45,8 +61,7 @@
   padding: 0 12px;
   border: 0;
   background: transparent;
-  font-size: 12px;
-  font-weight: 500;
+  font: 500 13px/1 var(--font-ui);
   color: var(--ink-2);
   cursor: pointer;
 }
@@ -116,8 +131,8 @@
   text-align: center;
   color: var(--ink-2);
 }
-.lnp-labels[hidden] {
-  display: none;
+.lnp-labels:not([data-laid]) {
+  visibility: hidden;
 }
 .lnp-labels {
   position: relative;
@@ -146,6 +161,17 @@
 .lnp-piece:hover {
   background: var(--raised);
 }
+.lnp-labels .lnp-piece {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 100%;
+  text-align: center;
+}
+.lnp-labels .lnp-name,
+.lnp-labels .lnp-words {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .lnp-name {
   font-size: 13px;
   font-weight: 500;
@@ -155,18 +181,12 @@
   color: var(--ink-2);
 }
 .lnp-off {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  margin: 4px 0 0;
-  font-size: 11px;
+  margin: 8px 2px 2px;
+  font-size: 13px;
   color: var(--ink-2);
 }
-.lnp-piece-inline {
-  display: inline-flex;
-  gap: 6px;
-  align-items: baseline;
+.lnp-pieces {
+  display: block;
 }
 .lnp-controls {
   display: flex;
@@ -215,3 +235,8 @@
   color: var(--ink-2);
 }
 .lnp-sheets { overflow: auto; }
+/* as high as the names it stands in for, so the floor keeps its size */
+.lnp-many {
+  height: 52px;
+  margin: 6px 2px 0;
+}

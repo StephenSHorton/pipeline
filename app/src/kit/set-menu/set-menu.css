@@ -1,0 +1,59 @@
+.stn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  max-width: 140px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--hairline-em);
+  border-radius: var(--r);
+  background: var(--raised);
+  font-size: 12px;
+  color: var(--ink);
+  cursor: pointer;
+}
+.stn:hover,
+.stn[data-open] {
+  background: #34353a;
+}
+.stn svg {
+  flex: none;
+}
+.stn-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kmenu.stn-menu {
+  font-family: var(--font-ui);
+  min-width: 220px;
+  max-height: min(480px, 70vh);
+  overflow-y: auto;
+}
+.stn-sets {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.stn-tick {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.stn-tick > * {
+  display: block;
+}
+.stn-item {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.stn-plain {
+  padding-left: 30px;
+}
+.stn-line {
+  flex: none;
+  height: 1px;
+  margin: 2px 4px;
+  background: var(--hairline);
+}

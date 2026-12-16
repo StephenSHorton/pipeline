@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { SetPiece } from "../api/contract";
 import { SAMPLE_LINE, SAMPLE_TROUBLE } from "../api/samples";
 import { READING } from "../kit/words";
-import { assetHash, attempt, canRedraw, doingWords, goBackTo, leadsToSettings, makingStep, modelsRefusal, nextNumber, settingsHash, tileState, unpainted, baseName, checkItems, engineNotes, needsList, parentDir, parseRoute, pickPair, putOn, samePath, setHash, stepLine, stepsDone } from "./logic";
+import { assetHash, attempt, canRedraw, doingWords, goBackTo, leadsToSettings, makingStep, modelsRefusal, nextNumber, settingsHash, tileState, unpainted, baseName, checkItems, needsList, parentDir, parseRoute, pickPair, putOn, robloxNote, samePath, setHash, stepLine, stepsDone } from "./logic";
 
 describe("routes", () => {
   test("asset and set routes round-trip; other hashes are the lab", () => {
@@ -142,8 +142,8 @@ describe("checks and engine notes", () => {
     ]);
   });
   test("Roblox resample mode", () => {
-    expect(engineNotes({ settings: { resample_mode: "Pixelated" } })).toEqual(["Roblox: set ResampleMode to Pixelated after import"]);
-    expect(engineNotes(null)).toEqual([]);
+    expect(robloxNote({ settings: { resample_mode: "Pixelated" } })).toBe("After import, set ResampleMode to Pixelated.");
+    expect(robloxNote(null)).toBeUndefined();
   });
 });
 

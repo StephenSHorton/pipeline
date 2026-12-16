@@ -12,6 +12,7 @@ import type {
   ModelView,
   MakeFromFile,
   Making,
+  OpenedFiles,
   OpenedSet,
   PendingShow,
   Pin,
@@ -138,7 +139,7 @@ export function versionsApi(call: Call = inTauri() ? tauriCall : bridgeCall()): 
     open_claude_page: tauri ? () => call<void>("open_claude_page") : null,
     install_models: (ids) => call<void>("install_models", { ids }),
     cancel_install: (id) => call<void>("cancel_install", { id }),
-    reveal: tauri ? (path) => call<void>("reveal", { path }) : null,
+    open_files: (asset, n, engine) => call<OpenedFiles>("open_files", { asset, n, engine: engine ?? null }),
     listen: tauri ? tauriListen : bridgeListen(),
   };
 }

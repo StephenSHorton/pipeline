@@ -22,10 +22,13 @@
   gap: 6px;
   /* a long asset name gives way before the Make field and its answer do */
   flex: 0 1 auto;
-  min-width: 96px;
+  min-width: 64px;
   font-size: 12px;
   white-space: nowrap;
   color: var(--ink-2);
+}
+.tpb-crumbs:has([aria-current]) {
+  min-width: 168px;
 }
 .tpb-crumbs:empty {
   display: none;
@@ -34,6 +37,7 @@
   flex: none;
 }
 .tpb-crumb[aria-current] {
+  /* the asset's name gives way, the set's does not */
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -46,13 +50,6 @@
   background: transparent;
   font: inherit;
   color: var(--ink-2);
-}
-button.tpb-crumb {
-  cursor: pointer;
-}
-button.tpb-crumb:hover {
-  color: var(--ink);
-  background: var(--raised);
 }
 /* the asset, in words */
 .tpb-crumb[aria-current] {

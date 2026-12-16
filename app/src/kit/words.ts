@@ -140,18 +140,42 @@ export function newestFirst<V extends { n: number }>(vs: V[]): V[] {
   return [...vs].sort((a, b) => b.n - a.n);
 }
 
-/** Under each piece of the lineup: "Version 3 · accepted", "making · bake maps", "waiting for you". */
-export function pieceWords(p: SetPiece): string {
-  if (p.making || p.state === "running") return p.making_step ? `making · ${stepWord(p.making_step).toLowerCase()}` : "making";
-  if (p.state === "waiting_for_agent") return "note not read yet";
-  // a finished version to judge, even under a newer failed one (the same rule as Needs you)
-  if (p.to_judge != null) return "waiting for you";
-  if (p.accepted != null) return `Version ${p.accepted} · accepted`;
-  if (p.state === "failed") return "failed";
-  if (p.state === "stopped") return "stopped";
+const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+
+/** How a piece of a set stands: its words, whether it waits on the person, and the versions to open it on. */
+export type PieceStand = { words: string; needs: boolean; bad?: boolean; before: number | null; now: number | null };
+
+/**
+ * What stands under a piece, in the Pieces and the Lineup tab, by the rules of Needs you: "Ready to judge · Version 3",
+ * "Version 4 failed", "Making · painting", "Version 3 · accepted". `inLine`: a make of it waits in line, so its failure or
+ * unread note has its answer already.
+ */
+export function pieceStand(p: SetPiece, inLine = false): PieceStand {
+  const plain = { needs: false, before: null, now: null };
+  if (p.making || p.state === "running") return { ...plain, words: p.making_step ? `Making · ${lowerFirst(stepWord(p.making_step))}` : "Making" };
+  // a note nobody could read; the newest one when there are more
+  if (p.state === "waiting_for_agent" && !inLine) return { words: `Version ${p.latest} not started`, needs: true, before: null, now: p.latest };
+  // a finished version to judge, even under a newer failed one
+  if (p.to_judge != null) return { words: `Ready to judge · Version ${p.to_judge}`, needs: true, before: p.accepted, now: p.to_judge };
+  if (inLine) return { ...plain, words: "Waiting in line" };
+  if (p.failed) return { words: `Version ${p.failed.n} ${p.failed.closed ? "was cut off" : "failed"}`, needs: true, bad: !p.failed.closed, before: null, now: p.failed.n };
+  if (p.accepted != null) return { ...plain, words: `Version ${p.accepted} · accepted` };
+  if (p.latest == null) return { ...plain, words: "No versions yet" };
   // one he went back to: nothing waits, and nothing is accepted
-  if (p.latest != null) return `Version ${p.latest} · not accepted`;
-  return "no versions yet";
+  return { ...plain, words: p.state === "stopped" ? `Version ${p.latest} stopped` : `Version ${p.latest} · not accepted` };
+}
+
+const byName = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+
+/** The set's pieces as its Pieces tab lists them: what waits on the person first, then what is being made, then by name. */
+export function pieceOrder<P extends { name: string; stand: PieceStand; making: boolean }>(ps: P[]): P[] {
+  const rank = (p: P) => (p.stand.needs ? 0 : p.making ? 1 : 2);
+  return [...ps].sort((a, b) => rank(a) - rank(b) || byName.compare(a.name, b.name));
+}
+
+/** A set in a sentence: "the farm set", but "My set", whose name says it is one. */
+export function setWords(name: string): string {
+  return /\bset( \d+)?$/i.test(name.trim()) ? name.trim() : `the ${name.trim()} set`;
 }
 
 const MODEL_EXT = ["glb", "gltf", "obj", "ply", "stl", "fbx", "usdz"];

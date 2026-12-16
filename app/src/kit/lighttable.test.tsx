@@ -1,12 +1,13 @@
 // The Light Table parts: camera sync, words, the decision bar's rules, and the one-yellow-button rule.
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { SetPiece } from "../api/contract";
 import { SAMPLE_CHECK_ITEMS, SAMPLE_LINE, SAMPLE_PIECES, SAMPLE_SHOW, SAMPLE_STEPS, SAMPLE_TROUBLE, SAMPLE_VERSIONS, SAMPLE_VERSIONS_RUNNING, SAMPLE_WENT_BACK } from "../api/samples";
 import { MakeLine } from "./make-line/MakeLine";
 import { Trouble } from "./trouble/Trouble";
 import type { Version } from "../api/contract";
 import { Checks } from "./checks/Checks";
-import { canAccept, canMake, engineLine, isTyping, lineSays, makeLabel } from "./decision-bar/decision";
+import { canAccept, canMake, inTheSet, isTyping, lineSays, makeLabel, noFiles } from "./decision-bar/decision";
 import { DecisionBar } from "./decision-bar/DecisionBar";
 import { labelsChanged } from "./lineup/layout";
 import { madeSize, NEW_ASSET_SIZE, pickedSize, SIZES, sizeChoices } from "./size-picker/sizes";
@@ -20,7 +21,7 @@ import { Facts, TwinView, type TwinSide } from "./twin-view/TwinView";
 import { VersionsColumn } from "./versions-column/VersionsColumn";
 import { shadedLabel, tickKind } from "./view-controls/ticks";
 import { ViewControls } from "./view-controls/ViewControls";
-import { assetWords, checksCount, checksToRead, checksWord, deg, dropKind, makePin, newestFirst, pieceWords, pinLabel, rowTime, startsWhen, stateWord, time12, waitingName, waitingWords } from "./words";
+import { assetWords, checksCount, checksToRead, checksWord, deg, dropKind, makePin, newestFirst, pieceOrder, pieceStand, pinLabel, rowTime, startsWhen, stateWord, time12, waitingName, waitingWords } from "./words";
 
 const noop = () => undefined;
 const cam: CameraState = { az: 30, el: 15, dist: 3, target: [0, 0.5, 0] };
@@ -147,13 +148,28 @@ describe("words", () => {
     expect(dropKind("notes.txt")).toBe("other");
   });
   test("lineup words", () => {
-    expect(pieceWords(SAMPLE_PIECES[0]!)).toBe("Version 3 · accepted");
-    expect(pieceWords(SAMPLE_PIECES[1]!)).toBe("making · painting");
-    expect(pieceWords(SAMPLE_PIECES[2]!)).toBe("waiting for you");
-    expect(pieceWords({ ...SAMPLE_PIECES[0]!, latest: 6, state: "failed", accepted: 1, to_judge: 3 })).toBe("waiting for you");
-    // one he went back to does not wait for him
-    expect(pieceWords({ ...SAMPLE_PIECES[2]!, latest: 3, to_judge: null })).toBe("Version 3 · not accepted");
-    expect(pieceWords({ ...SAMPLE_PIECES[0]!, latest: 4, to_judge: null })).toBe("Version 3 · accepted");
+    const [barrel, crate, lamp] = SAMPLE_PIECES as [SetPiece, SetPiece, SetPiece];
+    const words = (p: SetPiece, inLine = false) => pieceStand(p, inLine).words;
+    expect(words(barrel)).toBe("Version 3 · accepted");
+    expect(words(crate)).toBe("Making · painting");
+    expect(pieceStand(lamp)).toEqual({ words: "Ready to judge · Version 1", needs: true, before: null, now: 1 });
+    // a finished version to judge, even under a newer failed one: it opens on that one, against the accepted
+    const failed = { n: 6, say: "x", closed: false };
+    expect(pieceStand({ ...barrel, latest: 6, state: "failed", accepted: 1, to_judge: 3, failed })).toMatchObject({ words: "Ready to judge · Version 3", before: 1, now: 3 });
+    // a failure under an accepted version still waits, unless the answer to it waits in line
+    const f = { ...barrel, latest: 6, state: "failed" as const, failed };
+    expect(pieceStand(f)).toMatchObject({ words: "Version 6 failed", needs: true, bad: true, now: 6 });
+    expect(words({ ...f, failed: { ...failed, closed: true } })).toBe("Version 6 was cut off");
+    expect(pieceStand(f, true)).toMatchObject({ words: "Waiting in line", needs: false });
+    expect(words({ ...barrel, latest: 4, state: "waiting_for_agent", waiting: [4] })).toBe("Version 4 not started");
+    // he went back to one: nothing waits
+    expect(words({ ...lamp, latest: 3, to_judge: null })).toBe("Version 3 · not accepted");
+    expect(words({ ...lamp, latest: 3, to_judge: null, state: "stopped" })).toBe("Version 3 stopped");
+  });
+  test("a set lists what waits on the person first, then what is being made, then by name", () => {
+    const p = (name: string, needs = false, making = false) => ({ name, making, stand: { words: "", needs, before: null, now: null } });
+    const l = [p("Hen 10"), p("Hen 2"), p("Gate", false, true), p("Wagon", true), p("An old cart")];
+    expect(pieceOrder(l).map((x) => x.name)).toEqual(["Wagon", "Gate", "An old cart", "Hen 2", "Hen 10"]);
     expect(labelsChanged([10, 20], [10.2, 20])).toBe(false);
     expect(labelsChanged([10, 20], [11, 20])).toBe(true);
   });
@@ -279,7 +295,7 @@ describe("versions column", () => {
 
 const bar = (note: string, extra: Partial<Parameters<typeof DecisionBar>[0]> = {}) =>
   renderToStaticMarkup(
-    <DecisionBar size={512} picked={null} onPick={noop} now={4} nowState="done" nowAccepted={false} next={6} note={note} onNoteChange={noop} pins={[]} onPinsChange={noop} pinNow={() => makePin(72, 105)} onMake={noop} onAccept={noop} onUndoAccept={noop} engineFilesAt={null} {...extra} />,
+    <DecisionBar size={512} picked={null} onPick={noop} now={4} nowState="done" nowAccepted={false} next={6} note={note} onNoteChange={noop} pins={[]} onPinsChange={noop} pinNow={() => makePin(72, 105)} onMake={noop} onAccept={noop} onUndoAccept={noop} files={null} {...extra} />,
   );
 const makeButton = (h: string) => h.match(/<button[^>]*class="btn dcb-make"[^>]*>/)?.[0] ?? "";
 /** What the texture size button says. */
@@ -336,10 +352,24 @@ describe("decision bar", () => {
     expect(isTyping(true, " ")).toBe(false);
     expect(isTyping(false, "tail")).toBe(false);
   });
-  test("engine line", () => {
-    expect(engineLine(new Date(2026, 11, 13, 16, 18).toISOString())).toBe("Engine files written 4:18 PM");
-    expect(engineLine(null)).toBe("Game files are written when the version finishes");
-    expect(engineLine(null, "failed")).toBe("No game files: this version did not finish");
+  test("the line says what Accept did, and where the files stand", () => {
+    expect(inTheSet("farm", 8, null)).toEqual({ words: "Accept puts it in the farm set", there: false });
+    expect(inTheSet("farm", 8, 6).words).toBe("Accept puts it in the farm set");
+    expect(inTheSet("farm", 8, 8)).toEqual({ words: "In the farm set", there: true });
+    // the set holds the newest accepted one: accepting an older one does not put it there
+    expect(inTheSet("farm", 6, 8)).toEqual({ words: "Version 8 is in the farm set", there: false });
+    expect(inTheSet("My set 2", 1, 1).words).toBe("In My set 2");
+    expect(noFiles("running")).toBe("Game files are written when the version finishes");
+    expect(noFiles("failed")).toBe("No game files: this version did not finish");
+    expect(noFiles("done")).toBe("This version has no game files");
+  });
+  test("a button for each engine that has files, and no Roblox note until it is pressed", () => {
+    const files = { n: 4, at: null, after: { roblox: "After import, set ResampleMode to Pixelated." }, onOpen: async () => null };
+    const h = bar("", { nowAccepted: true, set: { name: "farm", standing: 4 }, files: { ...files, engines: ["sbox", "unreal", "roblox"] } });
+    const said = h.slice(h.indexOf("dcb-under")).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+    expect(said).toContain("In the farm set · Game files for s&amp;box Unreal Roblox All files");
+    expect(h).not.toContain("ResampleMode");
+    expect(bar("", { files: { ...files, engines: ["roblox"] } })).not.toContain("Unreal");
   });
 });
 
@@ -369,7 +399,7 @@ describe("one yellow button", () => {
   test("the whole light table shows exactly one accent button, and it is Accept", () => {
     const h = renderToStaticMarkup(
       <div>
-        <TopBar make={{ words: "", onWordsChange: noop, file: null, onRemoveFile: noop, onPick: noop, size: 512, onSizeChange: noop, onMake: noop }} setName="farm" assetName="hen" status={{ name: "Hen", line: "Hen · Version 5", onOpen: noop }} needs={[{ id: "a", text: "x" }]} onNeed={noop} onSettings={noop} />
+        <TopBar make={{ words: "", onWordsChange: noop, file: null, onRemoveFile: noop, onPick: noop, size: 512, onSizeChange: noop, onMake: noop }} set={{ name: "farm", path: "/sets/app/farm", sets: [], onGo: noop, onNew: noop, onFolder: noop }} assetName="hen" status={{ name: "Hen", line: "Hen · Version 5", onOpen: noop }} needs={[{ id: "a", text: "x" }]} onNeed={noop} onSettings={noop} />
         <ShowLine show={SAMPLE_SHOW} onShowMe={noop} onDismiss={noop} />
         <MessageLine message={{ kind: "refused", text: "x", action: { label: "Open Settings", onClick: noop } }} onClose={noop} />
         <VersionsColumn thumbs={{}} versions={SAMPLE_VERSIONS_RUNNING} before={2} now={4} onPut={noop} />

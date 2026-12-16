@@ -3,7 +3,7 @@
 // model comes from the core (list_versions, read_version, read_file); nothing here is a sample.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
-import type { Asked, RunDetail, VersionEntry, VersionModel, VersionView } from "../api/contract";
+import type { Asked, Engine, RunDetail, VersionEntry, VersionModel, VersionView } from "../api/contract";
 import { Button } from "../kit/button/Button";
 import { ChangeLine } from "../kit/change-line/ChangeLine";
 import { changeBetween } from "../kit/change-line/change";
@@ -24,7 +24,7 @@ import { ViewControls } from "../kit/view-controls/ViewControls";
 import { assetWords, checksToRead, makePin, waitingName, waitingWords } from "../kit/words";
 import { useShell } from "./App";
 import { notes, useNote } from "./notes";
-import { assetHash, attempt, canRedraw, checkItems, doingWords, engineNotes, goBackTo, nextNumber, pickPair, putOn, samePath, stepLine, stepsDone, tileState } from "./logic";
+import { assetHash, attempt, canRedraw, checkItems, doingWords, goBackTo, nextNumber, pickPair, putOn, robloxNote, samePath, stepLine, stepsDone, tileState } from "./logic";
 
 /** The bytes of the model a version shows, read once per file. */
 function useModel(asset: string, m: VersionModel | null | undefined): ArrayBuffer | null {
@@ -87,7 +87,7 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
   const [pick, setPick] = useState<{ n: number; size: number } | null>(null);
   const [stopping, setStopping] = useState(false);
   const [items, setItems] = useState<CheckItem[]>([]);
-  const [engine, setEngine] = useState<string[]>([]);
+  const [roblox, setRoblox] = useState<string | undefined>();
   const [detail, setDetail] = useState<RunDetail | null>(null);
   // the version a redraw stops: the screen goes on to the one made in its place as soon as that starts
   const [redrawing, setRedrawing] = useState<number | null>(null);
@@ -167,7 +167,7 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
   const photoRel = nowOut?.inputs.find((i) => i.key === "photo" && i.exists)?.rel ?? (typeof refSetting === "string" && refSetting ? refSetting : null);
   const photo = usePicture(asset, photoRel);
 
-  // the warn and FAIL lines, for the checks under the right picture; and the engine notes, once engine files exist
+  // the warn and FAIL lines, for the checks under the right picture; and what Roblox needs by hand, once its files exist
   const nowDir = nowV?.dir;
   const nowChecks = nowV?.checks ?? null;
   useEffect(() => {
@@ -181,10 +181,10 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
   const stem = nowOut?.stem;
   const engineAt = nowV?.engine_files_at ?? null;
   useEffect(() => {
-    setEngine([]);
+    setRoblox(undefined);
     if (!nowDir || !stem || !engineAt) return;
     a.read_file(`${nowDir}/export/${stem}/roblox/manifest.json`, asset)
-      .then((b) => setEngine(engineNotes(JSON.parse(new TextDecoder().decode(b)))))
+      .then((b) => setRoblox(robloxNote(JSON.parse(new TextDecoder().decode(b)))))
       .catch(() => undefined);
   }, [a, asset, nowDir, stem, engineAt]);
 
@@ -428,9 +428,24 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
           running={shell.making ? (mk ? `Version ${mk.n}` : assetWords(shell.making.name)) : null}
           ahead={shell.waiting.filter((w) => !w.held).map(waitingName)}
           sent={here.map(waitingWords)}
-          engineFilesAt={engineAt}
-          onShowInFinder={a.reveal && nowDir && stem && engineAt ? () => void a.reveal!(`${asset}/${nowDir}/export/${stem}`) : undefined}
-          engineNotes={engine}
+          set={shell.setName ? { name: shell.setName, standing: versions.reduce<number | null>((m, v) => (v.accepted ? Math.max(m ?? 0, v.n) : m), null) } : null}
+          files={
+            nowOut?.export.some((e) => e.files > 0)
+              ? {
+                  n: now,
+                  engines: nowOut.export.filter((e) => e.files > 0).map((e) => e.engine as Engine),
+                  at: engineAt,
+                  after: { roblox },
+                  onOpen: async (e) => {
+                    shell.say(null);
+                    return a.open_files(asset, now, e).catch((x) => {
+                      shell.say({ kind: "refused", text: String(x?.message ?? x) });
+                      return null;
+                    });
+                  },
+                }
+              : null
+          }
           onTypingChange={shell.setTyping}
         />
       )}

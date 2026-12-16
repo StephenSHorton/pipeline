@@ -181,7 +181,7 @@ export function needsList(pieces: SetPiece[], shows: PendingShow[], line: Waitin
   for (const p of pieces) {
     const busy = p.making ? p.latest : null;
     if (p.to_judge != null && p.to_judge !== busy)
-      out.push({ id: `judge:${p.asset}:${p.to_judge}`, text: `${assetWords(p.name)} Version ${p.to_judge} is finished`, sub: "judge it", asset: p.asset, before: p.accepted, now: p.to_judge });
+      out.push({ id: `judge:${p.asset}:${p.to_judge}`, text: `${assetWords(p.name)} Version ${p.to_judge} is finished`, sub: "ready to judge", asset: p.asset, before: p.accepted, now: p.to_judge });
     for (const n of p.waiting ?? [])
       if (n !== busy && !line.some((w) => samePath(w.asset, p.asset) && w.again === n))
         out.push({ id: `agent:${p.asset}:${n}`, text: `${assetWords(p.name)} Version ${n} has not started`, sub: "nobody read your note", asset: p.asset, before: null, now: n });
@@ -213,10 +213,10 @@ export function nextNumber(vs: Version[], waiting = 0): number {
   return vs.reduce((m, v) => Math.max(m, v.n), 0) + 1 + waiting;
 }
 
-/** Engine notes from the Roblox manifest: its resample mode has to be set by hand after import. */
-export function engineNotes(robloxManifest: { settings?: { resample_mode?: string } } | null): string[] {
-  const m = robloxManifest?.settings?.resample_mode;
-  return m ? [`Roblox: set ResampleMode to ${m} after import`] : [];
+/** What to do by hand after a Roblox import, from its manifest: the resample mode is not in the files. */
+export function robloxNote(manifest: { settings?: { resample_mode?: string } } | null): string | undefined {
+  const m = manifest?.settings?.resample_mode;
+  return m ? `After import, set ResampleMode to ${m}.` : undefined;
 }
 
 /** One press that asks the core for something: the last press's message goes away first, so an old refusal never

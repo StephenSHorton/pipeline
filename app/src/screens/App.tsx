@@ -5,7 +5,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import { listenForDrops, type PickedFile, pickFile, pickFolder } from "../api/files";
-import type { AppEvent, Making, ModelView, PendingShow, SetPiece, Waiting } from "../api/contract";
+import type { AppEvent, KnownSet, Making, ModelView, PendingShow, SetPiece, Waiting } from "../api/contract";
 import { NEW_ASSET_SIZE } from "../kit/size-picker/sizes";
 import type { MakeField } from "../kit/start-make/field";
 import { StartMake } from "../kit/start-make/StartMake";
@@ -34,6 +34,8 @@ export type Shell = {
   /** A plain line under the top bar (a refusal, an error). */
   say: (m: MakeMessage | null) => void;
   go: (hash: string, replace?: boolean) => void;
+  /** The open set's name, once it is read. */
+  setName: string | null;
 };
 
 const ShellContext = createContext<Shell | null>(null);
@@ -54,6 +56,7 @@ export function App({ route }: { route: Route }) {
   const [shows, setShows] = useState<PendingShow[]>([]);
   const [pieces, setPieces] = useState<SetPiece[]>([]);
   const [setName, setSetName] = useState<string | null>(null);
+  const [sets, setSets] = useState<KnownSet[]>([]);
   const [msg, setMsg] = useState<MakeMessage | null>(null);
   // the models the last refused make needed, and the list as the core reports it
   const [needed, setNeeded] = useState<string[]>([]);
@@ -142,6 +145,9 @@ export function App({ route }: { route: Route }) {
   }, [a, refreshMaking, refreshShows, refreshSet, take]);
 
   useEffect(refreshSet, [refreshSet]);
+  // the set menu's list: here before it is opened, and read again each time it is
+  const refreshSets = useCallback(() => void a.list_sets().then(setSets).catch(() => undefined), [a]);
+  useEffect(refreshSets, [refreshSets, set]);
 
   const refreshModels = useCallback(() => a.list_models().then(setModels).catch(() => undefined), [a]);
   // the list is only needed while a refused make waits on it ("Models ready")
@@ -194,7 +200,7 @@ export function App({ route }: { route: Route }) {
     [checkLicences],
   );
 
-  const shell = useMemo<Shell>(() => ({ listen, making, waiting: line, setTyping, say, go }), [listen, making, line, setTyping, say]);
+  const shell = useMemo<Shell>(() => ({ listen, making, waiting: line, setTyping, say, go, setName }), [listen, making, line, setTyping, say, setName]);
 
   /** Make from what the field holds: a picked or dropped file, else the words. */
   const make = async () => {
@@ -261,13 +267,22 @@ export function App({ route }: { route: Route }) {
     });
   }, [behind, hold, refuse]);
 
-  const openSet = async () => {
+  /** Open a set: one from the menu, or a folder the person picks. The core remembers it as the one opened last. */
+  const openSet = async (path?: string) => {
     setMsg(null);
     try {
-      const p = await pickFolder("Open a set");
+      const p = path ?? (await pickFolder("Open a set"));
       if (!p) return;
       const s = await a.open_set(p);
       go(s.asset ? assetHash(s.asset) : setHash(s.path));
+    } catch (e) {
+      refuse(e);
+    }
+  };
+  const newSet = async () => {
+    setMsg(null);
+    try {
+      go(setHash((await a.create_set()).path));
     } catch (e) {
       refuse(e);
     }
@@ -318,10 +333,9 @@ export function App({ route }: { route: Route }) {
       <div className="app" tabIndex={-1}>
         <div className="app-top">
           <TopBar
-            setName={set ? setName : null}
+            set={set ? { name: setName ?? baseName(set), path: set, sets, onGo: openSet, onNew: newSet, onFolder: () => openSet(), onOpening: refreshSets } : null}
             assetTitle={route.kind === "asset" ? baseName(route.asset) : undefined}
             assetName={route.kind === "asset" ? assetWords(baseName(route.asset)) : route.kind === "settings" ? "Settings" : null}
-            onOpenSet={set && route.kind !== "set" ? () => go(setHash(set)) : undefined}
             make={starting ? null : field}
             status={status}
             line={
@@ -366,7 +380,7 @@ export function App({ route }: { route: Route }) {
             onModelsChange={onModelsChange}
           />
         )}
-        {route.kind === "home" && <Home nothing={nothing} onNothing={setNothing} field={field} message={shown} onOpenSet={openSet} />}
+        {route.kind === "home" && <Home nothing={nothing} onNothing={setNothing} field={field} message={shown} onOpenSet={() => openSet()} />}
       </div>
     </ShellContext.Provider>
   );

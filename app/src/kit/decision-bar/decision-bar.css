@@ -2,7 +2,7 @@
   display: grid;
   width: 100%;
   gap: 6px;
-  padding: 10px 12px 8px;
+  padding: 10px 12px 6px;
   background: var(--panel);
   border-radius: var(--r-panel);
 }
@@ -82,7 +82,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 4px 24px;
-  min-height: 20px;
+  min-height: 28px;
 }
 .dcb-line {
   min-width: 0;
@@ -92,28 +92,8 @@
   white-space: nowrap;
   font-size: 13px;
 }
-.dcb-engine {
-  min-width: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 2px;
+.dcb-files {
   margin: 0;
-  font-size: 11px;
+  font-size: 13px;
   color: var(--ink-2);
-  white-space: pre;
-}
-.btn.dcb-finder {
-  height: 20px;
-  padding: 0 4px;
-  font: 500 11px/1 var(--font-mono);
-  color: var(--ink);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-.dcb-engine-note {
-  white-space: normal;
-}
-.dcb-engine-note > span {
-  white-space: pre;
 }

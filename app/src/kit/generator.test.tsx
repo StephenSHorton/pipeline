@@ -153,7 +153,7 @@ describe("Settings: one yellow button", () => {
     const m = byId("dinov3");
     const h = renderToStaticMarkup(
       <div>
-        <TopBar make={{ words: "", onWordsChange: noop, file: null, onRemoveFile: noop, onPick: noop, size: 512, onSizeChange: noop, onMake: noop }} setName="farm" assetName={null} needs={[]} onNeed={noop} onSettings={noop} settingsOpen />
+        <TopBar make={{ words: "", onWordsChange: noop, file: null, onRemoveFile: noop, onPick: noop, size: 512, onSizeChange: noop, onMake: noop }} set={{ name: "farm", path: "/sets/app/farm", sets: [], onGo: noop, onNew: noop, onFolder: noop }} assetName={null} needs={[]} onNeed={noop} onSettings={noop} settingsOpen />
         <ModelList models={SAMPLE_MODELS} selected="dinov3" onSelect={noop} need={SAMPLE_PICTURE_NEEDS} modelsDir={DIR} />
         <LicencePanel model={m} licence={licence(m)} onInstall={noop} onCancel={noop} />
       </div>,
@@ -260,7 +260,7 @@ describe("generating state", () => {
     const h = renderToStaticMarkup(
       <div>
         <MakingTile doing="Drawing four views" sheet={sampleSheet(64)} redraw={{ onRedraw: noop, ready: true }} />
-        <DecisionBar size={512} picked={null} onPick={noop} now={2} nowState="running" nowAccepted={false} next={3} note="beak too long" onNoteChange={noop} pins={[]} onPinsChange={noop} pinNow={() => ({ light_deg: 0, turn_deg: 0, label: "" })} onMake={noop} onAccept={noop} onUndoAccept={noop} running="Hen" engineFilesAt={null} />
+        <DecisionBar size={512} picked={null} onPick={noop} now={2} nowState="running" nowAccepted={false} next={3} note="beak too long" onNoteChange={noop} pins={[]} onPinsChange={noop} pinNow={() => ({ light_deg: 0, turn_deg: 0, label: "" })} onMake={noop} onAccept={noop} onUndoAccept={noop} running="Hen" files={null} />
       </div>,
     );
     expect(primaries(h).length).toBe(1);

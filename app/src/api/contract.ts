@@ -102,7 +102,15 @@ export type SetPiece = {
   to_judge: number | null;
   /** The newest version, when it failed or the app closed during it (not one the person stopped). */
   failed?: { n: number; say: string; closed: boolean } | null;
+  /** The version its picture is of, with that model: what there is to judge, else what stands in the set. */
+  picture?: (VersionModel & { n: number }) | null;
 };
+
+/** An engine game files are written for: its folder's name. */
+export type Engine = "sbox" | "unreal" | "roblox";
+
+/** open_files: where they are, and whether Finder opened it (the dev bridge opens nothing). */
+export type OpenedFiles = { folder: string; opened: boolean };
 
 /** read_set: the set folder's set.json name (default: the folder's name), its path and brief. */
 export type SetView = { name: string; path: string; brief: string };
@@ -297,8 +305,8 @@ export interface VersionsApi {
   read_file(rel: string, asset?: string | null): Promise<ArrayBuffer>;
   /** The settings the app runs with (last_asset opens on start). */
   get_settings(): Promise<{ last_asset?: string | null }>;
-  /** Reveal a file in Finder. Only in the app window: null in a browser (the bridge never opens windows). */
-  reveal: ((path: string) => Promise<void>) | null;
+  /** Open a version's game files in Finder: one engine's folder, or the one all of them are in. */
+  open_files(asset: string, n: number, engine?: Engine | null): Promise<OpenedFiles>;
   /** Every model in the registry with its licence, accept record and install state. */
   list_models(): Promise<ModelView[]>;
   /** The bundled licence text; an error when its hash is wrong. */

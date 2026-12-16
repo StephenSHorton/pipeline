@@ -1,5 +1,5 @@
 // The decision bar's rules, kept free of React so bun tests cover them.
-import { startsWhen, time12 } from "../words";
+import { setWords, startsWhen } from "../words";
 
 /** Make needs words in the note or another texture size picked (D28). While a make runs it goes in line (D30). */
 export function canMake(note: string, size: number | null = null): boolean {
@@ -35,10 +35,19 @@ export function isTyping(focusInBar: boolean, note: string): boolean {
   return focusInBar && note.trim().length > 0;
 }
 
-/** The mono line under the bar. */
-export function engineLine(at: string | null, state: string | null = null): string {
-  if (at) return `Engine files written ${time12(at)}`;
+/** Where a version with no game files stands; the line under the bar says this alone. */
+export function noFiles(state: string | null): string {
   if (state === "failed" || state === "stopped") return "No game files: this version did not finish";
   if (state === "waiting_for_agent") return "No game files: this version has not started";
-  return "Game files are written when the version finishes";
+  return state === "done" ? "This version has no game files" : "Game files are written when the version finishes";
+}
+
+/**
+ * What Accept did, or will do (D30). The set holds one version of each piece, the newest accepted one (`standing`), so an
+ * older version says which one that is.
+ */
+export function inTheSet(set: string, now: number, standing: number | null): { words: string; there: boolean } {
+  if (standing === now) return { words: `In ${setWords(set)}`, there: true };
+  if (standing != null && standing > now) return { words: `Version ${standing} is in ${setWords(set)}`, there: false };
+  return { words: `Accept puts it in ${setWords(set)}`, there: false };
 }

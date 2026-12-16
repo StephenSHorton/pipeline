@@ -49,10 +49,10 @@ describe("which pictures, in what order", () => {
   test("finished, failed and stopped versions with a model get one", () => {
     expect(pictured([v(1, model("a")), v(2, null), v(3, model("c"), "failed"), v(4, model("d"), "running"), v(5, model("e"), "stopped"), v(6, model("f"), "waiting_for_agent")]).map((x) => x.n)).toEqual([1, 3, 5]);
   });
-  test("rows on screen first, newest first", () => {
-    expect(nextUp([1, 2, 3, 9], new Set([2, 3]))).toBe(3);
-    expect(nextUp([1, 2, 9], new Set([3]))).toBe(9);
-    expect(nextUp([], new Set([3]))).toBeNull();
+  test("what is on screen first, in the list's own order", () => {
+    expect(nextUp([9, 3, 2, 1], new Set([2, 3]))).toBe(3);
+    expect(nextUp([9, 2, 1], new Set([3]))).toBe(9);
+    expect(nextUp([], new Set([3]))).toBeUndefined();
   });
   test("a model file that changed is another picture", () => {
     const m = model("takes/2/hen.glb");
