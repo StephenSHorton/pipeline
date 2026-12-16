@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { VersionModel } from "../../api/contract";
 import { cameraPosition, fitPoints, FOV, START_VIEW, type Vec3 } from "../twin-view/camera";
-import { cameraKey, modelKey, nextUp, pictured, Pictures, sharedCamera, type ThumbVersion } from "./thumbs";
+import { cameraKey, type Job, ListPictures, modelKey, nextUp, pictured, Pictures, sharedCamera, type ThumbVersion } from "./thumbs";
 
 const model = (rel: string, outline: VersionModel["outline"] = [[-1, 0, -0.2], [1, 1, 0.2]]): VersionModel => ({ rel, bytes: 9, modified: 5, outline });
 const v = (n: number, m: VersionModel | null, state: ThumbVersion["state"] = "done"): ThumbVersion => ({ n, state, model: m });
@@ -66,5 +66,22 @@ describe("which pictures, in what order", () => {
     p.get("a");
     p.set("c", "3");
     expect([p.get("a"), p.get("b"), p.get("c"), p.size]).toEqual(["1", undefined, "3", 2]);
+  });
+  test("a list longer than the shared memory still makes each picture once", () => {
+    const list = new ListPictures(new Pictures(3));
+    const jobs: Job[] = Array.from({ length: 10 }, (_, k) => ({ model: `m${k}`, key: `m${k} near` }));
+    const makeAll = (js: Job[]) => {
+      let made = 0;
+      for (let j = js.find((x) => !list.get(x)); j && made < 50; j = js.find((x) => !list.get(x))) list.set(j, `${j.key} ${++made}`);
+      return made;
+    };
+    expect(makeAll(jobs)).toBe(10);
+    // another camera: the old picture stays up until its new one is made, once
+    const far = jobs.map((j) => ({ ...j, key: `${j.model} far` }));
+    expect([list.get(far[0]!), list.last(far[0]!)]).toEqual([undefined, "m0 near 1"]);
+    expect(makeAll(far)).toBe(10);
+    // a version no longer listed is let go
+    list.keep(far.slice(1));
+    expect([list.last(far[0]!), list.last(far[1]!)]).toEqual([undefined, "m1 far 2"]);
   });
 });

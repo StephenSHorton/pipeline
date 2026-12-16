@@ -251,9 +251,10 @@ strong hairline for a selected-but-disabled item, and `cursor: not-allowed`. Ope
   Settings and goes back to where it was opened from.
 - **Version pictures.** `useThumbs` makes them one at a time when the page is idle and no drag, wheel or key came for
   150 ms, rows on screen first. `draw.ts` keeps one renderer for the whole app and frees each model after its picture.
-  Pictures stay in memory only (the newest 300, by model file and camera): a picture takes tens of milliseconds, so a
-  cache on disk is not worth its upkeep. A changed model file gets a new picture. The core names each version's model and
-  its outermost points (`glb::outline`), so one framing for all is known before any model is loaded.
+  Pictures stay in memory only (the newest 300, by model file and camera, plus all those of the open list, so a longer
+  list still makes each once): a picture takes tens of milliseconds, so a cache on disk is not worth its upkeep. A
+  changed model file gets a new picture. The core names each version's model and its outermost points
+  (`glb::outline`), so one framing for all is known before any model is loaded.
 - **Lab models are code.** The twin view, lineup, versions column and light table pages draw meshes built in
   `app/src/lab/sampleMeshes.ts`; `a11y.ts` fails if a lab page it opens asks the dev bridge for anything, or if the
   samples do not draw.

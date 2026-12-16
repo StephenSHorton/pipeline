@@ -60,3 +60,35 @@ export class Pictures {
     return this.map.size;
   }
 }
+
+/** A picture to make: whose model it is, and the key it is cached under (that model and the camera). */
+export type Job = { model: string; key: string };
+
+/**
+ * One list's own pictures, the newest of each model it lists. The cache they share with other lists may drop one to
+ * stay small; this list still has it, so it is never made twice.
+ */
+export class ListPictures {
+  private own = new Map<string, { key: string; url: string }>();
+  constructor(private cache: Pictures) {}
+  /** The job's picture, if it is made. */
+  get(j: Job): string | undefined {
+    const url = this.cache.get(j.key);
+    if (url !== undefined) this.own.set(j.model, { key: j.key, url });
+    const own = this.own.get(j.model);
+    return own?.key === j.key ? own.url : undefined;
+  }
+  set(j: Job, url: string) {
+    this.cache.set(j.key, url);
+    this.own.set(j.model, { key: j.key, url });
+  }
+  /** The model's last picture, also one made with another camera. */
+  last(j: Job): string | undefined {
+    return this.own.get(j.model)?.url;
+  }
+  /** Lets go of the pictures of models no longer listed. */
+  keep(jobs: Job[]) {
+    const listed = new Set(jobs.map((j) => j.model));
+    for (const m of this.own.keys()) if (!listed.has(m)) this.own.delete(m);
+  }
+}
