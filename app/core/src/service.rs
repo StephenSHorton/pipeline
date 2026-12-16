@@ -1,34 +1,42 @@
 //! The commands the front end calls, in one place. The Tauri shell wraps each in a `#[tauri::command]`; the dev
 //! bridge serves each at `POST /api/<name>`. Both keep one `Service`.
+use crate::agent;
 use crate::files::{self, Entry};
 use crate::flow::{self, CommandSpec};
 use crate::gate::Gate;
 use crate::install::{self, Installer, ModelState, Readiness};
 use crate::licences::{self, AcceptRecord, Agreed};
-use crate::make::{self, MakeFromFile, MakeRequest, Maker, MakingInfo, Route};
+use crate::line::{Line, Waiting, Want};
+use crate::make::{self, MakeFromFile, MakeRequest, Maker, MakingInfo, More, Route};
 use crate::models;
-use crate::runner::{Runner, Sink};
+use crate::runner::{RunEvent, Runner, Sink};
 use crate::sets::{self, KnownSet, LastPlace, OpenedSet, Piece, SetJson, SetView};
 use crate::settings::Settings;
 use crate::show::{self, ShowArgs, ShowBoard, ShowRequest};
 use crate::state::{self, AssetState};
 use crate::texture;
-use crate::versions::{self, VersionEntry, VersionState};
+use crate::trouble::{self, Again, Made, Trouble};
+use crate::versions::{self, SettingChange, VersionEntry, VersionState};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+/// Cheap to clone: every clone is the same service (the line starts the next make from its own thread).
+#[derive(Clone)]
 pub struct Service {
     settings_path: PathBuf,
-    settings: Mutex<Settings>,
-    asset: Mutex<Option<PathBuf>>,
+    settings: Arc<Mutex<Settings>>,
+    asset: Arc<Mutex<Option<PathBuf>>>,
     /// The folder new sets are made in.
-    sets_home: PathBuf,
+    sets_home: Arc<Mutex<PathBuf>>,
+    /// The makes that wait their turn (line.rs). Held while a make is being started, so no two start at once and none
+    /// slips in front of one that waits.
+    line: Arc<Mutex<Line>>,
     pub runner: Runner,
     /// One make at a time (D16): a new version, its note agent, its run.
     pub maker: Maker,
     /// `pipeline show` requests and the typing hold (D19).
-    pub shows: ShowBoard,
+    pub shows: Arc<ShowBoard>,
     /// Model installs, one at a time (docs/generator.md 5.3).
     pub installer: Installer,
 }
@@ -105,6 +113,36 @@ pub struct ListedVersion {
     #[serde(flatten)]
     pub entry: VersionEntry,
     pub model: Option<state::ShownModel>,
+    /// Its drawn sheet, relative to the asset folder, once there is one.
+    pub drawing: Option<String>,
+    /// What it was made from when nothing was drawn: the dense model, relative to the asset folder.
+    pub source: Option<String>,
+    /// Why it did not finish and what can be done (trouble.rs). Null for a finished one and the one being made.
+    pub trouble: Option<Trouble>,
+}
+
+/// What a press on Make or Try again came to: a version's number, or its place in the line.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Asked {
+    pub n: Option<u32>,
+    pub asset: Option<String>,
+    pub waits: Option<String>,
+}
+
+/// Passes a stage run's events on, and gives the line its turn when it ends.
+struct AfterRun {
+    inner: Arc<dyn Sink>,
+    svc: Service,
+}
+
+impl Sink for AfterRun {
+    fn emit(&self, ev: RunEvent) {
+        let over = matches!(ev, RunEvent::Finished { .. });
+        self.inner.emit(ev);
+        if over {
+            self.svc.pump();
+        }
+    }
 }
 
 /// One version with what its folder holds (`read_version`).
@@ -135,22 +173,41 @@ pub struct RunStarted {
 impl Service {
     pub fn new(settings_path: PathBuf) -> crate::Result<Service> {
         let settings = Settings::load(&settings_path)?;
-        Ok(Service {
+        let dir = settings_path
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_default();
+        let svc = Service {
             // beside the settings unless told otherwise, so a test or the dev bridge never writes in the home folder
-            sets_home: settings_path.with_file_name("sets"),
+            sets_home: Arc::new(Mutex::new(settings_path.with_file_name("sets"))),
+            line: Arc::new(Mutex::new(Line::load(&dir))),
             settings_path,
-            settings: Mutex::new(settings),
-            asset: Mutex::new(None),
-            runner: Runner::new(),
+            settings: Arc::new(Mutex::new(settings)),
+            asset: Arc::default(),
+            // stops what an app that was killed left running, before anything here can start
+            runner: Runner::guarded(&dir),
             maker: Maker::default(),
-            shows: ShowBoard::default(),
+            shows: Arc::default(),
             installer: Installer::default(),
-        })
+        };
+        let next = svc.clone();
+        svc.maker.when_free(move || next.pump());
+        Ok(svc)
+    }
+
+    /// The app is closing: stop the make going on and wait for it. What waits in line stays in its file.
+    pub fn close(&self) {
+        self.maker.close(&self.runner);
     }
 
     /// Make new sets in this folder (the app window: `sets::HOME_FOLDER` in the person's home folder).
     pub fn with_sets_home(self, sets_home: PathBuf) -> Service {
-        Service { sets_home, ..self }
+        *self.sets_home.lock().unwrap() = sets_home;
+        self
+    }
+
+    fn sets_home(&self) -> PathBuf {
+        self.sets_home.lock().unwrap().clone()
     }
 
     /// The model gate over the current settings and this settings file's records.
@@ -443,10 +500,18 @@ impl Service {
 
     pub fn run(&self, req: &RunRequest, sink: Arc<dyn Sink>) -> crate::Result<RunStarted> {
         let specs = self.plan_with(req, self.gate_rechecking(&sink))?;
+        let l = self.line.lock().unwrap();
         self.maker.check_free(&self.runner)?;
+        if l.turn().is_some() {
+            return Err("One make at a time: another one is about to start".into());
+        }
         let commands = specs.iter().map(CommandSpec::line).collect();
         let cwd = self.get_settings().pipeline_root();
-        let run = self.runner.start(specs, cwd, sink)?;
+        let after = Arc::new(AfterRun {
+            inner: sink,
+            svc: self.clone(),
+        });
+        let run = self.runner.start(specs, cwd, after)?;
         Ok(RunStarted { run, commands })
     }
 
@@ -475,9 +540,34 @@ impl Service {
         };
         if stale && !self.maker.is_making(asset, v.n) {
             v.state = VersionState::Stopped;
-            v.message = Some("The app closed while this version was being made".into());
+            v.message = Some(trouble::CLOSED.into());
         }
         e
+    }
+
+    /// What went wrong with a version and what can be done about it, from what its folder holds.
+    fn trouble(&self, a: &Path, e: &VersionEntry) -> Option<Trouble> {
+        let v = &e.version;
+        if matches!(v.state, VersionState::Done | VersionState::Running) {
+            return None;
+        }
+        let st = self.get_settings();
+        let s =
+            state::merged_settings_from(&versions::settings_file(a, e), st.flow_json().as_deref())
+                .0;
+        let dir = a.join(&e.dir);
+        let log = std::fs::read(dir.join("run.log"))
+            .ok()
+            .map(|b| String::from_utf8_lossy(&b).into_owned());
+        let made = Made {
+            generated: models::generator(&s).is_some(),
+            draws: models::concept_on(&s),
+            from_finished: v.from.filter(|f| {
+                versions::read(a, *f).is_ok_and(|b| b.version.state == VersionState::Done)
+            }),
+            has_drawing: dir.join("concept/concept.json").is_file(),
+        };
+        trouble::of(v, log.as_deref(), made, &agent::reader(&st))
     }
 
     /// Every version of an asset, oldest first.
@@ -490,7 +580,21 @@ impl Service {
                 let entry = self.fix_stale(&a, e);
                 let own = versions::settings_file(&a, &entry);
                 let model = state::shown_model(&a, &entry.dir, &own, flow.as_deref());
-                ListedVersion { entry, model }
+                let there = |rel: String| a.join(&rel).is_file().then_some(rel);
+                let drawing = there(format!("{}/concept/sheet.png", entry.dir));
+                let s = state::merged_settings_from(&own, flow.as_deref()).0;
+                let source = (models::generator(&s).is_none())
+                    .then(|| s["shape"].as_str().map(str::to_string))
+                    .flatten()
+                    .and_then(there);
+                let trouble = self.trouble(&a, &entry);
+                ListedVersion {
+                    entry,
+                    model,
+                    drawing,
+                    source,
+                    trouble,
+                }
             })
             .collect())
     }
@@ -508,12 +612,214 @@ impl Service {
         Ok(VersionView { entry, outputs })
     }
 
-    /// Start a make (refused while one runs anywhere). Returns the new version's number.
-    pub fn make_version(&self, req: &MakeRequest, sink: Arc<dyn Sink>) -> crate::Result<u32> {
-        self.maker
-            .make_version(&self.gate_rechecking(&sink), &self.runner, req, sink)
+    /// Make a version: now, or in line when a make runs or waits already (line.rs). Returns its number, or its place in
+    /// the line. Refused, in words, when it could not start even if nothing else ran.
+    pub fn make_version(&self, req: &MakeRequest, sink: Arc<dyn Sink>) -> crate::Result<Asked> {
+        // in place of the version of this asset being made now
+        let instead = req.instead
+            && self.making().is_some_and(|m| {
+                Path::new(&m.asset) == Self::asset_dir(&req.asset).unwrap_or_default()
+            });
+        let request = MakeRequest {
+            instead: false,
+            more: More::default(),
+            ..req.clone()
+        };
+        let more = req.more.clone();
+        let asked = self.submit(Want::Version { request, more }, instead, sink)?;
+        if instead && asked.waits.is_some() {
+            // it may have just ended by itself: then the next in line, this one, is starting already
+            let _ = self.stop_make();
+        }
+        Ok(asked)
     }
 
+    /// Put a version that failed, stopped or never had its note read right, in the way trouble.rs says can work.
+    pub fn try_again(&self, asset: &str, n: u32, sink: Arc<dyn Sink>) -> crate::Result<Asked> {
+        let a = Self::asset_dir(asset)?;
+        let e = self.fix_stale(&a, versions::read(&a, n)?);
+        let v = &e.version;
+        let t = self
+            .trouble(&a, &e)
+            .ok_or_else(|| format!("There is nothing wrong with Version {n}"))?;
+        let again = t
+            .again
+            .ok_or("Making it again as it is would fail the same way: say what to change")?;
+        let mut more = More {
+            again: Some(n),
+            why: Some(format!("Version {n} did not finish")),
+            ..Default::default()
+        };
+        let mut request = MakeRequest {
+            asset: a.display().to_string(),
+            from: Some(n),
+            ..Default::default()
+        };
+        match again {
+            Again::Same => {}
+            Again::Drawing => {
+                let own = versions::settings_file(&a, &e);
+                let was = state::merged_settings_from(&own, None).0["seed"].clone();
+                more.why = Some(format!(
+                    "Tried again with a new drawing. Version {n}: {}",
+                    t.say
+                ));
+                more.change = Some(SettingChange {
+                    path: "seed".into(),
+                    from: was,
+                    to: make::random_seed().into(),
+                    reason: "The same seed draws and builds the same thing again".into(),
+                });
+            }
+            Again::Note => {
+                request.from = v.from;
+                request.note = v.note.clone();
+                request.pins = v.pins.clone();
+                request.by = Some(v.why.by.clone());
+                request.size = v
+                    .settings_change
+                    .iter()
+                    .find(|c| c.path == "size")
+                    .map(|c| c.to.clone());
+            }
+            Again::Read => {
+                more = More {
+                    resume: Some(n),
+                    ..Default::default()
+                };
+            }
+        }
+        self.submit(Want::Version { request, more }, false, sink)
+    }
+
+    // ---- the line (D30, change 8) ----
+
+    fn submit(&self, want: Want, first: bool, sink: Arc<dyn Sink>) -> crate::Result<Asked> {
+        let mut l = self.line.lock().unwrap();
+        let free = self.maker.check_free(&self.runner).is_ok();
+        if free && (first || l.turn().is_none()) {
+            return self.begin(&want, sink);
+        }
+        if let Want::Version { request, more } = &want {
+            let req = MakeRequest {
+                more: more.clone(),
+                ..request.clone()
+            };
+            self.maker.check(&self.gate_rechecking(&sink), &req)?;
+        }
+        let id = l.add(want, first, sink.clone())?;
+        sink.line(&l.views());
+        drop(l);
+        // the one that ran may have ended just now
+        self.pump();
+        Ok(Asked {
+            waits: Some(id),
+            ..Default::default()
+        })
+    }
+
+    /// Start one make. The line is locked by the caller and nothing runs.
+    fn begin(&self, want: &Want, sink: Arc<dyn Sink>) -> crate::Result<Asked> {
+        match want {
+            Want::Version { request, more } => {
+                let req = MakeRequest {
+                    more: more.clone(),
+                    ..request.clone()
+                };
+                let gate = self.gate_rechecking(&sink);
+                let n = self.maker.make_version(&gate, &self.runner, &req, sink)?;
+                Ok(Asked {
+                    n: Some(n),
+                    ..Default::default()
+                })
+            }
+            Want::Asset { input, set, size } => {
+                let r = self.start_new(input, set.as_deref(), size.as_ref(), sink)?;
+                if !r.ok {
+                    return Err(r.message.unwrap_or_default());
+                }
+                Ok(Asked {
+                    n: r.n,
+                    asset: r.asset,
+                    waits: None,
+                })
+            }
+        }
+    }
+
+    /// Start the next make in line, if nothing runs. On its own thread: it is called where a make has just ended.
+    fn pump(&self) {
+        let svc = self.clone();
+        std::thread::spawn(move || {
+            let mut l = svc.line.lock().unwrap();
+            while svc.maker.check_free(&svc.runner).is_ok()
+                && let Some(i) = l.turn()
+            {
+                let Some(sink) = l.items[i].sink.clone() else {
+                    l.items[i].held = true;
+                    continue;
+                };
+                match svc.begin(&l.items[i].want.clone(), sink.clone()) {
+                    Ok(_) => {
+                        let it = l.items.remove(i);
+                        l.forget(&it.id);
+                    }
+                    Err(e) => {
+                        // it keeps its place and its words, says why, and the next one gets its turn
+                        l.items[i].held = true;
+                        l.items[i].problem = Some(e);
+                    }
+                }
+                l.save();
+                sink.line(&l.views());
+            }
+        });
+    }
+
+    /// The makes that wait, in the order they will start.
+    pub fn waiting_makes(&self) -> Vec<Waiting> {
+        self.line.lock().unwrap().views()
+    }
+
+    /// Take a make out of the line. Nothing was made for it yet.
+    pub fn remove_waiting(&self, id: &str, sink: Arc<dyn Sink>) -> crate::Result<()> {
+        let mut l = self.line.lock().unwrap();
+        let i = l
+            .items
+            .iter()
+            .position(|i| i.id == id)
+            .ok_or("It is not waiting any more")?;
+        l.items.remove(i);
+        l.forget(id);
+        l.save();
+        sink.line(&l.views());
+        Ok(())
+    }
+
+    /// Give makes that wait for the person their turn: one, or (`None`) all of them.
+    pub fn start_waiting(&self, id: Option<&str>, sink: Arc<dyn Sink>) -> crate::Result<()> {
+        let mut l = self.line.lock().unwrap();
+        let mut any = false;
+        for i in l
+            .items
+            .iter_mut()
+            .filter(|i| i.held && id.is_none_or(|x| x == i.id))
+        {
+            i.held = false;
+            i.problem = None;
+            i.sink = Some(sink.clone());
+            any = true;
+        }
+        if !any {
+            return Err("It is not waiting any more".into());
+        }
+        sink.line(&l.views());
+        drop(l);
+        self.pump();
+        Ok(())
+    }
+
+    /// Stop the make going on. Only that one: the next in line starts.
     pub fn stop_make(&self) -> crate::Result<()> {
         self.maker.stop(&self.runner)
     }
@@ -606,7 +912,7 @@ impl Service {
     /// Make a new, empty set in the sets folder. Never writes into a folder that is already there: the next free name
     /// is taken. No name: "My set".
     pub fn create_set(&self, name: Option<&str>) -> crate::Result<SetView> {
-        let p = sets::create(&self.sets_home, name.unwrap_or(sets::FIRST_SET))?;
+        let p = sets::create(&self.sets_home(), name.unwrap_or(sets::FIRST_SET))?;
         self.remember_set(&p);
         self.read_set(&p.display().to_string())
     }
@@ -620,7 +926,7 @@ impl Service {
                 .last_asset
                 .and_then(|a| Path::new(&a).parent().map(Path::to_path_buf)),
         );
-        let mut made: Vec<PathBuf> = std::fs::read_dir(&self.sets_home)
+        let mut made: Vec<PathBuf> = std::fs::read_dir(self.sets_home())
             .into_iter()
             .flatten()
             .flatten()
@@ -694,11 +1000,29 @@ impl Service {
         let m = making
             .as_ref()
             .map(|m| (PathBuf::from(&m.asset), m.step.clone()));
-        sets::list_set(
+        let mut all = sets::list_set(
             Path::new(set),
             self.get_settings().flow_json().as_deref(),
             m.as_ref().map(|(p, s)| (p.as_path(), s.as_deref())),
-        )
+        )?;
+        for p in &mut all {
+            let a = PathBuf::from(&p.asset);
+            let Some(e) = p.latest.and_then(|n| versions::read(&a, n).ok()) else {
+                continue;
+            };
+            let e = self.fix_stale(&a, e);
+            p.state = Some(e.version.state);
+            // the newest version only: one made after it is the answer to it
+            let closed = e.version.message.as_deref() == Some(trouble::CLOSED);
+            if e.version.state == VersionState::Failed || closed {
+                p.failed = self.trouble(&a, &e).map(|t| sets::Failed {
+                    n: e.version.n,
+                    say: t.say,
+                    closed,
+                });
+            }
+        }
+        Ok(all)
     }
 
     /// The Make field (docs/generator.md 9.1): a dense .glb becomes a new asset in `set` (default: the open asset's
@@ -706,6 +1030,54 @@ impl Service {
     /// any needed model not accepted and installed, or a tool not set up, and nothing is created. `size`: the texture
     /// size picked for the new asset (D28); None is the app's default.
     pub fn start_make_from_file(
+        &self,
+        path: &str,
+        set: Option<&str>,
+        size: Option<&serde_json::Value>,
+        sink: Arc<dyn Sink>,
+    ) -> crate::Result<MakeFromFile> {
+        // the set is settled at the press: another one may be open when its turn comes
+        let set = set
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_string)
+            .or_else(|| {
+                let a = self.current().ok()?;
+                a.parent()
+                    .filter(|s| s.is_dir())
+                    .map(|s| s.display().to_string())
+            });
+        {
+            let mut l = self.line.lock().unwrap();
+            if self.maker.check_free(&self.runner).is_err() || l.turn().is_some() {
+                // the same answers as when it starts, so a make that could not start is refused now
+                let (no, needs) = self.new_asset_check(path, set.as_deref(), size, &sink)?;
+                if let Some(no) = no {
+                    return Ok(no);
+                }
+                let want = Want::Asset {
+                    input: path.trim().to_string(),
+                    set,
+                    size: size.cloned(),
+                };
+                let id = l.add(want, false, sink.clone())?;
+                sink.line(&l.views());
+                drop(l);
+                self.pump();
+                return Ok(MakeFromFile {
+                    ok: true,
+                    message: None,
+                    asset: None,
+                    n: None,
+                    waits: Some(id),
+                    needs,
+                });
+            }
+            self.start_new(path, set.as_deref(), size, sink)
+        }
+    }
+
+    /// Make the new asset and start its first version. The line is locked by the caller.
+    fn start_new(
         &self,
         path: &str,
         set: Option<&str>,
@@ -726,13 +1098,95 @@ impl Service {
     /// The set a make goes in, when none was named and none is open: the first set, made now. One made before that is
     /// still empty is used as it is.
     fn first_set(&self, fresh: &mut Option<PathBuf>) -> crate::Result<PathBuf> {
-        let there = self.sets_home.join(sets::FIRST_SET);
+        let there = self.sets_home().join(sets::FIRST_SET);
         if sets::unused(&there) {
             return Ok(there.canonicalize().unwrap_or(there));
         }
-        let p = sets::create(&self.sets_home, sets::FIRST_SET)?;
+        let p = sets::create(&self.sets_home(), sets::FIRST_SET)?;
         *fresh = Some(p.clone());
         Ok(p)
+    }
+
+    /// Could this become a new asset? A plain no (with the models it lacks), else the models that only make it better.
+    /// Writes nothing.
+    #[allow(clippy::type_complexity)]
+    fn new_asset_check(
+        &self,
+        path: &str,
+        set: Option<&str>,
+        size: Option<&serde_json::Value>,
+        sink: &Arc<dyn Sink>,
+    ) -> crate::Result<(Option<MakeFromFile>, Vec<String>)> {
+        let no = |m: String, needs| Ok((Some(MakeFromFile::no(m, needs)), vec![]));
+        let route = make::route(path);
+        if let Route::No(m) = &route {
+            return no(m.clone(), vec![]);
+        }
+        if let Some(Err(m)) = size.map(texture::check) {
+            return no(m, vec![]);
+        }
+        if let Some(s) = set.filter(|s| !Path::new(s).is_dir()) {
+            return Err(format!("no such set folder: {s}"));
+        }
+        let gate = self.gate_rechecking(sink);
+        let st = &gate.settings;
+        let marigold = !st.delight_dropped() || gate.ready("marigold-iid");
+        if matches!(route, Route::Glb(_)) {
+            let needs = if marigold {
+                vec![]
+            } else {
+                vec!["marigold-iid".to_string()]
+            };
+            return Ok((None, needs));
+        }
+        let first = make::first_settings(&route, st.delight_dropped() && marigold, 1, 1)
+            .ok_or("not a picture or words")?;
+        let flow: Option<serde_json::Value> = st
+            .flow_json()
+            .and_then(|f| std::fs::read_to_string(f).ok())
+            .and_then(|t| serde_json::from_str(&t).ok());
+        let merged = state::merge_values(flow.as_ref(), &first);
+        let from = if matches!(route, Route::Picture(_)) {
+            "a picture"
+        } else {
+            "words"
+        };
+        let missing = match gate.missing(&models::needed(&merged, None)) {
+            Ok(m) => m,
+            Err(e) => return no(e, vec![]),
+        };
+        if !missing.is_empty() {
+            let needs: Vec<String> = missing.iter().map(|m| m.id.clone()).collect();
+            let k = missing.iter().filter(|m| m.needs_accept).count();
+            let plural = |n: usize, w: &str| format!("{n} {w}{}", if n == 1 { "" } else { "s" });
+            let msg = if k > 0 {
+                format!(
+                    "Accept {} first, before Pipeline can make from {from}",
+                    plural(k, "model licence")
+                )
+            } else if missing.iter().any(|m| !m.checking) {
+                let names: Vec<&str> = missing
+                    .iter()
+                    .filter(|m| !m.checking)
+                    .map(|m| m.name.as_str())
+                    .collect();
+                format!(
+                    "{} to download first: {}",
+                    plural(names.len(), "model"),
+                    names.join(", ")
+                )
+            } else {
+                format!(
+                    "Pipeline is checking {} on this Mac before it can make from {from}",
+                    plural(missing.len(), "model")
+                )
+            };
+            return no(msg, needs);
+        }
+        if let Err(e) = gate.check_tools(&merged, None) {
+            return no(e, vec![]);
+        }
+        Ok((None, vec![]))
     }
 
     /// `fresh`: the set made for this make, if one was.
@@ -744,102 +1198,38 @@ impl Service {
         sink: Arc<dyn Sink>,
         fresh: &mut Option<PathBuf>,
     ) -> crate::Result<MakeFromFile> {
-        let route = make::route(path);
-        if let Route::No(m) = &route {
-            return Ok(MakeFromFile::no(m.clone(), vec![]));
-        }
-        let size = match size.map_or_else(|| Ok(texture::new_asset()), texture::check) {
-            Ok(px) => px,
-            Err(m) => return Ok(MakeFromFile::no(m, vec![])),
-        };
-        let open = match set.filter(|s| !s.trim().is_empty()) {
-            Some(s) => Some(PathBuf::from(s)),
-            None => self
-                .current()
-                .ok()
-                .and_then(|a| a.parent().map(Path::to_path_buf))
-                .filter(|s| s.is_dir()),
-        };
-        // only once nothing can refuse the make any more: a refused one leaves no folder
-        let mut set = || open.clone().map_or_else(|| self.first_set(fresh), Ok);
         self.maker.check_free(&self.runner)?;
+        let (no, needs) = self.new_asset_check(path, set, size, &sink)?;
+        if let Some(no) = no {
+            return Ok(no);
+        }
+        let route = make::route(path);
+        let size = size.map_or_else(|| Ok(texture::new_asset()), texture::check)?;
+        // only once nothing can refuse the make any more: a refused one leaves no folder
+        let set = match set {
+            Some(s) => PathBuf::from(s),
+            None => self.first_set(fresh)?,
+        };
         let gate = self.gate_rechecking(&sink);
-        let st = &gate.settings;
         // D21 with the Marigold accept: delight only when marigold-iid is accepted and installed
-        let marigold = !st.delight_dropped() || gate.ready("marigold-iid");
-        let delight = st.delight_dropped() && marigold;
-        let (a, first_why, needs) = match &route {
-            Route::Glb(p) => {
-                let needs = if marigold {
-                    vec![]
-                } else {
-                    vec!["marigold-iid".to_string()]
-                };
-                (
-                    make::new_asset_from_file(&set()?, p, delight, size)?,
-                    None,
-                    needs,
-                )
-            }
+        let delight = gate.settings.delight_dropped() && gate.ready("marigold-iid");
+        let (a, why) = match &route {
+            Route::Glb(p) => (make::new_asset_from_file(&set, p, delight, size)?, None),
             _ => {
                 let first = make::first_settings(&route, delight, make::random_seed(), size)
                     .ok_or("not a picture or words")?;
-                let flow: Option<serde_json::Value> = st
-                    .flow_json()
-                    .and_then(|f| std::fs::read_to_string(f).ok())
-                    .and_then(|t| serde_json::from_str(&t).ok());
-                let merged = state::merge_values(flow.as_ref(), &first);
-                let from = if matches!(route, Route::Picture(_)) {
-                    "a picture"
-                } else {
-                    "words"
-                };
-                let missing = match gate.missing(&models::needed(&merged, None)) {
-                    Ok(m) => m,
-                    Err(e) => return Ok(MakeFromFile::no(e, vec![])),
-                };
-                if !missing.is_empty() {
-                    let needs: Vec<String> = missing.iter().map(|m| m.id.clone()).collect();
-                    let k = missing.iter().filter(|m| m.needs_accept).count();
-                    let plural =
-                        |n: usize, w: &str| format!("{n} {w}{}", if n == 1 { "" } else { "s" });
-                    let msg = if k > 0 {
-                        format!(
-                            "Accept {} first, before Pipeline can make from {from}",
-                            plural(k, "model licence")
-                        )
-                    } else if missing.iter().any(|m| !m.checking) {
-                        let names: Vec<&str> = missing
-                            .iter()
-                            .filter(|m| !m.checking)
-                            .map(|m| m.name.as_str())
-                            .collect();
-                        format!(
-                            "{} to download first: {}",
-                            plural(names.len(), "model"),
-                            names.join(", ")
-                        )
-                    } else {
-                        format!(
-                            "Pipeline is checking {} on this Mac before it can make from {from}",
-                            plural(missing.len(), "model")
-                        )
-                    };
-                    return Ok(MakeFromFile::no(msg, needs));
-                }
-                if let Err(e) = gate.check_tools(&merged, None) {
-                    return Ok(MakeFromFile::no(e, vec![]));
-                }
                 (
-                    make::new_asset_generated(&set()?, &route, &first)?,
+                    make::new_asset_generated(&set, &route, &first)?,
                     make::first_why(&route),
-                    vec![],
                 )
             }
         };
         let req = MakeRequest {
             asset: a.display().to_string(),
-            first_why,
+            more: More {
+                why,
+                ..Default::default()
+            },
             ..Default::default()
         };
         let n = match self.maker.make_version(&gate, &self.runner, &req, sink) {
@@ -857,6 +1247,7 @@ impl Service {
             message: None,
             asset: Some(a.display().to_string()),
             n: Some(n),
+            waits: None,
             needs,
         })
     }

@@ -12,10 +12,12 @@
 use crate::agent::{self, Outcome};
 use crate::flow;
 use crate::gate::Gate;
+use crate::progress::Bar;
 use crate::runner::{RunEvent, Runner, Sink};
 use crate::show::ShowRequest;
-use crate::state::{merge_values, merged_settings_from};
+use crate::state::{merge_values, merged_settings_from, step_outputs};
 use crate::texture;
+use crate::trouble;
 use crate::versions::{
     self, Checks, Pin, SettingChange, Version, VersionEntry, VersionEvent, VersionState, Why,
     WhyKind,
@@ -25,10 +27,10 @@ use serde_json::Value;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// What `make_version` takes.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MakeRequest {
     /// The asset folder.
@@ -46,9 +48,26 @@ pub struct MakeRequest {
     /// The texture size the person picked (D28), checked against the list. It wins over `changes` and over what the
     /// note agent answers. Null: the base version's own size.
     pub size: Option<Value>,
-    /// The first version's why, when the Make field made the asset ("First make, from hen.png").
+    /// Make it in place of the version of this asset being made now: it goes to the front of the line and that one is
+    /// stopped ("Redraw with this note").
+    pub instead: bool,
+    /// What the app itself adds; a caller cannot.
     #[serde(skip)]
-    pub first_why: Option<String>,
+    pub more: More,
+}
+
+/// What the Make field and Try again add to a make. Kept beside the request in the line's own file.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct More {
+    /// The why of a first version ("First make, from hen.png") or of one made again.
+    pub why: Option<String>,
+    /// Try again's own change: a new seed.
+    pub change: Option<SettingChange>,
+    /// The version this one tries again.
+    pub again: Option<u32>,
+    /// No new version: this one, which waited for an agent and never started, has its note read now.
+    pub resume: Option<u32>,
 }
 
 /// One change in `MakeRequest.changes`.
@@ -78,22 +97,33 @@ pub struct MakingInfo {
     /// The step running now.
     pub step: Option<String>,
     pub started: String,
+    /// The steps these settings run, in order.
+    pub steps: Vec<String>,
+    /// An agent reads a note first.
+    pub note: bool,
+    /// How far the whole make is, 0 to 1. Never less than it was (progress.rs).
+    pub done: f64,
+    /// It draws or builds in 3D, which can take over an hour.
+    pub long: bool,
 }
 
 struct Making {
     info: MakingInfo,
+    bar: Bar,
     asset: PathBuf,
     agent_pid: Arc<AtomicI32>,
     stop: Arc<AtomicBool>,
 }
 
-/// What `start_make_from_file` answers: a make started, or a plain no.
+/// What `start_make_from_file` answers: a make started, or it waits in line, or a plain no.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MakeFromFile {
     pub ok: bool,
     pub message: Option<String>,
     pub asset: Option<String>,
     pub n: Option<u32>,
+    /// Its place in the line, when another make runs: no asset folder exists yet.
+    pub waits: Option<String>,
     /// Models the make needs that are not accepted and installed yet (registry ids). For a picture or words any of
     /// these refuses the make; for a .glb only `marigold-iid` can be here, and it never blocks (delight stays off).
     pub needs: Vec<String>,
@@ -106,15 +136,50 @@ impl MakeFromFile {
             message: Some(message.into()),
             asset: None,
             n: None,
+            waits: None,
             needs,
         }
     }
 }
 
+const NO_AGENT: &str =
+    "Waiting for an agent to read your note: no agent is set up (Settings, note_agent)";
+
 /// The make gate and what a make needs, cloned into the threads a make runs on.
 #[derive(Clone, Default)]
 pub struct Maker {
     making: Arc<Mutex<Option<Making>>>,
+    /// Called each time the gate opens, so the next make in line can start.
+    free: Arc<OnceLock<Box<dyn Fn() + Send + Sync>>>,
+    /// The app is closing: what stops now was stopped by that.
+    closing: Arc<AtomicBool>,
+}
+
+/// A version worked out from a request, before anything is written.
+struct Plan {
+    base: Option<VersionEntry>,
+    /// The settings it starts with, the picked size and Try again's change in them.
+    own: Value,
+    picked: Option<u64>,
+    /// The picked size and Try again's change, as changes.
+    set: Vec<SettingChange>,
+    /// The caller's own changes.
+    changes: Vec<SettingChange>,
+}
+
+fn steps_of(settings: &Value) -> Vec<String> {
+    flow::STEPS
+        .iter()
+        .filter(|s| step_outputs(s, settings, "x").0)
+        .map(|s| s.to_string())
+        .collect()
+}
+
+fn trimmed(note: &Option<String>) -> Option<String> {
+    note.as_deref()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .map(str::to_string)
 }
 
 fn name_of(p: &Path) -> String {
@@ -188,6 +253,34 @@ impl Maker {
             .is_some_and(|m| m.asset == asset && m.info.n == n)
         {
             *g = None;
+            drop(g);
+            if let Some(f) = self.free.get() {
+                f();
+            }
+        }
+    }
+
+    /// Call `f` each time a make is over. Once, when the app starts.
+    pub fn when_free(&self, f: impl Fn() + Send + Sync + 'static) {
+        let _ = self.free.set(Box::new(f));
+    }
+
+    /// Stop the make going on and wait until its version says so: the app is closing. Nothing may start after this.
+    pub fn close(&self, runner: &Runner) {
+        self.closing.store(true, Ordering::SeqCst);
+        let _ = self.stop(runner);
+        runner.close();
+        let t = std::time::Instant::now();
+        while self.making().is_some() && t.elapsed() < std::time::Duration::from_secs(2) {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    fn stopped_message(&self, otherwise: &str) -> String {
+        if self.closing.load(Ordering::SeqCst) {
+            trouble::CLOSED.into()
+        } else {
+            otherwise.into()
         }
     }
 
@@ -255,64 +348,51 @@ impl Maker {
         Ok(e)
     }
 
-    /// Start a make: a new version folder, then the agent (with a note) or the run. Returns the version's number
-    /// at once; what follows comes as events.
-    pub fn make_version(
-        &self,
-        gate: &Gate,
-        runner: &Runner,
-        req: &MakeRequest,
-        sink: Arc<dyn Sink>,
-    ) -> crate::Result<u32> {
+    /// Work a request out against the versions there are. Reads only: the same look is taken when a make is put in line
+    /// and again when it starts.
+    fn plan(gate: &Gate, asset: &Path, req: &MakeRequest) -> crate::Result<Plan> {
         let settings = &gate.settings;
-        let picked = req.size.as_ref().map(texture::check).transpose()?;
-        let asset = PathBuf::from(&req.asset);
-        if !asset.is_dir() {
-            return Err(format!("no such asset folder: {}", req.asset));
-        }
-        let asset = asset.canonicalize().unwrap_or(asset);
-        let name = name_of(&asset);
+        let mut picked = req.size.as_ref().map(texture::check).transpose()?;
         let make_asset = settings
             .make_asset()
             .ok_or("set the Pipeline checkout in Settings: no bin/make-asset found")?;
         if !make_asset.is_file() {
             return Err(format!("no make-asset at {}", make_asset.display()));
         }
-        let note = req
-            .note
-            .as_deref()
-            .map(str::trim)
-            .filter(|n| !n.is_empty())
-            .map(str::to_string);
-        let by = req
-            .by
-            .as_deref()
-            .map(str::trim)
-            .filter(|b| !b.is_empty())
-            .unwrap_or("you")
-            .to_string();
-        let flow_json = settings.flow_json();
-        let flow: Option<Value> = flow_json
-            .as_deref()
+        let flow: Option<Value> = settings
+            .flow_json()
             .and_then(|f| std::fs::read_to_string(f).ok())
             .and_then(|t| serde_json::from_str(&t).ok());
-
-        let mut g = self.making.lock().unwrap();
-        if let Some(m) = self.busy(&g, runner) {
-            return Err(m);
-        }
-        versions::migrate_legacy(&asset)?;
-        let all = versions::list(&asset);
-        let base: Option<VersionEntry> = match req.from {
-            Some(f) => Some(versions::read(&asset, f)?),
-            None => all
+        if let Some(n) = req.more.resume {
+            let e = versions::read(asset, n)?;
+            if e.version.state != VersionState::WaitingForAgent || e.version.note.is_none() {
+                return Err(format!("Version {n} is not waiting for an agent"));
+            }
+            let own = read_obj(&versions::settings_file(asset, &e))?;
+            gate.check(&merge_values(flow.as_ref(), &own), None)?;
+            let set = e.version.settings_change.clone();
+            picked = set
                 .iter()
+                .find(|c| c.path == "size")
+                .and_then(|c| c.to.as_u64());
+            return Ok(Plan {
+                // the version it was made from may be gone by now: then nothing is reused
+                base: e.version.from.and_then(|f| versions::read(asset, f).ok()),
+                own,
+                picked,
+                set,
+                changes: vec![],
+            });
+        }
+        let base: Option<VersionEntry> = match req.from {
+            Some(f) => Some(versions::read(asset, f)?),
+            None => versions::list(asset)
+                .into_iter()
                 .rev()
-                .find(|e| asset.join(&e.dir).join("settings.json").is_file())
-                .cloned(),
+                .find(|e| asset.join(&e.dir).join("settings.json").is_file()),
         };
         let base_file = match &base {
-            Some(e) => versions::settings_file(&asset, e),
+            Some(e) => versions::settings_file(asset, e),
             None => asset.join("settings.json"),
         };
         let own = read_obj(&base_file)?;
@@ -342,29 +422,99 @@ impl Maker {
                 })
             }
         };
-        let own = match &resize {
-            Some(c) => agent::apply(&own, &own, std::slice::from_ref(c)),
-            None => own,
-        };
+        let set: Vec<SettingChange> = resize.into_iter().chain(req.more.change.clone()).collect();
+        let own = agent::apply(&own, &own, &set);
         // the gate: the models and tools these settings need, refused before any folder exists
         gate.check(&merge_values(flow.as_ref(), &own), None)?;
+        Ok(Plan {
+            base,
+            own,
+            picked,
+            set,
+            changes,
+        })
+    }
+
+    /// Would this make start, if nothing else ran? Writes nothing.
+    pub fn check(&self, gate: &Gate, req: &MakeRequest) -> crate::Result<()> {
+        let asset = PathBuf::from(&req.asset);
+        if !asset.is_dir() {
+            return Err(format!("no such asset folder: {}", req.asset));
+        }
+        Self::plan(gate, &asset, req).map(|_| ())
+    }
+
+    /// Start a make: a new version folder, then the agent (with a note) or the run. Returns the version's number
+    /// at once; what follows comes as events.
+    pub fn make_version(
+        &self,
+        gate: &Gate,
+        runner: &Runner,
+        req: &MakeRequest,
+        sink: Arc<dyn Sink>,
+    ) -> crate::Result<u32> {
+        let settings = &gate.settings;
+        let asset = PathBuf::from(&req.asset);
+        if !asset.is_dir() {
+            return Err(format!("no such asset folder: {}", req.asset));
+        }
+        let asset = asset.canonicalize().unwrap_or(asset);
+        let name = name_of(&asset);
+        let by = req
+            .by
+            .as_deref()
+            .map(str::trim)
+            .filter(|b| !b.is_empty())
+            .unwrap_or("you")
+            .to_string();
+        let flow_json = settings.flow_json();
+
+        let mut g = self.making.lock().unwrap();
+        if self.closing.load(Ordering::SeqCst) {
+            return Err("The app is closing".into());
+        }
+        if let Some(m) = self.busy(&g, runner) {
+            return Err(m);
+        }
+        req.size.as_ref().map(texture::check).transpose()?;
+        versions::migrate_legacy(&asset)?;
+        let all = versions::list(&asset);
+        let Plan {
+            base,
+            own,
+            picked,
+            set,
+            changes,
+        } = Self::plan(gate, &asset, req)?;
+        let resumed = match req.more.resume {
+            Some(n) => Some(versions::read(&asset, n)?.version),
+            None => None,
+        };
+        let note = resumed
+            .as_ref()
+            .map_or_else(|| trimmed(&req.note), |v| v.note.clone());
+        let pins = resumed
+            .as_ref()
+            .map_or_else(|| req.pins.clone(), |v| v.pins.clone());
         let reuse_from = base
             .as_ref()
             .map(|e| asset.join(&e.dir))
             .filter(|d| d.is_dir());
-        let n = versions::next_n(&asset);
+        let n = req.more.resume.unwrap_or_else(|| versions::next_n(&asset));
         let dir = versions::dir_of(&asset, n);
-        std::fs::create_dir_all(versions::takes(&asset))
-            .map_err(|e| format!("{}: {e}", asset.display()))?;
-        // create_dir, not create_dir_all: an existing folder is never written into
-        std::fs::create_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let fresh = |r: crate::Result<()>| {
-            if r.is_err() {
+            if r.is_err() && req.more.resume.is_none() {
                 let _ = std::fs::remove_dir_all(&dir);
             }
             r
         };
-        fresh(versions::write_json(&dir.join("settings.json"), &own))?;
+        if resumed.is_none() {
+            std::fs::create_dir_all(versions::takes(&asset))
+                .map_err(|e| format!("{}: {e}", asset.display()))?;
+            // create_dir, not create_dir_all: an existing folder is never written into
+            std::fs::create_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+            fresh(versions::write_json(&dir.join("settings.json"), &own))?;
+        }
         let (merged, _, _) = merged_settings_from(&dir.join("settings.json"), flow_json.as_deref());
         let ask_agent = note.is_some() && req.changes.is_empty();
         let why = match &note {
@@ -386,7 +536,7 @@ impl Maker {
             },
             None if all.is_empty() => Why {
                 kind: WhyKind::First,
-                text: req.first_why.clone().unwrap_or_else(|| {
+                text: req.more.why.clone().unwrap_or_else(|| {
                     format!(
                         "First make, from {}",
                         merged["shape"].as_str().unwrap_or("the source model")
@@ -396,13 +546,16 @@ impl Maker {
             },
             None => Why {
                 kind: WhyKind::Redo,
-                text: resize.as_ref().map_or_else(
-                    || "Made again with the same settings".into(),
-                    |c| c.reason.clone(),
-                ),
+                text: req
+                    .more
+                    .why
+                    .clone()
+                    .or_else(|| set.first().map(|c| c.reason.clone()))
+                    .unwrap_or_else(|| "Made again with the same settings".into()),
                 by: by.clone(),
             },
         };
+        let started = versions::now();
         let v = Version {
             n,
             made: None,
@@ -413,16 +566,25 @@ impl Maker {
             },
             why,
             note: note.clone(),
-            pins: req.pins.clone(),
-            settings_change: resize.iter().chain(&changes).cloned().collect(),
+            pins: pins.clone(),
+            settings_change: set.iter().chain(&changes).cloned().collect(),
             accepted: false,
             checks: None,
             engine_files_at: None,
             message: None,
             agent: None,
             from: base.as_ref().map(|e| e.version.n),
-            started: Some(versions::now()),
+            started: Some(started.clone()),
             went_back_to: None,
+        };
+        // a version that only waited keeps all it says, but for why it waited
+        let v = match resumed {
+            Some(old) => Version {
+                message: None,
+                started: Some(started.clone()),
+                ..old
+            },
+            None => v,
         };
         fresh(versions::write(&asset, &v))?;
         let stop = Arc::new(AtomicBool::new(false));
@@ -435,8 +597,13 @@ impl Maker {
                 phase: if ask_agent { Phase::Agent } else { Phase::Run },
                 run: None,
                 step: None,
-                started: v.started.clone().unwrap_or_default(),
+                started,
+                steps: steps_of(&merged),
+                note: ask_agent,
+                done: 0.0,
+                long: false,
             },
+            bar: Bar::new(&steps_of(&merged), ask_agent),
             asset: asset.clone(),
             agent_pid: agent_pid.clone(),
             stop: stop.clone(),
@@ -450,9 +617,7 @@ impl Maker {
         };
         let Some(cfg) = agent::resolve(settings) else {
             update(&asset, n, sink.as_ref(), |v| {
-                v.message = Some(
-                    "Waiting for an agent to read your note: no agent is set up (Settings, note_agent)".into(),
-                )
+                v.message = Some(NO_AGENT.into())
             });
             self.release(&asset, n);
             return Ok(n);
@@ -460,7 +625,7 @@ impl Maker {
         let prompt = agent::prompt(
             &name,
             &note,
-            &req.pins,
+            &pins,
             picked,
             &own,
             &merged,
@@ -476,7 +641,7 @@ impl Maker {
                 &cfg,
                 &prompt,
                 picked,
-                resize,
+                &set,
                 &own,
                 &merged,
                 &gate,
@@ -498,7 +663,7 @@ impl Maker {
         cfg: &agent::AgentConfig,
         prompt: &str,
         picked: Option<u64>,
-        resize: Option<SettingChange>,
+        set: &[SettingChange],
         own: &Value,
         merged: &Value,
         gate: &Gate,
@@ -554,7 +719,7 @@ impl Maker {
             Outcome::Stopped => {
                 return fail(
                     VersionState::Stopped,
-                    "Stopped before the agent answered".into(),
+                    self.stopped_message("Stopped before the agent answered"),
                 );
             }
         };
@@ -571,7 +736,7 @@ impl Maker {
         // the picked size is already in `own`: the agent's own idea of it is left out
         let asked = without_size(answer.changes, picked);
         // with nothing from the agent, a newly picked size is still a version to make
-        if asked.is_empty() && resize.is_none() {
+        if asked.is_empty() && set.is_empty() {
             return fail(
                 VersionState::Failed,
                 answer.message.unwrap_or_else(|| {
@@ -594,11 +759,11 @@ impl Maker {
         if stop.load(Ordering::SeqCst) {
             return fail(
                 VersionState::Stopped,
-                "Stopped before the run started".into(),
+                self.stopped_message("Stopped before the run started"),
             );
         }
         update(asset, n, sink.as_ref(), |v| {
-            v.settings_change = resize.iter().chain(&asked).cloned().collect();
+            v.settings_change = set.iter().chain(&asked).cloned().collect();
             v.agent = Some(cfg.name.clone());
             // message is only why a version waits, failed or stopped; with changes, their reasons say why, and the
             // agent's free text ("ok") stays in agent-answer.txt.
@@ -606,7 +771,11 @@ impl Maker {
             v.state = VersionState::Running;
         });
         if let Some(m) = self.making.lock().unwrap().as_mut() {
+            let steps = steps_of(&merged_new);
+            m.bar.run(&steps, true);
             m.info.phase = Phase::Run;
+            m.info.steps = steps;
+            m.info.done = m.bar.value();
         }
         if let Err(e) = self.start_run(gate, runner, asset, n, reuse_from, sink.clone()) {
             eprintln!("make {n}: {e}");
@@ -700,11 +869,28 @@ struct VersionSink {
     last_err: Mutex<Option<String>>,
 }
 
+impl VersionSink {
+    /// Move this make's bar, and say where it is now and whether that is further than before.
+    fn bar(&self, f: impl FnOnce(&mut Making)) -> Option<(f64, bool)> {
+        let mut g = self.maker.making.lock().unwrap();
+        let m = g
+            .as_mut()
+            .filter(|m| m.asset == self.asset && m.info.n == self.n)?;
+        f(m);
+        let was = m.info.done;
+        m.info.done = m.bar.value();
+        m.info.long = m.bar.long();
+        Some((m.info.done, m.info.done > was))
+    }
+}
+
 impl Sink for VersionSink {
     fn emit(&self, ev: RunEvent) {
-        let ev = ev.with_version(self.n);
-        match &ev {
-            RunEvent::Log { line, stream, .. } => {
+        let mut ev = ev.with_version(self.n);
+        match &mut ev {
+            RunEvent::Log {
+                run, line, stream, ..
+            } => {
                 if let Some(f) = self.log.lock().unwrap().as_mut() {
                     let _ = writeln!(f, "{line}");
                 }
@@ -719,15 +905,38 @@ impl Sink for VersionSink {
                 if *stream == "stderr" && !t.is_empty() {
                     *self.last_err.lock().unwrap() = Some(t.to_string());
                 }
-            }
-            RunEvent::Progress { step, .. } => {
-                if let Some(m) = self.maker.making.lock().unwrap().as_mut()
-                    && m.asset == self.asset
-                    && m.info.n == self.n
+                // a line that moves the bar without a progress line of its own (the light estimate's passes)
+                let mut step = None;
+                if let Some((overall, true)) = self.bar(|m| {
+                    m.bar.line(line);
+                    step = m.info.step.clone();
+                }) && let Some(step) = step
                 {
-                    m.info.step = Some(step.clone());
+                    self.inner.emit(RunEvent::Detail {
+                        run: *run,
+                        version: Some(self.n),
+                        step,
+                        done: 0.0,
+                        what: None,
+                        image: None,
+                        overall: Some(overall),
+                    });
                 }
             }
+            RunEvent::Progress { step, overall, .. } => {
+                *overall = self
+                    .bar(|m| {
+                        m.info.step = Some(step.clone());
+                        m.bar.step(step);
+                    })
+                    .map(|b| b.0);
+            }
+            RunEvent::Detail {
+                step,
+                done,
+                overall,
+                ..
+            } => *overall = self.bar(|m| m.bar.detail(step, *done)).map(|b| b.0),
             RunEvent::Finished {
                 ok,
                 cancelled,
@@ -759,7 +968,7 @@ impl Sink for VersionSink {
                     v.checks = Some(checks);
                     v.engine_files_at = (*ok && engine.is_dir()).then(versions::now);
                     v.message = if *cancelled {
-                        Some("Stopped".into())
+                        Some(self.maker.stopped_message(trouble::STOPPED))
                     } else if *ok {
                         None
                     } else {
@@ -768,7 +977,7 @@ impl Sink for VersionSink {
                 });
                 self.maker.release(&self.asset, self.n);
             }
-            RunEvent::Started { .. } | RunEvent::Detail { .. } => {}
+            RunEvent::Started { .. } => {}
         }
         self.inner.emit(ev);
     }

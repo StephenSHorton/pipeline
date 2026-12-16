@@ -2,8 +2,8 @@
 //! the same code the dev bridge serves, so the window and the browser in development see the same data.
 //!
 //! Events: `run-event` (make-asset output, with the version it makes), `version-event` (a version changed state),
-//! `show` (an agent asked to show a model, `pipeline show`, D19) and `model-event` (a model install moved on,
-//! docs/generator.md 5.5).
+//! `show` (an agent asked to show a model, `pipeline show`, D19), `model-event` (a model install moved on,
+//! docs/generator.md 5.5) and `line-event` (the makes that wait changed, D30).
 //!
 //! `accept_licences` is here, behind the user's own click on "Accept all" (decisions.md D29); it is the only way a real accept
 //! record is written.
@@ -14,16 +14,18 @@
 use pipeline_app_core::files::Entry;
 use pipeline_app_core::install::ModelEvent;
 use pipeline_app_core::licences::{AcceptRecord, Agreed};
+use pipeline_app_core::line::Waiting;
 use pipeline_app_core::make::{ChangeRequest, MakeFromFile, MakeRequest, MakingInfo};
 use pipeline_app_core::runner::{RunEvent, Sink};
 use pipeline_app_core::service::{
-    LicenceView, LicencesDue, ListedVersion, ModelView, RunRequest, RunStarted, Service,
+    Asked, LicenceView, LicencesDue, ListedVersion, ModelView, RunRequest, RunStarted, Service,
     VersionView,
 };
 use pipeline_app_core::sets::{self, KnownSet, LastPlace, OpenedSet, Piece, SetJson, SetView};
 use pipeline_app_core::settings::Settings;
 use pipeline_app_core::show::ShowRequest;
 use pipeline_app_core::state::AssetState;
+use pipeline_app_core::trouble::CLAUDE_CODE;
 use pipeline_app_core::versions::{Pin, VersionEntry, VersionEvent};
 use std::path::Path;
 use std::sync::Arc;
@@ -54,6 +56,10 @@ impl Sink for WindowSink {
 
     fn model(&self, ev: ModelEvent) {
         let _ = self.0.emit("model-event", ev);
+    }
+
+    fn line(&self, waiting: &[Waiting]) {
+        let _ = self.0.emit("line-event", waiting);
     }
 }
 
@@ -141,7 +147,8 @@ fn make_version(
     by: Option<String>,
     changes: Option<Vec<ChangeRequest>>,
     size: Option<serde_json::Value>,
-) -> Result<u32, String> {
+    instead: Option<bool>,
+) -> Result<Asked, String> {
     let req = MakeRequest {
         asset,
         note,
@@ -150,6 +157,7 @@ fn make_version(
         by,
         changes: changes.unwrap_or_default(),
         size,
+        instead: instead.unwrap_or(false),
         ..Default::default()
     };
     svc.make_version(&req, sink(&app))
@@ -158,6 +166,35 @@ fn make_version(
 #[tauri::command]
 fn stop_make(svc: State<'_, Service>) -> Result<(), String> {
     svc.stop_make()
+}
+
+#[tauri::command]
+fn try_again(
+    app: AppHandle,
+    svc: State<'_, Service>,
+    asset: String,
+    n: u32,
+) -> Result<Asked, String> {
+    svc.try_again(&asset, n, sink(&app))
+}
+
+#[tauri::command]
+fn waiting_makes(svc: State<'_, Service>) -> Vec<Waiting> {
+    svc.waiting_makes()
+}
+
+#[tauri::command]
+fn remove_waiting(app: AppHandle, svc: State<'_, Service>, id: String) -> Result<(), String> {
+    svc.remove_waiting(&id, sink(&app))
+}
+
+#[tauri::command]
+fn start_waiting(
+    app: AppHandle,
+    svc: State<'_, Service>,
+    id: Option<String>,
+) -> Result<(), String> {
+    svc.start_waiting(id.as_deref(), sink(&app))
 }
 
 #[tauri::command]
@@ -270,9 +307,18 @@ fn accept_licences(
 /// link does nothing in it. Takes a model, never an address, so only the registry's own pages can be opened.
 #[tauri::command]
 fn open_licence_page(svc: State<'_, Service>, id: String) -> Result<(), String> {
-    let url = svc.licence_url(&id)?;
+    open_page(&svc.licence_url(&id)?)
+}
+
+/// Where Claude Code is got from, in the person's own browser. Takes no address: only this one page.
+#[tauri::command]
+fn open_claude_page() -> Result<(), String> {
+    open_page(CLAUDE_CODE)
+}
+
+fn open_page(url: &str) -> Result<(), String> {
     std::process::Command::new("open")
-        .arg(&url)
+        .arg(url)
         .status()
         .map_err(|e| e.to_string())
         .and_then(|s| {
@@ -370,6 +416,10 @@ pub fn start() {
             read_version,
             make_version,
             stop_make,
+            try_again,
+            waiting_makes,
+            remove_waiting,
+            start_waiting,
             making,
             accept_version,
             unaccept_version,
@@ -387,6 +437,7 @@ pub fn start() {
             licences_due,
             accept_licences,
             open_licence_page,
+            open_claude_page,
             install_models,
             cancel_install,
             pending_show,
@@ -394,6 +445,12 @@ pub fn start() {
             set_typing,
             reveal
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running the Pipeline app");
+        .build(tauri::generate_context!())
+        .expect("error while starting the Pipeline app")
+        .run(|app, ev| {
+            // a make runs in its own process group and would go on without the app
+            if let tauri::RunEvent::Exit = ev {
+                app.state::<Service>().close();
+            }
+        });
 }

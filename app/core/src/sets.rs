@@ -37,6 +37,19 @@ pub struct Piece {
     /// even under newer failed or stopped versions. Going back is a judgement too: a version made by it is never the
     /// one to judge, and neither is anything older than it.
     pub to_judge: Option<u32>,
+    /// The newest version, when it failed or the app closed during it. Filled in by the service. One the person stopped
+    /// is not here.
+    pub failed: Option<Failed>,
+}
+
+/// A newest version that did not finish, for "Needs you".
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Failed {
+    pub n: u32,
+    /// What happened, in one plain sentence (trouble.rs).
+    pub say: String,
+    /// It did not fail: the app closed while it was being made.
+    pub closed: bool,
 }
 
 /// `read_set`: the set's name, folder and brief.
@@ -296,6 +309,7 @@ pub fn list_set(
                 stem,
                 waiting,
                 to_judge,
+                failed: None,
             }
         })
         .collect())

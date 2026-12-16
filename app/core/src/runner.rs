@@ -3,13 +3,15 @@
 //! sculta, Python and Marigold as children of its own; killing only make-asset would leave them running).
 use crate::flow::{CommandSpec, step_from_line};
 use serde::Serialize;
+use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
+use std::os::fd::AsRawFd;
 use std::os::unix::process::CommandExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -37,6 +39,8 @@ pub enum RunEvent {
         step: String,
         index: usize,
         total: usize,
+        /// How far the whole make is, 0 to 1 (progress.rs); null for a stage run.
+        overall: Option<f64>,
     },
     /// A step's own progress, from a `@progress {json}` line it printed (docs/generator.md 7.8). `done` is 0 to 1;
     /// `image` is relative to the version folder (the sheet, shown as soon as it exists).
@@ -48,6 +52,7 @@ pub enum RunEvent {
         done: f64,
         what: Option<String>,
         image: Option<String>,
+        overall: Option<f64>,
     },
     Finished {
         run: u64,
@@ -89,6 +94,8 @@ pub trait Sink: Send + Sync + 'static {
     fn emit(&self, ev: RunEvent);
     /// A version changed state (written to its version.json first).
     fn version(&self, _ev: crate::versions::VersionEvent) {}
+    /// The line of waiting makes changed (`line-event`): what waits now.
+    fn line(&self, _waiting: &[crate::line::Waiting]) {}
     /// An agent asked to show Stephen a model (`pipeline show`).
     fn show(&self, _req: &crate::show::ShowRequest) {}
     /// A model's install moved on (`model-event`).
@@ -107,6 +114,7 @@ pub fn detail_from_line(run: u64, line: &str) -> Option<RunEvent> {
         done: j["done"].as_f64().unwrap_or(0.0).clamp(0.0, 1.0),
         what: text("what"),
         image: text("image"),
+        overall: None,
     })
 }
 
@@ -118,6 +126,8 @@ struct Inner {
 
 struct Current {
     run: u64,
+    /// Held until the run is over (see `Runner::guarded`).
+    _door: Option<Arc<File>>,
     /// The running child's process group (its pid), 0 between children.
     pgid: i32,
     cancelled: bool,
@@ -128,6 +138,59 @@ pub struct Runner {
     inner: Arc<Mutex<Inner>>,
     /// How long cancel waits after SIGTERM before SIGKILL.
     pub grace: Duration,
+    /// The folder of `make.lock` and `make.json`, when this runner keeps them.
+    guard: Option<PathBuf>,
+}
+
+/// `make.json`: the run going on, so an app that was killed finds what it left running.
+#[derive(Serialize, serde::Deserialize)]
+struct Left {
+    pgid: i32,
+    /// The asset folder, which its command lines name.
+    asset: String,
+}
+
+const STILL: &str = "The last make is still stopping. Press it again in a moment";
+
+/// Take the lock, or None when another process holds it.
+fn take(dir: &Path) -> crate::Result<Option<File>> {
+    let p = dir.join("make.lock");
+    let f = std::fs::create_dir_all(dir)
+        .and_then(|()| File::options().create(true).append(true).open(&p))
+        .map_err(|e| format!("{}: {e}", p.display()))?;
+    match f.try_lock() {
+        Ok(()) => Ok(Some(f)),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(e) => Err(format!("{}: {e}", p.display())),
+    }
+}
+
+/// Is something of this run left over from an app that is gone? Its group's leader then has launchd for a parent, or is
+/// gone itself, and a command in the group names the run's asset folder (a group number used again by something else
+/// does not).
+fn left_running(l: &Left) -> bool {
+    let out = Command::new("/bin/ps")
+        .args(["-axww", "-o", "pid=,ppid=,pgid=,command="])
+        .output();
+    let (Ok(out), true) = (out, l.pgid > 1 && !l.asset.is_empty()) else {
+        return false;
+    };
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let mut leader_has_parent = false;
+    let mut ours = false;
+    for line in text.lines() {
+        let mut w = line
+            .split_whitespace()
+            .map(|x| x.parse::<i32>().unwrap_or(-1));
+        let (Some(pid), Some(ppid), Some(pgid)) = (w.next(), w.next(), w.next()) else {
+            continue;
+        };
+        if pgid == l.pgid {
+            leader_has_parent |= pid == pgid && ppid != 1;
+            ours |= line.contains(&l.asset);
+        }
+    }
+    ours && !leader_has_parent
 }
 
 impl Runner {
@@ -135,6 +198,46 @@ impl Runner {
         Runner {
             inner: Arc::default(),
             grace: Duration::from_secs(3),
+            guard: None,
+        }
+    }
+
+    /// A runner that keeps `make.lock` and `make.json` in `dir`, so no second make starts while one from before still
+    /// runs. Children run in their own process group and outlive an app that is killed; they hold the lock with it. What
+    /// such an app left running is stopped here, and only that: a process of the recorded group, whose command is that
+    /// run's and whose parent is gone.
+    pub fn guarded(dir: &Path) -> Runner {
+        let r = Runner {
+            guard: Some(dir.to_path_buf()),
+            ..Runner::new()
+        };
+        let file = dir.join("make.json");
+        let left = std::fs::read_to_string(&file)
+            .ok()
+            .and_then(|t| serde_json::from_str::<Left>(&t).ok());
+        if let Some(l) = left
+            && left_running(&l)
+        {
+            kill_group(l.pgid, libc::SIGTERM);
+            let t = Instant::now();
+            while left_running(&l) && t.elapsed() < r.grace {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            if left_running(&l) {
+                kill_group(l.pgid, libc::SIGKILL);
+            }
+            let _ = std::fs::remove_file(&file);
+        }
+        r
+    }
+
+    /// Stop what runs and wait until it is gone (the app is closing).
+    pub fn close(&self) {
+        let Some(run) = self.running() else { return };
+        let _ = self.cancel(run);
+        let t = Instant::now();
+        while self.running().is_some() && t.elapsed() < self.grace + Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(20));
         }
     }
 
@@ -153,19 +256,24 @@ impl Runner {
         if specs.is_empty() {
             return Err("nothing to run".into());
         }
-        let run = {
+        let (run, door) = {
             let mut g = self.inner.lock().unwrap();
             if let Some(c) = &g.current {
                 return Err(format!("run {} is still going: cancel it or wait", c.run));
             }
+            let door = match &self.guard {
+                None => None,
+                Some(d) => Some(Arc::new(take(d)?.ok_or(STILL)?)),
+            };
             g.next += 1;
             let run = g.next;
             g.current = Some(Current {
                 run,
+                _door: door.clone(),
                 pgid: 0,
                 cancelled: false,
             });
-            run
+            (run, door)
         };
         let steps: Vec<String> = specs
             .iter()
@@ -178,8 +286,21 @@ impl Runner {
             steps: steps.clone(),
         });
         let inner = self.inner.clone();
+        let guard = self.guard.clone().zip(door);
         std::thread::spawn(move || {
-            let fin = drive(run, &specs, cwd, &steps, &inner, sink.as_ref());
+            let fin = drive(
+                run,
+                &specs,
+                cwd,
+                &steps,
+                &inner,
+                guard.as_ref(),
+                sink.as_ref(),
+            );
+            if let Some((dir, _)) = &guard {
+                let _ = std::fs::remove_file(dir.join("make.json"));
+            }
+            drop(guard);
             inner.lock().unwrap().current = None;
             sink.emit(fin);
         });
@@ -232,6 +353,7 @@ fn drive(
     cwd: Option<PathBuf>,
     steps: &[String],
     inner: &Arc<Mutex<Inner>>,
+    guard: Option<&(PathBuf, Arc<File>)>,
     sink: &dyn Sink,
 ) -> RunEvent {
     let total = steps.len();
@@ -267,6 +389,17 @@ fn drive(
         if let Some(d) = &cwd {
             cmd.current_dir(d);
         }
+        if let Some((_, door)) = guard {
+            let fd = door.as_raw_fd();
+            // SAFETY: only fcntl, between fork and exec, on a descriptor this thread keeps open past the spawn. The child
+            // keeps the lock: it is let go when the last of the run is gone, whatever became of the app.
+            unsafe {
+                cmd.pre_exec(move || match libc::fcntl(fd, libc::F_SETFD, 0) {
+                    -1 => Err(std::io::Error::last_os_error()),
+                    _ => Ok(()),
+                });
+            }
+        }
         let mut child = match cmd.spawn() {
             Ok(c) => c,
             Err(e) => {
@@ -278,6 +411,15 @@ fn drive(
                 );
             }
         };
+        if let Some((dir, _)) = guard {
+            let left = Left {
+                pgid: child.id() as i32,
+                asset: spec.args.get(2).cloned().unwrap_or_default(),
+            };
+            if let Err(e) = crate::versions::write_json(&dir.join("make.json"), &left) {
+                eprintln!("{e}");
+            }
+        }
         {
             let mut g = inner.lock().unwrap();
             if let Some(c) = g.current.as_mut() {
@@ -342,6 +484,7 @@ fn drive(
                         step: step.to_string(),
                         index: i,
                         total,
+                        overall: None,
                     });
                 }
             }
@@ -389,7 +532,6 @@ fn drive(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Instant;
 
     #[derive(Default)]
     struct Collect(Mutex<Vec<RunEvent>>);
@@ -656,5 +798,81 @@ mod tests {
                 .iter()
                 .any(|e| matches!(e, RunEvent::Log { line, .. } if line == "never"))
         );
+    }
+
+    /// An app that is killed leaves its run going (its own process group). The next one stops it before anything else
+    /// can start, and leaves every other process alone.
+    #[test]
+    fn a_run_left_by_a_killed_app_is_stopped_first() {
+        let d = tempfile::tempdir().unwrap();
+        let asset = d.path().join("hen").display().to_string();
+        // the killed app: its child is started by a shell that goes away at once, so launchd is its parent
+        let pid = d.path().join("pid");
+        let script = format!(
+            "set -m; /bin/sh -c 'sleep 60; echo never' -u '{asset}' >/dev/null 2>&1 & echo $! > '{}'",
+            pid.display()
+        );
+        assert!(
+            Command::new("/bin/bash")
+                .args(["-c", &script])
+                .status()
+                .unwrap()
+                .success()
+        );
+        let pgid: i32 = std::fs::read_to_string(&pid)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        assert!(alive(pgid));
+        let left = |asset: &str| {
+            crate::versions::write_json(
+                &d.path().join("make.json"),
+                &Left {
+                    pgid,
+                    asset: asset.into(),
+                },
+            )
+            .unwrap()
+        };
+        // the same number but not that run: left alone
+        left("/another/asset");
+        Runner::guarded(d.path());
+        assert!(alive(pgid));
+        left(&asset);
+        Runner::guarded(d.path());
+        let t = Instant::now();
+        while alive(pgid) {
+            assert!(t.elapsed() < Duration::from_secs(5), "still running");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn the_lock_is_held_while_a_run_lives_and_a_second_runner_cannot_start() {
+        let d = tempfile::tempdir().unwrap();
+        let (a, b) = (Runner::guarded(d.path()), Runner::guarded(d.path()));
+        let sink = Arc::new(Collect::default());
+        let run = a
+            .start(vec![sh("sleep 30", &[])], None, sink.clone())
+            .unwrap();
+        let refused = b.start(vec![sh("echo", &[])], None, Arc::new(Collect::default()));
+        assert_eq!(refused.unwrap_err(), STILL);
+        // a runner made while that app lives does not stop its run
+        Runner::guarded(d.path());
+        assert_eq!(a.running(), Some(run));
+        a.close();
+        assert_eq!(a.running(), None);
+        assert!(matches!(
+            wait_done(&sink),
+            RunEvent::Finished {
+                cancelled: true,
+                ..
+            }
+        ));
+        let sink = Arc::new(Collect::default());
+        b.start(vec![sh("echo", &[])], None, sink.clone()).unwrap();
+        wait_done(&sink);
+        assert!(!d.path().join("make.json").exists());
     }
 }

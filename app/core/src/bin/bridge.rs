@@ -15,7 +15,7 @@
 //!                             route: there the Mac's own picker and the window drop give the path.
 //!   GET  /api/events?after=N[&channels=C]  events after sequence N (waits up to 2 s for one; wait=0 answers at
 //!                             once), as {"events": [{"seq", "channel", "event"}], "next": M}; channel is the Tauri
-//!                             event name: "run-event", "version-event", "show" or "model-event". Only run events unless
+//!                             event name: "run-event", "version-event", "show", "model-event" or "line-event". Only run events unless
 //!                             `channels=all` or a comma list asks for more.
 //!
 //! `POST /api/show {"args": ["show", "<asset>", "--before", "4"], "cwd": "..."}` is what the app's single-instance
@@ -26,6 +26,7 @@
 //! whose Origin is not a loopback page (another site's simple POST, which a browser sends without asking first).
 use pipeline_app_core::install::ModelEvent;
 use pipeline_app_core::licences::Agreed;
+use pipeline_app_core::line::Waiting;
 use pipeline_app_core::make::MakeRequest;
 use pipeline_app_core::runner::{RunEvent, Sink};
 use pipeline_app_core::service::{RunRequest, Service};
@@ -78,6 +79,9 @@ impl Sink for Queue {
     }
     fn model(&self, ev: ModelEvent) {
         self.push("model-event", json!(ev));
+    }
+    fn line(&self, waiting: &[Waiting]) {
+        self.push("line-event", json!(waiting));
     }
 }
 
@@ -429,6 +433,10 @@ fn command(
         }
         "stop_make" => to(svc.stop_make()),
         "making" => to(Ok(svc.making())),
+        "try_again" => to(svc.try_again(&s("asset"), n(a, "n")?, queue.clone())),
+        "waiting_makes" => to(Ok(svc.waiting_makes())),
+        "remove_waiting" => to(svc.remove_waiting(&s("id"), queue.clone())),
+        "start_waiting" => to(svc.start_waiting(a["id"].as_str(), queue.clone())),
         "accept_version" => to(svc.accept_version(&s("asset"), n(a, "n")?, queue.clone())),
         "unaccept_version" => to(svc.unaccept_version(&s("asset"), n(a, "n")?, queue.clone())),
         "go_back_to_version" => to(svc.go_back_to_version(&s("asset"), n(a, "n")?, queue.clone())),
@@ -762,12 +770,16 @@ mod tests {
         let call = |name: &str, a: Value| command(name, &a, &svc, &q, false);
         let h = hen.display().to_string();
 
-        assert_eq!(call("make_version", json!({"asset": h})).unwrap(), json!(1));
-        assert!(
-            call("make_version", json!({"asset": h}))
-                .unwrap_err()
-                .starts_with("One make at a time")
-        );
+        let made = call("make_version", json!({"asset": h})).unwrap();
+        assert_eq!((&made["n"], &made["waits"]), (&json!(1), &Value::Null));
+        let more = call("make_version", json!({"asset": h})).unwrap();
+        assert_eq!((&more["n"], &more["waits"]), (&Value::Null, &json!("1")));
+        let l = call("waiting_makes", json!({})).unwrap();
+        assert_eq!((&l[0]["asset"], &l[0]["held"]), (&json!(h), &json!(false)));
+        call("remove_waiting", json!({"id": "1"})).unwrap();
+        assert_eq!(call("waiting_makes", json!({})).unwrap(), json!([]));
+        assert!(call("start_waiting", json!({})).is_err());
+        assert!(call("try_again", json!({"asset": h, "n": 9})).is_err());
         wait("the make", || call("making", json!({})).unwrap().is_null());
         let l = call("list_versions", json!({"asset": h})).unwrap();
         assert_eq!(l[0]["state"], "done");

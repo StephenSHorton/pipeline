@@ -83,6 +83,16 @@ pub fn resolve(s: &Settings) -> Option<AgentConfig> {
     }
 }
 
+/// Who reads notes as things stand now: a note that waits says what it waits for.
+pub fn reader(s: &Settings) -> crate::trouble::Reader {
+    use crate::trouble::Reader;
+    match resolve(s) {
+        Some(a) => Reader::Here(a),
+        None if s.note_agent.is_none() => Reader::NoClaude,
+        None => Reader::Off,
+    }
+}
+
 /// The first word of a shell command, with simple quotes taken off.
 fn first_word(cmd: &str) -> String {
     let cmd = cmd.trim_start();

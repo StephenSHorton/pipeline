@@ -1,0 +1,648 @@
+//! What to say about a version that did not finish, and what Try again does about it (docs/decisions.md D30, change 5).
+//! Worked out from what the version's folder already holds (version.json's message, run.log), so versions made before
+//! this read the same way. The tool's own words are never the sentence: they are the details.
+//!
+//! The same settings and the same seed draw and build the same thing, and make-asset reuses a finished drawing and mesh.
+//! So a make that failed on what it drew, built or cut fails the same way when simply made again: Try again then takes a
+//! new seed, which is a new drawing and a new 3D shape. Where nothing can change by itself (a dropped model, or a cut of
+//! a drawing an earlier version finished with) there is no Try again, and the hint says what can help.
+use crate::agent::AgentConfig;
+use crate::versions::{Version, VersionState};
+use serde::Serialize;
+
+/// What Try again does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Again {
+    /// A new version with a new seed: a new drawing and a new 3D shape.
+    Drawing,
+    /// A new version with the same settings: what went wrong was not in them.
+    Same,
+    /// A new version from the same note, read again.
+    Note,
+    /// This version, which never started, has its note read now.
+    Read,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Trouble {
+    /// One plain sentence: what happened.
+    pub say: String,
+    /// What can be done about it, when there is something to add.
+    pub hint: Option<String>,
+    /// Null: pressing it again could not help, so there is no button.
+    pub again: Option<Again>,
+    /// The note reader is Claude Code and it is not on this Mac.
+    pub get_claude: bool,
+    /// The tools' own words.
+    pub details: Option<String>,
+}
+
+pub const CLOSED: &str = "The app closed while this version was being made";
+pub const STOPPED: &str = "Stopped";
+/// Where Claude Code is got from.
+pub const CLAUDE_CODE: &str = "https://claude.com/claude-code";
+
+/// Who reads notes, as it stands now.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Reader {
+    Here(AgentConfig),
+    /// Nothing was set and no Claude Code was found.
+    NoClaude,
+    /// Turned off in the settings.
+    Off,
+}
+
+/// What the version was made from, for the rules above.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Made {
+    /// It has a generator (else the model was dropped in).
+    pub generated: bool,
+    /// It draws the views first.
+    pub draws: bool,
+    /// The version it was made from finished.
+    pub from_finished: Option<u32>,
+    /// Its drawing is there already.
+    pub has_drawing: bool,
+}
+
+fn step_words(step: Option<&str>) -> &'static str {
+    match step {
+        Some("concept") => "drawing it",
+        Some("generate") => "building it in 3D",
+        Some("source" | "unspill" | "delight" | "match" | "parts") => "tidying the 3D shape",
+        Some("reduce" | "unwrap") => "simplifying the 3D shape",
+        Some("bake" | "inspect") => "painting the model",
+        Some("master" | "sbox" | "unreal" | "roblox" | "verify") => "saving the game files",
+        _ => "starting this version",
+    }
+}
+
+/// The message without the checker's mark, then the last lines of the log that say something.
+fn details(message: &str, log: Option<&str>) -> Option<String> {
+    let said = message.trim().trim_start_matches("FAIL").trim();
+    let mut out: Vec<String> = vec![];
+    if !said.is_empty() && said != STOPPED {
+        out.push(said.to_string());
+    }
+    let lines: Vec<&str> = log
+        .unwrap_or("")
+        .lines()
+        .map(str::trim_end)
+        .filter(|l| !l.trim().is_empty() && !l.starts_with("@progress"))
+        .collect();
+    let tail = &lines[lines.len().saturating_sub(12)..];
+    if !tail.is_empty() {
+        out.push(format!("The end of its log:\n{}", tail.join("\n")));
+    }
+    (!out.is_empty()).then(|| out.join("\n\n"))
+}
+
+/// A version that failed, stopped or waits for a reader. None: nothing is wrong. `log`: its run.log, when its run
+/// started.
+pub fn of(v: &Version, log: Option<&str>, made: Made, reader: &Reader) -> Option<Trouble> {
+    let msg = v.message.as_deref().unwrap_or("").trim();
+    let note = v.note.as_deref().is_some_and(|n| !n.trim().is_empty());
+    // the note was never turned into settings: it has to be read again, not only made again
+    let unread = note && log.is_none() && v.settings_change.iter().all(|c| c.path == "size");
+    let retry = if unread { Again::Note } else { Again::Same };
+    let t = |say: String, hint: &str, again: Option<Again>| Trouble {
+        say,
+        hint: (!hint.is_empty()).then(|| hint.to_string()),
+        again,
+        get_claude: false,
+        details: details(msg, log),
+    };
+    match v.state {
+        VersionState::Running | VersionState::Done => None,
+        VersionState::WaitingForAgent => Some(match reader {
+            _ if msg.is_empty() => return None, // it is being read now
+            Reader::NoClaude => Trouble {
+                get_claude: true,
+                details: None,
+                ..t(
+                    "Notes need Claude Code, which is not on this Mac.".into(),
+                    "Install it, then try again. Your note is kept.",
+                    Some(Again::Read),
+                )
+            },
+            Reader::Off => Trouble {
+                details: None,
+                ..t(
+                    "Notes are turned off in the app's settings file.".into(),
+                    "Take out note_agent there, then try again. Your note is kept.",
+                    Some(Again::Read),
+                )
+            },
+            Reader::Here(a) if msg.contains(&format!("{} was not found", a.name)) => t(
+                format!("{} could not be found to read your note.", a.name),
+                "Your note is kept. Try again once it is there.",
+                Some(Again::Read),
+            ),
+            Reader::Here(a) => Trouble {
+                details: None,
+                ..t(
+                    "Your note has not been read yet.".into(),
+                    &format!("{} is here now: Try again has it read your note.", a.name),
+                    Some(Again::Read),
+                )
+            },
+        }),
+        VersionState::Stopped => {
+            let say = if msg == CLOSED {
+                "The app closed before this version was finished."
+            } else {
+                "This version was stopped."
+            };
+            let hint = match (unread, made.has_drawing) {
+                (true, _) => "Start again has your note read again.",
+                (_, true) => "Start again keeps the drawing it already made.",
+                _ => "",
+            };
+            Some(Trouble {
+                details: None,
+                ..t(say.into(), hint, Some(retry))
+            })
+        }
+        VersionState::Failed => Some(failed(v, msg, log, made, unread, retry, &t)),
+    }
+}
+
+fn failed(
+    v: &Version,
+    msg: &str,
+    log: Option<&str>,
+    made: Made,
+    unread: bool,
+    retry: Again,
+    t: &dyn Fn(String, &str, Option<Again>) -> Trouble,
+) -> Trouble {
+    let body = log.unwrap_or("");
+    let has = |s: &str| msg.contains(s);
+    let step = body.lines().rev().find_map(crate::flow::step_from_line);
+
+    // ---- before the run: the note's reader, the models ----
+    if has("Accept the model licences first")
+        || has("Download the models in Settings first")
+        || has("Pipeline is checking ")
+    {
+        return t(
+            "The models it needs are not ready on this Mac.".into(),
+            "Get them in Settings, then try again.",
+            Some(retry),
+        );
+    }
+    if unread {
+        let who = v.agent.as_deref().unwrap_or("The note reader");
+        let again = "Your note is kept. Try again has it read again.";
+        if let Some((name, _)) = msg.split_once(" did not answer within ") {
+            return t(
+                format!("{name} took too long to read your note."),
+                again,
+                Some(retry),
+            );
+        }
+        if let Some((name, _)) = msg.split_once("'s answer could not be used") {
+            return t(
+                format!("{name}'s answer to your note could not be used."),
+                again,
+                Some(retry),
+            );
+        }
+        if v.agent.is_some() {
+            // it read the note and found nothing it could change: the same words would get the same answer
+            let own = !has("found no setting to change");
+            return Trouble {
+                details: None,
+                ..t(
+                    format!("{who} found nothing to change for this note."),
+                    &if own {
+                        format!("It said: “{msg}” Say below what to change in other words.")
+                    } else {
+                        "Say below what to change in other words.".into()
+                    },
+                    None,
+                )
+            };
+        }
+        return t(
+            "The note reader stopped before it answered.".into(),
+            again,
+            Some(retry),
+        );
+    }
+
+    // ---- what was around it: worth the same make again ----
+    if ["No space left on device", "os error 28"]
+        .iter()
+        .any(|s| has(s) || body.contains(s))
+    {
+        return t(
+            "This Mac ran out of disk space.".into(),
+            "Free some up, then try again.",
+            Some(Again::Same),
+        );
+    }
+    if [
+        "no shape: ",
+        "no paint: ",
+        "no photo: ",
+        "no reference picture: ",
+        "no parts file: ",
+    ]
+    .iter()
+    .any(|s| msg.starts_with(s))
+    {
+        return t(
+            "A file this asset is made from is missing.".into(),
+            "Put it back, then try again. Details says which one.",
+            Some(Again::Same),
+        );
+    }
+    if [
+        "no sculta at ",
+        "no trellis-cli at ",
+        "no trellis.cpp models folder",
+        "no Concept Python at ",
+        "could not start ",
+    ]
+    .iter()
+    .any(|s| msg.starts_with(s))
+    {
+        return t(
+            "A tool Pipeline needs is not set up on this Mac.".into(),
+            "Set it up, then try again. Details says which one.",
+            Some(Again::Same),
+        );
+    }
+    let killed = ["(-9)", "(-15)", "(137)", "(143)", "signal: 9", "signal: 15"]
+        .iter()
+        .any(|s| has(s));
+    if killed {
+        return t(
+            format!("Pipeline was shut down while {}.", step_words(step)),
+            "Try again uses the same settings.",
+            Some(Again::Same),
+        );
+    }
+
+    // ---- what it drew, built or cut: the same settings do it again ----
+    let flaw = if has("[source] flat card") {
+        Some("The 3D shape came out flat, like a card.")
+    } else if has("[source] a sheet through the middle") {
+        Some("The 3D shape came out with a flat sheet through its middle.")
+    } else if has("[source] faces: ") {
+        Some(if made.generated {
+            "The 3D shape came out with too many triangles."
+        } else {
+            "This model has too many triangles for Pipeline."
+        })
+    } else if has("[concept] front view unusable") {
+        Some("The drawing did not come out usable.")
+    } else if has("nothing left of the ") {
+        Some("The drawing could not be cut out of its background.")
+    } else if msg.starts_with("FAIL") {
+        Some(if step == Some("source") {
+            "The 3D shape came out unusable."
+        } else {
+            "The finished model did not pass Pipeline's checks."
+        })
+    } else if msg.starts_with("step failed (1)") && matches!(step, Some("reduce" | "unwrap")) {
+        Some("The 3D shape could not be simplified.")
+    } else if msg.starts_with("step failed (1)") && step == Some("bake") {
+        Some("The 3D shape could not be painted.")
+    } else {
+        None
+    };
+    if let Some(say) = flaw {
+        if !made.generated {
+            let hint = if has("[source] faces: ") {
+                "Make it lighter in a 3D program, then drop it in again as a new asset."
+            } else {
+                "The same model with the same settings would fail the same way. Say below what to change."
+            };
+            return t(say.into(), hint, None);
+        }
+        // the mesh came from a version that finished: what this version changed is what failed, and a new seed would throw
+        // away a drawing that was good
+        if let Some(n) = made.from_finished.filter(|_| {
+            body.lines()
+                .any(|l| l.starts_with("generate: reused from "))
+        }) {
+            return t(
+                say.into(),
+                &format!(
+                    "The same settings would fail the same way. Say below what to change, or go on from Version {n}."
+                ),
+                None,
+            );
+        }
+        let hint = if made.draws {
+            "Try again makes a new drawing. Or say below what to change."
+        } else {
+            "Try again builds a new 3D shape. Or say below what to change."
+        };
+        return t(say.into(), hint, Some(Again::Drawing));
+    }
+    if !made.generated && step == Some("source") {
+        return t(
+            "Pipeline could not read this model.".into(),
+            "Save it again as a .glb from a 3D program, then drop it in as a new asset.",
+            None,
+        );
+    }
+    t(
+        format!("Something went wrong while {}.", step_words(step)),
+        "Try again uses the same settings. Or say below what to change.",
+        Some(Again::Same),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::versions::{SettingChange, Why, WhyKind};
+    use std::time::Duration;
+
+    fn v(state: VersionState, message: &str, note: Option<&str>) -> Version {
+        Version {
+            n: 3,
+            made: None,
+            state,
+            why: Why {
+                kind: WhyKind::Note,
+                text: "x".into(),
+                by: "you".into(),
+            },
+            note: note.map(str::to_string),
+            pins: vec![],
+            settings_change: vec![],
+            accepted: false,
+            checks: None,
+            engine_files_at: None,
+            message: (!message.is_empty()).then(|| message.to_string()),
+            agent: None,
+            from: Some(2),
+            started: None,
+            went_back_to: None,
+        }
+    }
+    const GEN: Made = Made {
+        generated: true,
+        draws: true,
+        from_finished: None,
+        has_drawing: false,
+    };
+    fn claude() -> Reader {
+        Reader::Here(AgentConfig {
+            command: "claude".into(),
+            name: "Claude Code".into(),
+            timeout: Duration::from_secs(1),
+        })
+    }
+    fn fail(message: &str, log: &str, made: Made) -> Trouble {
+        of(
+            &v(VersionState::Failed, message, None),
+            Some(log),
+            made,
+            &claude(),
+        )
+        .unwrap()
+    }
+
+    /// The failures real makes left on disk (paths taken out).
+    #[test]
+    fn recorded_failures_say_what_happened_and_try_again_can_work() {
+        let source = "+ py -B /p/stages/generate/source.py --shape x\n";
+        for (message, log, say) in [
+            (
+                "FAIL  [source] flat card: thinnest side 0.094 of the longest, and 0.12 of the height where the drawing has 0.88 (limit 0.02; setting flat_ratio, null turns it off)",
+                source,
+                "The 3D shape came out flat, like a card.",
+            ),
+            (
+                "FAIL  [source] a sheet through the middle: it runs through the body",
+                source,
+                "The 3D shape came out with a flat sheet through its middle.",
+            ),
+            (
+                "FAIL  [concept] front view unusable: pieces:front",
+                "+ py /p/stages/concept/run.py\n",
+                "The drawing did not come out usable.",
+            ),
+            (
+                "step failed (1): /p/target/release/sculta unwrap",
+                "+ /p/sculta reduce --in x\n+ /p/sculta unwrap --in y\nERR: unwrap: the layout failed its own check: 31 charts are mirrored\n",
+                "The 3D shape could not be simplified.",
+            ),
+            (
+                "FAIL  5 piece(s), joined across shared edges",
+                "+ py /p/stages/judge/inspect.py x\n",
+                "The finished model did not pass Pipeline's checks.",
+            ),
+        ] {
+            let t = fail(message, log, GEN);
+            assert_eq!(t.say, say);
+            assert_eq!(t.again, Some(Again::Drawing), "{message}");
+            assert!(t.hint.unwrap().starts_with("Try again makes a new drawing"));
+            let d = t.details.unwrap();
+            assert!(
+                d.contains(message.trim_start_matches("FAIL").trim()) && !d.starts_with("FAIL")
+            );
+        }
+        // the log's own reason is in the details, also when the message does not have it
+        let t = fail(
+            "step failed (1): sculta unwrap",
+            "+ s unwrap x\nERR: 31 charts are mirrored\n@progress {}\n",
+            GEN,
+        );
+        let d = t.details.unwrap();
+        assert!(d.contains("31 charts are mirrored") && !d.contains("@progress"));
+    }
+
+    #[test]
+    fn no_button_where_the_same_thing_would_happen_again() {
+        let metal = "FAIL  [metal] 100.0% of the map is metal but no part is declared metal";
+        let t = fail(
+            metal,
+            "+ py /p/stages/export/master/check_master.py x\n",
+            Made::default(),
+        );
+        assert_eq!(
+            (t.say.as_str(), t.again),
+            ("The finished model did not pass Pipeline's checks.", None)
+        );
+        assert!(t.hint.unwrap().contains("Say below what to change"));
+        let t = fail(
+            "FAIL  [source] faces: 812,000: sculta imports at most 200,000",
+            "",
+            Made::default(),
+        );
+        assert!(t.say.contains("too many triangles") && t.again.is_none());
+        // a cut of a mesh a finished version had: a new drawing would throw a good one away
+        let from = Made {
+            from_finished: Some(6),
+            ..GEN
+        };
+        let log = "concept: reused from Version 6\ngenerate: reused from Version 6\n+ /p/sculta unwrap --in y\n";
+        let t = fail("step failed (1): sculta unwrap", log, from);
+        assert!(t.again.is_none() && t.hint.unwrap().contains("Version 6"));
+        // the same failure with its own new mesh may have a new one
+        let t = fail(
+            "step failed (1): sculta unwrap",
+            "+ /p/sculta unwrap --in y\n",
+            from,
+        );
+        assert_eq!(t.again, Some(Again::Drawing));
+    }
+
+    #[test]
+    fn what_was_around_the_make_gets_the_same_make_again() {
+        for (m, log, say) in [
+            (
+                "step failed (1): x",
+                "OSError: [Errno 28] No space left on device\n",
+                "This Mac ran out of disk space.",
+            ),
+            (
+                "no trellis-cli at None: run bin/build-trellis",
+                "",
+                "A tool Pipeline needs is not set up on this Mac.",
+            ),
+            (
+                "no shape: /a/shape.glb",
+                "",
+                "A file this asset is made from is missing.",
+            ),
+            (
+                "step failed (-9): /usr/bin/lockf -k",
+                "+ py /p/stages/generate/run.py x\n",
+                "Pipeline was shut down while building it in 3D.",
+            ),
+            (
+                "step failed (1): /usr/bin/lockf -k",
+                "+ py /p/stages/generate/run.py x\n",
+                "Something went wrong while building it in 3D.",
+            ),
+            (
+                "something nobody has seen",
+                "",
+                "Something went wrong while starting this version.",
+            ),
+        ] {
+            let t = fail(m, log, GEN);
+            assert_eq!((t.say.as_str(), t.again), (say, Some(Again::Same)), "{m}");
+            assert!(!t.say.contains(m));
+        }
+    }
+
+    #[test]
+    fn a_note_that_was_not_read_is_read_again() {
+        let at = |msg: &str, agent: Option<&str>| {
+            let mut x = v(VersionState::Failed, msg, Some("rounder wheels"));
+            x.agent = agent.map(str::to_string);
+            of(&x, None, GEN, &claude()).unwrap()
+        };
+        let t = at("Claude Code did not answer within 300 s", None);
+        assert_eq!(
+            (t.say.as_str(), t.again),
+            (
+                "Claude Code took too long to read your note.",
+                Some(Again::Note)
+            )
+        );
+        let t = at(
+            "Claude Code's answer could not be used: no JSON",
+            Some("Claude Code"),
+        );
+        assert_eq!(t.again, Some(Again::Note));
+        assert_eq!(
+            at("the agent stopped with exit status: 1", None).again,
+            Some(Again::Note)
+        );
+        let t = at("Only a new drawing could do that.", Some("Claude Code"));
+        assert!(
+            t.again.is_none()
+                && t.hint
+                    .unwrap()
+                    .contains("“Only a new drawing could do that.”")
+        );
+        // once its settings were written, the note is in them
+        let mut x = v(VersionState::Stopped, STOPPED, Some("rounder wheels"));
+        x.settings_change = vec![SettingChange {
+            path: "faces".into(),
+            from: 1.into(),
+            to: 2.into(),
+            reason: "r".into(),
+        }];
+        assert_eq!(
+            of(&x, Some(""), GEN, &claude()).unwrap().again,
+            Some(Again::Same)
+        );
+        assert_eq!(
+            of(&x, None, GEN, &claude()).unwrap().again,
+            Some(Again::Same)
+        );
+    }
+
+    #[test]
+    fn waiting_for_a_missing_agent_is_not_reading() {
+        let w = |msg: &str, r: &Reader| {
+            of(
+                &v(VersionState::WaitingForAgent, msg, Some("n")),
+                None,
+                GEN,
+                r,
+            )
+        };
+        assert_eq!(w("", &claude()), None, "being read now");
+        let old =
+            "Waiting for an agent to read your note: no agent is set up (Settings, note_agent)";
+        let t = w(old, &Reader::NoClaude).unwrap();
+        assert!(t.get_claude && t.again == Some(Again::Read) && t.details.is_none());
+        assert!(!w(old, &Reader::Off).unwrap().get_claude);
+        assert!(
+            w(old, &claude())
+                .unwrap()
+                .hint
+                .unwrap()
+                .contains("is here now")
+        );
+        let gone =
+            "Waiting for an agent to read your note: Claude Code was not found (no such file)";
+        assert!(
+            w(gone, &claude())
+                .unwrap()
+                .say
+                .contains("could not be found")
+        );
+    }
+
+    #[test]
+    fn stopped_and_closed() {
+        let mut x = v(VersionState::Stopped, CLOSED, None);
+        let t = of(
+            &x,
+            Some(""),
+            Made {
+                has_drawing: true,
+                ..GEN
+            },
+            &claude(),
+        )
+        .unwrap();
+        assert_eq!(t.say, "The app closed before this version was finished.");
+        assert_eq!(
+            t.hint.unwrap(),
+            "Start again keeps the drawing it already made."
+        );
+        x.message = Some(STOPPED.into());
+        let t = of(&x, Some(""), GEN, &claude()).unwrap();
+        assert_eq!(
+            (t.say.as_str(), t.hint, t.again, t.details),
+            ("This version was stopped.", None, Some(Again::Same), None)
+        );
+        x.state = VersionState::Done;
+        assert_eq!(of(&x, None, GEN, &claude()), None);
+    }
+}
