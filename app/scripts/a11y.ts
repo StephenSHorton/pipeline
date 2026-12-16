@@ -386,7 +386,7 @@ try {
   check((await page.evaluate(() => (document.querySelector(".lab-state:first-child .tpb-words") as HTMLInputElement).value)) === "a rusty lantern", "top bar: refused words stay in the field");
   check(await tabTo(page, ".lab-state:first-child .tpb .szp", 3), "top bar: Tab reaches the texture size");
   check((await focused(page, "aria-label")) === "Texture size for the new asset", "top bar: the texture size says what it is for");
-  check(await tabTo(page, ".lab-state:first-child .msg-go", 5), "top bar: Tab reaches Open Settings");
+  check(await tabTo(page, ".lab-state:first-child .msg-go", 6), "top bar: Tab reaches Open Settings");
   check(await tabTo(page, ".tpb-needs", 10), "top bar: Tab reaches Needs you");
   await page.keyboard.press("Enter");
   await wait(150);
@@ -473,7 +473,7 @@ try {
     check((await text(".lab-state:first-child .msg-say")) === "", "top bar: nothing is made before Make");
     await page.click(".lab-state:first-child .tpb-go");
     await wait(50);
-    check((await text(".lab-state:first-child .msg-say")) === "One make runs at a time. Your file is kept: press Make new when Hen is done.", `top bar: Make with a model file gets the one-at-a-time refusal here (${await text(".lab-state:first-child .msg-say")})`);
+    check((await text(".lab-state:first-child .msg-say")) === "“crate.glb” waits in line. It starts when Hen is done.", `top bar: Make with a model file goes in line, and says so, here (${await text(".lab-state:first-child .msg-say")})`);
     check((await text(".lab-state:first-child .fch")).startsWith("crate.glb"), "top bar: the refused file stays in the field for Make again");
     check(await tabTo(page, ".tpb-needs", 15), "top bar: Tab reaches Needs you (again)");
     await page.keyboard.press("Enter");
@@ -591,9 +591,37 @@ try {
 
   // Generating with the drawing: Redraw is reachable and waits for a note
   await open("sheet-tile");
-  check(await tabTo(page, ".sht-redo button:not([disabled])"), "sheet: Tab reaches Redraw with this note");
+  const redraw = () => page.evaluate(() => [document.activeElement?.textContent, document.activeElement?.getAttribute("aria-disabled")].join());
+  check((await tabTo(page, ".sht .btn")) && (await redraw()) === "Redraw with this note,true", "sheet: Tab reaches Redraw, off with no note");
+  check((await tabTo(page, ".sht .btn:not([aria-disabled=true])")) && (await redraw()) === "Redraw with this note,", "sheet: then one that is on");
   check(ringOk(await ringOn(page, ".btn")), "sheet: real focus ring on Redraw");
-  check((await page.evaluate(() => document.querySelectorAll(".sht-redo button[disabled]").length)) >= 1, "sheet: Redraw is off with no note");
+
+  // A version that did not finish: Try again, then Details, which opens on the tools' words
+  await open("trouble");
+  check((await tabTo(page, ".trb .btn")) && (await page.evaluate(() => document.activeElement?.textContent)) === "Try again", "what went wrong: Tab reaches Try again");
+  check(ringOk(await ringOn(page, ".btn")), "what went wrong: real focus ring on Try again");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await wait(300);
+  check((await text(".mor-pop")).includes("flat card"), "what went wrong: Enter opens Details");
+  await page.keyboard.press("Escape");
+  await wait(300);
+  check(await page.evaluate(() => !!document.activeElement?.classList.contains("mor")), "what went wrong: Escape closes it and gives focus back");
+  check((await page.$$eval(".trb", (els) => els[2]!.querySelectorAll(".btn").length)) === 0, "what went wrong: no button where it could not help");
+
+  // Makes in line: open, remove one with the keyboard, focus stays in the list
+  await open("make-line");
+  check(await tabTo(page, ".mkl"), "makes in line: Tab reaches the count");
+  await page.keyboard.press("Enter");
+  await wait(300);
+  check(await tabTo(page, ".mkl-x", 8), "makes in line: Tab reaches Remove");
+  check(ringOk(await ringOn(page, ".btn")), "makes in line: real focus ring on Remove");
+  await page.keyboard.press("Enter");
+  await wait(300);
+  check((await text(".lab-state:first-child .lab-readout")).startsWith("waiting: 2") && (await page.evaluate(() => !!document.activeElement?.matches(".mkl-x"))), "makes in line: Enter takes one out, focus goes to the next one's Remove");
+  await page.keyboard.press("Escape");
+  await wait(300);
+  check(await page.evaluate(() => !!document.activeElement?.matches(".mkl")), "makes in line: Escape closes it and gives focus back");
 
   check(asked.length === 0, `lab pages: nothing asked of the dev bridge (${asked.join(", ") || "none"})`);
 
