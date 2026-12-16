@@ -87,6 +87,15 @@ def test_the_build_moves_with_every_step_it_counts(name, views):
     assert len({d["started"] for d in said}) == 8 and all("usual" not in d for d in said)
 
 
+def test_the_build_stops_saying_it_waits_once_it_runs():
+    s = Screen()
+    b = Build(s.p, 0.1, 1.0, 4)
+    s.p.say(0.0, "Waiting for another model run to finish", "wait")
+    s.now += 30
+    b.feed("[1/6] preprocess view 1/4 /out/front.png (1024 cascade)")
+    assert s.said[-1]["part"] == "ready" and s.said[-1]["started"] == 1030.0 and s.p.seconds == {"wait": 30.0}
+
+
 def test_the_number_stands_still_when_the_tool_says_nothing_new():
     s = Screen()
     b = Build(s.p, 0.1, 1.0, 4)

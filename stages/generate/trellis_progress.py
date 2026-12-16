@@ -102,17 +102,17 @@ class Cut:
 
 
 # Share of the 3D build each part takes; see docs/generator.md 7.8 for the times it comes from.
-WEIGHTS = {"ready": 0.01, "study": 0.02, "rough": 0.14, "shape": 0.06, "fine": 0.36, "mesh": 0.04, "paint": 0.31, "finish": 0.06}
+WEIGHTS = {"ready": 0.01, "study": 0.02, "rough": 0.13, "shape": 0.05, "fine": 0.34, "mesh": 0.03, "paint": 0.29, "finish": 0.13}
 WORDS = {"ready": "Getting the drawings ready", "study": "Studying the drawings", "rough": "Working out the rough shape",
          "shape": "Working out the shape", "fine": "Working out the fine shape", "mesh": "Turning the shape into a mesh",
          "paint": "Painting it"}
 STAGES = {2: "study", 3: "rough", 4: "shape", 5: "mesh", 6: "paint", 7: "finish"}
 PASSES = ("rough", "shape", "fine", "paint")
 # [7/7] has no counter, but its pieces run in a fixed order and print as they end (or, for the last but two, begin):
-# (the line, what runs from then on)
-FINISH = [("weld:", "Closing holes in the mesh"), ("fill_holes:", "Rebuilding the surface"),
-          ("remesh_dc:", "Clearing away loose bits"), ("QEM simplify:", "Reducing the triangles"),
-          ("decimate_qem(", "Laying the colours onto the mesh"), ("textured GLB", "Saving the model")]
+# (the line, how much of this part was over by then in a timed build of 112 s, what runs from then on)
+FINISH = [("weld:", 0.01, "Closing holes in the mesh"), ("fill_holes:", 0.02, "Rebuilding the surface"),
+          ("remesh_dc:", 0.1, "Clearing away loose bits"), ("QEM simplify:", 0.15, "Reducing the triangles"),
+          ("decimate_qem(", 0.85, "Laying the colours onto the mesh"), ("textured GLB", 0.99, "Saving the model")]
 
 
 class Build:
@@ -139,6 +139,8 @@ class Build:
         self._say("ready", 0.0, WORDS["ready"])
 
     def feed(self, line: str) -> None:
+        if self.part == "ready" and VIEW.match(line):  # it has the model lock now
+            self.start()
         m = STAGE.match(line)
         if m:
             part = STAGES[int(m.group(1))]
@@ -163,10 +165,10 @@ class Build:
                 self._say(self.part, k / n, f"{WORDS[self.part]}: step {k + 1} of {n}")
             return
         if self.part == "finish":
-            for i, (mark, what) in enumerate(FINISH):
+            for i, (mark, over, what) in enumerate(FINISH):
                 if i > self.piece and mark in line:
                     self.piece = i
-                    self._say("finish", (i + 1) / (len(FINISH) + 1), what, "The tool says when each piece of this is done, not how far along it is.")
+                    self._say("finish", over, what, "The tool says when each piece of this is done, not how far along it is.")
 
 
 # The usual range ------------------------------------------------------------------------------------------------------

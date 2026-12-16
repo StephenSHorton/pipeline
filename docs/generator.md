@@ -671,6 +671,16 @@ gets its signal:
 | `study`, `mesh` | none | the whole part |
 | `finish` | a line per piece of work (holes, surface, loose bits, triangles, colours, saving) | one piece |
 
+How much of the bar each part takes is fixed (`WEIGHTS`) and comes from two builds timed on the M5 Max on 2026-12-16, with
+other work running on the Mac:
+
+| Build | `ready` to `rough` | `shape` + `fine` | `mesh` | `paint` | `finish` | Whole build |
+|---|---|---|---|---|---|---|
+| a pig | not split | 327 s | 23 s | 280 s | 157 s | 919 s |
+| a farm gate | 130 s | 333 s | 8 s | 250 s | 112 s (81 of them reducing the triangles) | 832 s |
+
+The cut keeps the first 8% whatever it takes; in the gate's run it was 711 s, 46% of the two together.
+
 trellis-cli redraws a pass's counter in place and ends the line only with the next redraw, so `run.py` reads the
 unfinished line too; otherwise every step would be told one step late.
 
