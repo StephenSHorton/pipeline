@@ -215,8 +215,8 @@ One asset. Layout at 1440 x 900, 10px padding and gaps.
   looking at to the note ("Light 72° · turn 105°"). Beside Make is the same **texture size** picker (D28): it says the
   size the shown version was made with, also one that is not in the list (2048 px), and marks it with that version's
   name. Once another size is picked its border turns ink, and Make works with no note: "Make Version 6 at 1024 px". With
-  a note too, Make reads as before and the picked size wins over the agent's. Showing another version drops the pick. Under the bar, in mono: "Engine files written 4:18 PM ·
-  Show in Finder" and any engine note, for example Roblox's "Set ResampleMode to Pixelated after import".
+  a note too, Make reads as before and the picked size wins over the agent's. Making the version, or showing
+  another one, drops the pick. Under the bar, in mono: "Engine files written 4:18 PM · Show in Finder" and any engine note, for example Roblox's "Set ResampleMode to Pixelated after import".
   The engine files exist when a version finishes, so Accept is the last click. Once accepted, the button reads
   "Version 5 accepted" with a plain "Undo" beside it (D25).
 

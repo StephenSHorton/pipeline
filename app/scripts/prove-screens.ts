@@ -17,7 +17,8 @@
 //            stopped version's tile says, no WebGL context or memory left over, and the longest the page was held up
 //   set      the set screen (the asset's parent folder)
 //   size     the texture size pickers (D28): the top bar's menu, then the decision bar's, with another size picked by
-//            keyboard (--size N, default 1024). With --make, Make is pressed with no note and watched to its end
+//            keyboard (--size N, default 1024), kept by a refused make and dropped by showing another version. With --make,
+//            Make is pressed with no note and watched to its end, then the version it was picked on says its own size
 //   hold     type in the note, then an agent's `pipeline show` (POST /api/show) waits in the top bar; Show me opens it
 import puppeteer, { type Page } from "puppeteer-core";
 
@@ -399,6 +400,43 @@ try {
     const make = await text(page, ".dcb-make");
     must(make === `Make Version ${next} at ${px} px`, `Make says "${make}"`);
     await shot(page, name("picked"));
+    // the pick is for this make only: a refused make keeps it, showing another version or making one drops it
+    const show = async (n: number) => {
+      await page.evaluate((h) => void (location.hash = h), assetUrl(`&now=${n}`).split("#")[1]!);
+      await wait(1500);
+      await ready(page);
+    };
+    const unpicked = async (when: string) => {
+      const off = await page.$eval(".dcb-make", (e) => (e as HTMLButtonElement).disabled);
+      must((await said(".dcb-size")).endsWith(`Texture ${own} px`) && off, `${when}: "${await said(".dcb-size")}", Make ${off ? "off" : `on as "${await text(page, ".dcb-make")}"`}`);
+    };
+    const pickPx = async () => {
+      await page.focus(".dcb-size");
+      await page.keyboard.press("Enter");
+      await wait(300);
+      await page.keyboard.type(String(px));
+      await page.keyboard.press("Enter");
+      await wait(300);
+    };
+    let refuse = !process.argv.includes("--make");
+    if (refuse) {
+      await page.setRequestInterception(true);
+      page.on("request", (q) => {
+        if (!refuse || !q.url().endsWith("/api/make_version")) return void q.continue();
+        refuse = false;
+        void q.respond({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "refused for the test" }) });
+      });
+      await page.click(".dcb-make");
+      await wait(500);
+      must(!refuse && (await text(page, ".dcb-make")) === make, `after a refused make: "${await text(page, ".dcb-make")}"`);
+    }
+    const other = vs.find((v) => v.n !== now);
+    if (other) {
+      await show(other.n);
+      await show(now);
+      await unpicked(`back on Version ${now} after looking at Version ${other.n}`);
+      await pickPx();
+    }
     if (process.argv.includes("--make")) {
       await page.click(".dcb-make");
       await page.waitForSelector(".stl-steps", { timeout: 30_000 });
@@ -412,6 +450,12 @@ try {
       await ready(page);
       must((await said(".dcb-size")) === `Texture size for Version ${next + 1}: Texture ${px} px`, `the new version's size: "${await said(".dcb-size")}"`);
       await shot(page, name("made"));
+      await show(now);
+      await unpicked(`back on Version ${now} after making Version ${next}`);
+      await page.focus(".dcb-note");
+      await page.keyboard.type("Darker wood");
+      must((await text(page, ".dcb-make")) === `Make Version ${next + 1} from this note` && (await said(".dcb-size")).endsWith(`${own} px`), `with a fresh note: "${await text(page, ".dcb-make")}", ${await said(".dcb-size")}`);
+      await shot(page, name("back"));
     }
   }
 

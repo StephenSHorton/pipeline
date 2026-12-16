@@ -67,7 +67,7 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
   const [normals, setNormals] = useState(false);
   const [note, setNote] = useState("");
   const [pins, setPins] = useState<Pin[]>([]);
-  // a texture size picked for the next version, held for the version it was picked on only
+  // a texture size picked for the next version: dropped once that make starts, or another version is shown
   const [pick, setPick] = useState<{ n: number; size: number } | null>(null);
   const [stopping, setStopping] = useState(false);
   const [photo, setPhoto] = useState<string | null>(null);
@@ -116,6 +116,7 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
   );
 
   const { before, now } = pickPair(versions ?? [], rBefore, rNow);
+  if (pick && pick.n !== now) setPick(null);
   const byN = useMemo(() => new Map((versions ?? []).map((v) => [v.n, v])), [versions]);
   const nowV = now != null ? byN.get(now) : undefined;
   const beforeV = before != null ? byN.get(before) : undefined;
@@ -296,6 +297,7 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
       const n = await a.make_version(asset, text, pins, { from, size: picked });
       setNote("");
       setPins([]);
+      setPick(null);
       go(from, n);
       setRev((r) => r + 1);
     } catch (e) {
@@ -394,6 +396,7 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
               const n = await a.make_version(asset, text || null, ps, { from: now, size: px });
               setNote("");
               setPins([]);
+              setPick(null);
               go(now, n);
               setRev((r) => r + 1);
             } catch (e) {
