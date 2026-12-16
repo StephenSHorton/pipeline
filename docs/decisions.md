@@ -310,9 +310,12 @@ These follow from the decisions above and the corrections below.
   3. "New asset" is clearly separate from a note on the asset being looked at.
   4. The long wait makes sense: the drawing or the dropped model on the left while there is one version, one progress bar
      that only moves forward, plain step words, "not painted yet" on the grey model.
-  5. Failures say what to do in plain words, with Try again and the full tool text under Details.
-  6. After Accept the game files are right there: a button each for s&box, Unreal and Roblox, and All files.
-  7. The set shows every piece as a picture, waiting ones first; its name is a menu of your sets.
+  5. Failures say what to do in plain words, with Try again and the full tool text under Details. Failed makes count in
+     Needs you, a sent note stays visible, and waiting for a missing agent is told apart from a note being read.
+  6. After Accept the game files are right there: a button each for s&box, Unreal and Roblox, plus All files. The Roblox
+     tip shows only when Roblox is pressed.
+  7. The set shows every piece as a picture, waiting ones first. Lineup and Sheets stay as tabs. The set's name is a menu:
+     your sets, New set, Open a folder.
   8. Several makes may wait in line. They still run strictly one at a time.
 - **Reason:** Stephen, 2026-12-16, shown the review and its mock-ups: "yes to all".
 - **As built, change 1.** The first set is `Pipeline sets/My set` in the person's home folder, made only once the make can

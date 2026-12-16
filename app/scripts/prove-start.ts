@@ -87,7 +87,7 @@ try {
     await wait(250);
     await page.screenshot({ path: path as `${string}.png` });
     const c = await page.evaluate(() => ({
-      over: document.documentElement.scrollWidth > document.documentElement.clientWidth || document.documentElement.scrollHeight > document.documentElement.clientHeight,
+      over: document.documentElement.scrollWidth > document.documentElement.clientWidth || document.documentElement.scrollHeight > document.documentElement.clientHeight || [...document.querySelectorAll(".agr, .stm")].some((e) => e.scrollHeight > e.clientHeight),
       yellow: [...document.querySelectorAll("button")].filter((b) => b.checkVisibility({ visibilityProperty: true }) && (getComputedStyle(b).backgroundImage + getComputedStyle(b).backgroundColor).includes("228, 240, 74")).map((b) => b.textContent),
     }));
     must(!c.over && c.yellow.length <= 1, `shot ${path}: ${c.over ? "OVERFLOW" : "fits"}, yellow: ${c.yellow.join(", ") || "none"}`);
@@ -278,7 +278,9 @@ try {
   folder = farm;
   await page.click(".stm-open");
   await page.waitForSelector(".ssc");
-  must((await text(".tpb-crumbs")).includes("My set") || (await text(".tpb-crumbs")).includes("farm"), `opened: ${await text(".tpb-crumbs")}`);
+  // the copy kept its set.json, so its name
+  await says(".tpb-crumbs", "My set");
+  must(page.url().includes(encodeURIComponent(farm)), `opened: ${await text(".tpb-crumbs")}, at the folder picked`);
   await shot("15-opened-set");
 } catch (e) {
   must(false, `stopped: ${e}`);
