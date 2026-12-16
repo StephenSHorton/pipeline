@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Bring the paint's hues back to the approved drawing's (prototype).
 
-    match.py --in paint.glb --views generate.json --out out.glb [--strength 1 --reach 4 --white 0] [--report r.json]
+    match.py --in paint.glb --views generate.json --out out.glb [--strength 1 --reach 4 --white 1] [--report r.json]
 
 TRELLIS.2 paints every asset greener and duller than the views it was shown. This step measures that and takes it out:
 1. The paint is drawn square-on from each quarter view (the source step has already turned the mesh to its front) and
@@ -13,7 +13,10 @@ TRELLIS.2 paints every asset greener and duller than the views it was shown. Thi
 
 It is one rule from colour to colour. It never knows where on the model a texel is, so nothing of the drawing's light,
 lines or outline can be copied, and where a part sits slightly off in the mesh does not matter. Lightness is left as it
-is, but for --white: how far the paint's light end goes up to the drawing's, by one gain for the whole model."""
+is, but for --white: how far the paint's light end goes up to the drawing's, by one gain for the whole model, never down.
+
+Three numbers for the whole model (a white balance) were tried instead: as good on the hen's feathers, but they turned a
+cart's cream planks lilac, because its wheels and its planks are off by different amounts."""
 import argparse, json, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / "delight"))
@@ -76,7 +79,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--in", dest="src", required=True); ap.add_argument("--views", required=True); ap.add_argument("--out", required=True)
     ap.add_argument("--report"); ap.add_argument("--strength", type=float, default=1.); ap.add_argument("--reach", type=float, default=4.)
-    ap.add_argument("--fit", type=float, default=.75); ap.add_argument("--white", type=float, default=0.); ap.add_argument("--measure", help="measure the shift on this paint instead of --in")
+    ap.add_argument("--fit", type=float, default=.75); ap.add_argument("--white", type=float, default=1.); ap.add_argument("--measure", help="measure the shift on this paint instead of --in")
     ap.add_argument("--blur", type=float, default=3.); ap.add_argument("--other", type=float, default=25.)
     o = ap.parse_args(); t0 = time.time()
     m = Mesh(o.src); p = Mesh(o.measure) if o.measure else m
