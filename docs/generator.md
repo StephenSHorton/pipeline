@@ -429,10 +429,13 @@ next make of an asset cuts its views again once instead of keeping the old cut.
   convolution), so on the Mac it runs on the processor, in a loop that takes the same picture sample again for each of
   256 output channels. The patch takes each sample once and does the sums as a matrix product in Apple's Accelerate.
   Same maths, equal up to float rounding.
-  Measured 2026-12-16 on the M5 Max, busy with another make, on made-up numbers at BiRefNet's largest size (64 in, 256
-  out, 256x256, 7x7 kernel): 227 s before, 0.44 s after, largest difference 3.8e-6 on values up to 11.
-  `tests/test_trellis_patch.py` checks small sizes against the pinned commit's own code; `DEFORM_CHECK=real` adds
-  BiRefNet's own sizes (minutes, because of the old code).
+  Measured 2026-12-16 on the M5 Max, with other work running: the cut of the milk-churn cart's four drawn views took
+  757 s with the old program and 28 to 33 s with the patched one (the convolution itself 733 s against 0.5 s), peak
+  memory 5.7 and 5.9 GB. Old and recorded cuts are identical; the patched one differs from them by one level out of
+  255 in 46 to 88 pixels a picture, never more, which puts 2 pixels of the four pictures on the other side of the
+  hard alpha edge (128). Whether that changes the mesh TRELLIS.2 builds from the same seed was not tried.
+  `tests/test_trellis_patch.py` checks small sizes against the pinned commit's own code; `DEFORM_CHECK=real` runs
+  BiRefNet's own sizes instead (minutes, because of the old code).
 
 ## 7. The steps in `bin/make-asset` (owner: generate-stage)
 
