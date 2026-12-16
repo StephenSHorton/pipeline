@@ -166,26 +166,21 @@ export function secondsSince(iso: string, now = Date.now()): number {
 export type NeedItem = { id: string; text: string; sub?: string; asset: string; before: number | null; now: number | null };
 
 /**
- * The refusal line of a make that waits on models, kept true as licences are agreed to and files arrive: the core's
- * words first, then the licences left to agree to, then the models left to get ready. On the Settings screen it has no "Review": that is where it leads.
+ * The refusal line of a make that waits on models, kept true as files arrive: the core's words first (they name each
+ * model), then how many are left. On the Settings screen it has no "Open Settings": that is where it leads.
  */
-export function licenceRefusal(text: string, toAgree: number, waiting: number, needed: number): string {
-  if (toAgree >= needed) return text;
-  if (toAgree) return `${toAgree} of ${needed} model licences still to agree to`;
-  return `${waiting} of ${needed} models still to get ready`;
+export function modelsRefusal(text: string, waiting: number, needed: number): string {
+  return waiting >= needed ? text : `${waiting} of ${needed} models still to get ready`;
 }
 
-/** The Needs you item for model licences: its id carries the models it opens Settings on. */
-export const LICENCE_NEED = "licences";
+/** The core's refusal of a new version for want of downloads (gate.rs `refusal`): it names the models, Settings gets them. */
+export const leadsToSettings = (text: string) => text.startsWith("Download the models in Settings first");
 
 /**
- * What waits on Stephen in the open set: model licences a refused make still waits on (one item), agents' shows,
- * finished versions to judge, notes waiting for an agent.
+ * What waits on Stephen in the open set: agents' shows, finished versions to judge, notes waiting for an agent.
  */
-export function needsList(pieces: SetPiece[], shows: PendingShow[], licencesWaiting = 0): NeedItem[] {
+export function needsList(pieces: SetPiece[], shows: PendingShow[]): NeedItem[] {
   const out: NeedItem[] = [];
-  if (licencesWaiting > 0)
-    out.push({ id: LICENCE_NEED, text: `Model licences to review · ${licencesWaiting} waiting`, sub: "your make needs them", asset: "", before: null, now: null });
   for (const s of shows)
     out.push({ id: `show:${s.id}`, text: `${s.by} wants to show you ${s.name}`, sub: s.before != null ? `Version ${s.before} against ${s.now}` : `Version ${s.now}`, asset: s.asset, before: s.before, now: s.now });
   // Every version that waits, not only each piece's newest: an older version left waiting for an agent, or a

@@ -2132,7 +2132,7 @@ echo '{"settings_change":[{"path":"size","to":512,"reason":"sharper"},{"path":"f
             .unwrap_err();
         assert_eq!(
             e,
-            "Accept the model licences in Settings first: TRELLIS.2, DINOv3, BiRefNet, Qwen-Image-2512"
+            "Accept the model licences first: TRELLIS.2, DINOv3, BiRefNet, Qwen-Image-2512"
         );
         assert!(
             !a.join("takes").exists(),

@@ -12,7 +12,7 @@ const NEEDS: Need[] = [
   { id: "show", text: "Pipeline Lead wants to show you lamp", sub: "Version 1 against 2" },
 ];
 const RUNNING = statusLine("hen", 5, "Bake maps", 134);
-const LICENCES = "Pipeline needs your OK on 4 model licences before it can make from a picture";
+const MISSING = "4 models to download first: TRELLIS.2, DINOv3, BiRefNet, Qwen-Image-Edit-2511";
 
 function Live() {
   const [msg, setMsg] = useState<MakeMessage | null>(null);
@@ -27,14 +27,14 @@ function Live() {
         assetName="hen"
         onOpenSet={() => setLast("open set")}
         onMakeWords={() => {
-          setMsg({ kind: "refused", text: LICENCES, action: { label: "Review", onClick: () => setLast("review: #/settings?need=...") } });
+          setMsg({ kind: "refused", text: MISSING, action: { label: "Open Settings", onClick: () => setLast("settings: #/settings?need=...") } });
           return false;
         }}
         onMakeFile={(f) => {
           const k = dropKind(f.name);
           if (k === "model") setMsg({ kind: "refused", text: oneAtATime("hen", 5) });
           else if (k === "other-picture") setMsg({ kind: "refused", text: `${f.name}: ${SAVE_AS_PNG}` });
-          else setMsg({ kind: "refused", text: LICENCES, action: { label: "Review", onClick: () => setLast("review: #/settings?need=...") } });
+          else setMsg({ kind: "refused", text: MISSING, action: { label: "Open Settings", onClick: () => setLast("settings: #/settings?need=...") } });
           return false;
         }}
         makeMessage={msg}
@@ -52,18 +52,18 @@ export function TopBarLab() {
   return (
     <Page
       title="Top bar"
-      intro="44px on every screen: logo, set / asset, the Make field (drop a picture or model file, or type words; no kind picker) with the new asset's texture size, the running make's status line, Needs you (a menu), Settings, and an agent's queued show. Every asset, version and step here is a sample; in the lab words and pictures are answered with the licence step, and a model file with the one-at-a-time refusal because a sample make is running."
+      intro="44px on every screen: logo, set / asset, the Make field (drop a picture or model file, or type words; no kind picker) with the new asset's texture size, the running make's status line, Needs you (a menu), Settings, and an agent's queued show. Every asset, version and step here is a sample; in the lab words and pictures are answered with the models still to download, and a model file with the one-at-a-time refusal because a sample make is running."
     >
-      <State name="Live, a make running" note="Type words and press Make or Enter: refused until the model licences are agreed to, and the words stay. Drop or pick a file: it waits in the field until Make. The status line opens the running asset." wide>
+      <State name="Live, a make running" note="Type words and press Make or Enter: refused until the models are downloaded, and the words stay. Drop or pick a file: it waits in the field until Make. The status line opens the running asset." wide>
         <Live />
       </State>
-      <State name="Refused: model licences first" note="A picture or words before the models are agreed to: one line with Review, which opens Settings on the first model waiting. The field keeps the words, so Make works again later." wide>
-        <TopBar size={512} onSizeChange={noop} setName="farm" assetName="hen" onMakeWords={noop} onMakeFile={noop} makeMessage={{ kind: "refused", text: LICENCES, action: { label: "Review", onClick: noop } }} needs={[{ id: "licences", text: "Model licences to review · 3 waiting" }]} onNeed={noop} onSettings={noop} />
+      <State name="Refused: models to download first" note="A picture or words before the models are here: one line naming them, with Open Settings, which opens on the first one missing. The field keeps the words, so Make works again later." wide>
+        <TopBar size={512} onSizeChange={noop} setName="farm" assetName="hen" onMakeWords={noop} onMakeFile={noop} makeMessage={{ kind: "refused", text: MISSING, action: { label: "Open Settings", onClick: noop } }} needs={[]} onNeed={noop} onSettings={noop} />
       </State>
       <State name="Refused, with a long asset name" note="The name gives way first (its full text is in the tooltip), so the field and the answer stay readable." wide>
-        <TopBar size={512} onSizeChange={noop} setName="farm" assetName="a-ps1-style-graphics-of-a-lantern-2" onOpenSet={noop} onMakeWords={noop} onMakeFile={noop} makeMessage={{ kind: "refused", text: LICENCES, action: { label: "Review", onClick: noop } }} needs={[]} onNeed={noop} onSettings={noop} />
+        <TopBar size={512} onSizeChange={noop} setName="farm" assetName="a-ps1-style-graphics-of-a-lantern-2" onOpenSet={noop} onMakeWords={noop} onMakeFile={noop} makeMessage={{ kind: "refused", text: MISSING, action: { label: "Open Settings", onClick: noop } }} needs={[]} onNeed={noop} onSettings={noop} />
       </State>
-      <State name="On Settings" note="The breadcrumb says Settings and leads back to the set; the gear is now Close Settings. No Review here: this is where it leads." wide>
+      <State name="On Settings" note="The breadcrumb says Settings and leads back to the set; the gear is now Close Settings. No Open Settings here: this is where it leads." wide>
         <TopBar size={512} onSizeChange={noop} setName="farm" assetName="Settings" settingsOpen onOpenSet={noop} onMakeWords={noop} onMakeFile={noop} makeMessage={{ kind: "refused", text: "2 of 4 models still to get ready" }} needs={[]} onNeed={noop} onSettings={noop} />
       </State>
       <State name="Models ready" note="Every model the refused make needed is ready." wide>

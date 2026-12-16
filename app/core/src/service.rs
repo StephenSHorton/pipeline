@@ -4,7 +4,7 @@ use crate::files::{self, Entry};
 use crate::flow::{self, CommandSpec};
 use crate::gate::Gate;
 use crate::install::{self, Installer, ModelState, Readiness};
-use crate::licences::{self, AcceptRecord};
+use crate::licences::{self, AcceptRecord, Agreed};
 use crate::make::{self, MakeFromFile, MakeRequest, Maker, MakingInfo, Route};
 use crate::models;
 use crate::runner::{Runner, Sink};
@@ -29,6 +29,31 @@ pub struct Service {
     pub shows: ShowBoard,
     /// Model installs, one at a time (docs/generator.md 5.3).
     pub installer: Installer,
+}
+
+/// One licence that still needs accepting, as the agreements screen lists it.
+#[derive(Debug, Clone, Serialize)]
+pub struct DueLicence {
+    pub id: String,
+    pub name: String,
+    #[serde(rename = "for")]
+    pub for_: String,
+    pub licence: DueText,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DueText {
+    pub name: String,
+    pub url: String,
+    pub sha256: String,
+}
+
+/// What `licences_due` answers: nothing in `models` means the app may open.
+#[derive(Debug, Clone, Serialize)]
+pub struct LicencesDue {
+    pub models: Vec<DueLicence>,
+    /// Something was accepted before: these are new, or their text changed.
+    pub again: bool,
 }
 
 /// A model's licence as `read_licence` answers it, and as `ModelView` carries it.
@@ -60,7 +85,7 @@ pub struct ModelView {
     pub done_bytes: u64,
     pub message: Option<String>,
     /// The root folder of the adopted or installed files; before that, where files of the right sizes already are
-    /// (every one of them, sizes only, nothing read): agreeing then checks those instead of downloading.
+    /// (every one of them, sizes only, nothing read): its button then checks those instead of downloading.
     pub found_at: Option<String>,
 }
 
@@ -215,14 +240,64 @@ impl Service {
         })
     }
 
-    /// Record that the user accepted model `id`'s licence text, the one with hash `sha256` (the hash the UI showed).
-    /// Only the user's own click may call this: the dev bridge serves it only with --allow-accept and never on the
-    /// real settings file.
-    pub fn accept_licence(&self, id: &str, sha256: &str) -> crate::Result<AcceptRecord> {
+    /// Every model whose licence is not validly accepted: while there is one, the app shows only the agreements screen
+    /// (D29). Reads the registry, the accept records and the texts, never the install record, so a broken install
+    /// record cannot hold the app shut.
+    pub fn licences_due(&self) -> crate::Result<LicencesDue> {
         let g = self.gate();
         let reg = g.registry()?;
-        let m = reg.get(id)?;
-        licences::accept(&g.accepted_file(), &g.root()?, m, sha256)
+        let acc = g.accepted()?;
+        Ok(LicencesDue {
+            models: licences::due(&g.root()?, &reg, &acc)?
+                .into_iter()
+                .map(|m| DueLicence {
+                    id: m.id.clone(),
+                    name: m.name.clone(),
+                    for_: m.for_.clone(),
+                    licence: DueText {
+                        name: m.licence.name.clone(),
+                        url: m.licence.url.clone(),
+                        sha256: m.licence.sha256.clone(),
+                    },
+                })
+                .collect(),
+            again: !acc.accepted.is_empty(),
+        })
+    }
+
+    /// The source page of a model's licence, for the person's own browser. Only an address the registry lists.
+    pub fn licence_url(&self, id: &str) -> crate::Result<String> {
+        let url = self.gate().registry()?.get(id)?.licence.url.clone();
+        if !url.starts_with("https://") {
+            return Err(format!("{id}: its licence page is not an https address"));
+        }
+        Ok(url)
+    }
+
+    /// Record that the user accepted exactly the licences the screen listed, all or nothing. Only the user's own click
+    /// may call this: the dev bridge serves it only with --allow-accept and never on the real settings file. Models
+    /// whose files are all on this Mac already are then checked; nothing is downloaded.
+    pub fn accept_licences(
+        &self,
+        list: &[Agreed],
+        sink: Arc<dyn Sink>,
+    ) -> crate::Result<Vec<AcceptRecord>> {
+        let g = self.gate();
+        let reg = g.registry()?;
+        let recs = licences::accept(&g.accepted_file(), &g.root()?, &reg, list)?;
+        // the accept stands whatever becomes of the check: a model not checked here keeps its button in Settings
+        if let (Ok(inst), Ok(mut cfg)) = (g.installed(), g.install_config(&reg)) {
+            cfg.check_only = true;
+            let here: Vec<models::Model> = recs
+                .iter()
+                .filter_map(|r| reg.get(&r.model).ok())
+                .filter(|m| install::readiness(&inst, m) != Readiness::Ready)
+                .filter(|m| install::seen_on_disk(&inst, m, &cfg).is_some())
+                .cloned()
+                .collect();
+            self.installer.install(here, &cfg, sink);
+        }
+        Ok(recs)
     }
 
     /// Queue models to be found on this Mac or downloaded. Refused, with nothing queued, unless every one has a
@@ -591,13 +666,19 @@ impl Service {
                         |n: usize, w: &str| format!("{n} {w}{}", if n == 1 { "" } else { "s" });
                     let msg = if k > 0 {
                         format!(
-                            "Pipeline needs your OK on {} before it can make from {from}",
+                            "Accept {} first, before Pipeline can make from {from}",
                             plural(k, "model licence")
                         )
                     } else if missing.iter().any(|m| !m.checking) {
+                        let names: Vec<&str> = missing
+                            .iter()
+                            .filter(|m| !m.checking)
+                            .map(|m| m.name.as_str())
+                            .collect();
                         format!(
-                            "Pipeline needs {} downloaded before it can make from {from}",
-                            plural(missing.len(), "model")
+                            "{} to download first: {}",
+                            plural(names.len(), "model"),
+                            names.join(", ")
                         )
                     } else {
                         format!(
@@ -831,7 +912,7 @@ mod tests {
         assert!(!r.ok);
         assert_eq!(
             r.message.as_deref(),
-            Some("Pipeline needs your OK on 4 model licences before it can make from a picture")
+            Some("Accept 4 model licences first, before Pipeline can make from a picture")
         );
         assert_eq!(
             r.needs,
@@ -843,18 +924,37 @@ mod tests {
             r.needs,
             ["trellis2", "dinov3", "birefnet", "qwen-image-2512"]
         );
-        assert!(
-            r.message
-                .unwrap()
-                .ends_with("before it can make from words")
-        );
+        assert!(r.message.unwrap().ends_with("can make from words"));
         assert!(empty());
-        // accepted, not installed
-        w.accept(&["trellis2", "dinov3", "birefnet", "qwen-image-edit-2511"]);
+        // Accept all, for models with no file here: recorded in one go, and no install starts
+        let due = svc.licences_due().unwrap();
+        assert!(!due.again);
+        let list: Vec<Agreed> = due
+            .models
+            .iter()
+            .filter(|m| !["qwen-image-2512", "marigold-iid"].contains(&m.id.as_str()))
+            .map(|m| Agreed {
+                id: m.id.clone(),
+                sha256: m.licence.sha256.clone(),
+            })
+            .collect();
+        assert_eq!(svc.accept_licences(&list, sink.clone()).unwrap().len(), 4);
+        for a in &list {
+            assert!(svc.installer.live(&a.id).is_none(), "{} was queued", a.id);
+        }
+        let due = svc.licences_due().unwrap();
+        assert!(due.again);
+        let left: Vec<&str> = due.models.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(left, ["qwen-image-2512", "marigold-iid"]);
+        assert_eq!(
+            svc.licence_url("dinov3").unwrap(),
+            "https://example.org/licence"
+        );
+        assert!(svc.licence_url("https://evil.example").is_err());
         let r = make(&png.display().to_string());
         assert_eq!(
             r.message.as_deref(),
-            Some("Pipeline needs 4 models downloaded before it can make from a picture")
+            Some("4 models to download first: TRELLIS.2, DINOv3, BiRefNet, Qwen-Image-Edit-2511")
         );
         assert!(empty());
         // install_models is refused for a model with no accept: nothing queued
@@ -951,7 +1051,7 @@ mod tests {
         };
         assert_eq!(
             svc.plan(&concept).unwrap_err(),
-            "Accept the model licences in Settings first: Qwen-Image-2512"
+            "Accept the model licences first: Qwen-Image-2512"
         );
         assert!(svc.run(&concept, sink.clone()).is_err());
         svc.plan(&RunRequest {

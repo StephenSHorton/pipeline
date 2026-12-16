@@ -14,7 +14,7 @@ macOS first; nothing here needs the Windows PC.
 | `src/lab/` | The lab: one page per part, at `#/<part>`. |
 | `core/` | Rust crate `pipeline-app-core`: every command the app serves, with no Tauri types (settings, flow mapping and make-asset arguments, asset state, files, the runner, versions, the note agent, the make gate, sets, `pipeline show`, the model registry, licence accepts, model installs and the model gate of docs/generator.md). `src/bin/bridge.rs` is the dev bridge. |
 | `src-tauri/` | The Tauri 2 shell: one `#[tauri::command]` per core command, the `run-event`, `version-event`, `show` and `model-event` events, the folder picker, `reveal` (Show in Finder; the window only). |
-| `scripts/` | `shot.ts` (one headless shot once the page is ready), `shots.sh` (every lab page), `a11y.ts` (keyboard pass), `prove-screens.ts` (the screens end to end on a copy of an asset). |
+| `scripts/` | `shot.ts` (one headless shot once the page is ready), `shots.sh` (every lab page), `a11y.ts` (keyboard pass), `prove-screens.ts` (the screens end to end on a copy of an asset), `prove-agreements.ts` (the agreements screen end to end on scratch settings and a scratch checkout copy). |
 
 ## Screens and routes
 
@@ -148,8 +148,10 @@ Stephen's own app: test it through the dev bridge (`POST /api/show`) and the uni
 | `start_make_from_file` | `path` (a file path, or the words typed), `set` (optional; default the open asset's set), `size` (optional; the new asset's texture size, default 512, refused when not in `texture-size.json`) | `{ok, message, asset, n, needs}`: a `.glb` becomes `<set>/<name>/` (copied in as source.glb, shape = paint = it, no photo, unspill off) and its Version 1 starts (`needs` may be `["marigold-iid"]`: delight stays off, never blocking); a `.png`/`.jpg`/`.jpeg`/`.webp` or words: when every needed model is accepted and installed and trellis.cpp (and the Concept Python) are set up, a new asset with `generator: "trellis2"`, the picture copied in as `reference.<ext>`, a random `seed`, `metallic` 0, `ground` true, `unspill` 0, and its Version 1 starts; otherwise `{ok: false, message, needs}` and nothing is created; another picture type: "Save it as PNG or JPEG first" |
 | `list_models` | none | `ModelView[]`: `{id, name, for, steps, licence: {name, url, text, sha256}, size_bytes, accepted, accept_valid, state, done_bytes, message, found_at}`; `state` is `missing`, `checking`, `downloading`, `ready`, `failed` or `cancelled` |
 | `read_licence` | `id` | `{id, name, url, text, sha256}`; refused when the bundled text does not hash to the registry's value |
-| `accept_licence` | `id`, `sha256` (the hash of the text shown) | `{model, licence_sha256, accepted_at}`; the dev bridge serves it only with `--allow-accept`, and refuses that flag on the real app settings |
+| `licences_due` | none | `{models: [{id, name, for, licence: {name, url, sha256}}], again}`: the licences not validly accepted; while there is one the app shows only the agreements screen (D29). `again`: something was accepted before |
+| `accept_licences` | `licences` (`[{id, sha256}]`, exactly what the screen listed) | `[{model, licence_sha256, accepted_at}]`, all or nothing; starts no download, only a check of files already on this Mac; the dev bridge serves it only with `--allow-accept`, and refuses that flag on the real app settings |
 | `install_models` | `ids` | null; refused unless every id has a valid accept. Finds the files on this Mac by sha256 (`models_dir`, `model_search`, the Hugging Face cache), else downloads them; progress as `model-event` |
+| `open_licence_page` | `id` | null; opens the licence's source page in the browser (app window only, not served by the bridge) |
 | `cancel_install` | `id` | null; a download stops between chunks and keeps its `.part` for a later resume |
 | `pending_show` | none | `ShowRequest[]`: `{id (string), asset, name, before, now, by, at, held}` |
 | `dismiss_show` | `id` (string) | null |
@@ -194,7 +196,7 @@ for the app, or the file given to the dev bridge. Every field is optional:
 
 `stages/models.json` lists every model Pipeline can use, its licence text (bundled in `licences/`, pinned by sha256)
 and its files (pinned by size and sha256; `tools/models/pin.py` prints a Hugging Face repo's list). Beside the settings
-file the core keeps `licences-accepted.json` (written only by `accept_licence`, never by `save_settings`) and
+file the core keeps `licences-accepted.json` (written only by `accept_licences`, never by `save_settings`) and
 `models-installed.json` (written only by the installer). Before a make, a stage run or an install, the core works out
 which models the merged settings need (`generator: "trellis2"`: TRELLIS.2, DINOv3, BiRefNet, plus a Qwen drawer with
 `concept` on; `delight` above 0: Marigold) and refuses unless each has a valid accept and a ready install. A file that
@@ -228,7 +230,9 @@ PIPELINE_BRIDGE=5288 bun run dev -- --port 5287 &          # pick free ports; th
 bun scripts/shot.ts "http://localhost:5287/#/asset?asset=%2Fpath%2Fto%2Fasset-folder" shots/asset.png --wait ".twv[data-ready]"
 ```
 
-`--allow-accept` serves `accept_licence` for tests and proofs on a scratch settings folder; the bridge refuses to start
+On new scratch settings every route shows the agreements screen first, so the bridge needs `--allow-accept` and one Accept
+all (or a `licences-accepted.json` from an earlier scratch run) before `shot.ts` or `prove-screens.ts` can see the app.
+`--allow-accept` serves `accept_licences` for tests and proofs on a scratch settings folder; the bridge refuses to start
 with it on the real app settings, so only Stephen's own click in the app ever writes a real accept record.
 
 Work on a `cp -R` copy of an asset folder (symlinks stay links): a make writes `takes/<n>/` into it and the first one

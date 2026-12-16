@@ -1,7 +1,6 @@
-// A fake core for the lab's Settings page: list_models, read_licence, accept_licence, install_models and
-// cancel_install over SAMPLE data, with a download that ticks on a timer and sends model-event. Nothing here
-// reaches the core, writes a file or records an accept anywhere: it lives in the page's memory only.
-import type { AcceptRecord, AppEvent, LicenceText, ModelView, VersionsApi } from "../api/contract";
+// A fake core for the lab's Settings page: list_models, read_licence, install_models and cancel_install over SAMPLE data, with a download that ticks on a timer and sends model-event. Nothing here
+// reaches the core or writes a file: it lives in the page's memory only.
+import type { AppEvent, LicenceText, ModelView, VersionsApi } from "../api/contract";
 import { SAMPLE_LICENCE_TEXT, SAMPLE_MODELS, SAMPLE_MODELS_DIR, SAMPLE_SHORT_LICENCE_TEXT } from "../api/samples";
 
 const SHA = "0000000000000000000000000000000000000000000000000000000000000000";
@@ -44,16 +43,10 @@ export function fakeModelsApi(opts: { tick?: number; fail?: string[] } = {}): { 
       if (!m) throw new Error(`No model ${id}`);
       return { id, name: m.licence.name, url: m.licence.url, text: id === "dinov3" || id === "marigold-iid" ? SAMPLE_LICENCE_TEXT : SAMPLE_SHORT_LICENCE_TEXT, sha256: SHA };
     },
-    accept_licence: async (id: string, sha256: string): Promise<AcceptRecord> => {
-      if (sha256 !== SHA) throw new Error("That is not the licence text Pipeline has: read it again");
-      const rec = { model: id, licence_sha256: sha256, accepted_at: new Date().toISOString() };
-      put(id, (m) => ({ ...m, accepted: rec, accept_valid: true }));
-      return rec;
-    },
     install_models: async (ids: string[]) => {
       for (const id of ids) {
         const m = models.find((x) => x.id === id);
-        if (!m?.accept_valid) throw new Error(`Agree to the ${m?.name ?? id} licence first`);
+        if (!m?.accept_valid) throw new Error(`${m?.name ?? id}: accept its licence first`);
         if (m.state !== "ready") run(id);
       }
     },
@@ -63,6 +56,7 @@ export function fakeModelsApi(opts: { tick?: number; fail?: string[] } = {}): { 
       timers.delete(id);
       put(id, (m) => ({ ...m, state: "cancelled" }));
     },
+    open_licence_page: null,
     get_settings: async () => ({ models_dir: SAMPLE_MODELS_DIR }),
     listen: (cb: (e: AppEvent) => void) => {
       subs.add(cb);

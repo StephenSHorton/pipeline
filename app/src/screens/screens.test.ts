@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { SetPiece } from "../api/contract";
-import { AGENT_STEP, assetHash, attempt, drawingStep, generatingWords, goBackTo, LICENCE_NEED, licenceRefusal, makingStep, settingsHash, waitUntilIdle, baseName, checkItems, engineNotes, needsList, parentDir, parseRoute, pickPair, samePath, setHash, stepLine, stepsDone } from "./logic";
+import { AGENT_STEP, assetHash, attempt, drawingStep, generatingWords, goBackTo, leadsToSettings, makingStep, modelsRefusal, settingsHash, waitUntilIdle, baseName, checkItems, engineNotes, needsList, parentDir, parseRoute, pickPair, samePath, setHash, stepLine, stepsDone } from "./logic";
 
 describe("routes", () => {
   test("asset and set routes round-trip; other hashes are the lab", () => {
@@ -22,11 +22,16 @@ describe("routes", () => {
   });
 });
 
-describe("the licence refusal in the top bar", () => {
-  test("the core's words until one is agreed to, then the licences left, then the models left", () => {
-    expect(licenceRefusal("Pipeline needs your OK", 4, 4, 4)).toBe("Pipeline needs your OK");
-    expect(licenceRefusal("Pipeline needs your OK", 1, 4, 4)).toBe("1 of 4 model licences still to agree to");
-    expect(licenceRefusal("Pipeline needs your OK", 0, 3, 4)).toBe("3 of 4 models still to get ready");
+describe("the refusal of a make whose models are missing", () => {
+  test("the core's words, which name the models, until one is ready; then how many are left", () => {
+    expect(modelsRefusal("4 models to download first: A, B", 4, 4)).toBe("4 models to download first: A, B");
+    expect(modelsRefusal("4 models to download first: A, B", 3, 4)).toBe("3 of 4 models still to get ready");
+  });
+  test("a new version's refusal leads to Settings, worded as the core words it", async () => {
+    const core = await Bun.file(new URL("../../core/src/gate.rs", import.meta.url)).text();
+    const line = /"(Download the models [^{]*)\{get\}"/.exec(core)![1]!;
+    expect(leadsToSettings(`${line}DINOv3`)).toBe(true);
+    expect(leadsToSettings("One make at a time: hen Version 5 is running")).toBe(false);
   });
 });
 
@@ -124,12 +129,6 @@ describe("the generator in the screens (docs/generator.md 9)", () => {
     expect(makingStep({ asset: "a", name: "a", n: 1, phase: "run", run: 1, step: "concept", started: "" })).toBe("Draw four views");
     expect(makingStep({ asset: "a", name: "a", n: 1, phase: "run", run: 1, step: "generate", started: "" })).toBe("Build the source mesh");
     expect(makingStep({ asset: "a", name: "a", n: 1, phase: "run", run: 1, step: "source", started: "" })).toBe("Check the source");
-  });
-  test("Needs you lists waiting licences as one item first", () => {
-    const n = needsList([], [], 3);
-    expect(n).toHaveLength(1);
-    expect(n[0]).toMatchObject({ id: LICENCE_NEED, text: "Model licences to review · 3 waiting" });
-    expect(needsList([], [], 0)).toEqual([]);
   });
   test("the generating tile's words and percentage", () => {
     expect(generatingWords("concept", null)).toEqual({ doing: "Drawing four views", value: null });

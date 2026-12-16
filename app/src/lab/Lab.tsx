@@ -25,6 +25,7 @@ import { LightTableLab } from "./pages/LightTableLab";
 import { ModelListLab } from "./pages/ModelListLab";
 import { SoftScrollLab } from "./pages/SoftScrollLab";
 import { LicencePanelLab } from "./pages/LicencePanelLab";
+import { AgreementsLab } from "./pages/AgreementsLab";
 import { SettingsLab } from "./pages/SettingsLab";
 import { SizePickerLab } from "./pages/SizePickerLab";
 import { SheetTileLab } from "./pages/SheetTileLab";
@@ -57,6 +58,7 @@ export const PAGES: { id: string; name: string; block: string; Page: ComponentTy
   { id: "model-list", name: "Models list", block: "hand-rolled", Page: ModelListLab },
   { id: "soft-scroll", name: "Soft scroll", block: "hand-rolled", Page: SoftScrollLab },
   { id: "licence-panel", name: "Licence panel", block: "hand-rolled", Page: LicencePanelLab },
+  { id: "agreements", name: "Agreements", block: "hand-rolled", Page: AgreementsLab },
   { id: "settings-models", name: "Settings, Models", block: "all of the above", Page: SettingsLab },
 ];
 

@@ -1,6 +1,6 @@
 // SAMPLE DATA for the lab pages only. Every number, time and note here is made up to show the parts' states; none
 // of it is measured or read from an asset.
-import type { ModelView, PendingShow, SetPiece, Version } from "./contract";
+import type { LicencesDue, ModelView, PendingShow, SetPiece, Version } from "./contract";
 
 const at = (h: number, m: number) => new Date(2026, 11, 13, h, m).toISOString();
 
@@ -142,6 +142,8 @@ export const SAMPLE_MODELS: ModelView[] = [
     for: "Reads each drawn view for TRELLIS.2 (Generate)",
     licence: { name: "DINOv3 License", url: "https://ai.meta.com/resources/models-and-libraries/dinov3-license/", text: "licences/dinov3.txt", sha256: SHA },
     size_bytes: 606_773_440,
+    accepted: acc("dinov3"),
+    accept_valid: true,
   }),
   model({
     id: "trellis2",
@@ -158,6 +160,8 @@ export const SAMPLE_MODELS: ModelView[] = [
     name: "BiRefNet",
     for: "Cuts each drawn view off its background (Generate)",
     size_bytes: 882_749_024,
+    accepted: acc("birefnet"),
+    accept_valid: true,
     found_at: "/sample/trellis-cpp/models",
   }),
   model({
@@ -191,12 +195,18 @@ export const SAMPLE_MODELS: ModelView[] = [
     steps: ["delight"],
     licence: { name: "CreativeML Open RAIL++-M", url: "https://web.archive.org/", text: "licences/openrail-plus-plus-m.txt", sha256: SHA },
     size_bytes: 3_460_000_000,
-    accepted: { model: "marigold-iid", licence_sha256: "1111111111111111111111111111111111111111111111111111111111111111", accepted_at: at(9, 30) },
-    accept_valid: false,
-    state: "ready",
-    found_at: "/sample/marigold",
+    accepted: acc("marigold-iid"),
+    accept_valid: true,
+    state: "cancelled",
+    done_bytes: 1_100_000_000,
   }),
 ];
+
+/** What the agreements screen lists at the first start: every model; a made-up hash stands for each licence text. */
+export const SAMPLE_DUE: LicencesDue = {
+  models: SAMPLE_MODELS.map(({ id, name, for: what, licence: l }) => ({ id, name, for: what, licence: { name: l.name, url: l.url, sha256: l.name === "MIT" ? `${l.name} ${id}` : l.name } })),
+  again: false,
+};
 
 /** The models a picture make needs (docs/generator.md 5.2). */
 export const SAMPLE_PICTURE_NEEDS = ["trellis2", "dinov3", "birefnet", "qwen-image-edit-2511"];

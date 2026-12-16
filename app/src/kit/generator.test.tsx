@@ -1,14 +1,16 @@
-// The licence step and the generating state (docs/generator.md 9.2 to 9.4): words, the panel's one action, the one
+// The agreements screen (decisions.md D29), Settings, Models and the generating state (docs/generator.md 9.2 to 9.4):
+// words, the panel's one action, the one
 // yellow button on Settings, the sheet tile, and the versions column's "said by" fix.
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { LicenceText, ModelView } from "../api/contract";
-import { SAMPLE_MODELS, SAMPLE_MODELS_DIR, SAMPLE_PICTURE_NEEDS, sampleSheet } from "../api/samples";
+import { SAMPLE_DUE, SAMPLE_MODELS, SAMPLE_MODELS_DIR, SAMPLE_PICTURE_NEEDS, sampleSheet } from "../api/samples";
+import { Agreements, AgreementsProblem } from "./agreements/Agreements";
 import { DecisionBar } from "./decision-bar/DecisionBar";
 import { isWrapped, LicenceBody, licenceLines } from "./licence-panel/LicenceBody";
 import { LicencePanel } from "./licence-panel/LicencePanel";
 import { ModelList } from "./model-list/ModelList";
-import { agreeSays, applyModelEvent, bytes, filesText, firstSelected, foundOnMac, isReady, licenceLead, modelName, modelWhat, nextToAgree, panelAction, percent, progressBytes, rowFiles, settingsIntro, shortPath, stateText, stillWaiting, waitsBehind } from "./models/models";
+import { agreementRows, applyModelEvent, bytes, dueSays, filesText, firstSelected, foundOnMac, isReady, licenceLead, limitsLine, modelName, modelWhat, panelAction, percent, progressBytes, rowFiles, settingsIntro, shortPath, stateText, stillWaiting, waitsBehind } from "./models/models";
 import { SheetTile } from "./sheet-tile/SheetTile";
 import { TopBar } from "./top-bar/TopBar";
 import { TwinView } from "./twin-view/TwinView";
@@ -33,13 +35,15 @@ describe("sizes", () => {
 
 describe("model states in words", () => {
   test("each state reads as design says", () => {
-    expect(stateText(byId("dinov3"), DIR)).toBe("Needs your OK");
+    expect(stateText(byId("dinov3"), DIR)).toBe("Not downloaded");
+    expect(stateText(byId("birefnet"), DIR)).toBe("Not checked yet");
+    expect(stateText({ ...byId("dinov3"), accept_valid: false }, DIR)).toBe("Licence not accepted");
     expect(stateText(byId("trellis2"), DIR)).toBe("Downloading 5.2 GB of 15.0 GB");
     expect(stateText({ ...byId("birefnet"), state: "checking", done_bytes: 362_000_000 }, DIR)).toBe("Checking 41%");
     expect(stateText(byId("qwen-image-edit-2511"), DIR)).toBe("Ready · found on this Mac");
     expect(stateText({ ...byId("qwen-image-edit-2511"), found_at: `${DIR}/qwen-image-edit-2511` }, DIR)).toBe("Ready");
     expect(stateText(byId("qwen-image-2512"), DIR)).toBe("Failed: the downloaded file did not match (sha256); try again");
-    expect(stateText(byId("marigold-iid"), DIR)).toBe("Needs your OK again");
+    expect(stateText(byId("marigold-iid"), DIR)).toBe("Stopped at 1.1 GB of 3.5 GB");
   });
   test("found on this Mac: outside the models folder", () => {
     expect(foundOnMac(byId("birefnet"), DIR)).toBe(true);
@@ -52,7 +56,7 @@ describe("model states in words", () => {
   });
   test("ready means accepted for this text and installed", () => {
     expect(isReady(byId("qwen-image-edit-2511"))).toBe(true);
-    expect(isReady(byId("marigold-iid"))).toBe(false);
+    expect(isReady({ ...byId("qwen-image-edit-2511"), accept_valid: false })).toBe(false);
     expect(isReady(byId("trellis2"))).toBe(false);
   });
   test("every licence is summed up in plain words; DINOv3's and Marigold's say what they forbid", () => {
@@ -68,32 +72,25 @@ describe("model states in words", () => {
       expect(`${modelName(m)} ${modelWhat(m)}`).not.toMatch(/Generate|Concept|Delight|D\d\d|flows|LoRA|encoder/);
     }
   });
-  test("what is on this Mac and what would download, said before the OK", () => {
+  test("what is on this Mac and what would download", () => {
     expect(rowFiles(byId("dinov3"))).toBe("607 MB to download");
     expect(rowFiles(byId("birefnet"))).toBe("already on this Mac");
     expect(rowFiles(byId("trellis2"))).toBeNull();
     expect(filesText(byId("dinov3"), DIR)).toBe("not on this Mac yet");
     expect(filesText(byId("birefnet"), DIR)).toBe("already on this Mac, not checked yet");
-    expect(agreeSays(byId("dinov3"))).toContain("downloads 607 MB from Hugging Face");
-    expect(agreeSays(byId("birefnet"))).toContain("uses them where they are");
     const home = ["", "Users", "x"].join("/");
     expect(shortPath(`${home}/.cache/huggingface/hub/models--Qwen--Qwen-Image-2512/snapshots/25468b98e3276ca6700de15c6628e51b7de54a26`)).toBe("~/.cache/huggingface/hub/models--Qwen--Qwen-Image-2512");
     expect(shortPath("/sample/marigold")).toBe("/sample/marigold");
   });
-  test("what comes next: the next licence, the line, and the words over the screen", () => {
+  test("what comes next: the line, and the words over the screen", () => {
     const need = SAMPLE_PICTURE_NEEDS;
-    expect(nextToAgree(SAMPLE_MODELS, need, "trellis2")?.id).toBe("dinov3");
-    expect(nextToAgree(SAMPLE_MODELS, need, "dinov3")?.id).toBe("birefnet");
-    expect(nextToAgree(SAMPLE_MODELS, need, "birefnet")?.id).toBe("dinov3");
-    expect(nextToAgree(SAMPLE_MODELS, ["qwen-image-edit-2511"], null)).toBeNull();
     const queued = { ...byId("birefnet"), state: "checking" as const, done_bytes: 0 };
     expect(waitsBehind(queued, SAMPLE_MODELS)?.id).toBe("trellis2");
     expect(waitsBehind({ ...queued, done_bytes: 5 }, SAMPLE_MODELS)).toBeNull();
     expect(waitsBehind(queued, [queued])).toBeNull();
-    expect(settingsIntro(SAMPLE_MODELS, [])).toContain("only after you agree");
-    expect(settingsIntro(SAMPLE_MODELS, need)).toContain("Your make needs 4 models");
-    expect(settingsIntro(SAMPLE_MODELS, need)).toContain("the 2 left");
-    expect(settingsIntro(SAMPLE_MODELS, ["trellis2", "dinov3"])).toContain("agree to the last one;");
+    expect(settingsIntro(SAMPLE_MODELS, [])).toContain("under the licences you accepted");
+    expect(settingsIntro(SAMPLE_MODELS, need)).toContain("Your make needs 4 models on this Mac, and 3 are not ready");
+    expect(settingsIntro(SAMPLE_MODELS, ["dinov3"])).toContain("Your make needs a model on this Mac, and 1 is not ready");
     expect(settingsIntro(SAMPLE_MODELS, ["trellis2"])).toContain("getting the files ready");
     expect(settingsIntro(SAMPLE_MODELS, ["qwen-image-edit-2511"])).toContain("is ready");
   });
@@ -114,22 +111,19 @@ describe("model states in words", () => {
 });
 
 describe("the panel's one action", () => {
-  test("never the word Accept alone", () => {
-    for (const m of SAMPLE_MODELS) expect(panelAction(m).label).not.toMatch(/^Accept\b/);
-  });
-  test("agree, check, download, resume, retry, ready", () => {
-    expect(panelAction(byId("dinov3"))).toEqual({ kind: "agree", label: "Agree and download (607 MB)" });
-    expect(panelAction(byId("birefnet"))).toEqual({ kind: "agree", label: "Agree and check the files on this Mac" });
-    // what the core sends before the accept when the Hugging Face cache holds every file: never a download offer
-    const qwen = { ...byId("qwen-image-edit-2511"), accepted: null, accept_valid: false, state: "missing" as const, size_bytes: 58_600_000_000 };
-    expect(panelAction({ ...qwen, found_at: "/h/hub/models--Qwen--Qwen-Image-Edit-2511/snapshots/6f3ccc0" }).label).toBe("Agree and check the files on this Mac");
-    expect(panelAction({ ...qwen, found_at: `${DIR}/qwen-image-edit-2511` }).label).toBe("Agree and check the files on this Mac");
-    expect(panelAction({ ...qwen, found_at: null }).label).toBe("Agree and download (58.6 GB)");
+  test("check, download, resume, retry, ready; accepting is never here", () => {
+    expect(panelAction(byId("dinov3"))).toEqual({ kind: "install", label: "Download (607 MB)" });
+    expect(panelAction(byId("birefnet"))).toEqual({ kind: "install", label: "Check the files on this Mac" });
+    expect(panelAction({ ...byId("dinov3"), accept_valid: false })).toEqual({ kind: "none", label: "Licence not accepted" });
+    // what the core sends when the Hugging Face cache holds every file: never a download offer
+    const qwen = { ...byId("qwen-image-edit-2511"), state: "missing" as const, size_bytes: 58_600_000_000 };
+    expect(panelAction({ ...qwen, found_at: "/h/hub/models--Qwen--Qwen-Image-Edit-2511/snapshots/6f3ccc0" }).label).toBe("Check the files on this Mac");
+    expect(panelAction({ ...qwen, found_at: null }).label).toBe("Download (58.6 GB)");
     expect(panelAction(byId("trellis2")).kind).toBe("busy");
     expect(panelAction({ ...byId("trellis2"), state: "cancelled" }).label).toBe("Resume (9.8 GB left)");
     expect(panelAction({ ...byId("trellis2"), state: "missing", done_bytes: 0 }).label).toBe("Download (15.0 GB)");
     expect(panelAction(byId("qwen-image-2512")).kind).toBe("retry");
-    expect(panelAction(byId("marigold-iid"))).toEqual({ kind: "agree", label: "Agree to the new text" });
+    expect(panelAction(byId("marigold-iid")).label).toBe("Resume (2.4 GB left)");
     expect(panelAction(byId("qwen-image-edit-2511")).kind).toBe("none");
   });
 });
@@ -140,6 +134,7 @@ describe("what a refused make still waits on", () => {
     expect(stillWaiting(SAMPLE_MODELS, ["qwen-image-edit-2511"])).toEqual([]);
     expect(firstSelected(SAMPLE_MODELS, SAMPLE_PICTURE_NEEDS)).toBe("trellis2");
     expect(firstSelected(SAMPLE_MODELS, [])).toBe("dinov3");
+    expect(firstSelected([byId("qwen-image-edit-2511"), byId("birefnet")], [])).toBe("birefnet");
   });
   test("a model-event moves the bytes and the state", () => {
     const m = applyModelEvent(SAMPLE_MODELS, { model: "dinov3", state: "downloading", done_bytes: 100, total_bytes: 606_773_440, message: null });
@@ -153,30 +148,24 @@ const licence = (m: ModelView): LicenceText => ({ id: m.id, name: m.licence.name
 const primaries = (h: string) => h.match(/<button[^>]*data-variant="primary"[^>]*>[^<]*/g) ?? [];
 
 describe("Settings: one yellow button", () => {
-  test("the list and an unaccepted panel show exactly one, Agree and download", () => {
+  test("the list and a panel not downloaded yet show exactly one, Download", () => {
     const m = byId("dinov3");
     const h = renderToStaticMarkup(
       <div>
-        <TopBar size={512} onSizeChange={noop} setName="farm" assetName={null} onMakeWords={noop} onMakeFile={noop} needs={[{ id: "licences", text: "Model licences to review · 3 waiting" }]} onNeed={noop} onSettings={noop} settingsOpen />
+        <TopBar size={512} onSizeChange={noop} setName="farm" assetName={null} onMakeWords={noop} onMakeFile={noop} needs={[]} onNeed={noop} onSettings={noop} settingsOpen />
         <ModelList models={SAMPLE_MODELS} selected="dinov3" onSelect={noop} need={SAMPLE_PICTURE_NEEDS} modelsDir={DIR} />
-        <LicencePanel model={m} licence={licence(m)} onAgree={noop} onInstall={noop} onCancel={noop} />
+        <LicencePanel model={m} licence={licence(m)} onInstall={noop} onCancel={noop} />
       </div>,
     );
     const p = primaries(h);
     expect(p.length).toBe(1);
-    expect(p[0]).toContain("Agree and download (607 MB)");
+    expect(p[0]).toContain("Download (607 MB)");
     expect(h).toContain("Meta&#x27;s licence. It allows commercial use.");
     expect(h).toContain('aria-label="Models"');
   });
-  test("no Agree can be pressed before the text is shown", () => {
-    const m = byId("dinov3");
-    const h = renderToStaticMarkup(<LicencePanel model={m} licence={null} onAgree={noop} onInstall={noop} onCancel={noop} />);
-    expect(h).toMatch(/<button[^>]*data-variant="primary"[^>]*disabled/);
-    expect(h).toContain("Reading the licence text");
-  });
   test("downloading: a bar, the bytes and a plain Cancel, no yellow button", () => {
     const m = byId("trellis2");
-    const h = renderToStaticMarkup(<LicencePanel model={m} licence={licence(m)} onAgree={noop} onInstall={noop} onCancel={noop} />);
+    const h = renderToStaticMarkup(<LicencePanel model={m} licence={licence(m)} onInstall={noop} onCancel={noop} />);
     expect(primaries(h).length).toBe(0);
     expect(h).toContain("5.2 GB of 15.0 GB");
     expect(h).toContain('role="progressbar"');
@@ -184,10 +173,48 @@ describe("Settings: one yellow button", () => {
   });
   test("failed: the message and a plain Try again", () => {
     const m = byId("qwen-image-2512");
-    const h = renderToStaticMarkup(<LicencePanel model={m} licence={licence(m)} onAgree={noop} onInstall={noop} onCancel={noop} />);
+    const h = renderToStaticMarkup(<LicencePanel model={m} licence={licence(m)} onInstall={noop} onCancel={noop} />);
     expect(primaries(h).length).toBe(0);
     expect(h).toContain("did not match (sha256)");
     expect(h).toContain(">Try again<");
+  });
+});
+
+describe("the agreements screen (D29)", () => {
+  const read = () => new Promise<LicenceText>(noop);
+  const show = (due = SAMPLE_DUE) => renderToStaticMarkup(<Agreements due={due} readLicence={read} onAccept={async () => undefined} />);
+  test("one yellow Accept all, a link per licence text, no checkbox", () => {
+    const h = show();
+    expect(primaries(h)).toHaveLength(1);
+    expect(primaries(h)[0]).toEndWith(">Accept all");
+    // six models, five texts: the two Qwen drawers share one
+    expect(h.match(/<li>/g)).toHaveLength(5);
+    expect(h.match(/agr-link/g)).toHaveLength(5);
+    for (const m of SAMPLE_DUE.models) expect(h).toContain(modelName(m));
+    expect(h).not.toContain('type="checkbox"');
+    expect(h).not.toContain("SAMPLE PARAGRAPH");
+  });
+  test("models under one text share a row, in the registry's order", async () => {
+    const reg = (await Bun.file(new URL("../../../stages/models.json", import.meta.url)).json()) as { models: typeof SAMPLE_DUE.models };
+    expect(agreementRows(reg.models).map((r) => r.map((m) => m.id))).toEqual([["trellis2"], ["dinov3"], ["birefnet"], ["qwen-image-2512", "qwen-image-edit-2511"], ["marigold-iid"]]);
+    expect(limitsLine(reg.models)).toBe("The DINOv3 and Marigold licences limit what the models may be used for.");
+  });
+  test("the line on limits names who limits, or is not there", () => {
+    expect(limitsLine([byId("dinov3")])).toBe("The DINOv3 licence limits what the model may be used for.");
+    expect(limitsLine([byId("birefnet")])).toBeNull();
+    expect(limitsLine([{ id: "brand-new", name: "Brand New" }])).toContain("Brand New");
+  });
+  test("later, only what is new is listed, and it says so", () => {
+    const h = show({ models: SAMPLE_DUE.models.filter((m) => m.id === "dinov3"), again: true });
+    expect(h.match(/<li>/g)).toHaveLength(1);
+    expect(h).toContain(dueSays(true));
+    expect(dueSays(true)).not.toBe(dueSays(false));
+  });
+  test("a registry that cannot be read: the reason and Try again", () => {
+    const h = renderToStaticMarkup(<AgreementsProblem why="stages/models.json: broken" onRetry={noop} />);
+    expect(h).toContain("stages/models.json: broken");
+    expect(h).toContain(">Try again<");
+    expect(primaries(h)).toHaveLength(0);
   });
 });
 

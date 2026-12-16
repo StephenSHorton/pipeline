@@ -75,8 +75,9 @@ Re-checked on 2026-12-13 against the installed 0.1.0-beta.25 (its bundled docs i
 | Generating state with the drawing (the now tile while a make draws or builds its source, D17) | `image-gen` read (searched "image generating preview with progress"; Bencho Pro, its grid, grain and upscale are another product's gestures: not used, only its "the picture is the whole reply" idea) | the kit pixel loader (display-only grid plus `Progress`) and the kit `Button` for "Redraw with this note"; the twin view's tile takes it as `content` instead of a model (then not `role="img"`, no orbit) | built: `app/src/kit/sheet-tile/` | `#/sheet-tile` |
 | Models list (Settings, Models) | none close: searched "settings list of items with status, select one to see details" (roster is a multi-select of people, status-picker a badge ring) and "sidebar navigation list rows keyboard select" (line-sidebar, collapsing-sidebar, magnet-select are motion pieces) | `Listbox activation="manual"` (arrows move, Enter shows the licence), the versions column's row recipe | built: `app/src/kit/model-list/` | `#/model-list` |
 | Soft scroll (the edges of the licence text, models list and versions list) | none close: searched "long text scroll area fade at edges" and "scroll area with soft faded edges only where there is more content" (text-fade and text-blur animate text in) | `ScrollArea` (its edge overflow variables size the bands) | built: `app/src/kit/soft-scroll/` | `#/soft-scroll` |
-| Licence panel (Settings, Models) | none close: searched "terms of service agreement scroll to read then accept" (slide-confirm, hold-delete are gestures), "download progress bar with cancel button" (progress-tracker is a task list, progress a scrubber), "long text scroll area fade at edges" (text-fade, text-blur animate text in) | the kit soft scroll, `Progress` for the 8px bar, kit `Button` for Agree (the screen's one yellow button), Cancel and Try again | built: `app/src/kit/licence-panel/` | `#/licence-panel` |
-| Settings screen, Models section | (composition only: the two parts above on `#/settings`, wired to `list_models`, `read_licence`, `accept_licence`, `install_models`, `cancel_install` and `model-event`) | as above | built: `app/src/screens/SettingsScreen.tsx` | the app's `#/settings?need=...`; lab `#/settings-models` against a fake core in page memory (`app/src/lab/fakeModels.ts`) |
+| Licence panel (Settings, Models) | none close: searched "terms of service agreement scroll to read then accept" (slide-confirm, hold-delete are gestures), "download progress bar with cancel button" (progress-tracker is a task list, progress a scrubber), "long text scroll area fade at edges" (text-fade, text-blur animate text in) | the kit soft scroll, `Progress` for the 8px bar, kit `Button` for Download (the screen's one yellow button), Cancel and Try again | built: `app/src/kit/licence-panel/` | `#/licence-panel` |
+| Agreements screen (before the app opens, D29) | none close: searched "accept terms agreements screen list of licences one button", "full screen first run welcome gate, list with links, continue button" and "document reader with back button, long text" (permission-ask, pay-button, roster, faq-accordion, text-fade are other jobs) | UI SDK `Button` for the licence links, kit `Button` for Accept all and Back, the kit soft scroll for a text | built: `app/src/kit/agreements/` | `#/agreements` |
+| Settings screen, Models section | (composition only: the two parts above on `#/settings`, wired to `list_models`, `read_licence`, `install_models`, `cancel_install` and `model-event`) | as above | built: `app/src/screens/SettingsScreen.tsx` | the app's `#/settings?need=...`; lab `#/settings-models` against a fake core in page memory (`app/src/lab/fakeModels.ts`) |
 | App screens: top bar, Asset (light table), Set (lineup) | (composition only: no new part) | the parts above, wired to the core in `app/src/screens/` | built | the app's own routes (app/README.md) |
 | Working state with steps | `thinking-loader` | to choose; `Collapsible` likely (pressing it shows the steps, so it has behaviour) | planned | not built |
 | Small loader | `dot-loader` | none (display-only candidate, not listed yet) | planned | not built |
@@ -147,6 +148,7 @@ still takes its behaviour from the UI SDK and still gets a lab page.
 | Models list (`app/src/kit/model-list/`) | Nothing close (searches above). It scrolls its own list so the shown model's row stays in sight (a `ResizeObserver`; `scrollIntoView` would move the page too). | `Listbox` |
 | Soft scroll (`app/src/kit/soft-scroll/`) | Nothing close (searches above). | `ScrollArea` |
 | Licence panel (`app/src/kit/licence-panel/`) | Nothing close (searches above). | soft scroll, `Progress`, `Button` |
+| Agreements (`app/src/kit/agreements/`) | Nothing close (searches above). | `Button`, soft scroll |
 
 These five follow design-ui.md, whose motion numbers (the jelly keyframes, the swell formula, the curves and
 timings) were themselves taken from the bencho blocks on the reference screen. No bencho Pro file or code is
@@ -212,22 +214,25 @@ line in design-ui.md is left unchanged until Stephen picks.
 **Disabled look.** The reference does not show one. The kit uses ink-2 at reduced strength, a raised fill with a
 strong hairline for a selected-but-disabled item, and `cursor: not-allowed`. Open for a design pass.
 
-### Licence step and generating state: notes (2026-12-13, docs/generator.md 9)
+### Agreements, Settings and generating state: notes (2026-12-13, reworked 2026-12-16 for D29; docs/generator.md 9)
 
 - **Where.** Settings is a screen at `#/settings` (the top bar's Settings button), one section, Models: the models list
-  left (240px, like the versions column), the licence panel right. `#/settings?need=a,b` comes from the Make field's
-  "Review" and from the Needs you item "Model licences to review · N waiting"; the first model still waiting is
+  left (240px, like the versions column), the licence panel right. `#/settings?need=a,b` comes from a refused
+  make's "Open Settings"; the first model still waiting is
   pinned as `&model=` so the panel does not jump when it becomes ready.
-- **The accept is the user's click.** The panel shows the text `read_licence` returned and sends back that text's
-  sha256; with the text not loaded (or its hash wrong) Agree is off. Agree then `install_models` in one press.
+- **The accept is the user's click**, one for every licence the agreements screen lists, sent back with the hashes it was
+  listed with. `LicenceGate` (`app/src/screens/`) keeps the app unmounted until nothing is due; later it only covers the
+  app (hidden and `inert`), so typed words survive.
+- **Outside links** go through `OutsideLink`: the app window opens no second window (Tauri denies it by default), so there
+  the core opens the registry's page in the person's browser.
+- **A refusal may take two lines** in the top bar before it is cut, so every missing model is named at 1200 px too.
 - **Sizes** are decimal, as Finder counts: DINOv3's 606,773,440 bytes read "607 MB" (generator.md writes "579 MB",
   a binary count).
 - **"Found on this Mac".** `ModelView` has no adopted flag, so the list says "Ready · found on this Mac" when
   `found_at` lies outside `models_dir` (or, with the setting empty, is not shaped `.../models/<folder>`). Before a
   model is ready the core fills `found_at` when every one of its files is already on this Mac at the right size (sizes
-  only, nothing read before the accept); the button then says "Agree and check the files on this Mac", else "Agree and
-  download (58.6 GB)".
-- **One yellow button.** Settings has one (Agree, or Download / Resume once agreed); none while installing; failed
+  only, nothing read before the accept); the button then says "Check the files on this Mac", else "Download (58.6 GB)".
+- **One yellow button.** Settings has one (Download, Check or Resume); none while installing; failed
   shows a plain Try again. `bun test` and `bun run a11y` (`#/settings-models`) check it.
 - **Generating.** While the now version's step is `concept` or `generate`, the now tile shows the pixel loader
   (words and percentage from `RunEvent` `detail`), then the sheet (`<version>/concept/sheet.png`, read when a detail
@@ -238,14 +243,14 @@ strong hairline for a selected-but-disabled item, and `cursor: not-allowed`. Ope
 - **Sheets tab** reads each piece's newest `takes/<n>/concept/sheet.png` and `concept.json` and says its flaws in
   words.
 
-### The licence step and the new screens read as a first user: notes (2026-12-13)
+### Settings and the new screens read as a first user: notes (2026-12-13)
 
 - **Plain names.** `kit/models/models.ts` gives every model in the registry a plain name, a purpose and a short summary
   of its licence. The registry's own `for` text is written for builders and is not shown. The summary sits above the
-  full text and says that the full text is what is agreed to. A model added to `stages/models.json` needs a line there
+  full text in Settings; `limits` marks a licence the agreements screen names as limiting use. A model added to `stages/models.json` needs a line there
   (a test fails without it).
 - **Before, during, after.** The list says per model whether it would download or is already on this Mac; the bar says
-  what the button does; while one model downloads, Next opens the next licence. Models are fetched one at a time, so
+  what the button does; models are fetched one at a time, so
   one that waits says which it is in line after.
 - **The licence text is never changed.** Hard-wrapped texts (MIT, Apache) keep their line breaks in mono; long lines wrap
   in the body font; the Markdown marks in Meta's text become bold and headings. A test compares the words with the file.

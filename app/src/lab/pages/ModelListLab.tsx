@@ -19,7 +19,7 @@ export function ModelListLab() {
       title="Models list"
       intro="Settings, Models: one row per model in the registry, with what it is for and its state in mono. Arrow keys move, Enter shows that model's licence. Names and purposes are plain words (kit/models/models.ts); every state, size and path here is a sample."
     >
-      <State name="Live: every state, a picture make waiting" note="Needs your OK · downloading · needs your OK (files found on this Mac) · ready, found on this Mac · failed · needs your OK again (the licence text changed). The models a refused make needs stand first, under their own heading.">
+      <State name="Live: every state, a picture make waiting" note="Not downloaded · downloading · not checked yet (files found on this Mac) · ready, found on this Mac · failed · stopped part way.">
         <Live />
       </State>
       <State name="Hover and focus forced">

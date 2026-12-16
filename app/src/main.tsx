@@ -1,7 +1,9 @@
 import { lazy, StrictMode, Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./kit/tokens.css";
+import { api } from "./api/client";
 import { App } from "./screens/App";
+import { LicenceGate } from "./screens/LicenceGate";
 import { parseRoute } from "./screens/logic";
 
 // The app's screens live at #/asset?asset=<folder>&before=N&now=M and #/set?set=<folder>; an empty hash opens the last
@@ -21,8 +23,13 @@ function Root() {
     };
   }, []);
   const route = parseRoute(hash);
-  if (route) return <App route={route} />;
-  if (!Lab) return <App route={{ kind: "home" }} />;
+  // every route of the app is behind the licences (D29); only the lab, which is not in a built app, is not
+  if (route || !Lab)
+    return (
+      <LicenceGate api={api()}>
+        <App route={route ?? { kind: "home" }} />
+      </LicenceGate>
+    );
   return (
     <Suspense fallback={null}>
       <Lab />

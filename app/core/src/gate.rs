@@ -108,6 +108,7 @@ impl Gate {
             base_url: base_url(reg),
             record_file: self.installed_file(),
             dinov3_licence,
+            check_only: false,
         })
     }
 
@@ -167,7 +168,7 @@ impl Gate {
         };
         let accept = names(&|m| m.needs_accept);
         if !accept.is_empty() {
-            return format!("Accept the model licences in Settings first: {accept}");
+            return format!("Accept the model licences first: {accept}");
         }
         let get = names(&|m| !m.checking);
         if !get.is_empty() {
@@ -376,8 +377,11 @@ pub(crate) mod tests {
                 licences::accept(
                     &self.gate().accepted_file(),
                     &self.repo(),
-                    m,
-                    &m.licence.sha256,
+                    &self.reg,
+                    &[licences::Agreed {
+                        id: m.id.clone(),
+                        sha256: m.licence.sha256.clone(),
+                    }],
                 )
                 .unwrap();
             }
@@ -425,7 +429,7 @@ pub(crate) mod tests {
             json!({"generator": "trellis2", "concept": 1, "reference": "reference.png", "seed": 5});
         assert_eq!(
             g.check(&s, None).unwrap_err(),
-            "Accept the model licences in Settings first: TRELLIS.2, DINOv3, BiRefNet, Qwen-Image-Edit-2511"
+            "Accept the model licences first: TRELLIS.2, DINOv3, BiRefNet, Qwen-Image-Edit-2511"
         );
         w.accept(&["trellis2", "dinov3", "birefnet", "qwen-image-edit-2511"]);
         assert_eq!(

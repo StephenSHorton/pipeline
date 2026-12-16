@@ -12,7 +12,8 @@ import { statusLine } from "../kit/top-bar/top";
 import { stillWaiting } from "../kit/models/models";
 import { dropKind, oneAtATime, SAVE_AS_PNG } from "../kit/words";
 import { AssetScreen } from "./AssetScreen";
-import { assetHash, baseName, LICENCE_NEED, licenceRefusal, makingStep, needsList, parentDir, type Route, secondsSince, setHash, settingsHash } from "./logic";
+import { assetHash, baseName, leadsToSettings, makingStep, modelsRefusal, needsList, parentDir, type Route, secondsSince, setHash, settingsHash } from "./logic";
+import { useLicenceCheck } from "./LicenceGate";
 import { SetScreen } from "./SetScreen";
 import { SettingsScreen } from "./SettingsScreen";
 import "./screens.css";
@@ -50,6 +51,8 @@ export function App({ route }: { route: Route }) {
   const [needed, setNeeded] = useState<string[]>([]);
   const [models, setModels] = useState<ModelView[]>([]);
   const lastInput = useRef<string | null>(null);
+  // that make's own message, kept true while it shows (modelsRefusal)
+  const waits = useRef<MakeMessage | null>(null);
   // the new asset's texture size (D28): back to the default once its make starts
   const [size, setSize] = useState(NEW_ASSET_SIZE);
   const sizeNow = useRef(size);
@@ -86,7 +89,8 @@ export function App({ route }: { route: Route }) {
 
   const open = useCallback((s: PendingShow) => {
     go(assetHash(s.asset, s.before, s.now));
-    void a.dismiss_show(s.id).then(refreshShows);
+    // gone already (React mounts twice in development): nothing left to dismiss
+    void a.dismiss_show(s.id).catch(() => undefined).then(refreshShows);
   }, [a, refreshShows]);
 
   // a show that is not held came forward: open it at once (D19); a held one waits in the top bar
@@ -124,12 +128,11 @@ export function App({ route }: { route: Route }) {
   useEffect(refreshSet, [refreshSet]);
 
   const refreshModels = useCallback(() => a.list_models().then(setModels).catch(() => undefined), [a]);
-  // the list is only needed while a refused make waits on it (Needs you, "Models ready")
+  // the list is only needed while a refused make waits on it ("Models ready")
   useEffect(() => {
     if (needed.length) void refreshModels();
   }, [needed, refreshModels]);
   const waiting = needed.length && models.length ? stillWaiting(models, needed).length : needed.length;
-  const toAgree = needed.length && models.length ? stillWaiting(models, needed).filter((m) => !m.accept_valid).length : needed.length;
 
   // the status line's clock
   useEffect(() => {
@@ -158,7 +161,31 @@ export function App({ route }: { route: Route }) {
     void a.set_typing(t);
   }, [a]);
 
-  const shell = useMemo<Shell>(() => ({ listen, making, setTyping, say: setMsg, go }), [listen, making, setTyping]);
+  // a licence that changed or came new while the app is open: the agreements screen is back in front, and says it all (D29)
+  const licences = useLicenceCheck();
+  const checkLicences = useCallback(
+    () =>
+      licences().then((due) => {
+        if (due) setMsg(null);
+      }),
+    [licences],
+  );
+  const say = useCallback(
+    (m: MakeMessage | null) => {
+      setMsg(m && leadsToSettings(m.text) ? { ...m, action: { label: "Open Settings", onClick: () => go(settingsHash()) } } : m);
+      if (m?.kind === "refused") void checkLicences();
+    },
+    [checkLicences],
+  );
+  const onModelsChange = useCallback(
+    (l: ModelView[]) => {
+      setModels(l);
+      if (l.some((m) => !m.accept_valid)) void checkLicences();
+    },
+    [checkLicences],
+  );
+
+  const shell = useMemo<Shell>(() => ({ listen, making, setTyping, say, go }), [listen, making, setTyping, say]);
 
   /** Send a picture's path, a model's path or words to the core; true once a make started. */
   const startFrom = async (what: string): Promise<boolean> => {
@@ -172,9 +199,12 @@ export function App({ route }: { route: Route }) {
       const r = await a.start_make_from_file(what, set, sizeNow.current);
       if (!r.ok) {
         if (r.needs.length) {
-          // the licence step: one line with Review; the field keeps what was sent, so Make works again later
+          // one line naming the models, with the way to them; the field keeps what was sent, so Make works again later
+          const m: MakeMessage = { kind: "refused", text: r.message ?? "Some models are not ready", action: { label: "Open Settings", onClick: () => go(settingsHash(r.needs)) } };
+          waits.current = m;
           setNeeded(r.needs);
-          setMsg({ kind: "refused", text: r.message ?? "Pipeline needs your OK on model licences first", action: { label: "Review", onClick: () => go(settingsHash(r.needs)) } });
+          setMsg(m);
+          void checkLicences();
         } else setMsg({ kind: "refused", text: r.message ?? "Pipeline could not start that make" });
         return false;
       }
@@ -234,11 +264,11 @@ export function App({ route }: { route: Route }) {
         onOpen: () => go(assetHash(making.asset, null, making.n)),
       }
     : null;
-  const needs = needsList(pieces, shows, needed.length ? toAgree : 0);
-  // the licence refusal stays true as models get ready, and needs no "Review" where Review leads
+  const needs = needsList(pieces, shows);
+  // the refusal stays true as models get ready, and needs no "Open Settings" there
   const shown: MakeMessage | null =
-    msg && msg.kind === "refused" && needed.length > 0 && msg.action
-      ? { kind: "refused", text: licenceRefusal(msg.text, toAgree, waiting, needed.length), action: route.kind === "settings" ? undefined : msg.action }
+    msg && msg === waits.current && needed.length > 0
+      ? { kind: "refused", text: modelsRefusal(msg.text, waiting, needed.length), action: route.kind === "settings" ? undefined : msg.action }
       : msg;
   const held = [...shows].reverse().find((s) => s.held) ?? null;
 
@@ -257,7 +287,6 @@ export function App({ route }: { route: Route }) {
           status={status}
           needs={needs}
           onNeed={(id) => {
-            if (id === LICENCE_NEED) return go(settingsHash(needed));
             const n = needs.find((x) => x.id === id);
             if (!n) return;
             const s = id.startsWith("show:") ? shows.find((x) => `show:${x.id}` === id) : null;
@@ -280,7 +309,7 @@ export function App({ route }: { route: Route }) {
             need={route.need}
             model={route.model}
             onSelect={(id) => go(settingsHash(route.need, id), true)}
-            onModelsChange={setModels}
+            onModelsChange={onModelsChange}
           />
         )}
         {route.kind === "home" && <Home />}

@@ -21,12 +21,12 @@ export function SettingsLab() {
   return (
     <Page
       title="Settings, Models"
-      intro="The licence step as the app shows it, against a fake core that lives in this page only (nothing is written, no accept is recorded). Reached from the Make field's Review: it opens on the first model a picture make waits on. Agree and download: the fake download ticks, Cancel stops it, Resume goes on."
+      intro="The models as the app shows them, against a fake core that lives in this page only (nothing is written). Reached from a refused make's Open Settings: it opens on the first model a picture make waits on. Download: the fake download ticks, Cancel stops it, Resume goes on."
     >
       <State name="Live: a picture make waits on four models" wide>
         <Live />
       </State>
-      <State name="Live: BiRefNet's check fails" note="Agree on BiRefNet: the check ends in the failure line and Try again." wide>
+      <State name="Live: BiRefNet's check fails" note="Press the button on BiRefNet: the check ends in the failure line and Try again." wide>
         <Live fail={FAIL} />
       </State>
     </Page>

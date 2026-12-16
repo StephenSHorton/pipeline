@@ -1,7 +1,7 @@
 // The licence text, word for word, laid out so it reads. Some licences are plain text files wrapped at 80 columns with
 // centred headings (MIT, Apache): those keep their columns, in mono. Others are long paragraphs with a few Markdown
 // marks (DINOv3): headings and bold are shown as such instead of as # and **. No word is changed, added or left out;
-// the hash agreed to is of the file itself. Display only.
+// the hash accepted is of the file itself. Display only.
 import { Fragment } from "react";
 
 /** A text file wrapped by hand: every line short. */

@@ -13,10 +13,10 @@ Rules (see CLAUDE.md):
 
 - Code in the build must be GPL-3.0-compatible (for example MIT, BSD, Apache-2.0, zlib, GPL-2.0-or-later).
   Non-commercial code (for example CC BY-NC) is never bundled.
-- Model weights are never committed. They download at run time, only after the user accepts each model's licence
-  in the app (decisions.md D22, docs/generator.md sections 3 to 5), and keep their own licences. The exact licence
+- Model weights are never committed. They download at run time, only after the user accepts the models' licences
+  in the app (decisions.md D22 and D29, docs/generator.md sections 3 to 5), and keep their own licences. The exact licence
   texts the app shows are bundled in licences/ (table below). Meta's DINOv3 licence is the one non-MIT,
-  non-Apache term in the default make; it is shown in full and accepted by the user, never by an agent.
+  non-Apache term in the default make; the app links to it in full and the user accepts it, never an agent.
 - Weights with terms that limit where or by whom they may be used (for example the Tencent Hunyuan community
   licence) are opt-in only, off unless the user turns them on, and named here with their terms.
 

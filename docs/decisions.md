@@ -218,7 +218,7 @@ These follow from the decisions above and the corrections below.
   on the ground; fail a flat output instead of baking it.
 - **Rules out:** trellis-mac (stale since April, 22 GB, RMBG-2.0 by default), and any path that downloads
   RMBG-2.0 or nvdiffrast.
-- **As built:** every model in `stages/models.json` needs its own accept, the MIT and Apache ones included. That
+- **As built** (the accept itself replaced by D29): every model in `stages/models.json` needs its own accept, the MIT and Apache ones included. That
   covers Marigold too, so D21's delight runs only once Marigold's licence is accepted. Generated assets start at
   `"delight": 0.5` (the lead's pick, not yet Stephen's ruling), because full strength washed out the hen's grey
   tail.
@@ -282,6 +282,23 @@ These follow from the decisions above and the corrections below.
   just pick this? and we can set a default?"
 - **Replaces** the open question of a texture size per asset class, and D27's "the app still starts at 256".
 - **Not decided by this:** changing the default in Settings. It is one line in `app/texture-size.json`.
+
+### D29. Every model licence is accepted once, before the app opens
+
+- **Decision:** while any model in `stages/models.json` lacks a valid accept, the app shows one screen and nothing else,
+  wherever it was heading: what each model does, its licence as a link that opens the exact bundled text in the app, and
+  one button, "Accept all". Then the app goes on to where it was heading. A changed licence text or a new model brings
+  the screen back with only that one.
+- **Reason:** Stephen, 2026-12-16: "Those agreements probably should have been put in front of me from the beginning. I'm
+  just thinking about the user experience, they shouldn't get started with the app until they accept the agreements, and
+  there should just be links to the agreements but they hit one accept all."
+- **Replaces**, in D22's "As built", "every model needs its own accept" given one at a time in Settings: there is still
+  one record per model, all written by the one press, or none. So Marigold's licence is accepted with the rest, and D21's
+  delight waits only for its files. It also replaces the rules built on that step in design-ui.md and generator.md:
+  "One model, one agreement", never the word "Accept" for a licence, licences in Settings, and their item in "Needs you".
+- **Unchanged:** no weights download before the accept; agents never accept for anyone; the core still refuses a make or
+  an install without it. Accept all starts no download (the models are over 100 GB together): it only checks files
+  already on this Mac. Downloads stay in Settings, each with its size, and a refused make names what is missing.
 
 ## Open (not decided)
 

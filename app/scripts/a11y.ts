@@ -344,7 +344,7 @@ try {
   await page.keyboard.type("a rusty lantern");
   await page.keyboard.press("Enter");
   await wait(50);
-  check((await text(".lab-state:first-child .tpb-msg-text")).startsWith("Pipeline needs your OK"), "top bar: words get the licence line");
+  check((await text(".lab-state:first-child .tpb-msg-text")).startsWith("4 models to download first"), "top bar: words get the line naming the missing models");
   check((await page.evaluate(() => (document.querySelector(".lab-state:first-child .tpb-words") as HTMLInputElement).value)) === "a rusty lantern", "top bar: refused words stay in the field");
   check(await tabTo(page, ".lab-state:first-child .tpb .szp", 3), "top bar: Tab reaches the texture size");
   check((await focused(page, "aria-label")) === "Texture size for the new asset", "top bar: the texture size says what it is for");
@@ -421,7 +421,7 @@ try {
       await (await page.$(".lab-state:first-child .tpb-go"))!.click();
       await wait(50);
       const pic = await text(".lab-state:first-child .tpb-msg");
-      check(pic.startsWith("Pipeline needs your OK on 4 model licences") && pic.endsWith("Review"), `top bar: a picture gets the licence line with Review (${pic})`);
+      check(pic.startsWith("4 models to download first: TRELLIS.2") && pic.endsWith("Open Settings"), `top bar: a picture gets the same line with Open Settings (${pic})`);
       check((await text(".lab-state:first-child .tpb-file")).startsWith("crate.png"), "top bar: the refused picture stays in the field for Make again");
     } else check(false, "top bar: file input present");
     check(await tabTo(page, ".tpb-needs", 15), "top bar: Tab reaches Needs you (again)");
@@ -471,6 +471,7 @@ try {
   check(yellow.length === 1 && yellow[0] === "Accept Version 4", `light table: one yellow button (${JSON.stringify(yellow)})`);
 
   // Settings, Models (docs/generator.md 9.2): the list, the licence text, the one yellow button, a fake install
+  // (the agreements screen comes after it)
   await open("settings-models");
   const firstLive = ".lab-state:first-of-type";
   check(await tabTo(page, `${firstLive} .mdl-row`), "models: Tab reaches the rows");
@@ -506,19 +507,46 @@ try {
         .map((b) => b.textContent),
     scope);
   const y1 = await yellowIn(firstLive);
-  check(y1.length === 1 && y1[0] === "Agree and download (607 MB)", `settings: one yellow button (${JSON.stringify(y1)})`);
-  check(await tabTo(page, `${firstLive} .lcp-foot button`, 5), "licence: Tab reaches Agree");
-  check(ringOk(await ringOn(page, ".btn")), "licence: real focus ring on Agree");
+  check(y1.length === 1 && y1[0] === "Download (607 MB)", `settings: one yellow button (${JSON.stringify(y1)})`);
+  check(await tabTo(page, `${firstLive} .lcp-foot button`, 5), "licence: Tab reaches Download");
+  check(ringOk(await ringOn(page, ".btn")), "licence: real focus ring on Download");
   await page.keyboard.press("Enter");
   await wait(700);
   const busy = await page.evaluate((f) => document.querySelector(`${f} .lcp-bytes`)?.textContent ?? "", firstLive);
-  check(/ of 607 MB$/.test(busy), `licence: Agree starts the (fake) download with bytes shown (${busy})`);
+  check(/ of 607 MB$/.test(busy), `licence: Download starts the (fake) download with bytes shown (${busy})`);
   check((await page.evaluate((f) => document.querySelector(`${f} .mdl-row[data-selected] .mdl-state`)?.textContent ?? "", firstLive)).startsWith("Downloading"), "models: the row says Downloading");
   check((await yellowIn(firstLive)).length === 0, "settings: no yellow button while downloading");
   const cancel = await page.$(`${firstLive} .lcp-foot button`);
   await cancel!.click();
   await wait(200);
   check((await page.evaluate((f) => document.querySelector(`${f} .lcp-foot button`)?.textContent ?? "", firstLive)).startsWith("Resume ("), "licence: Cancel keeps the part and offers Resume");
+
+  // Agreements (decisions.md D29): the heading, each licence link, Accept all, in that order; a licence and back
+  await open("agreements");
+  await page.evaluate(() => (document.querySelector("[data-live] h1") as HTMLElement).focus());
+  const names = await page.$$eval("[data-live] .agr-link", (els) => els.map((e) => e.textContent));
+  const walked: (string | null)[] = [];
+  for (let i = 0; i < names.length; i++) {
+    await page.keyboard.press("Tab");
+    walked.push(await page.evaluate(() => document.activeElement?.textContent ?? null));
+  }
+  check(names.length === 5 && JSON.stringify(walked) === JSON.stringify(names), `agreements: Tab goes through the ${names.length} licences (${walked.join(", ")})`);
+  check(ringOk(await ringOn(page, ".agr-link")), "agreements: real focus ring on a licence");
+  await page.keyboard.press("Enter");
+  await wait(150);
+  check((await page.evaluate(() => document.activeElement?.textContent)) === "Back", "agreements: a licence opens on Back");
+  check((await text("[data-live] .agr-reader h1")) === names.at(-1), "agreements: the licence is named");
+  check(await tabTo(page, "[data-live] .sfs-viewport", 3), "agreements: Tab reaches the text");
+  await page.keyboard.press("Escape");
+  await wait(100);
+  check((await page.evaluate(() => document.activeElement?.textContent)) === names.at(-1), "agreements: Escape goes back to that licence's link");
+  await page.keyboard.press("Tab");
+  check((await page.evaluate(() => document.activeElement?.textContent)) === "Accept all", "agreements: then Accept all");
+  check(ringOk(await ringOn(page, ".btn")), "agreements: real focus ring on Accept all");
+  check((await yellowIn("[data-live]")).join() === "Accept all", "agreements: one yellow button");
+  await page.keyboard.press("Enter");
+  await wait(100);
+  check((await text(".lab-state:first-child .lab-readout")) === "accepted 6", "agreements: one press accepts all six");
 
   // Generating with the drawing: Redraw is reachable and waits for a note
   await open("sheet-tile");

@@ -8,8 +8,8 @@ real-time light.
 > picture) through reduce, bake, delighting, per-part roughness, the master GLB and the s&box, Unreal and Roblox
 > exporters. It reproduces the hen (see [First proof](#first-proof-the-hen)). The desktop app (Tauri 2) shows the
 > versions of an asset side by side. Concept and Generate are built ([docs/generator.md](docs/generator.md)) and have
-> run on two drawn hens: the default generator is TRELLIS.2 through trellis.cpp, behind a step where the user accepts
-> each model licence (decisions.md D22). How it is laid out:
+> run on two drawn hens: the default generator is TRELLIS.2 through trellis.cpp, behind one screen where the user accepts
+> the model licences before the app opens (decisions.md D22, D29). How it is laid out:
 > [docs/architecture.md](docs/architecture.md), "Repo layout".
 
 This is a fresh rebuild. The previous implementation lives on, archived and read-only, at
@@ -109,7 +109,7 @@ than today's hen, and it reads the same in s&box, Unreal and Roblox. Details: [d
 | [examples/](examples/) | Per-asset settings (the hen); no images or meshes. |
 | [tools/](tools/) | Build helpers for optional tools (MikkTSpace check library, the Jolteon judge renderer). |
 | [NOTICE](NOTICE) | Third-party code and model-weight licences, including opt-in weights. |
-| [licences/](licences/) | The exact model licence texts the app shows before a download (sha256 in NOTICE). |
+| [licences/](licences/) | The exact model licence texts the app shows (sha256 in NOTICE). |
 | [LICENSE](LICENSE) | GPL-3.0 licence text. |
 
 ## Running it
@@ -122,12 +122,12 @@ PY=.venv/bin/python bin/test --rust               # all test suites
 ```
 
 Delighting (Marigold, opt-in weights) needs a second Python from `requirements-marigold.txt` (`MARIGOLD_PY`) and the
-weights: in the app, agree to the licence in Settings; by hand, `stages/bake/delight/get_weights.py` and
+weights: in the app, Settings, Models; by hand, `stages/bake/delight/get_weights.py` and
 `MARIGOLD_MODELS`. See [NOTICE](NOTICE).
 
 Making from a picture or words (Concept and Generate) needs trellis.cpp built by `bin/build-trellis`
-and the drawing Python made by `bin/setup-concept`. The app downloads the model weights only after you accept
-each licence in Settings; run by hand, `bin/make-asset` uses only the paths in its environment (`TRELLIS_CLI`,
+and the drawing Python made by `bin/setup-concept`. The app opens once you accept the model licences and
+downloads weights only when you press Download in Settings; run by hand, `bin/make-asset` uses only the paths in its environment (`TRELLIS_CLI`,
 `TRELLIS_MODELS`, `CONCEPT_PY`, `QWEN_IMAGE`, `QWEN_EDIT`, ...; [docs/generator.md](docs/generator.md), section
 7.2) and never downloads.
 
@@ -135,6 +135,6 @@ each licence in Settings; run by hand, `bin/make-asset` uses only the paths in i
 
 Pipeline's code is **GPL-3.0-or-later** (see [LICENSE](LICENSE)). The assets Pipeline generates are yours and
 are not covered by the GPL. Model weights keep their own licences and are never committed. The default make's
-weights download only after you accept each licence in the app (DINOv3 under Meta's DINOv3 License; TRELLIS.2 and
+weights download only after you accept the licences in the app (DINOv3 under Meta's DINOv3 License; TRELLIS.2 and
 BiRefNet MIT; Qwen Apache-2.0); weights with terms that limit where they may be used, such as Tencent Hunyuan, are
 opt-in. All are listed in [NOTICE](NOTICE).

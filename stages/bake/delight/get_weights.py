@@ -1,7 +1,7 @@
 """Fetch the two Marigold IID v1.1 checkpoints, pinned, into a folder.   python get_weights.py DEST
 Licence: CreativeML OpenRAIL++-M (model cards at huggingface.co/prs-eth/marigold-iid-lighting-v1-1 and
 marigold-iid-appearance-v1-1). Opt-in: only run this if you accept those terms; Pipeline never fetches them by itself. Using the app? Then skip this
-script: Settings, Models, "Marigold IID" shows the licence, keeps a record that you agreed, and fetches or finds the files.
+script: Settings, Models, "Marigold" fetches or finds the files.
 This script keeps no such record, and the app will still ask.
 Weights are never committed. DEST then goes in MARIGOLD_MODELS."""
 import sys; from huggingface_hub import snapshot_download as s; import time

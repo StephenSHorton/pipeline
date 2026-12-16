@@ -172,8 +172,8 @@ pieces are expected on the main path. The budget slider and map chips may return
   Starting a make while one runs is refused in words ("One make at a time: hen Version 5 is running").
   A picture or words start a make that draws the four-view sheet and builds from it (decisions.md D22,
   [generator.md](generator.md) section 9.1); a dense model file works as before. If a model the make needs is
-  not accepted and installed, nothing is made: the make message is one line with a link, "Pipeline needs your
-  OK on 4 model licences before it can make from a picture · Review", which opens Settings on the first one.
+  not installed, nothing is made: the make message names what is missing, with a link, "4 models to download first:
+  TRELLIS.2, DINOv3, BiRefNet, Qwen-Image-Edit-2511 · Open Settings", which opens Settings on the first one.
   The Make field keeps the dropped file or typed words, so pressing Make again later just works.
 - **Status line** (mono) for the one make that is running: asset, version, current step, time so far.
   Clicking it opens that asset.
@@ -250,28 +250,32 @@ asset with those two versions; if not, it opens. If Stephen is typing in the dec
 request waits as one line in the top bar ("Pipeline Lead wants to show you hen, Version 4 against 5 · Show
 me"). Build agents testing the app never run this against Stephen's own app.
 
-### Settings: the model licences
+### Agreements: before anything else
+
+While any model licence is not accepted, the window holds one centred panel and nothing of the app (decisions.md D29):
+a short heading, one sentence, a compact list (what each model does, its licence's name as a link), one line naming the
+licences that limit use, and the only yellow button, **"Accept all"**. No checkboxes, no forced scrolling, no Decline. A
+link opens that licence word for word in the same place, with Back. Focus starts on the heading, goes to Back in a
+licence, and returns to the link that opened it. It fits the smallest window without scrolling.
+
+### Settings: the models
 
 A screen at `#settings`, opened by the top bar's Settings button. One section now, **Models**; nothing else goes in
 it without a design pass. (The other choice the design page makes into a setting, the engines to export to, waits
 for that pass. The texture size is picked per make instead, D28. The generator is not a choice yet: TRELLIS.2 is the default
 and Hunyuan a later opt-in, D22.) Full spec: [generator.md](generator.md) section 9.2.
 
-- **Reached from** the Make field's "Review" link and from one "Needs you" item while a model the last refused make
-  needed is not ready ("Model licences to review · 3 waiting"). It is never a second home screen.
+- **Reached from** the "Open Settings" link of a make refused for want of models, too. It is never a second home screen.
 - **Layout** (the same 10px frame as the light table): a left column (about 240px, `nav` labelled "Models"), one row
-  per model: name, what it is for, and its state in mono ("Needs your OK", "Needs your OK again", "Checking 41%",
+  per model: name, what it is for, and its state in mono ("Not downloaded", "Not checked yet", "Checking 41%",
   "Downloading 1.2 GB of 2.6 GB", "Ready · found on this Mac", "Ready", "Failed: ..."). Arrow keys move, Enter
   selects.
-- **Right panel:** the model's name, licence name and link, size, where its files are, then the **full licence
-  text** in a scroll area with soft edges only where there is more. For DINOv3 one plain line above the text:
-  "Meta's licence. It allows commercial use. It forbids military, weapons, nuclear and espionage uses and needs a
-  copy kept with the weights. Read it below."
-- **Bottom bar of the panel**, docked like the decision bar: the only yellow button on the screen, **"Agree and
-  download (579 MB)"** (or "Agree and check the files on this Mac" when they are found there). Never "Accept"
-  alone: that word is "Accept Version N". While installing: the 8px dither bar, mono "1.2 GB of 2.6 GB", a plain
-  "Cancel". Failed: the one-line message and a plain "Try again".
-- No modal, no overlay on any 3D view, no checkbox wall. One model, one agreement.
+- **Right panel:** the model's name, licence name and link, size, where its files are, one plain line on the licence, then
+  the **full licence text** in a scroll area with soft edges only where there is more.
+- **Bottom bar of the panel**, docked like the decision bar: the only yellow button on the screen, **"Download
+  (607 MB)"** (or "Check the files on this Mac" when they are found there). While installing: the 8px dither bar, mono
+  "1.2 GB of 2.6 GB", a plain "Cancel". Failed: the one-line message and a plain "Try again".
+- No modal, no overlay on any 3D view, no checkbox wall. Licences are accepted on the agreements screen, never here.
 - When every needed model is ready, the top bar line reads "Models ready · Make again".
 
 ## Interaction details (from the reference)

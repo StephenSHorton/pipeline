@@ -94,7 +94,7 @@ command, `bin/make-asset`. Ticked below only what was measured on the Mac:
 ## Status on 2026-12-13 (later): the default generator is decided
 
 Stephen decided D22: TRELLIS.2 through trellis.cpp is the default generator, behind a step in the app where the user
-accepts each model licence (DINOv3 under Meta's DINOv3 License; TRELLIS.2 and BiRefNet MIT); weights download only
+accepts each model licence (since D29 all at once, before the app opens; DINOv3 under Meta's DINOv3 License; TRELLIS.2 and BiRefNet MIT); weights download only
 after the accept; Hunyuan stays a later opt-in. The build spec is `docs/generator.md`. What this changes in older
 lines, without rewriting them:
 

@@ -151,6 +151,9 @@ pub struct InstallConfig {
     pub record_file: PathBuf,
     /// The DINOv3 licence text (checked against the registry), copied beside the installed `dinov3.gguf`.
     pub dinov3_licence: Option<String>,
+    /// Only check files already on this Mac: a file that does not match is never downloaded (D29: accepting the
+    /// licences starts no download).
+    pub check_only: bool,
 }
 
 /// The Hugging Face cache's hub folder: `$HF_HOME/hub`, else `~/.cache/huggingface/hub`.
@@ -522,6 +525,18 @@ fn install_one(m: &Model, cfg: &InstallConfig, cancel: &AtomicBool, rep: &Report
             None => to_fetch.push(f),
         }
     }
+    if cfg.check_only && !to_fetch.is_empty() {
+        let size = to_fetch.iter().map(|f| f.size).sum::<u64>() as f64;
+        let size = if size < 1e9 {
+            format!("{:.0} MB", (size / 1e6).max(1.0))
+        } else {
+            format!("{:.1} GB", size / 1e9)
+        };
+        return Outcome::Failed(format!(
+            "{}: files on this Mac did not match (sha256). Try again downloads them ({size})",
+            m.short_name()
+        ));
+    }
     for f in to_fetch {
         let dest = cfg.models_dir.join(&f.folder).join(&f.dest);
         let url = format!(
@@ -891,6 +906,7 @@ mod tests {
             base_url: base.into(),
             record_file: d.join(FILE),
             dinov3_licence: None,
+            check_only: false,
         }
     }
 
@@ -1200,6 +1216,46 @@ mod tests {
         );
         // the wrong-hash candidate was left alone
         assert_eq!(std::fs::read(s0.join("y.gguf")).unwrap(), bad_y);
+    }
+
+    /// What accepting the licences starts: files already here are hashed and adopted, and one that does not match is
+    /// left for the person's own Download. The server hears nothing.
+    #[test]
+    fn check_only_never_downloads() {
+        let d = tempfile::tempdir().unwrap();
+        let (a, b) = (bytes(5_000, 1), bytes(5_000, 2));
+        let good = fixture(&d.path().join("repo"), "dino", "terms", &[("a.gguf", &a)]);
+        let bad = fixture(&d.path().join("repo"), "cut", "terms", &[("b.gguf", &b)]);
+        let srv = Server::start(Serve {
+            files: [("a.gguf".into(), a.clone()), ("b.gguf".into(), b.clone())].into(),
+            cut_after: None,
+            no_ranges: false,
+            slow: false,
+        });
+        let here = d.path().join("here");
+        std::fs::create_dir_all(&here).unwrap();
+        std::fs::write(here.join("a.gguf"), &a).unwrap();
+        // the right size, other bytes
+        std::fs::write(here.join("b.gguf"), bytes(5_000, 9)).unwrap();
+        let mut c = cfg(d.path(), &srv.base());
+        c.search = vec![here];
+        c.check_only = true;
+        let (inst, ev) = (Installer::default(), Arc::new(Events::default()));
+        inst.install(vec![good, bad.clone()], &c, ev.clone());
+        let end = [ModelState::Ready, ModelState::Failed];
+        assert_eq!(wait_state(&ev, "dino", &end).state, ModelState::Ready);
+        let e = wait_state(&ev, "cut", &end);
+        assert_eq!(e.state, ModelState::Failed);
+        assert!(e.message.unwrap().contains("did not match"));
+        assert!(srv.log.lock().unwrap().is_empty(), "nothing was asked for");
+        // the person's own press downloads it
+        while inst.busy("cut") {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        c.check_only = false;
+        inst.install(vec![bad], &c, ev.clone());
+        wait_state(&ev, "cut", &[ModelState::Ready]);
+        assert_eq!(srv.log.lock().unwrap().len(), 1);
     }
 
     #[test]

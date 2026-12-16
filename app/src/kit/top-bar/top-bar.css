@@ -145,10 +145,16 @@ button.tpb-crumb:hover {
   white-space: nowrap;
   color: var(--ink-2);
 }
+/* two lines before it is cut: a refusal names every missing model, also at the smallest window */
 .tpb-msg-text {
+  display: -webkit-box;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .tpb-msg-go {
   flex: none;

@@ -3,7 +3,7 @@
 //!
 //!   pipeline-bridge --port 5288 --settings FILE [--asset DIR] [--allow-accept]
 //!
-//! `--allow-accept` serves `accept_licence` (otherwise refused): only for tests and proofs on a scratch settings
+//! `--allow-accept` serves `accept_licences` (otherwise refused): only for tests and proofs on a scratch settings
 //! folder. The bridge will not start with it on the real app settings file, nor on any path with a `dev.pipeline.app`
 //! folder in it, so this bridge never writes the user's real `licences-accepted.json` (docs/generator.md 5.2). It is a
 //! guard against a mistake, not a lock: the file is the user's own, and any program they run could write it.
@@ -22,6 +22,7 @@
 //! cannot read its answers; and it answers 403 to a request whose Host is not a loopback name (DNS rebinding) or
 //! whose Origin is not a loopback page (another site's simple POST, which a browser sends without asking first).
 use pipeline_app_core::install::ModelEvent;
+use pipeline_app_core::licences::Agreed;
 use pipeline_app_core::make::MakeRequest;
 use pipeline_app_core::runner::{RunEvent, Sink};
 use pipeline_app_core::service::{RunRequest, Service};
@@ -422,14 +423,17 @@ fn command(
         }
         "list_models" => to(svc.list_models()),
         "read_licence" => to(svc.read_licence(&s("id"))),
-        "accept_licence" => {
+        "licences_due" => to(svc.licences_due()),
+        "accept_licences" => {
             if !allow_accept {
                 return Err(
                     "the dev bridge does not accept licences (start it with --allow-accept on a scratch settings folder)"
                         .into(),
                 );
             }
-            to(svc.accept_licence(&s("id"), &s("sha256")))
+            let list: Vec<Agreed> = serde_json::from_value(a["licences"].clone())
+                .map_err(|e| format!("licences: {e}"))?;
+            to(svc.accept_licences(&list, queue.clone()))
         }
         "install_models" => {
             let ids: Vec<String> =
@@ -541,6 +545,15 @@ mod tests {
             (r["text"].as_str(), r["sha256"].as_str()),
             (Some(text), Some(lic_sha.as_str()))
         );
+        let due = || {
+            command("licences_due", &json!({}), &svc, &q, false).unwrap()["models"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|m| m["id"].clone())
+                .collect::<Value>()
+        };
+        assert_eq!(due(), json!(["dinov3"]));
         // install refused before an accept; accept refused without --allow-accept
         assert!(
             command(
@@ -555,8 +568,8 @@ mod tests {
         );
         assert!(
             command(
-                "accept_licence",
-                &json!({"id": "dinov3", "sha256": lic_sha}),
+                "accept_licences",
+                &json!({"licences": [{"id": "dinov3", "sha256": lic_sha}]}),
                 &svc,
                 &q,
                 false
@@ -567,8 +580,8 @@ mod tests {
         assert!(!cfg.with_file_name("licences-accepted.json").exists());
         assert!(
             command(
-                "accept_licence",
-                &json!({"id": "dinov3", "sha256": "0".repeat(64)}),
+                "accept_licences",
+                &json!({"licences": [{"id": "dinov3", "sha256": "0".repeat(64)}]}),
                 &svc,
                 &q,
                 true
@@ -581,14 +594,15 @@ mod tests {
         assert_eq!(l[0]["state"], "missing");
         assert!(!cfg.with_file_name("models-installed.json").exists());
         let rec = command(
-            "accept_licence",
-            &json!({"id": "dinov3", "sha256": lic_sha}),
+            "accept_licences",
+            &json!({"licences": [{"id": "dinov3", "sha256": lic_sha}]}),
             &svc,
             &q,
             true,
         )
         .unwrap();
-        assert_eq!(rec["model"], "dinov3");
+        assert_eq!(rec[0]["model"], "dinov3");
+        assert_eq!(due(), json!([]), "nothing left to accept");
         // save_settings never touches the record
         let before = std::fs::read(cfg.with_file_name("licences-accepted.json")).unwrap();
         command(
@@ -603,15 +617,8 @@ mod tests {
             std::fs::read(cfg.with_file_name("licences-accepted.json")).unwrap(),
             before
         );
-        command(
-            "install_models",
-            &json!({"ids": ["dinov3"]}),
-            &svc,
-            &q,
-            false,
-        )
-        .unwrap();
-        wait("the install", || {
+        // the accept alone has the files already here checked and adopted: nothing to download
+        wait("the check", || {
             command("list_models", &json!({}), &svc, &q, false).unwrap()[0]["state"] == "ready"
         });
         let l = command("list_models", &json!({}), &svc, &q, false).unwrap();

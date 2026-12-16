@@ -36,7 +36,7 @@ type Props = {
   /** The texture size the new asset is made with. */
   size: number;
   onSizeChange: (px: number) => void;
-  /** The answer to the last make: a refusal ("One make at a time: ..."), or the licence step's line with "Review". */
+  /** The answer to the last make: a refusal ("One make at a time: ..."), or the models still to download, with "Open Settings". */
   makeMessage?: MakeMessage | null;
   /** The one running make: "hen · Version 5 · bake maps · 2:14". */
   status?: { line: string; onOpen: () => void } | null;

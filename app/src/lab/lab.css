@@ -197,6 +197,12 @@
 .lab-licence {
   height: 520px;
 }
+/* the agreements screen fills the window: here, its cell (a transform holds its fixed box) */
+.lab-agreements {
+  width: 100%;
+  height: 620px;
+  transform: translateZ(0);
+}
 .lab-settings {
   display: grid;
   height: 640px;

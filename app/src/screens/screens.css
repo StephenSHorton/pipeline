@@ -16,6 +16,13 @@ body,
   background: var(--body);
   overflow: hidden;
 }
+/* the app behind the agreements screen: laid out as before, so nothing is redrawn or lost, but not seen or reached */
+.app-behind {
+  display: contents;
+}
+.app-behind[inert] {
+  visibility: hidden;
+}
 .asc {
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;

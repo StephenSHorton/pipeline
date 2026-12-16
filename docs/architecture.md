@@ -118,7 +118,7 @@ The build spec is [generator.md](generator.md), section 8. Summary:
 | Input | Words (`prompt`), a picture (`reference`, copied into the asset folder), or both; plus the set's plain-text style brief (`set.json` "brief", D18) |
 | Output | `concept/`: `sheet.png` (a 2 x 2 grid, 1152 px), `views/<id>.png` (each panel as RGB on the grey ground, not cut out), `prompt.txt`, `concept.json` (seed, views, flaws, notes, what was not checked) |
 | Tool | Words only: Qwen-Image-2512. A picture: Qwen-Image-Edit-2511, the picture as the reference. Each with lightx2v's 8-step Lightning LoRA, CFG 1, through mflux 0.23.0 in its own Python (`bin/setup-concept`). One drawer per process; it exits before Generate loads (one big model at a time). |
-| Licence | Apache-2.0, including the Lightning LoRAs; accepted in the app's licence step like every model (generator.md section 3.2). Qwen-Image 2.1 Turbo is research-only and is never used. |
+| Licence | Apache-2.0, including the Lightning LoRAs; accepted on the app's first screen like every model (generator.md section 3.2). Qwen-Image 2.1 Turbo is research-only and is never used. |
 | Mac status | Built, and run on this Mac: a sheet from the hen picture took 147 s in one try and 262 s in two; 52 GB peak memory footprint (measured once). The Qwen weights are already in this Mac's Hugging Face cache and are adopted by hash, not downloaded again. |
 | Background | Light neutral grey `#C8C8C8`; mid grey `#8C8C8C` for light subjects; never a colour, never dark (Sensei's rule). The old magenta key left casts on grey metal and the magenta bleed on the hen's tail. |
 
@@ -171,7 +171,7 @@ surface detail for the bake, because it is never shipped. Generator fidelity is 
 | Output | `generate/source.glb`: a dense mesh with UVs, base colour, metallic and roughness, capped at 190,000 faces (sculta imports at most 200,000). There is **no normal map**; normals come from our bake. |
 | Inside | 1. **Cut**: BiRefNet (MIT) cuts each view off its ground, in one `trellis-cli --bg-only` call. Never RMBG-2.0 (CC BY-NC), never Apple Vision. 2. **Clean**: hard alpha, edge colour pulled from inside, key-colour lean removed (a port of `pipeline-legacy:scripts/key_spill.py`). 3. **Build**: `trellis-cli` with a fixed seed, `--res 1024`, `--faces 190000`, `--webp off`. |
 | Then | Step **`source`** checks every source, generated or dropped: the face limit, a flat card, a sheet through the middle; it turns a generated mesh to the drawn front (its outline against the drawn views, no model) and can stand it on the ground. A failed generated source stops the make before anything is baked. |
-| Licences | trellis.cpp and the TRELLIS.2 weights MIT; BiRefNet MIT; the **DINOv3 image encoder under Meta's DINOv3 License**. The weights download only after the user reads and accepts each licence in the app's Settings (generator.md sections 3 to 5; texts in `licences/`; summary in NOTICE). Agents never accept. |
+| Licences | trellis.cpp and the TRELLIS.2 weights MIT; BiRefNet MIT; the **DINOv3 image encoder under Meta's DINOv3 License**. The weights download only after the user accepts the licences on the app's first screen (D29; generator.md sections 3 to 5; texts in `licences/`; summary in NOTICE). Agents never accept. |
 | Weights | Full-precision GGUF files from `ilintar/trellis2-gguf` (an ungated third-party conversion, pinned by revision and sha256; Meta's terms still apply to its `dinov3.gguf`), about 15 GB. |
 
 **Measured on the M5 Max (2026-12-13, busy machine, 1024 cascade):** one single-view hen, about 8.5 minutes and
@@ -590,12 +590,12 @@ before they reach that version's settings copy. A set is an asset's parent folde
 `set.json`. `pipeline show <asset> [--before N] [--now M]` reaches the running app through the Tauri single-instance
 plugin and either brings it forward or waits in the top bar while a note is being typed.
 
-The model licence step (decisions.md D22; [generator.md](generator.md), sections 5 and 9): the Make
+The model licences (decisions.md D22 and D29; [generator.md](generator.md), sections 5 and 9): until every one is accepted
+the app shows one screen that lists them, each a link to its exact text, with one "Accept all". The Make
 field takes a picture or words as well as a dense model. Before a make that needs a model, the core checks that the
 user has accepted that model's licence (the exact text in `licences/`, matched by sha256) and that its files are
-installed and verified; otherwise it refuses before any folder is made, and the app's Settings screen shows each
-licence in full with one button per model: "Agree and download", or "Agree and check the files on this Mac" when
-every file is already here. Accept records live in `licences-accepted.json`
+installed and verified; otherwise it refuses before any folder is made, naming what is missing, and the app's Settings
+screen has one button per model: "Download", or "Check the files on this Mac" when every file is already here. Accept records live in `licences-accepted.json`
 beside the app settings, never inside them, and only the user's own click writes one. Files already on the Mac
 (the Hugging Face cache, a folder named in the settings) are adopted by hash instead of downloaded again.
 

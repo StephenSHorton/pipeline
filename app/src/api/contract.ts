@@ -145,12 +145,18 @@ export type ModelView = {
   message: string | null;
   /**
    * Root folder of the adopted or installed files. Before the model is ready: where files of the right sizes already
-   * are, when every one is there (sizes only, nothing read), so agreeing checks them instead of downloading.
+   * are, when every one is there (sizes only, nothing read), so they are checked instead of downloaded.
    */
   found_at: string | null;
 };
 
-/** read_licence: the bundled text the user reads and accepts, with the hash to send back. */
+/** One licence the agreements screen lists (licences_due), and the hash it sends back with Accept all. */
+export type DueLicence = { id: string; name: string; for: string; licence: { name: string; url: string; sha256: string } };
+
+/** licences_due: what still needs accepting (none: the app opens). `again`: something was accepted before. */
+export type LicencesDue = { models: DueLicence[]; again: boolean };
+
+/** read_licence: the bundled text, word for word, and its hash. */
 export type LicenceText = { id: string; name: string; url: string; text: string; sha256: string };
 
 /** Sent on `model-event` at most every 250 ms per model, and on every state change. */
@@ -213,8 +219,15 @@ export interface VersionsApi {
   list_models(): Promise<ModelView[]>;
   /** The bundled licence text; an error when its hash is wrong. */
   read_licence(id: string): Promise<LicenceText>;
-  /** Record the user's own click on "Agree": `sha256` is the hash of the text shown. Never called by an agent. */
-  accept_licence(id: string, sha256: string): Promise<AcceptRecord>;
+  /** Every licence still to accept. While there is one the app shows only the agreements screen (D29). */
+  licences_due(): Promise<LicencesDue>;
+  /**
+   * Record the user's own click on "Accept all": exactly the licences the screen listed, with the hashes it got. All or
+   * nothing. Starts no download; files already on this Mac are checked. Never called by an agent.
+   */
+  accept_licences(licences: { id: string; sha256: string }[]): Promise<AcceptRecord[]>;
+  /** Open a licence's source page in the user's browser. Only in the app window: null in a browser, where a link works. */
+  open_licence_page: ((id: string) => Promise<void>) | null;
   /** Adopt files already on this Mac, else download; progress comes as model-event. Refused without an accept. */
   install_models(ids: string[]): Promise<void>;
   cancel_install(id: string): Promise<void>;

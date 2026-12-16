@@ -1,5 +1,5 @@
 // Models list (docs/generator.md 9.2, the Settings screen's left column): a nav labelled "Models", one row per
-// registry model: its name, what it is for, and its state in mono ("Needs your OK", "Downloading 1.2 GB of 2.6 GB",
+// registry model: its name, what it is for, and its state in mono ("Not downloaded", "Downloading 1.2 GB of 2.6 GB",
 // "Ready · found on this Mac"). Arrow keys move, Enter (or a click) shows that model's licence on the right.
 // Look: bencho has no list of items with a status (searched "settings list of items with status, select one to see
 // details": roster is a multi-select of people, status-picker a badge ring; "sidebar navigation list rows keyboard

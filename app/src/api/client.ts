@@ -3,6 +3,7 @@
 import type {
   AcceptRecord,
   AppEvent,
+  LicencesDue,
   LicenceText,
   MakeOptions,
   ModelView,
@@ -117,7 +118,9 @@ export function versionsApi(call: Call = inTauri() ? tauriCall : bridgeCall()): 
     get_settings: () => call<{ last_asset?: string | null }>("get_settings"),
     list_models: () => call<ModelView[]>("list_models"),
     read_licence: (id) => call<LicenceText>("read_licence", { id }),
-    accept_licence: (id, sha256) => call<AcceptRecord>("accept_licence", { id, sha256 }),
+    licences_due: () => call<LicencesDue>("licences_due"),
+    accept_licences: (licences) => call<AcceptRecord[]>("accept_licences", { licences }),
+    open_licence_page: tauri ? (id) => call<void>("open_licence_page", { id }) : null,
     install_models: (ids) => call<void>("install_models", { ids }),
     cancel_install: (id) => call<void>("cancel_install", { id }),
     reveal: tauri ? (path) => call<void>("reveal", { path }) : null,

@@ -5,7 +5,7 @@
 #   bin/build-trellis [DIR]
 # Needs git, cmake and ninja (Homebrew: cmake ninja) and the Xcode command-line tools. Metal on, WebP and the
 # Linux-only quad retopology off (the generate step passes --webp off). It never downloads model weights: the app's
-# licence step does, after the user accepts each licence.
+# Settings does, after the user accepts the licences.
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 REPO=https://github.com/pwilkin/trellis.cpp

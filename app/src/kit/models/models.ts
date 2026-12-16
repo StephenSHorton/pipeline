@@ -1,6 +1,6 @@
-// The words of the licence step (docs/generator.md 9.2): each model's state in mono, the one action of the licence
-// panel, sizes, and which models a refused make still waits on. Plain functions so bun tests cover them.
-import type { ModelView } from "../../api/contract";
+// The words of the agreements screen (docs/decisions.md D29) and of Settings, Models (docs/generator.md 9.2): each
+// model's state in mono, the one action of the panel, sizes, and which models a refused make still waits on. Plain functions so bun tests cover them.
+import type { DueLicence, ModelView } from "../../api/contract";
 
 /**
  * Sizes in decimal units, the way Finder counts them: 606,773,440 bytes is "607 MB", 2,586,488,480 is "2.6 GB".
@@ -24,9 +24,6 @@ export function percent(done: number, total: number): number | null {
   return Math.max(0, Math.min(100, Math.floor((done / total) * 100)));
 }
 
-/** The accept record exists but was for another licence text. */
-export const needsOkAgain = (m: ModelView) => !!m.accepted && !m.accept_valid;
-
 /** Accepted (for the current text) and its files are ready: a make may use it. */
 export const isReady = (m: ModelView) => m.accept_valid && m.state === "ready";
 
@@ -49,15 +46,14 @@ function withoutName(m: ModelView, text: string): string {
   return at > 0 && (name === modelName(m) || m.name.startsWith(name)) ? text.slice(at + 2) : text;
 }
 
-/** A model's state in the list, in mono: "Needs your OK", "Downloading 1.2 GB of 2.6 GB", "Ready". */
+/** A model's state in the list, in mono: "Not downloaded", "Downloading 1.2 GB of 2.6 GB", "Ready". */
 export function stateText(m: ModelView, modelsDir?: string | null): string {
   if (m.state === "checking") return `Checking ${percent(m.done_bytes, m.size_bytes) ?? 0}%`;
   if (m.state === "downloading") return `Downloading ${progressBytes(m.done_bytes, m.size_bytes)}`;
-  if (needsOkAgain(m)) return "Needs your OK again";
-  if (!m.accepted) return "Needs your OK";
+  if (!m.accept_valid) return "Licence not accepted";
   if (m.state === "failed") return `Failed: ${withoutName(m, m.message ?? "the install stopped")}`;
   if (m.state === "cancelled") return m.done_bytes > 0 ? `Stopped at ${progressBytes(m.done_bytes, m.size_bytes)}` : "Stopped before it started";
-  if (m.state === "missing") return "Agreed · not downloaded";
+  if (m.state === "missing") return m.found_at ? "Not checked yet" : "Not downloaded";
   return foundOnMac(m, modelsDir) ? "Ready · found on this Mac" : "Ready";
 }
 
@@ -73,9 +69,9 @@ export function stateTone(m: ModelView): "wait" | "busy" | "ready" | "bad" {
 /**
  * Each registry model in words for someone who has never heard of it. The registry's own "name" and "for" lines are
  * written for builders ("flows and decoders", "Delight ... D21"); an id not listed here falls back to them.
- * `lead` sums up the licence before its text. It says only what docs/generator.md sections 3.2 and 4 found in the text.
+ * `lead` sums up the licence before its text; `limits` marks one that limits what the model may be used for. It says only what docs/generator.md sections 3.2 and 4 found in the text.
  */
-const PLAIN: Record<string, { name: string; what: string; lead: string }> = {
+const PLAIN: Record<string, { name: string; what: string; lead: string; limits?: boolean }> = {
   trellis2: {
     name: "TRELLIS.2",
     what: "Builds the 3D model from the drawn views",
@@ -85,6 +81,7 @@ const PLAIN: Record<string, { name: string; what: string; lead: string }> = {
     name: "DINOv3",
     what: "Reads the drawn views for TRELLIS.2",
     lead: "Meta's licence. It allows commercial use. It forbids military, weapons, nuclear and espionage uses, and makes no claim on what you make. It asks for a copy to stay with the files; Pipeline keeps one there.",
+    limits: true,
   },
   birefnet: {
     name: "BiRefNet",
@@ -105,6 +102,7 @@ const PLAIN: Record<string, { name: string; what: string; lead: string }> = {
     name: "Marigold",
     what: "Optional: takes painted-in light out of the colours",
     lead: "An open licence with limits on use, listed in its Attachment A. Among them: nothing unlawful, no harm to minors, no harmful false information, no harassment or discrimination, no medical advice, no use in justice, policing or immigration decisions.",
+    limits: true,
   },
 };
 
@@ -116,6 +114,28 @@ export function licenceLead(m: Pick<ModelView, "id">): string | null {
   return PLAIN[m.id]?.lead ?? null;
 }
 
+// ---- the agreements screen (D29) ----
+
+/** Models whose licence is the same text share a row, with one link. */
+export function agreementRows(models: DueLicence[]): DueLicence[][] {
+  const rows = new Map<string, DueLicence[]>();
+  for (const m of models) rows.set(m.licence.sha256, [...(rows.get(m.licence.sha256) ?? []), m]);
+  return [...rows.values()];
+}
+
+/** Why the screen is there. `again`: something was accepted before, so these are the ones left. */
+export function dueSays(again: boolean): string {
+  return again ? "You have not accepted these yet, or their text has changed since." : "Pipeline makes your assets with these AI models, and each has its maker's licence.";
+}
+
+/** Which of the listed licences limit use, by name; a model this file does not know counts as one that may. */
+export function limitsLine(models: Pick<ModelView, "id" | "name">[]): string | null {
+  const names = models.filter((m) => PLAIN[m.id]?.limits ?? !PLAIN[m.id]).map(modelName);
+  if (!names.length) return null;
+  if (names.length === 1) return `The ${names[0]} licence limits what the model may be used for.`;
+  return `The ${names.slice(0, -1).join(", ")} and ${names.at(-1)} licences limit what the models may be used for.`;
+}
+
 /** Where a model's files are, for the row and the panel: is there something to download? */
 export function filesText(m: ModelView, modelsDir?: string | null): string {
   if (m.state === "ready") return foundOnMac(m, modelsDir) ? "on this Mac, checked, used where they are" : "on this Mac, checked";
@@ -125,7 +145,7 @@ export function filesText(m: ModelView, modelsDir?: string | null): string {
   return "not on this Mac yet";
 }
 
-/** A row's second line while it waits: what saying yes will cost. */
+/** A row's second line while it waits: what it will cost. */
 export function rowFiles(m: ModelView): string | null {
   if (m.state !== "missing") return null;
   return m.found_at ? "already on this Mac" : `${bytes(m.size_bytes)} to download`;
@@ -136,46 +156,23 @@ export function shortPath(p: string): string {
   return p.replace(/^\/Users\/[^/]+(?=\/|$)/, "~").replace(/\/snapshots\/[0-9a-f]{7,}\/?$/, "");
 }
 
-/** What the yellow button does once pressed, said before it is pressed. */
-export function agreeSays(m: ModelView): string {
-  if (m.state === "ready") return "Your OK is saved on this Mac. The files stay as they are.";
-  if (m.found_at)
-    return "Your OK is saved on this Mac. Pipeline then checks the files it found and uses them where they are. It downloads only a file that does not match.";
-  return `Your OK is saved on this Mac. Pipeline then downloads ${bytes(m.size_bytes)} from Hugging Face. Nothing downloads before you agree.`;
-}
-
 /** The core installs one model at a time and says "checking" for those in line: the model this one waits behind. */
 export function waitsBehind(m: ModelView, models: ModelView[]): ModelView | null {
   if (m.state !== "checking" || m.done_bytes > 0) return null;
   return models.find((x) => x.id !== m.id && (x.state === "downloading" || (x.state === "checking" && x.done_bytes > 0))) ?? null;
 }
 
-/** The next needed model that still waits for an OK, after this one and then from the top. */
-export function nextToAgree(models: ModelView[], need: string[], cur: string | null): ModelView | null {
-  const ids = need.length ? need : models.map((m) => m.id);
-  const at = cur ? ids.indexOf(cur) : -1;
-  for (const id of [...ids.slice(at + 1), ...ids.slice(0, Math.max(0, at))]) {
-    const m = models.find((x) => x.id === id);
-    if (m && !m.accept_valid) return m;
-  }
-  return null;
-}
-
 /** The line over the Settings screen: why these models are here, and what is left to do. */
 export function settingsIntro(models: ModelView[], need: string[]): string {
   const left = stillWaiting(models, need);
-  if (!need.length)
-    return "These models run on this Mac. Each has its maker's licence: Pipeline uses a model only after you agree to its licence here.";
+  if (!need.length) return "These models run on this Mac, under the licences you accepted. A make can start once the models it needs are ready.";
   if (!left.length) return "Every model your make needs is ready. Press Make again at the top.";
-  const ok = left.filter((m) => !m.accept_valid).length;
-  if (!ok) return "You agreed to every licence your make needs. Pipeline is getting the files ready; when it is done, press Make again at the top.";
-  return `Your make needs ${need.length} models. They run on this Mac, and each has its maker's licence. Read and agree to ${ok === need.length ? "each one, one at a time" : ok === 1 ? "the last one" : `the ${ok} left, one at a time`}; when all are ready, press Make again at the top.`;
+  if (left.every((m) => m.state === "checking" || m.state === "downloading")) return "Pipeline is getting the files ready. When it is done, press Make again at the top.";
+  return `Your make needs ${need.length === 1 ? "a model" : `${need.length} models`} on this Mac, and ${left.length} ${left.length === 1 ? "is" : "are"} not ready. Download what is missing here, then press Make again at the top.`;
 }
 
 export type PanelAction =
-  /** The yellow button: record the accept, then install. */
-  | { kind: "agree"; label: string }
-  /** Accepted already: install (or resume) without a new accept. */
+  /** The yellow button: install (or resume). */
   | { kind: "install"; label: string }
   /** Installing: the bar and a plain Cancel. */
   | { kind: "busy"; label: string }
@@ -183,15 +180,13 @@ export type PanelAction =
   | { kind: "retry"; label: string; message: string }
   | { kind: "none"; label: string };
 
-/** The licence panel's bottom bar for one model. */
+/** The panel's bottom bar for one model. */
 export function panelAction(m: ModelView): PanelAction {
   if (m.state === "checking" || m.state === "downloading") return { kind: "busy", label: "Cancel" };
+  // only for a moment: a licence that is not accepted brings the agreements screen back (D29)
+  if (!m.accept_valid) return { kind: "none", label: "Licence not accepted" };
   // before it is ready, the core names a folder only when every file is already there (by size), in the models folder too
   const onMac = !!m.found_at && m.state !== "ready";
-  if (!m.accept_valid) {
-    if (m.state === "ready") return { kind: "agree", label: "Agree to the new text" };
-    return { kind: "agree", label: onMac ? "Agree and check the files on this Mac" : `Agree and download (${bytes(m.size_bytes)})` };
-  }
   if (m.state === "failed") return { kind: "retry", label: "Try again", message: m.message ?? "The install stopped" };
   // a stopped check and a stopped download look the same here: say neither
   if (m.state === "cancelled")
@@ -218,10 +213,12 @@ export function applyModelEvent(
   );
 }
 
-/** Which model the Settings screen opens on: the first needed one still waiting, else the first needed, else the first. */
+/** Which model the Settings screen opens on: the first needed one still waiting, else the first needed; with
+ *  nothing needed, the first that is not ready, else the first. */
 export function firstSelected(models: ModelView[], need: string[]): string | null {
   const waiting = stillWaiting(models, need)[0];
   if (waiting) return waiting.id;
+  if (!need.length) return (models.find((m) => !isReady(m)) ?? models[0])?.id ?? null;
   const firstNeed = models.find((m) => need.includes(m.id));
   return firstNeed?.id ?? models[0]?.id ?? null;
 }

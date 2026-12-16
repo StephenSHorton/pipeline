@@ -26,7 +26,7 @@ D18: the set's style brief (`set.json` "brief") goes into every drawing.
 
 ```
 Make field: picture or words
-  -> core: are the needed models accepted and installed?  no -> licence step in Settings, nothing is made
+  -> core: are the needed models accepted and installed?  no -> nothing is made; Settings downloads them
   -> new asset folder in the current set, first settings, Version 1
   -> bin/make-asset:
        concept   Qwen draws the sheet (front, right, back, left) on light grey          stages/concept/run.py
@@ -277,17 +277,18 @@ or wipe an accept.
 
 | File | Written by | Shape |
 |---|---|---|
-| `licences-accepted.json` | only `accept_licence` | `{"accepted": [{"model": "dinov3", "licence_sha256": "25d1...", "accepted_at": "2026-12-13T22:04:11Z"}]}` |
+| `licences-accepted.json` | only `accept_licences` | `{"accepted": [{"model": "dinov3", "licence_sha256": "25d1...", "accepted_at": "2026-12-13T22:04:11Z"}]}` |
 | `models-installed.json` | only the installer | `{"<model id>": {"files": {"<folder>/<dest>": {"path": "<absolute file>", "size": 606773440, "mtime": 1797192166, "sha256": "b2e8...", "verified_at": "<iso>"}}}}` |
 | `models/` | the installer | default models folder: `models/<folder>/<dest>` |
 
 - A record is **valid** when its `licence_sha256` equals the registry's `licence.sha256` **and** the bundled text
-  file hashes to that value. A changed registry hash means the model shows "Needs your OK again: the licence text
-  changed".
+  file hashes to that value. A changed registry hash brings the
+  agreements screen back with that model only (9.2).
 - An install is **ready** when every file has an entry whose `size` and `mtime` still match the file on disk.
   A mismatch re-hashes that file (state `checking`) before anything uses it; a wrong hash drops the entry.
-- `accept_licence` refuses a `licence_sha256` that is not the registry's current one (the UI must send back the
-  hash it showed).
+- `accept_licences` takes the exact ids and hashes the screen listed, all or nothing: nothing is written when the list is
+  empty or names a model twice, an id is not in the registry, a hash is not the registry's current one, or a bundled text
+  does not hash to it.
 - New app settings fields (`settings.rs`): `models_dir` (default: `<settings folder>/models`), `model_search`
   (list of folders to look in for existing files; empty by default), `trellis_cli` (the binary), `concept_py`
   (Python with `requirements-concept.txt`), `model_lock` (optional lock file path, see 7.6). The old
@@ -315,12 +316,12 @@ that model is accepted and ready.
 Each needed model must have a valid accept record **and** a ready install. Otherwise:
 
 - `start_make_from_file` answers `{ok: false, message, needs: [...]}` **before** it creates any asset folder.
-- `make_version` returns `Err("Accept the model licences in Settings first: DINOv3, BiRefNet")` before it creates
+- `make_version` returns `Err("Accept the model licences first: DINOv3, BiRefNet")` before it creates
   the version folder (a refused make leaves nothing behind, as today).
 - `run` and `plan` (stage runs) refuse the same way when their step range includes `concept`, `generate` or
   (with delight on) `delight`.
 - `install_models` refuses any id without a valid accept record: no download, no hashing, no adopting.
-- `accept_licence` is a Tauri command. The dev bridge serves it **only** when started with `--allow-accept`, and
+- `accept_licences` is a Tauri command. The dev bridge serves it **only** when started with `--allow-accept`, and
   refuses to start with `--allow-accept` when `--settings` resolves to the real app settings file
   (`~/Library/Application Support/dev.pipeline.app/settings.json`, the home folder taken from the account, not from
   `HOME`) or any path with a `dev.pipeline.app` folder in it. Tests and proofs use a scratch settings
@@ -329,6 +330,10 @@ Each needed model must have a valid accept record **and** a ready install. Other
   (section 7.2) and fails plainly when one is missing. It never downloads.
 
 ### 5.3 Install: adopt what is on disk, else download
+
+Accepting starts no download. `accept_licences` queues a **check only** (steps 1 and 2 below) of the accepted models whose
+files are all on this Mac already by size; a file that does not match ends in state `failed` ("... did not match (sha256).
+Try again downloads them (607 MB)"), and the download waits for the person's own press in Settings.
 
 `install_models(ids)` queues each accepted model; **one install runs at a time**. For each file:
 
@@ -380,7 +385,9 @@ Commands (same names over Tauri and the dev bridge `POST /api/<name>`):
 |---|---|---|
 | `list_models` | none | `ModelView[]` |
 | `read_licence` | `{id}` | `{id, name, url, text, sha256}`; error if the bundled file's hash is wrong |
-| `accept_licence` | `{id, sha256}` | `AcceptRecord` (Tauri; bridge only with `--allow-accept`) |
+| `licences_due` | none | `{models: [{id, name, for, licence: {name, url, sha256}}], again}`: what is not validly accepted (none: the app opens); `again` when something was accepted before. An error when the registry, the records or one of those texts does not read |
+| `accept_licences` | `{licences: [{id, sha256}]}` | `AcceptRecord[]` (Tauri; bridge only with `--allow-accept`) |
+| `open_licence_page` | `{id}` | `null`; opens that licence's source page in the person's browser (Tauri only: the window opens no second window, so a plain outside link does nothing in it) |
 | `install_models` | `{ids: string[]}` | `null`; progress comes as `model-event` |
 | `cancel_install` | `{id}` | `null` |
 | `start_make_from_file` | `{path, set, size}` (unchanged name; `path` is a file path or typed words) | `MakeFromFile` with new `needs` |
@@ -776,7 +783,8 @@ Port **by reading and re-writing** (CLAUDE.md section 7), citing each source as 
 | text that names no file | words route; text that looks like a path (starts with `/` or `~` and has an extension) but is no file: "No such file: ..." |
 
 Picture or words: compute needs (5.2) for the first settings below. Any need missing: `{ok: false, message:
-"Pipeline needs your OK on 4 model licences before it can make from a picture", needs: [...]}`, nothing created.
+"4 models to download first: TRELLIS.2, DINOv3, BiRefNet, Qwen-Image-Edit-2511", needs: [...]}`, nothing created (and
+"Accept 4 model licences first, ..." should a licence not be accepted, which the agreements screen of 9.2 settles first).
 Then the machine tools must exist: `trellis_cli` (default `<checkout>/target/trellis-cpp/build/trellis-cli`, what
 `bin/build-trellis` makes) and, with concept on, `concept_py` (default `<checkout>/target/concept-venv/bin/python`,
 what `bin/setup-concept` makes); with delight, `marigold_py`. Missing: `{ok: false, message: "Set up trellis.cpp
@@ -795,36 +803,44 @@ has letters (`a-ps1-style-graphics-of-a-chicken-2` becomes "a ps1 style graphics
 `seed`: random, 1 to 2147483647. `metallic` 0 is written into **this asset's own** settings, the way D21 writes
 delight (TRELLIS.2 paints metal everywhere; `flow.json` keeps `"source"`). `match` 1: section 7.10. `unspill` 0 because `unspill.py` stops
 on a grey border; fringe is cleaned in 2D (7.5). `delight` is on by D21's rule, now needing the `marigold-iid`
-accept, but at **0.5**, not 1: the sheet is drawn in flat light already, so there is little light to take out, and at 1
+files, but at **0.5**, not 1: the sheet is drawn in flat light already, so there is little light to take out, and at 1
 the hen's grey tail came out cream. A dropped model keeps 1 (D21). The 0.5 is the Pipeline Lead's pick from renders of
 one hen under three lights, waiting for Stephen's word. Version 1's why: "First make, from hen.png" or "First make, from words: a rusty lantern".
 
-### 9.2 The licence step: in Settings (ui)
+### 9.2 The agreements screen, and Settings, Models (ui)
 
-Where: **Settings** (design-ui.md already lists the generator as a Settings choice, and its rules forbid a second
-home screen and pages behind "Needs you"). Settings becomes a screen at `#settings`, opened by the top bar's
-Settings button, with one section now, **Models**. Nothing else goes in it without a design pass.
+**The agreements screen** (decisions.md D29; `LicenceGate` in `main.tsx`, around the app). While `licences_due` lists any
+model, it is the whole window, whatever the route. The app is not mounted behind it on the first pass, so no top bar,
+drop target, picture or other command runs; the route stays in the address and an agent's show stays pending in the core,
+so after Accept all the app goes on to it.
 
-- **Reached from the Make field:** the refusal shows in the top bar's make message as one line with a link:
-  "Pipeline needs your OK on 4 model licences before it can make from a picture · Review". Review opens
+- A heading, one sentence, a list (what each model does in plain words, its name, its licence's name as a link; models
+  under the same text share a row), one line naming the licences that limit use, and the only yellow button, **"Accept
+  all"**. No checkboxes, no forced scrolling, no Decline.
+- A link opens that licence in the same window: the bundled text word for word, its source page as an outside link, and
+  Back (or Escape), which returns to the link.
+- When a licence text changes or a model is added, the screen lists only that. If that happens while the app is open, a
+  refused make or Settings finds it, and the screen comes in front of the app, which keeps its typed words.
+- If the registry, the records or a text cannot be read: the reason and a plain "Try again".
+
+**Settings** is a screen at `#settings`, opened by the top bar's Settings button, with one section now, **Models**, about
+files only. Nothing else goes in it without a design pass.
+
+- **Reached from the Make field:** a make whose models are missing is refused in the top bar's make message, naming them:
+  "4 models to download first: TRELLIS.2, DINOv3, BiRefNet, Qwen-Image-Edit-2511 · Open Settings". It opens
   `#settings?need=trellis2,dinov3,birefnet,qwen-image-edit-2511` with the first one selected. The Make field
   keeps the dropped file or typed words, so pressing Make again later just works.
-- **"Needs you"** gets one item while any model the last refused make needed is not ready: "Model licences to
-  review · 3 waiting"; it opens the same screen.
 - **Layout** (same 10px frame as the light table): left column (about 240px, `nav` labelled "Models"), one row
-  per registry model: name, what it is for, and its state in mono ("Needs your OK", "Needs your OK again",
+  per registry model: name, what it is for, and its state in mono ("Not downloaded", "Not checked yet",
   "Checking 41%", "Downloading 1.2 GB of 2.6 GB", "Ready · found on this Mac", "Ready", "Failed: ..."). Arrow keys
   move, Enter selects.
-- **Right panel:** the selected model's name, licence name and link, size, where the files are (`found_at`), then
-  the **full licence text** in a scroll area with soft edges (soft-scroll-edges rule: only where there is more).
-  For DINOv3 one plain line above the text: "Meta's licence. It allows commercial use. It forbids military,
-  weapons, nuclear and espionage uses and needs a copy kept with the weights. Read it below."
-- **Bottom bar of the panel** (docked, like the decision bar): the only yellow button on the screen, **"Agree and
-  download (579 MB)"** (or "Agree and check the files on this Mac" when they are found there). Never the word
-  "Accept" alone: that is "Accept Version N" elsewhere. While installing: an 8px dither progress bar (the
-  pixel-loader's bar), mono "1.2 GB of 2.6 GB", and a plain "Cancel". Failed: the one-line message and a plain
+- **Right panel:** the selected model's name, licence name and link, size, where the files are (`found_at`), one plain
+  line on the licence, then the **full licence text** in a scroll area with soft edges (only where there is more).
+- **Bottom bar of the panel** (docked, like the decision bar): the only yellow button on the screen, **"Download
+  (607 MB)"** (or "Check the files on this Mac" when they are found there). While installing: an 8px dither progress bar
+  (the pixel-loader's bar), mono "1.2 GB of 2.6 GB", and a plain "Cancel". Failed: the one-line message and a plain
   "Try again".
-- No modal, no overlay on any 3D view, no checkbox wall. One model, one agreement.
+- No modal, no overlay on any 3D view, no checkbox wall.
 - After all the needed models are ready, the top bar line reads "Models ready · Make again" (plain).
 
 ### 9.3 Generating state (ui)
@@ -862,7 +878,7 @@ Bridge: `make_version` already deserialises `MakeRequest`, so `by` and `changes`
 
 ### 9.5 Contract and state ripples
 
-No new version state: a make that needs licences is refused before any folder exists. Files to touch:
+No new version state: a make that needs models is refused before any folder exists. Files to touch:
 `versions.rs` (`Why.by` source, unchanged shape), `make.rs` (`MakeRequest`, first settings, needs), `service.rs`
 (commands, gate), `runner.rs` (`Detail`), `flow.rs`, `settings.rs`, `bin/bridge.rs` (commands, `model-event`,
 `--allow-accept`), `src-tauri/src/lib.rs` (commands, events), `contract.ts`/`client.ts`/`types.ts` (types above,
@@ -926,9 +942,9 @@ window (dev bridge and headless Chrome only); model runs only where listed below
 `/usr/bin/lockf -k <pipeline-assets>/gen/model.lock`, measured with `/usr/bin/time -l`; kill by pid only.
 
 **core** (cargo tests, scratch folders, no network beyond one small real file):
-registry parse and rule checks (ids, folders, every licence file hash when `licences/` exists); accept refuses a
-wrong or stale hash; a changed registry hash invalidates a record; `save_settings` never touches the record file;
-bridge refuses `accept_licence` without `--allow-accept` and refuses `--allow-accept` on the real settings path;
+registry parse and rule checks (ids, folders, every licence file hash when `licences/` exists); accept all refuses a
+wrong, stale or unknown line with nothing written, and starts no download; a changed registry hash invalidates a record; `save_settings` never touches the record file;
+bridge refuses `accept_licences` without `--allow-accept` and refuses `--allow-accept` on the real settings path;
 download from a local `tiny_http` server: full, resumed after a cut (`206`), restarted on `200`, hash mismatch
 deletes the part, cancel keeps the part, one install at a time; adoption from `model_search` and a fake HF cache
 layout, a wrong-hash candidate ignored, strays hard-linked into one root; size/mtime change triggers a re-hash;
@@ -995,8 +1011,11 @@ bridge started with `--allow-accept` on the scratch settings, `model_search` lis
 5. A relief note as Version 3 reuses Concept and Generate (log says reused, no model ran, files are hard links).
 6. A `make_version` with `by: "Pipeline Lead"` and `changes: [{path: "metallic", to: 0, ...}]` shows "Pipeline
    Lead said: ..." and "metallic source to 0" in the versions column (headless Chrome screenshot). Since D26 the rows show pictures, not this text.
-7. Screenshots: the Settings licence step for DINOv3, a download in progress (the README fetch is enough), the
+7. Screenshots: the agreements screen and Settings for DINOv3, a download in progress (the README fetch is enough), the
    Generating state with the sheet.
+
+**The agreements screen** is proved by `app/scripts/prove-agreements.ts` on scratch settings, a scratch checkout copy and
+a download server that must hear nothing (decisions.md D29, 2026-12-16).
 
 **Ran on 2026-12-13.** Numbers in section 2. Step 3 made a hen with one failed check (five loose pieces, since fixed in
 `sculta reduce`); Version 2 is the same source with no check failed. Step 4 (four views against one) was run later on the cleaned views (section 2).

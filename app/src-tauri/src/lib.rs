@@ -5,7 +5,7 @@
 //! `show` (an agent asked to show a model, `pipeline show`, D19) and `model-event` (a model install moved on,
 //! docs/generator.md 5.5).
 //!
-//! `accept_licence` is here, behind the user's own click in the licence step; it is the only way a real accept
+//! `accept_licences` is here, behind the user's own click on "Accept all" (decisions.md D29); it is the only way a real accept
 //! record is written.
 //!
 //! `pipeline show <asset> [--before N] [--now M] [--by NAME]`: the single-instance plugin hands a second launch's
@@ -13,11 +13,12 @@
 //! exits; with no app running, this launch becomes the app and reads its own arguments.
 use pipeline_app_core::files::Entry;
 use pipeline_app_core::install::ModelEvent;
-use pipeline_app_core::licences::AcceptRecord;
+use pipeline_app_core::licences::{AcceptRecord, Agreed};
 use pipeline_app_core::make::{ChangeRequest, MakeFromFile, MakeRequest, MakingInfo};
 use pipeline_app_core::runner::{RunEvent, Sink};
 use pipeline_app_core::service::{
-    LicenceView, ListedVersion, ModelView, RunRequest, RunStarted, Service, VersionView,
+    LicenceView, LicencesDue, ListedVersion, ModelView, RunRequest, RunStarted, Service,
+    VersionView,
 };
 use pipeline_app_core::sets::{Piece, SetJson, SetView};
 use pipeline_app_core::settings::Settings;
@@ -232,12 +233,33 @@ fn read_licence(svc: State<'_, Service>, id: String) -> Result<LicenceView, Stri
 }
 
 #[tauri::command]
-fn accept_licence(
+fn licences_due(svc: State<'_, Service>) -> Result<LicencesDue, String> {
+    svc.licences_due()
+}
+
+#[tauri::command]
+fn accept_licences(
+    app: AppHandle,
     svc: State<'_, Service>,
-    id: String,
-    sha256: String,
-) -> Result<AcceptRecord, String> {
-    svc.accept_licence(&id, &sha256)
+    licences: Vec<Agreed>,
+) -> Result<Vec<AcceptRecord>, String> {
+    svc.accept_licences(&licences, sink(&app))
+}
+
+/// A licence's source page, in the person's own browser: the window itself opens no second window, so a plain outside
+/// link does nothing in it. Takes a model, never an address, so only the registry's own pages can be opened.
+#[tauri::command]
+fn open_licence_page(svc: State<'_, Service>, id: String) -> Result<(), String> {
+    let url = svc.licence_url(&id)?;
+    std::process::Command::new("open")
+        .arg(&url)
+        .status()
+        .map_err(|e| e.to_string())
+        .and_then(|s| {
+            s.success()
+                .then_some(())
+                .ok_or_else(|| format!("{url} could not be opened"))
+        })
 }
 
 #[tauri::command]
@@ -336,7 +358,9 @@ pub fn start() {
             start_make_from_file,
             list_models,
             read_licence,
-            accept_licence,
+            licences_due,
+            accept_licences,
+            open_licence_page,
             install_models,
             cancel_install,
             pending_show,
