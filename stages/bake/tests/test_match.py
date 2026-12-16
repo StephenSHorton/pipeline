@@ -1,0 +1,67 @@
+"""match.py on a two-colour block whose drawn views hold the true hues and whose paint leans green."""
+import io, json, struct, subprocess, sys
+from pathlib import Path
+import numpy as np
+from PIL import Image
+HERE = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(HERE), str(HERE / "delight")]
+from lane import Mesh  # noqa: E402
+from match import lab, linear, render  # noqa: E402
+from lane import srgb  # noqa: E402
+
+
+def block(path, img):
+    """a block 1 x 1 x .6, every side showing the whole picture"""
+    v, uv, f = [], [], []
+    for ax in range(3):
+        for s in (-1, 1):
+            a, b = [(2, 1), (0, 2), (0, 1)][ax]
+            for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+                p = [0, 0, 0]; p[ax], p[a], p[b] = s, x, y
+                v.append([p[0] * .5, p[1] * .5, p[2] * .3]); uv.append([(x + 1) / 2, (1 - y) / 2])
+            n = len(v) - 4; t = np.array([[0, 1, 2], [0, 2, 3]]) + n
+            p = np.array(v); g = np.cross(p[t[0, 1]] - p[t[0, 0]], p[t[0, 2]] - p[t[0, 0]])
+            f += (t if g[ax] * s > 0 else t[:, ::-1]).tolist()
+    b = io.BytesIO(); Image.fromarray(img).save(b, "PNG")
+    parts = [np.array(v, "<f4").tobytes(), np.array(uv, "<f4").tobytes(), np.array(f, "<u4").tobytes(), b.getvalue()]
+    bv, data = [], b""
+    for p in parts:
+        bv.append(dict(buffer=0, byteOffset=len(data), byteLength=len(p))); data += p + b"\0" * (-len(p) % 4)
+    J = dict(asset=dict(version="2.0"), buffers=[dict(byteLength=len(data))], bufferViews=bv, images=[dict(bufferView=3, mimeType="image/png")], textures=[dict(source=0)],
+             materials=[dict(pbrMetallicRoughness=dict(baseColorTexture=dict(index=0)))],
+             accessors=[dict(bufferView=0, componentType=5126, type="VEC3", count=len(v)), dict(bufferView=1, componentType=5126, type="VEC2", count=len(v)), dict(bufferView=2, componentType=5125, type="SCALAR", count=3 * len(f))],
+             meshes=[dict(primitives=[dict(attributes=dict(POSITION=0, TEXCOORD_0=1), indices=2, material=0)])])
+    t = json.dumps(J).encode(); t += b" " * (-len(t) % 4)
+    path.write_bytes(struct.pack("<4sII", b"glTF", 2, 28 + len(t) + len(data)) + struct.pack("<I4s", len(t), b"JSON") + t + struct.pack("<I4s", len(data), b"BIN\0") + data)
+
+
+def picture(a, b):
+    L = np.empty((128, 128, 3)); L[:] = a; L[:, 80:] = b
+    return np.rint(srgb(linear(L).clip(0, 1)) * 255).astype(np.uint8)
+
+
+def run(tmp, shade=1., black=False):
+    true, paint = picture([88, 1, 12], [45, 50, 30]), picture([84, -5, 12], [44, 38, 25])
+    block(tmp / "true.glb", true); block(tmp / "paint.glb", paint); m = Mesh(tmp / "true.glb"); V = []
+    for i, az in (("front", 0), ("left", 90), ("back", 180), ("right", 270)):
+        c, h = render(m, az, 300)
+        c = c * np.linspace(1, shade, 300)[:, None, None]
+        if black:
+            c[:60] = 0
+        Image.fromarray((np.dstack([c, h * 1.]) * 255).astype(np.uint8)).save(tmp / f"{i}.png"); V.append(dict(id=i, azimuth=az, file=f"{i}.png"))
+    (tmp / "g.json").write_text(json.dumps(dict(views=V)))
+    subprocess.run([sys.executable, "-B", str(HERE / "match.py"), "--in", str(tmp / "paint.glb"), "--views", str(tmp / "g.json"), "--out", str(tmp / "out.glb"), "--white", "0"], check=True)
+    o = lab(Mesh(tmp / "out.glb").img / 255.)
+    return o
+
+
+def test_hues_come_back(tmp_path):
+    o = run(tmp_path)
+    assert np.abs(np.median(o[:, :70], (0, 1)) - [84, 1, 12]).max() < 1.5      # hue as drawn, lightness as painted
+    assert np.abs(np.median(o[:, 90:], (0, 1))[1:] - [50, 30]).max() < 4
+
+
+def test_the_drawings_shade_is_not_copied(tmp_path):
+    o = run(tmp_path, shade=.5, black=True)
+    assert np.ptp(o[:, :70, 0]) < 1.5 and np.ptp(o[:, :70, 1]) < 1.5           # one colour stays one colour, whatever falls on it
+    assert np.median(o[:, :70, 1]) > -1.5
