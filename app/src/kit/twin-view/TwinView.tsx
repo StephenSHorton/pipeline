@@ -1,21 +1,23 @@
 // Twin view (docs/design-ui.md, "Asset screen: the light table"): two versions side by side under ONE camera, one
 // key light and one model turn. A drag in either tile orbits both (Shift or right drag pans, the wheel zooms within
 // the PSX viewport's limits). One renderer draws both tiles with scissor, only when something changes.
-// "Version N" sits inside each tile's top edge, with the tile's one action beside it if it has one ("Go back to
-// Version N"); the triangle count sits under each tile.
+// "Before · Version N" and "Now · Version N" sit inside each tile's top edge, the same two words as the versions list's
+// switch, with the tile's one action beside them if it has one ("Go back to Version N"). Under each tile: the drawn model's
+// triangles and texture size, in bold where the two differ (D30), and the tile's own extra at the right (the checks).
 // No bencho block draws a mesh (searched "two 3D views side by side synced camera compare": image-compare,
 // resizable-panels, pillars; none renders 3D). The canvas is labelled as an image; its keyboard controls are the
 // view controls docked under it. Listed in docs/kit.md under Hand-rolled parts.
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { parseGlb, type Prepared, prepareModel } from "../psx-viewport/prepare";
-import { triLabel } from "../psx-viewport/view";
 import type { Gesture } from "./camera";
 import { PsxStage, type Shade } from "./stage";
 import "./twin-view.css";
 
 export type TwinSide = {
-  /** "Version 4". */
+  /** "Version 4"; the tile puts "Before ·" or "Now ·" in front. */
   label: string;
+  /** The label stands alone: there is no version on this side ("No earlier version"). */
+  bare?: boolean;
   glb: ArrayBuffer | null;
   /** What the tile says while it has no model ("Making: cut to budget", "No model yet"). */
   empty?: string;
@@ -31,6 +33,8 @@ export type TwinSide = {
   content?: ReactNode;
   /** A control at the right of the tile's heading, beside the label (never over the view). */
   action?: ReactNode;
+  /** At the right under the tile, in line with its triangle count (the checks). */
+  foot?: ReactNode;
 };
 
 type Props = {
@@ -50,7 +54,28 @@ type Props = {
   onFrame?: (ms: number) => void;
 };
 
-type Info = { tris: number | null; loading: boolean };
+type Info = { tris: number | null; px: number | null; loading: boolean };
+const NO_INFO: Info = { tris: null, px: null, loading: false };
+const FACTS = [
+  ["tris", (n: number) => `${n.toLocaleString("en-US")} triangles`],
+  ["px", (n: number) => `${n} px`],
+] as const;
+
+/** What the drawn model is made of, read from the model itself: a grey cut has no texture, so it says its triangles alone. */
+export function Facts({ mine, other }: { mine: Info; other: Info }) {
+  if (mine.loading) return <p className="twv-tris mono">loading</p>;
+  const said = FACTS.filter(([k]) => mine[k] != null);
+  return (
+    <p className="twv-tris mono">
+      {said.map(([k, words], i) => (
+        <span key={k}>
+          {i > 0 && " · "}
+          {other[k] != null && other[k] !== mine[k] ? <b>{words(mine[k]!)}</b> : words(mine[k]!)}
+        </span>
+      ))}
+    </p>
+  );
+}
 
 const Reason = ({ side }: { side: TwinSide }) => (
   <p className="twv-reason" data-failed={side.failed || undefined}>
@@ -63,10 +88,7 @@ export function TwinView({ before, now, light, turn, shade, pixel = 2, frameKey 
   const tiles = useRef<(HTMLDivElement | null)[]>([null, null]);
   const stage = useRef<PsxStage | null>(null);
   const models = useRef<(Prepared | null)[]>([null, null]);
-  const [info, setInfo] = useState<Info[]>([
-    { tris: null, loading: false },
-    { tris: null, loading: false },
-  ]);
+  const [info, setInfo] = useState<Info[]>([NO_INFO, NO_INFO]);
   const drag = useRef<{ x: number; y: number; pan: boolean; id: number } | null>(null);
   // frame once both models are in; after that a new model (another "before", a make step's output) keeps the view
   const framedOnce = useRef(false);
@@ -100,10 +122,10 @@ export function TwinView({ before, now, light, turn, shade, pixel = 2, frameKey 
       models.current[i] = null;
       st.setModels(i, []);
       st.frameAll({ keep: framedOnce.current });
-      setInfo((p) => p.map((x, k) => (k === i ? { tris: null, loading: false } : x)));
+      setInfo((p) => p.map((x, k) => (k === i ? NO_INFO : x)));
       return () => undefined;
     }
-    setInfo((p) => p.map((x, k) => (k === i ? { tris: x.tris, loading: true } : x)));
+    setInfo((p) => p.map((x, k) => (k === i ? { ...x, loading: true } : x)));
     parseGlb(glb).then(
       (g) => {
         if (gone || !stage.current) return;
@@ -112,11 +134,11 @@ export function TwinView({ before, now, light, turn, shade, pixel = 2, frameKey 
         stage.current.setModels(i, [p]);
         stage.current.frameAll({ keep: framedOnce.current });
         if (sides.current.every((want, k) => !want || models.current[k])) framedOnce.current = true;
-        setInfo((q) => q.map((x, k) => (k === i ? { tris: p.triangles, loading: false } : x)));
+        setInfo((q) => q.map((x, k) => (k === i ? { tris: p.triangles, px: p.textureSize, loading: false } : x)));
       },
       (e) => {
         if (gone) return;
-        setInfo((q) => q.map((x, k) => (k === i ? { tris: null, loading: false } : x)));
+        setInfo((q) => q.map((x, k) => (k === i ? NO_INFO : x)));
         onError?.(side, String((e as Error)?.message ?? e));
       },
     );
@@ -145,7 +167,10 @@ export function TwinView({ before, now, light, turn, shade, pixel = 2, frameKey 
       {[before, now].map((s, i) => (
         <figure key={s.role} className="twv-tile" data-side={s.role}>
           <figcaption className="twv-head">
-            <span className="twv-label mono">{s.label}</span>
+            <span className="twv-title mono">
+              {!s.bare && <span className="twv-side">{s.role === "now" ? "Now" : "Before"} · </span>}
+              <span className="twv-label">{s.label}</span>
+            </span>
             {s.action}
           </figcaption>
           {!s.glb && s.content ? (
@@ -196,7 +221,10 @@ export function TwinView({ before, now, light, turn, shade, pixel = 2, frameKey 
           </div>
           )}
           <div className="twv-foot">
-            <p className="twv-tris mono">{info[i]!.loading ? "loading" : triLabel(info[i]!.tris).toLowerCase()}</p>
+            <div className="twv-facts">
+              <Facts mine={info[i]!} other={info[1 - i]!} />
+              {s.foot}
+            </div>
             {s.glb && s.reason && <Reason side={s} />}
           </div>
         </figure>

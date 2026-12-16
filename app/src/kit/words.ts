@@ -1,6 +1,6 @@
 // The words the Light Table parts show for the versions contract (docs/design-ui.md, "Screens"). Plain functions so
 // bun tests cover them. The app says "Version N", never "take".
-import type { CheckCounts, Pin, SetPiece, Version } from "../api/contract";
+import type { CheckCounts, Pin, SetPiece, Version, VersionState } from "../api/contract";
 
 /** Whole degrees in 0..359, for the light and turn sliders. */
 export function wrapDeg(d: number): number {
@@ -45,10 +45,26 @@ export function messageLine(v: Version): string | null {
   return m && m.toLowerCase() !== v.state ? m : null;
 }
 
-/** The time on a version's row: when it finished, or when it started if it has not. */
-export function rowTime(v: Version): string {
+/**
+ * A row's day and time: when the version finished, or when it started if it has not. Today's say the time alone, another
+ * year's say the year.
+ */
+export function rowTime(v: Pick<Version, "made" | "started">, today = new Date()): { day: string | null; time: string } {
   const at = v.made ?? v.started;
-  return at ? time12(at) : "";
+  if (!at) return { day: null, time: "" };
+  const d = new Date(at);
+  if (d.toDateString() === today.toDateString()) return { day: null, time: time12(d) };
+  const year = d.getFullYear() === today.getFullYear() ? {} : { year: "numeric" as const };
+  return { day: d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...year }), time: time12(d) };
+}
+
+/**
+ * An asset's folder name as words: "an-old-wooden-cart" is "An old wooden cart". For showing only: the folder, the files
+ * and the game files keep their names.
+ */
+export function assetWords(name: string): string {
+  const w = name.replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
+  return w ? w[0]!.toUpperCase() + w.slice(1) : name;
 }
 
 /** What a version that is not finished is doing, or how it ended; a finished one needs no word. */
@@ -56,14 +72,23 @@ export function stateWord(v: Pick<Version, "state">): string | null {
   return { running: "Making", waiting_for_agent: "Waiting for an agent", failed: "Failed", stopped: "Stopped", done: null }[v.state];
 }
 
-/** "46 ok · 0 failed", plus warnings when there are any. */
-export function checksLine(c: CheckCounts | null): string {
-  if (!c) return "No checks yet";
-  return [`${c.ok} ok`, c.warn ? `${c.warn} warned` : null, `${c.fail} failed`].filter(Boolean).join(" · ");
+/**
+ * The quiet word under the right picture: "Checks passed" for a finished version with no failed check (its warnings are in
+ * the list it opens), else how many failed. A version that never finished did not pass: "Checks so far".
+ */
+export function checksWord(c: CheckCounts | null, state: VersionState | null): string | null {
+  if (!c || c.ok + c.warn + c.fail === 0) return null;
+  if (c.fail) return `${c.fail} ${c.fail === 1 ? "check" : "checks"} failed`;
+  return state === "done" ? "Checks passed" : "Checks so far";
 }
 
-/** The checks open a list only when something warned or failed. */
-export function checksOpenable(c: CheckCounts | null): boolean {
+/** "97 ok · 3 warnings · 0 failed". */
+export function checksCount(c: CheckCounts): string {
+  return [`${c.ok} ok`, c.warn ? `${c.warn} ${c.warn === 1 ? "warning" : "warnings"}` : null, `${c.fail} failed`].filter(Boolean).join(" · ");
+}
+
+/** Something warned or failed: the run log has the lines to read. */
+export function checksToRead(c: CheckCounts | null): boolean {
   return !!c && c.warn + c.fail > 0;
 }
 
@@ -86,9 +111,9 @@ export function pieceWords(p: SetPiece): string {
   return "no versions yet";
 }
 
-/** "One make at a time: hen Version 5 is running". */
-export function oneAtATime(asset: string, n: number): string {
-  return `One make at a time: ${asset} Version ${n} is running`;
+/** The answer to Make new while a make runs: what is kept, and when to press again. */
+export function oneAtATime(asset: string, kept: "words" | "file"): string {
+  return `One make runs at a time. Your ${kept === "file" ? "file is" : "words are"} kept: press Make new when ${assetWords(asset)} is done.`;
 }
 
 const MODEL_EXT = ["glb", "gltf", "obj", "ply", "stl", "fbx", "usdz"];

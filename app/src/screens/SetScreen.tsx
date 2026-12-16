@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { SetPiece } from "../api/contract";
 import { Lineup, type LineupPiece, type LineupSheet } from "../kit/lineup/Lineup";
-import { type ConceptJson, pieceWords, sheetLines } from "../kit/words";
+import { assetWords, type ConceptJson, pieceWords, sheetLines } from "../kit/words";
 import { useShell } from "./App";
 import { assetHash, baseName } from "./logic";
 
@@ -93,7 +93,7 @@ export function SetScreen({ set }: { set: string }) {
           if (!got) continue;
           if (gone) return;
           const src = URL.createObjectURL(new Blob([got.png], { type: "image/png" }));
-          setSheets((m) => ({ ...m, [k]: { key: asset, name: piece?.name ?? baseName(asset), version: n, src, lines: sheetLines(got.c) } }));
+          setSheets((m) => ({ ...m, [k]: { key: asset, name: assetWords(piece?.name ?? baseName(asset)), version: n, src, lines: sheetLines(got.c) } }));
           return;
         }
       })();
@@ -113,7 +113,7 @@ export function SetScreen({ set }: { set: string }) {
   }
   const list: LineupPiece[] = (pieces ?? []).map((p) => ({
     key: p.asset,
-    name: p.name,
+    name: assetWords(p.name),
     glb: p.accepted_model ? (models[`${p.asset}\n${p.accepted_model}`] ?? null) : null,
     words: pieceWords(p),
   }));

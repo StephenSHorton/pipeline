@@ -12,7 +12,7 @@ import { useRef } from "react";
 import { Button } from "../button/Button";
 import { FileChip } from "../file-chip/FileChip";
 import { SizePicker } from "../size-picker/SizePicker";
-import type { MakeMessage } from "../top-bar/TopBar";
+import type { MakeMessage } from "../message-line/MessageLine";
 import { canStart, type MakeField } from "./field";
 import "./start-make.css";
 

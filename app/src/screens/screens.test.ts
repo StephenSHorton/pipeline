@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { SetPiece } from "../api/contract";
-import { AGENT_STEP, assetHash, attempt, drawingStep, generatingWords, goBackTo, leadsToSettings, makingStep, modelsRefusal, settingsHash, waitUntilIdle, baseName, checkItems, engineNotes, needsList, parentDir, parseRoute, pickPair, samePath, setHash, stepLine, stepsDone } from "./logic";
+import { AGENT_STEP, assetHash, attempt, drawingStep, generatingWords, goBackTo, leadsToSettings, makingStep, modelsRefusal, settingsHash, waitUntilIdle, baseName, checkItems, engineNotes, needsList, parentDir, parseRoute, pickPair, putOn, samePath, setHash, stepLine, stepsDone } from "./logic";
 
 describe("routes", () => {
   test("asset and set routes round-trip; other hashes are the lab", () => {
@@ -48,6 +48,22 @@ describe("which two versions", () => {
   });
 });
 
+describe("the Before / Now switch", () => {
+  const vs = [{ n: 1 }, { n: 2 }, { n: 3 }];
+  test("any version goes on either side; the other side stays", () => {
+    expect(putOn("before", 1, { before: 2, now: 3 })).toEqual({ before: 1, now: 3 });
+    expect(putOn("now", 1, { before: 2, now: 3 })).toEqual({ before: 2, now: 1 });
+  });
+  test("the one already on the other side changes places", () => {
+    expect(putOn("before", 3, { before: 2, now: 3 })).toEqual({ before: 3, now: 2 });
+    expect(putOn("now", 2, { before: 2, now: 3 })).toEqual({ before: 3, now: 2 });
+  });
+  test("with nothing on the left, the right one moved there makes room for the newest", () => {
+    const p = putOn("before", 1, { before: null, now: 1 });
+    expect(pickPair(vs, p.before, p.now)).toEqual({ before: 1, now: 3 });
+  });
+});
+
 describe("go back", () => {
   test("only to a finished version that is not the one on the right", () => {
     const now = { n: 8 };
@@ -86,17 +102,17 @@ describe("Needs you", () => {
       [p({ asset: "/s/hen", name: "hen", latest: 2, accepted: 1, to_judge: 2 }), p({ name: "lamp", state: "waiting_for_agent", waiting: [1] }), p({ accepted: 1 }), p({ making: true, to_judge: 1 })],
       [{ id: "7", asset: "/s/hen", name: "hen", before: 1, now: 2, by: "Pipeline Lead" }],
     );
-    expect(l.map((x) => x.text)).toEqual(["Pipeline Lead wants to show you hen", "hen Version 2 is finished", "lamp Version 1 waits for an agent"]);
+    expect(l.map((x) => x.text)).toEqual(["Pipeline Lead wants to show you Hen", "Hen Version 2 is finished", "Lamp Version 1 waits for an agent"]);
     expect(l[1]).toMatchObject({ asset: "/s/hen", before: 1, now: 2 });
   });
   test("older versions still wait: an unaccepted Version 3 under a failed one, and every version left for an agent", () => {
     const l = needsList([p({ name: "hen", latest: 11, state: "failed", accepted: 1, to_judge: 3, waiting: [9, 10] })], []);
-    expect(l.map((x) => x.text)).toEqual(["hen Version 3 is finished", "hen Version 9 waits for an agent", "hen Version 10 waits for an agent"]);
+    expect(l.map((x) => x.text)).toEqual(["Hen Version 3 is finished", "Hen Version 9 waits for an agent", "Hen Version 10 waits for an agent"]);
     expect(l[0]).toMatchObject({ before: 1, now: 3 });
   });
   test("while a make runs, its own version is not listed but older waits are", () => {
     const l = needsList([p({ name: "hen", latest: 4, state: "waiting_for_agent", making: true, waiting: [2, 4], to_judge: 3 })], []);
-    expect(l.map((x) => x.text)).toEqual(["hen Version 3 is finished", "hen Version 2 waits for an agent"]);
+    expect(l.map((x) => x.text)).toEqual(["Hen Version 3 is finished", "Hen Version 2 waits for an agent"]);
   });
 });
 

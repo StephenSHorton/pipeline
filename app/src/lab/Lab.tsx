@@ -19,6 +19,8 @@ import { ViewControlsLab } from "./pages/ViewControlsLab";
 import { VersionsColumnLab } from "./pages/VersionsColumnLab";
 import { DecisionBarLab } from "./pages/DecisionBarLab";
 import { StartMakeLab } from "./pages/StartMakeLab";
+import { ChangeLineLab } from "./pages/ChangeLineLab";
+import { MessageLineLab } from "./pages/MessageLineLab";
 import { TopBarLab } from "./pages/TopBarLab";
 import { StepLineLab } from "./pages/StepLineLab";
 import { LineupLab } from "./pages/LineupLab";
@@ -52,6 +54,8 @@ export const PAGES: { id: string; name: string; block: string; Page: ComponentTy
   { id: "decision-bar", name: "Decision bar", block: "hand-rolled", Page: DecisionBarLab },
   { id: "start-make", name: "Start screen", block: "ai-chat-input (ref)", Page: StartMakeLab },
   { id: "top-bar", name: "Top bar", block: "upload-dropzone (ref)", Page: TopBarLab },
+  { id: "message-line", name: "Message line", block: "hand-rolled", Page: MessageLineLab },
+  { id: "change-line", name: "What changed", block: "hand-rolled", Page: ChangeLineLab },
   { id: "size-picker", name: "Texture size picker", block: "hand-rolled", Page: SizePickerLab },
   { id: "step-line", name: "Step line", block: "hand-rolled", Page: StepLineLab },
   { id: "lineup", name: "Lineup", block: "hand-rolled (three.js)", Page: LineupLab },

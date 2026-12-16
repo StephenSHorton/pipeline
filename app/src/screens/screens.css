@@ -16,6 +16,12 @@ body,
   background: var(--body);
   overflow: hidden;
 }
+/* the top bar, and under it the lines that answer a press */
+.app-top {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
 /* the keyboard's place after Accept all: the next Tab goes to the top bar */
 .app:focus {
   outline: none;
@@ -42,13 +48,13 @@ body,
 }
 .asc-main {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr) auto auto;
   gap: 8px;
   min-height: 0;
   min-width: 0;
 }
 .asc-main[data-running] {
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
 }
 .ssc {
   display: grid;

@@ -6,6 +6,15 @@ export function canMake(note: string, makeRunning: boolean, size: number | null 
   return (note.trim().length > 0 || size != null) && !makeRunning;
 }
 
+/**
+ * Why Make is off, beside it in words (D30): only when there is something to make and a running make holds it. With an empty
+ * note the button itself says what it wants.
+ */
+export function whyOff(note: string, running: string | null, size: number | null): string | null {
+  if (!running || !canMake(note, false, size)) return null;
+  return `Make turns on when ${running} is done. Your ${note.trim() ? "note" : "texture size"} is kept.`;
+}
+
 /** "Make Version 7 from this note"; with only a size picked, "Make Version 7 at 1024 px". */
 export function makeLabel(next: number, note: string, size: number | null): string {
   return `Make Version ${next} ${size != null && !note.trim() ? `at ${size} px` : "from this note"}`;

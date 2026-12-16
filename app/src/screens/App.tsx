@@ -9,10 +9,11 @@ import type { AppEvent, Making, ModelView, PendingShow, SetPiece } from "../api/
 import { NEW_ASSET_SIZE } from "../kit/size-picker/sizes";
 import type { MakeField } from "../kit/start-make/field";
 import { StartMake } from "../kit/start-make/StartMake";
-import { type MakeMessage, TopBar } from "../kit/top-bar/TopBar";
+import { type MakeMessage, MessageLine, ShowLine } from "../kit/message-line/MessageLine";
+import { TopBar } from "../kit/top-bar/TopBar";
 import { statusLine } from "../kit/top-bar/top";
 import { stillWaiting } from "../kit/models/models";
-import { dropKind, oneAtATime, SAVE_AS_PNG } from "../kit/words";
+import { assetWords, dropKind, oneAtATime, SAVE_AS_PNG } from "../kit/words";
 import { AssetScreen } from "./AssetScreen";
 import { assetHash, baseName, leadsToSettings, makingStep, modelsRefusal, needsList, parentDir, type Route, secondsSince, setHash, settingsHash } from "./logic";
 import { useLicenceGate } from "./LicenceGate";
@@ -27,7 +28,7 @@ export type Shell = {
   listen: Listen;
   making: Making | null;
   setTyping: (t: boolean) => void;
-  /** A plain line in the top bar (a refusal, an error). */
+  /** A plain line under the top bar (a refusal, an error). */
   say: (m: MakeMessage | null) => void;
   go: (hash: string, replace?: boolean) => void;
 };
@@ -54,6 +55,8 @@ export function App({ route }: { route: Route }) {
   const [models, setModels] = useState<ModelView[]>([]);
   // that make's own message, kept true while it shows (modelsRefusal)
   const waits = useRef<MakeMessage | null>(null);
+  // "One make runs at a time" is true only while one does: it goes when that make ends
+  const busy = useRef<MakeMessage | null>(null);
   // the new asset's texture size (D28): back to the default once its make starts
   const [size, setSize] = useState(NEW_ASSET_SIZE);
   // what is in the Make field, on the start screen and in the top bar: kept until its make starts, so a refused make can
@@ -145,6 +148,10 @@ export function App({ route }: { route: Route }) {
     return () => clearInterval(t);
   }, [making]);
 
+  useEffect(() => {
+    if (!making) setMsg((m) => (m && m === busy.current ? null : m));
+  }, [making]);
+
   const setTyping = useCallback((t: boolean) => {
     if (typing.current === t) return;
     typing.current = t;
@@ -182,7 +189,11 @@ export function App({ route }: { route: Route }) {
     const what = file ? file.path : words.trim();
     if (!what || sending.current) return;
     setMsg(null);
-    if (making) return setMsg({ kind: "refused", text: oneAtATime(making.name, making.n) });
+    if (making) {
+      const m: MakeMessage = { kind: "refused", text: oneAtATime(making.name, file ? "file" : "words") };
+      busy.current = m;
+      return setMsg(m);
+    }
     sending.current = true;
     try {
       const r = await a.start_make_from_file(what, set, size);
@@ -259,6 +270,7 @@ export function App({ route }: { route: Route }) {
 
   const status = making
     ? {
+        name: assetWords(making.name),
         line: statusLine(making.name, making.n, makingStep(making), secondsSince(making.started)),
         onOpen: () => go(assetHash(making.asset, null, making.n)),
       }
@@ -286,27 +298,29 @@ export function App({ route }: { route: Route }) {
   return (
     <ShellContext.Provider value={shell}>
       <div className="app" tabIndex={-1}>
-        <TopBar
-          setName={set ? setName : null}
-          assetName={route.kind === "asset" ? baseName(route.asset) : route.kind === "settings" ? "Settings" : null}
-          onOpenSet={set && route.kind !== "set" ? () => go(setHash(set)) : undefined}
-          make={starting ? null : field}
-          makeMessage={starting ? null : shown}
-          status={status}
-          needs={needs}
-          onNeed={(id) => {
-            const n = needs.find((x) => x.id === id);
-            if (!n) return;
-            const s = id.startsWith("show:") ? shows.find((x) => `show:${x.id}` === id) : null;
-            if (s) open(s);
-            else go(assetHash(n.asset, n.before, n.now));
-          }}
-          onSettings={() => go(route.kind === "settings" ? cameFrom.current : settingsHash(needed))}
-          settingsOpen={route.kind === "settings"}
-          show={held}
-          onShowMe={open}
-          onDismissShow={(s) => void a.dismiss_show(s.id).then(refreshShows)}
-        />
+        <div className="app-top">
+          <TopBar
+            setName={set ? setName : null}
+            assetTitle={route.kind === "asset" ? baseName(route.asset) : undefined}
+            assetName={route.kind === "asset" ? assetWords(baseName(route.asset)) : route.kind === "settings" ? "Settings" : null}
+            onOpenSet={set && route.kind !== "set" ? () => go(setHash(set)) : undefined}
+            make={starting ? null : field}
+            status={status}
+            needs={needs}
+            onNeed={(id) => {
+              const n = needs.find((x) => x.id === id);
+              if (!n) return;
+              const s = id.startsWith("show:") ? shows.find((x) => `show:${x.id}` === id) : null;
+              if (s) open(s);
+              else go(assetHash(n.asset, n.before, n.now));
+            }}
+            onSettings={() => go(route.kind === "settings" ? cameFrom.current : settingsHash(needed))}
+            settingsOpen={route.kind === "settings"}
+          />
+          {/* the start screen says its own answers, under its field */}
+          {held && <ShowLine show={held} onShowMe={open} onDismiss={(s) => void a.dismiss_show(s.id).then(refreshShows)} />}
+          {shown && !starting && <MessageLine message={shown} onClose={() => setMsg(null)} />}
+        </div>
         {route.kind === "asset" && <AssetScreen key={route.asset} asset={route.asset} before={route.before} now={route.now} />}
         {route.kind === "set" && <SetScreen key={route.set} set={route.set} />}
         {route.kind === "settings" && (

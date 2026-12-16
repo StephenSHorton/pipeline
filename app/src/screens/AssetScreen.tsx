@@ -5,6 +5,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { RunDetail, VersionEntry, VersionModel, VersionView } from "../api/contract";
 import { Button } from "../kit/button/Button";
+import { ChangeLine } from "../kit/change-line/ChangeLine";
+import { changeBetween } from "../kit/change-line/change";
+import { type CheckItem, Checks } from "../kit/checks/Checks";
 import { DecisionBar } from "../kit/decision-bar/DecisionBar";
 import { ignoreHeld } from "../kit/held";
 import { SheetTile } from "../kit/sheet-tile/SheetTile";
@@ -15,13 +18,12 @@ import { START_LIGHT } from "../kit/twin-view/camera";
 import type { Look } from "../kit/twin-view/stage";
 import { modelKey } from "../kit/version-thumbs/thumbs";
 import { useThumbs } from "../kit/version-thumbs/useThumbs";
-import type { CheckItem } from "../kit/versions-column/VersionsColumn";
 import { VersionsColumn } from "../kit/versions-column/VersionsColumn";
 import { ViewControls } from "../kit/view-controls/ViewControls";
-import { checksOpenable, makePin, messageLine } from "../kit/words";
+import { assetWords, checksToRead, makePin, messageLine } from "../kit/words";
 import { useShell } from "./App";
 import { notes, useNote } from "./notes";
-import { assetHash, attempt, checkItems, drawingStep, engineNotes, generatingWords, goBackTo, nextNumber, pickPair, samePath, stepLine, stepsDone, waitUntilIdle } from "./logic";
+import { assetHash, attempt, checkItems, drawingStep, engineNotes, generatingWords, goBackTo, nextNumber, pickPair, putOn, samePath, stepLine, stepsDone, waitUntilIdle } from "./logic";
 
 /** The bytes of the model a version shows, read once per file. */
 function useModel(asset: string, m: VersionModel | null | undefined): ArrayBuffer | null {
@@ -169,12 +171,12 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
     };
   }, [a, asset, photoRel]);
 
-  // the warn and FAIL lines, only when the checks line opens; and the engine notes, once engine files exist
+  // the warn and FAIL lines, for the checks under the right picture; and the engine notes, once engine files exist
   const nowDir = nowV?.dir;
   const nowChecks = nowV?.checks ?? null;
   useEffect(() => {
     setItems([]);
-    if (!nowDir || !checksOpenable(nowChecks) || nowV?.legacy) return;
+    if (!nowDir || !checksToRead(nowChecks) || nowV?.legacy) return;
     a.read_file(`${nowDir}/run.log`, asset)
       .then((b) => setItems(checkItems(new TextDecoder().decode(b))))
       .catch(() => undefined);
@@ -279,8 +281,9 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
   const side = (role: "before" | "now", n: number | null, v: VersionEntry | undefined, glb: ArrayBuffer | null): TwinSide => ({
     role,
     label: n != null ? `Version ${n}` : "No earlier version",
+    bare: n == null,
     glb,
-    empty: n == null ? (versions.length > 1 ? "Pick a version on the left to compare" : "Only one version so far") : emptyText(v),
+    empty: n == null ? (versions.length > 1 ? "Press Before on a version to compare" : "Only one version so far") : emptyText(v),
     reason: v && v.state !== "waiting_for_agent" ? messageLine(v) : null,
     failed: v?.state === "failed",
   });
@@ -309,6 +312,7 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
   };
   const nowSide: TwinSide = {
     ...side("now", now, nowV, nowGlb),
+    foot: <Checks key={now} checks={nowChecks} state={nowV?.state ?? null} items={items} />,
     content:
       generating && words ? (
         <SheetTile
@@ -356,10 +360,11 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
           seen={seen}
           before={before}
           now={now}
-          onBeforeChange={(b) => go(b, now)}
+          onPut={(side, n) => {
+            const p = putOn(side, n, { before, now });
+            go(p.before, p.now);
+          }}
           reference={photo ? { src: photo, alt: "Reference picture" } : null}
-          checks={nowChecks}
-          checkItems={items}
         />
         <div className="asc-main" data-running={(mk && line) ? true : undefined}>
           {mk && line && (
@@ -375,6 +380,7 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
             turn={turn}
             shade={{ look, wire, normals }}
           />
+          {nowV && <ChangeLine key={`${before}-${now}`} change={changeBetween(beforeV, nowV)} />}
           <ViewControls light={light} turn={turn} onLightChange={setLight} onTurnChange={setTurn} look={look} onLookChange={setLook} wire={wire} normals={normals} onWireChange={setWire} onNormalsChange={setNormals} />
         </div>
       </div>
@@ -415,7 +421,7 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
               setRev((r) => r + 1);
             })
           }
-          makeRunning={!!shell.making}
+          running={shell.making ? (mk ? `Version ${mk.n}` : assetWords(shell.making.name)) : null}
           engineFilesAt={engineAt}
           onShowInFinder={a.reveal && nowDir && stem && engineAt ? () => void a.reveal!(`${asset}/${nowDir}/export/${stem}`) : undefined}
           engineNotes={engine}

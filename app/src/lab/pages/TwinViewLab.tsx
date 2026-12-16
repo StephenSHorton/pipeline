@@ -60,7 +60,7 @@ export function TwinViewLab() {
       title="Twin view"
       intro='Two versions under one camera, one key light and one turn. Drag in either tile to orbit both, Shift-drag to pan, wheel to zoom. The models are a street lamp built in code: its bare cut as "Version 4" (no materials, so grey clay), an older build as "Version 3" and the textured one as "Version 5". Version numbers are samples. Picking another before keeps the camera where it was.'
     >
-      <State name="Live, with the view controls docked under it" note="Light 72°, turn 0°, Colour." wide>
+      <State name="Live, with the view controls docked under it" note="Light 72°, turn 0°, Colour. Triangles and texture size come from the models; what differs is in bold." wide>
         <Live />
       </State>
       <State name="Grey, wire" note="Both tiles in grey clay with the wireframe on." wide>

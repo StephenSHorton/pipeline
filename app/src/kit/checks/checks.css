@@ -1,0 +1,10 @@
+.chk-count {
+  font-size: 12px;
+}
+.chk-level {
+  font-size: 11px;
+  color: var(--warn);
+}
+.chk-level[data-level="fail"] {
+  color: var(--bad);
+}

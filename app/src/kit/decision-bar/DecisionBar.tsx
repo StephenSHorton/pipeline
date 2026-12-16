@@ -1,5 +1,5 @@
-// Decision bar (docs/design-ui.md, "Asset screen"): full width at the bottom. The note field "What's still wrong?",
-// a pin button that adds what Stephen is looking at to the note ("Light 72° · turn 105°"), the plain button
+// Decision bar (docs/design-ui.md, "Asset screen"): full width at the bottom. The note field "What's still wrong
+// with Version N?" (it names the version shown as Now, so it is never taken for the New asset field, D30), a pin button that adds what Stephen is looking at to the note ("Light 72° · turn 105°"), the plain button
 // "Make Version N+1 from this note" (off while the note is empty), the texture size beside it (D28: another size than
 // the shown version's makes the next version with no note, "Make Version N+1 at 1024 px"), and the only yellow button, "Accept Version N".
 // Once accepted it says "Version N accepted", with a plain "Undo" beside it.
@@ -11,11 +11,11 @@
 // a timer and Bencho Pro: not used, this Undo stays. Behaviour: UI SDK Input, Button (the kit Button).
 import { Input } from "@ui-sdk/react/input";
 import { MapPin, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { Pin } from "../../api/contract";
 import { Button } from "../button/Button";
 import { SizePicker } from "../size-picker/SizePicker";
-import { canAccept, canMake, engineLine, isTyping, makeLabel } from "./decision";
+import { canAccept, canMake, engineLine, isTyping, makeLabel, whyOff } from "./decision";
 import "./decision-bar.css";
 
 type Props = {
@@ -41,8 +41,8 @@ type Props = {
   /** May return a promise: the button then waits for it and ignores presses meanwhile. */
   onAccept: () => unknown;
   onUndoAccept: () => unknown;
-  /** A make is running somewhere: Make waits (one make at a time). */
-  makeRunning?: boolean;
+  /** What is being made ("Hen", "Version 5"): Make waits for it (one make at a time), and says so. */
+  running?: string | null;
   engineFilesAt: string | null;
   onShowInFinder?: () => void;
   engineNotes?: string[];
@@ -54,13 +54,15 @@ type Props = {
 
 export function DecisionBar(p: Props) {
   const [focused, setFocused] = useState(false);
+  const offId = useId();
   const typing = isTyping(focused, p.note);
   const report = useRef(p.onTypingChange);
   report.current = p.onTypingChange;
   useEffect(() => report.current?.(typing), [typing]);
   // leaving the screen mid-note must not hold shows back for good
   useEffect(() => () => report.current?.(false), []);
-  const make = canMake(p.note, !!p.makeRunning, p.picked);
+  const make = canMake(p.note, !!p.running, p.picked);
+  const off = whyOff(p.note, p.running ?? null, p.picked);
   const accept = canAccept(p.nowState, p.nowAccepted);
   // Accept is spent once pressed and Undo is gone once pressed: focus goes to the other one, not to the page
   const acceptBtn = useRef<HTMLButtonElement>(null);
@@ -101,8 +103,8 @@ export function DecisionBar(p: Props) {
           ))}
           <Input
             className="dcb-note"
-            aria-label="What's still wrong?"
-            placeholder="What's still wrong?"
+            aria-label={`What's still wrong with Version ${p.now}?`}
+            placeholder={`What's still wrong with Version ${p.now}?`}
             value={p.note}
             onValueChange={(v) => p.onNoteChange(v)}
             onKeyDown={(e) => {
@@ -132,7 +134,7 @@ export function DecisionBar(p: Props) {
           own={p.size != null ? { size: p.size, name: `Version ${p.now}` } : null}
           open={p.sizeOpen}
         />
-        <Button className="dcb-make" disabled={!make} force={p.force?.make} onClick={send} title={p.makeRunning ? "One make at a time" : undefined}>
+        <Button className="dcb-make" disabled={!make} force={p.force?.make} onClick={send} focusableWhenDisabled={!!off} aria-describedby={off ? offId : undefined}>
           {makeLabel(p.next, p.note, p.picked)}
         </Button>
         <Button className="dcb-accept" variant="primary" disabled={!accept} force={p.force?.accept} ref={acceptBtn} onClick={() => {
@@ -158,6 +160,7 @@ export function DecisionBar(p: Props) {
           </Button>
         )}
       </div>
+      <div className="dcb-under">
       <p className="dcb-engine mono">
         <span>{engineLine(p.engineFilesAt)}</span>
         {p.engineFilesAt && p.onShowInFinder && (
@@ -175,6 +178,12 @@ export function DecisionBar(p: Props) {
           </span>
         ))}
       </p>
+      {off && (
+        <p className="dcb-off" id={offId}>
+          {off}
+        </p>
+      )}
+      </div>
     </section>
   );
 }

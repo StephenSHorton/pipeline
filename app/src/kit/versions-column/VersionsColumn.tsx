@@ -1,28 +1,27 @@
 // Versions column (docs/design-ui.md, "Asset screen: the light table"): a nav labelled "Versions". At the top the
-// reference picture, small, and the shown version's checks in one line (it opens a list only when something warned
-// or failed). Then one row per version, newest first: a picture of its model, "Version N", its time (12-hour) and short
-// marks only ("Went back to Version 7", Now, Before, Accepted, or its state in a word). All the pictures share one
-// camera and light, so what differs between two versions shows. Arrow keys move, Enter (or a click) makes a row the
-// "before".
+// reference picture, small. Then one row per version, newest first: a picture of its model, "Version N", its day and time
+// (12-hour), short marks only ("Went back to Version 7", Accepted, or its state in a word) and the Before / Now switch
+// that puts it on the left or the right (D30). All the pictures share one camera and light, so what differs between two
+// versions shows. Up and Down move, Left makes a row the Before (as Enter and a click on the row do), Right the Now.
 // Look: bencho has no version list (searched "version history list timeline rows" and "version history list with
 // thumbnail previews per row": reply-versions, timeline, liq-arrange, roster, image-gen; none is a list of pictures to
 // pick from). Rows use the kit's "current row" recipe.
-// Behaviour: UI SDK Listbox with activation="manual" (arrows browse, Enter or Space chooses, typeahead), and
-// Collapsible for the checks list.
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
+// Behaviour: UI SDK Listbox with activation="manual" (Up and Down browse, Enter or Space chooses, typeahead). An option may
+// not hold buttons, so the switch is the pointer's way to what Left and Right do on the row, and is hidden from assistive
+// tech; the row's own name says which side it is on.
 import { Listbox, ListboxItem } from "@ui-sdk/react/listbox";
-import { ChevronDown, Undo2 } from "lucide-react";
+import { Undo2 } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
-import type { CheckCounts, Version } from "../../api/contract";
+import type { Version } from "../../api/contract";
 import { ignoreHeld } from "../held";
 import { PixelGrid } from "../pixel-loader/PixelLoader";
 import { keepInSight } from "../soft-scroll/keep";
 import { SoftScroll } from "../soft-scroll/SoftScroll";
 import { type Thumb, unfinished } from "../version-thumbs/thumbs";
-import { checksLine, checksOpenable, newestFirst, rowTime, stateWord } from "../words";
+import { newestFirst, rowTime, stateWord } from "../words";
 import "./versions-column.css";
 
-export type CheckItem = { level: "warn" | "fail"; text: string };
+export type Side = "before" | "now";
 
 type Props = {
   versions: Version[];
@@ -34,14 +33,11 @@ type Props = {
   before: number | null;
   /** The version shown on the right tile (the newest unless picked otherwise). */
   now: number | null;
-  onBeforeChange: (n: number) => void;
+  /** Put version `n` on that side. Never called for the version already there. */
+  onPut: (side: Side, n: number) => void;
   /** The asset's reference picture (if any): a URL the page can show. */
   reference?: { src: string; alt: string } | null;
-  /** Checks of the shown ("now") version, and the items behind any warn or fail. */
-  checks: CheckCounts | null;
-  checkItems?: CheckItem[];
-  /** Lab only: keep the checks list open, force a row's look ("hover", "focus"). */
-  checksOpen?: boolean;
+  /** Lab only: force a row's look ("hover", "focus"). */
   force?: Record<number, string>;
 };
 
@@ -79,7 +75,7 @@ function Picture({ v, thumb }: { v: Version; thumb: Thumb }) {
   );
 }
 
-export function VersionsColumn({ versions, thumbs, seen, before, now, onBeforeChange, reference, checks, checkItems = [], checksOpen, force }: Props) {
+export function VersionsColumn({ versions, thumbs, seen, before, now, onPut, reference, force }: Props) {
   const rows = newestFirst(versions);
   const id = useId();
   const list = useRef<HTMLDivElement>(null);
@@ -96,6 +92,9 @@ export function VersionsColumn({ versions, thumbs, seen, before, now, onBeforeCh
     for (const r of list.current!.querySelectorAll(".vcol-row")) io.observe(r);
     return () => io.disconnect();
   }, [seen, ns]);
+  const put = (side: Side, n: number) => n !== (side === "before" ? before : now) && onPut(side, n);
+  // one version alone has nothing to change sides with
+  const pair = rows.length > 1;
   const ready = rows.every((v) => unfinished(v) || thumbs[v.n] !== undefined);
   return (
     <nav className="vcol" aria-label="Versions" data-ready={ready || undefined}>
@@ -104,44 +103,36 @@ export function VersionsColumn({ versions, thumbs, seen, before, now, onBeforeCh
           <img src={reference.src} alt={reference.alt} />
         </div>
       )}
-      {checksOpenable(checks) ? (
-        <Collapsible className="vcol-checks" open={checksOpen} data-level={checks!.fail ? "fail" : "warn"}>
-          <CollapsibleTrigger className="vcol-checks-line mono">
-            <span>{checksLine(checks)}</span>
-            <ChevronDown size={14} strokeWidth={2} aria-hidden="true" />
-          </CollapsibleTrigger>
-          <CollapsiblePanel className="vcol-checks-list">
-            <ul>
-              {checkItems.map((c) => (
-                <li key={c.text} data-level={c.level}>
-                  <span className="mono">{c.level === "fail" ? "failed" : "look"}</span> {c.text}
-                </li>
-              ))}
-            </ul>
-          </CollapsiblePanel>
-        </Collapsible>
-      ) : (
-        <p className="vcol-checks-line vcol-checks-plain mono">{checksLine(checks)}</p>
-      )}
       <p className="section-label vcol-head" id={`${id}-head`}>
         Versions · {versions.length}
       </p>
       <SoftScroll className="vcol-scroll">
       <Listbox
         ref={list}
-        onKeyDownCapture={ignoreHeld}
+        onKeyDownCapture={(e) => {
+          ignoreHeld(e);
+          const side = e.key === "ArrowLeft" ? "before" : e.key === "ArrowRight" ? "now" : null;
+          const n = Number((e.target as HTMLElement).closest<HTMLElement>(".vcol-row")?.dataset.n);
+          if (!side || !n || !pair || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+          e.preventDefault();
+          if (!e.repeat) put(side, n);
+        }}
         // the Listbox scrolls only itself; here the soft scroll around it moves
         onFocus={(e) => keepInSight((e.target as HTMLElement).closest(".vcol-row"))}
         className="vcol-list"
         aria-labelledby={`${id}-head`}
-        aria-describedby={`${id}-hint`}
+        aria-describedby={pair ? `${id}-hint` : undefined}
         activation="manual"
         value={before == null ? null : String(before)}
-        onValueChange={(v) => v != null && onBeforeChange(Number(v))}
+        onValueChange={(v) => {
+          // a press on the right one's row leaves it there: its switch says Before in so many words
+          if (v != null && Number(v) !== now) put("before", Number(v));
+        }}
       >
         {rows.map((v) => {
           // said once: in the picture's place when there is none, else here
           const word = v.state === "running" || typeof thumbs[v.n] === "string" ? stateWord(v) : null;
+          const when = rowTime(v);
           return (
             <ListboxItem
               key={v.n}
@@ -149,13 +140,16 @@ export function VersionsColumn({ versions, thumbs, seen, before, now, onBeforeCh
               className="vcol-row"
               data-n={v.n}
               data-state={v.state}
-              data-now={v.n === now || undefined}
+              data-shown={v.n === now ? "now" : v.n === before ? "before" : undefined}
               data-force={force?.[v.n]}
             >
               {/* the name comes first, so typing "version 7" finds its row; the picture is drawn on the left */}
               <span className="vcol-words">
                 <span className="vcol-name mono">Version {v.n}</span>
-                <span className="vcol-time mono">{rowTime(v)}</span>
+                <span className="vcol-time mono">
+                  {when.day && <span>{when.day} </span>}
+                  <span>{when.time}</span>
+                </span>
                 {word && (
                   <span className="vcol-state" data-state={v.state}>
                     {word}
@@ -169,11 +163,27 @@ export function VersionsColumn({ versions, thumbs, seen, before, now, onBeforeCh
                     </span>
                   </span>
                 )}
-                <span className="vcol-tags">
-                  {v.n === now && <span className="vcol-tag mono" data-tag="now">Now</span>}
-                  {v.n === before && <span className="vcol-tag mono" data-tag="before">Before</span>}
-                  {v.accepted && <span className="vcol-tag mono" data-tag="accepted">Accepted</span>}
-                </span>
+                {v.accepted && <span className="vcol-tag mono">Accepted</span>}
+                {pair ? (
+                  <>
+                    {(v.n === now || v.n === before) && <span className="vcol-side">{v.n === now ? "Now" : "Before"}</span>}
+                    <span className="vcol-put mono" aria-hidden="true">
+                      {(["before", "now"] as const).map((side) => (
+                        <span
+                          key={side}
+                          data-side={side}
+                          data-on={(side === "before" ? before : now) === v.n || undefined}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            put(side, v.n);
+                          }}
+                        >
+                          {side === "before" ? "Before" : "Now"}
+                        </span>
+                      ))}
+                    </span>
+                  </>
+                ) : null}
               </span>
               <Picture v={v} thumb={thumbs[v.n]} />
             </ListboxItem>
@@ -181,9 +191,11 @@ export function VersionsColumn({ versions, thumbs, seen, before, now, onBeforeCh
         })}
       </Listbox>
       </SoftScroll>
-      <p className="vcol-hint" id={`${id}-hint`}>
-        Arrow keys move, Enter makes it the before.
-      </p>
+      {pair && (
+        <p className="vcol-hint" id={`${id}-hint`}>
+          Up and Down move. Left makes it Before, Right makes it Now.
+        </p>
+      )}
     </nav>
   );
 }

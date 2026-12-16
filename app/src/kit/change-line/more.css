@@ -1,0 +1,57 @@
+.mor {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: var(--r);
+  background: none;
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.mor:hover,
+.mor[data-open] {
+  background: var(--raised);
+  color: var(--ink);
+}
+.mor[data-bad] {
+  color: var(--bad);
+}
+.mor svg {
+  flex: none;
+}
+.kmenu.mor-pop {
+  width: 440px;
+  max-width: 440px;
+  padding: 10px 4px 10px 12px;
+  gap: 6px;
+}
+.mor-title {
+  margin: 0;
+}
+.mor-pop .sfs-viewport {
+  height: auto;
+  max-height: min(380px, 50vh);
+}
+.mor-pop .sfs-content {
+  padding-right: 12px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.mor-pop p {
+  margin: 0 0 8px;
+}
+.mor-pop ul {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mor-pop li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

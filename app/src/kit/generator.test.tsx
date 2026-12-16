@@ -259,7 +259,7 @@ describe("generating state", () => {
     const h = renderToStaticMarkup(
       <div>
         <SheetTile value={64} doing="Drawing four views" sheet={sampleSheet(64)} onRedraw={noop} noteReady />
-        <DecisionBar size={512} picked={null} onPick={noop} now={2} nowState="running" nowAccepted={false} next={3} note="beak too long" onNoteChange={noop} pins={[]} onPinsChange={noop} pinNow={() => ({ light_deg: 0, turn_deg: 0, label: "" })} onMake={noop} onAccept={noop} onUndoAccept={noop} makeRunning engineFilesAt={null} />
+        <DecisionBar size={512} picked={null} onPick={noop} now={2} nowState="running" nowAccepted={false} next={3} note="beak too long" onNoteChange={noop} pins={[]} onPinsChange={noop} pinNow={() => ({ light_deg: 0, turn_deg: 0, label: "" })} onMake={noop} onAccept={noop} onUndoAccept={noop} running="Hen" engineFilesAt={null} />
       </div>,
     );
     expect(primaries(h).length).toBe(1);

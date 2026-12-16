@@ -1,7 +1,8 @@
 // The app screens' rules (docs/design-ui.md, "Screens"), kept free of React so bun tests cover them: the routes, the
 // step line's words, which two versions are shown, the "Needs you" menu and the check lines of a run log.
 import type { Making, PendingShow, SetPiece, Version } from "../api/contract";
-import type { CheckItem } from "../kit/versions-column/VersionsColumn";
+import type { CheckItem } from "../kit/checks/Checks";
+import { assetWords } from "../kit/words";
 
 // ---- routes: #/asset?asset=<folder>&before=N&now=M and #/set?set=<folder> ----
 
@@ -72,6 +73,15 @@ export function pickPair(vs: { n: number }[], before: number | null, now: number
   const n = now != null && ns.includes(now) ? now : ns[ns.length - 1]!;
   const b = before != null && ns.includes(before) && before !== n ? before : ([...ns].reverse().find((x) => x < n) ?? null);
   return { before: b, now: n };
+}
+
+/**
+ * The pair after version `n` is put on one side (the Before / Now switch, D30): any version can go on either side. The
+ * version already on the other side changes places with it.
+ */
+export function putOn(side: "before" | "now", n: number, pair: { before: number | null; now: number | null }): { before: number | null; now: number | null } {
+  if (side === "before") return { before: n, now: n === pair.now ? pair.before : pair.now };
+  return { before: n === pair.before ? pair.now : pair.before, now: n };
 }
 
 /** "Go back to Version N" on the left tile: for a finished version that is not the one on the right. */
@@ -182,16 +192,16 @@ export const leadsToSettings = (text: string) => text.startsWith("Download the m
 export function needsList(pieces: SetPiece[], shows: PendingShow[]): NeedItem[] {
   const out: NeedItem[] = [];
   for (const s of shows)
-    out.push({ id: `show:${s.id}`, text: `${s.by} wants to show you ${s.name}`, sub: s.before != null ? `Version ${s.before} against ${s.now}` : `Version ${s.now}`, asset: s.asset, before: s.before, now: s.now });
+    out.push({ id: `show:${s.id}`, text: `${s.by} wants to show you ${assetWords(s.name)}`, sub: s.before != null ? `Version ${s.before} against ${s.now}` : `Version ${s.now}`, asset: s.asset, before: s.before, now: s.now });
   // Every version that waits, not only each piece's newest: an older version left waiting for an agent, or a
   // finished Version 3 under a newer failed one, still waits on Stephen. The version being made is not listed.
   for (const p of pieces) {
     const busy = p.making ? p.latest : null;
     if (p.to_judge != null && p.to_judge !== busy)
-      out.push({ id: `judge:${p.asset}:${p.to_judge}`, text: `${p.name} Version ${p.to_judge} is finished`, sub: "judge it", asset: p.asset, before: p.accepted, now: p.to_judge });
+      out.push({ id: `judge:${p.asset}:${p.to_judge}`, text: `${assetWords(p.name)} Version ${p.to_judge} is finished`, sub: "judge it", asset: p.asset, before: p.accepted, now: p.to_judge });
     for (const n of p.waiting ?? [])
       if (n !== busy)
-        out.push({ id: `agent:${p.asset}:${n}`, text: `${p.name} Version ${n} waits for an agent`, sub: "no agent read the note", asset: p.asset, before: null, now: n });
+        out.push({ id: `agent:${p.asset}:${n}`, text: `${assetWords(p.name)} Version ${n} waits for an agent`, sub: "no agent read the note", asset: p.asset, before: null, now: n });
   }
   return out;
 }

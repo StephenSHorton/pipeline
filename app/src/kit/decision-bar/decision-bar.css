@@ -77,7 +77,20 @@
   flex: none;
   height: 34px;
 }
+.dcb-under {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 24px;
+  min-height: 20px;
+}
+.dcb-off {
+  flex: none;
+  margin: 0;
+  font-size: 13px;
+}
 .dcb-engine {
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

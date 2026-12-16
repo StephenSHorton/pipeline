@@ -1,7 +1,8 @@
-// Top bar (docs/design-ui.md, "Top bar (every screen)"): 44px, panel. The logo and the set / asset breadcrumb, then
-// the Make field (drop a picture or a model file, or type words, then Make: no kind picker; the one choice is the texture size, D28), the mono
-// status line of the one running make (click opens that asset), "Needs you" with a count (a menu, never a page),
-// Settings, and, while Stephen types, an agent's queued show as one line with "Show me" (D19).
+// Top bar (docs/design-ui.md, "Top bar (every screen)"): 44px, panel. The logo and the set / asset breadcrumb, then the
+// Make field, labelled "New asset" with the button "Make new" so it is never taken for the note about the asset below
+// (D30; drop a picture or a model file, or type words: no kind picker, the one choice is the texture size, D28), the one
+// running make ("Making Hen": click opens it), "Needs you" with a count (a menu, never a page) and Settings. Answers and an
+// agent's queued show stand on their own line under the bar (kit/message-line).
 // Look: bencho `upload-dropzone` and `file-wheel` (drop a file), `ai-chat-input` (type and send) were read; all are
 // Bencho Pro and big gestures of their own, so the bar is written here from design-ui.md. Behaviour: UI SDK
 // Input, Button, and Menu for "Needs you". Not FileInput: a browser File has no path, and in the app window the page never
@@ -11,38 +12,30 @@ import { Input } from "@ui-sdk/react/input";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { ChevronDown, Paperclip, Settings, X } from "lucide-react";
 import { useRef } from "react";
-import type { PendingShow } from "../../api/contract";
 import { Button } from "../button/Button";
 import { FileChip } from "../file-chip/FileChip";
 import { SizePicker } from "../size-picker/SizePicker";
 import { canStart, type MakeField } from "../start-make/field";
-import { showLine } from "./top";
 import "../menu.css";
 import "./top-bar.css";
 
 export type Need = { id: string; text: string; sub?: string };
-/** A plain line in the top bar; `action` adds one plain link after it ("· Open Settings", "· Make again"). */
-export type MakeMessage = { kind: "refused" | "info"; text: string; action?: { label: string; onClick: () => void } };
 
 type Props = {
   setName: string | null;
   assetName: string | null;
+  /** The asset's folder name, in the tooltip of its name in words. */
+  assetTitle?: string;
   onOpenSet?: () => void;
   /** The Make field. Null while nothing is open: then it stands in the middle of the window (kit/start-make). */
   make: MakeField | null;
-  /** The answer to the last make: a refusal ("One make at a time: ..."), or the models still to download, with "Open Settings". */
-  makeMessage?: MakeMessage | null;
-  /** The one running make: "hen · Version 5 · bake maps · 2:14". */
-  status?: { line: string; onOpen: () => void } | null;
+  /** The one running make: what it makes ("Hen"), and all of it for the tooltip ("Hen · Version 5 · bake maps · 2:14"). */
+  status?: { name: string; line: string; onOpen: () => void } | null;
   needs: Need[];
   onNeed: (id: string) => void;
   onSettings: () => void;
   /** The Settings screen is open: the breadcrumb says so and its button becomes the way back. */
   settingsOpen?: boolean;
-  /** An agent's show request queued while Stephen typed. */
-  show?: PendingShow | null;
-  onShowMe?: (s: PendingShow) => void;
-  onDismissShow?: (s: PendingShow) => void;
   /** Lab only. */
   needsOpen?: boolean;
   sizeOpen?: boolean;
@@ -61,41 +54,17 @@ export function TopBar(p: Props) {
         )}
         {p.setName && p.assetName && <span aria-hidden="true">/</span>}
         {p.assetName && (
-          <span className="tpb-crumb" aria-current="page" title={p.assetName}>
+          <span className="tpb-crumb" aria-current="page" title={p.assetTitle ?? p.assetName}>
             {p.assetName}
           </span>
         )}
       </nav>
       {p.make && <Field make={p.make} sizeOpen={p.sizeOpen} force={p.force?.field} />}
-      {p.makeMessage && (
-        <p className="tpb-msg" role="status" data-kind={p.makeMessage.kind} title={p.makeMessage.text}>
-          <span className="tpb-msg-text">{p.makeMessage.text}</span>
-          {p.makeMessage.action && (
-            <>
-              <span aria-hidden="true"> · </span>
-              <SdkButton className="tpb-msg-go" onClick={p.makeMessage.action.onClick}>
-                {p.makeMessage.action.label}
-              </SdkButton>
-            </>
-          )}
-        </p>
-      )}
       <div className="tpb-mid">
-        {p.show && (
-          <p className="tpb-show" role="status">
-            <span className="tpb-show-text">{showLine(p.show)}</span>
-            <Button className="tpb-show-go" onClick={() => p.onShowMe?.(p.show!)}>
-              Show me
-            </Button>
-            <Button variant="quiet" className="tpb-x" aria-label="Not now" onClick={() => p.onDismissShow?.(p.show!)}>
-              <X size={14} strokeWidth={2} aria-hidden="true" />
-            </Button>
-          </p>
-        )}
         {p.status && (
-          <SdkButton className="tpb-status mono" onClick={p.status.onOpen} aria-label={`Running: ${p.status.line}. Open it`}>
+          <SdkButton className="tpb-status" onClick={p.status.onOpen} title={p.status.line} aria-label={`Running: ${p.status.line}. Open it`}>
             <i className="tpb-dot" aria-hidden="true" />
-            {p.status.line}
+            <span>Making {p.status.name}</span>
           </SdkButton>
         )}
       </div>
@@ -135,6 +104,9 @@ function Field({ make: f, sizeOpen, force }: { make: MakeField; sizeOpen?: boole
     <div className="tpb-make">
       <div className="tpb-drop" data-dragging={f.dragging || undefined}>
         <div className="tpb-field" data-force={force}>
+          <span className="tpb-new" aria-hidden="true">
+            New asset
+          </span>
           {f.file ? (
             <FileChip
               name={f.file.name}
@@ -148,7 +120,7 @@ function Field({ make: f, sizeOpen, force }: { make: MakeField; sizeOpen?: boole
             <Input
               ref={words}
               className="tpb-words"
-              aria-label="Make: type words, or drop a picture or a model file"
+              aria-label="New asset: type words, or drop a picture or a model file"
               placeholder="Drop a picture or model, or type words"
               value={f.words}
               onValueChange={f.onWordsChange}
@@ -169,7 +141,7 @@ function Field({ make: f, sizeOpen, force }: { make: MakeField; sizeOpen?: boole
       </div>
       <SizePicker value={f.size} onValueChange={f.onSizeChange} target="the new asset" open={sizeOpen} />
       <Button className="tpb-go" disabled={!ready} onClick={f.onMake}>
-        Make
+        Make new
       </Button>
     </div>
   );
