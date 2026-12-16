@@ -3,7 +3,7 @@
 // model comes from the core (list_versions, read_version, read_file); nothing here is a sample.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
-import type { Pin, RunDetail, VersionEntry, VersionModel, VersionView } from "../api/contract";
+import type { RunDetail, VersionEntry, VersionModel, VersionView } from "../api/contract";
 import { Button } from "../kit/button/Button";
 import { DecisionBar } from "../kit/decision-bar/DecisionBar";
 import { ignoreHeld } from "../kit/held";
@@ -20,6 +20,7 @@ import { VersionsColumn } from "../kit/versions-column/VersionsColumn";
 import { ViewControls } from "../kit/view-controls/ViewControls";
 import { checksOpenable, makePin, messageLine } from "../kit/words";
 import { useShell } from "./App";
+import { notes, useNote } from "./notes";
 import { assetHash, attempt, checkItems, drawingStep, engineNotes, generatingWords, goBackTo, nextNumber, pickPair, samePath, stepLine, stepsDone, waitUntilIdle } from "./logic";
 
 /** The bytes of the model a version shows, read once per file. */
@@ -65,14 +66,15 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
   const [look, setLook] = useState<Look>("colour");
   const [wire, setWire] = useState(false);
   const [normals, setNormals] = useState(false);
-  const [note, setNote] = useState("");
-  const [pins, setPins] = useState<Pin[]>([]);
+  // an unsent note is kept per asset while the app is open (D30)
+  const [draft, setDraft] = useNote(asset);
+  const { note, pins } = draft;
   // a texture size picked for the next version: dropped once that make starts, or another version is shown
   const [pick, setPick] = useState<{ n: number; size: number } | null>(null);
   const [stopping, setStopping] = useState(false);
   const [photo, setPhoto] = useState<string | null>(null);
   const [items, setItems] = useState<CheckItem[]>([]);
-  const [notes, setNotes] = useState<string[]>([]);
+  const [engine, setEngine] = useState<string[]>([]);
   const [detail, setDetail] = useState<RunDetail | null>(null);
   const [sheet, setSheet] = useState<{ n: number; url: string } | null>(null);
   const [redrawing, setRedrawing] = useState(false);
@@ -181,10 +183,10 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
   const stem = nowOut?.stem;
   const engineAt = nowV?.engine_files_at ?? null;
   useEffect(() => {
-    setNotes([]);
+    setEngine([]);
     if (!nowDir || !stem || !engineAt) return;
     a.read_file(`${nowDir}/export/${stem}/roblox/manifest.json`, asset)
-      .then((b) => setNotes(engineNotes(JSON.parse(new TextDecoder().decode(b)))))
+      .then((b) => setEngine(engineNotes(JSON.parse(new TextDecoder().decode(b)))))
       .catch(() => undefined);
   }, [a, asset, nowDir, stem, engineAt]);
 
@@ -295,8 +297,7 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
       await a.stop_make();
       await waitUntilIdle(() => a.making());
       const n = await a.make_version(asset, text, pins, { from, size: picked });
-      setNote("");
-      setPins([]);
+      notes.sent(asset, draft);
       setPick(null);
       go(from, n);
       setRev((r) => r + 1);
@@ -384,9 +385,9 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
           nowAccepted={!!nowV?.accepted}
           next={nextNumber(versions)}
           note={note}
-          onNoteChange={setNote}
+          onNoteChange={(t) => setDraft({ note: t })}
           pins={pins}
-          onPinsChange={setPins}
+          onPinsChange={(l) => setDraft({ pins: l })}
           pinNow={() => makePin(light, turn)}
           size={size}
           picked={picked}
@@ -394,8 +395,7 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
           onMake={async (text, ps, px) => {
             try {
               const n = await a.make_version(asset, text || null, ps, { from: now, size: px });
-              setNote("");
-              setPins([]);
+              notes.sent(asset, draft);
               setPick(null);
               go(now, n);
               setRev((r) => r + 1);
@@ -418,7 +418,7 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
           makeRunning={!!shell.making}
           engineFilesAt={engineAt}
           onShowInFinder={a.reveal && nowDir && stem && engineAt ? () => void a.reveal!(`${asset}/${nowDir}/export/${stem}`) : undefined}
-          engineNotes={notes}
+          engineNotes={engine}
           onTypingChange={shell.setTyping}
         />
       )}
