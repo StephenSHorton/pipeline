@@ -3,6 +3,10 @@
 # (default target/trellis-cpp at the repo root) and prints the path of DIR/build/trellis-cli. The app setting
 # trellis_cli holds that path; the core passes it to bin/make-asset as TRELLIS_CLI. docs/generator.md section 6.
 #   bin/build-trellis [DIR]
+# It also applies our patches, tools/trellis-cpp/patches/*.patch (today one: the BiRefNet cut on the processor in
+# a fraction of the time, same result up to rounding). A folder built or patched before is fine: a patch already in
+# is left alone. If one does not fit, nothing is built and the script stops with a message.
+# Don't run it on the folder a make is using: it replaces the program.
 # Needs git, cmake and ninja (Homebrew: cmake ninja) and the Xcode command-line tools. Metal on, WebP and the
 # Linux-only quad retopology off (the generate step passes --webp off). It never downloads model weights: the app's
 # Settings does, after the user accepts the licences.
@@ -23,6 +27,21 @@ if [ "$(git rev-parse HEAD 2>/dev/null)" != "$COMMIT" ]; then
   git fetch --quiet origin "$COMMIT" >&2 2>/dev/null || git fetch --quiet origin >&2
   git -c advice.detachedHead=false checkout --quiet "$COMMIT" >&2
 fi
+# One patch per upstream file: each is checked by itself for "already in".
+for p in "$ROOT"/tools/trellis-cpp/patches/*.patch; do
+  [ -f "$p" ] || { echo "build-trellis: no patches in $ROOT/tools/trellis-cpp/patches" >&2; exit 1; }
+  if git apply --reverse --check "$p" 2>/dev/null; then
+    echo "build-trellis: $(basename "$p") is already in" >&2
+  elif git apply --check "$p" >&2; then
+    git apply "$p"
+    echo "build-trellis: applied $(basename "$p")" >&2
+  else
+    echo "build-trellis: $(basename "$p") does not fit the source in $DIR, so nothing was built." >&2
+    echo "build-trellis: someone changed files there, or an older patch is in. To go back to the original source" >&2
+    echo "build-trellis: (this drops those changes): git -C '$DIR' checkout -- .   then run this again." >&2
+    exit 1
+  fi
+done
 git submodule update --init --recursive --quiet >&2
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTRELLIS_WEBP=OFF -DTRELLIS_RETOPO_MATCHING=OFF \
   -DTRELLIS_RETOPO_COLLISION=OFF -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON >&2

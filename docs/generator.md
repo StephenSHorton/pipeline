@@ -420,6 +420,20 @@ configures with Ninja, `-DCMAKE_BUILD_TYPE=Release -DTRELLIS_WEBP=OFF -DTRELLIS_
 setting `trellis_cli` holds the path; the core passes it as `TRELLIS_CLI`. trellis.cpp is MIT; it is built, not
 vendored, and named in NOTICE (with ggml, MIT).
 
+Before building it applies our patches to that commit, `tools/trellis-cpp/patches/*.patch`. A patch that is already in
+is left alone, so the script can be run again on a folder built before; one that does not fit stops the build with a
+message. Never run it on a folder a make is using. A rebuilt program is a new program to the Generate step, so the
+next make of an asset cuts its views again once instead of keeping the old cut.
+
+- `fast-deform-conv.patch`: the BiRefNet cut. trellis.cpp has no Metal version of one BiRefNet step (the deformable
+  convolution), so on the Mac it runs on the processor, in a loop that takes the same picture sample again for each of
+  256 output channels. The patch takes each sample once and does the sums as a matrix product in Apple's Accelerate.
+  Same maths, equal up to float rounding.
+  Measured 2026-12-16 on the M5 Max, busy with another make, on made-up numbers at BiRefNet's largest size (64 in, 256
+  out, 256x256, 7x7 kernel): 227 s before, 0.44 s after, largest difference 3.8e-6 on values up to 11.
+  `tests/test_trellis_patch.py` checks small sizes against the pinned commit's own code; `DEFORM_CHECK=real` adds
+  BiRefNet's own sizes (minutes, because of the old code).
+
 ## 7. The steps in `bin/make-asset` (owner: generate-stage)
 
 ### 7.1 Step list
