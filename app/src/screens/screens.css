@@ -16,6 +16,10 @@ body,
   background: var(--body);
   overflow: hidden;
 }
+/* the keyboard's place after Accept all: the next Tab goes to the top bar */
+.app:focus {
+  outline: none;
+}
 /* the app behind the agreements screen: laid out as before, so nothing is redrawn or lost, but not seen or reached */
 .app-behind {
   display: contents;

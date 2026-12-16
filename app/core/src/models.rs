@@ -211,7 +211,12 @@ pub fn hex(b: &[u8]) -> String {
 /// never shown or accepted.
 pub fn licence_text(root: &Path, m: &Model) -> crate::Result<String> {
     let p = root.join(&m.licence.text);
-    let bytes = std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+    let bytes = std::fs::read(&p).map_err(|e| {
+        format!(
+            "{}: its licence text {} could not be read ({e})",
+            m.name, m.licence.text
+        )
+    })?;
     if sha256_hex(&bytes) != m.licence.sha256 {
         return Err(format!(
             "{}: the bundled licence text {} is not the one Pipeline lists (sha256)",

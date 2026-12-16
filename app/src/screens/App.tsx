@@ -13,7 +13,7 @@ import { stillWaiting } from "../kit/models/models";
 import { dropKind, oneAtATime, SAVE_AS_PNG } from "../kit/words";
 import { AssetScreen } from "./AssetScreen";
 import { assetHash, baseName, leadsToSettings, makingStep, modelsRefusal, needsList, parentDir, type Route, secondsSince, setHash, settingsHash } from "./logic";
-import { useLicenceCheck } from "./LicenceGate";
+import { useLicenceGate } from "./LicenceGate";
 import { SetScreen } from "./SetScreen";
 import { SettingsScreen } from "./SettingsScreen";
 import "./screens.css";
@@ -162,7 +162,7 @@ export function App({ route }: { route: Route }) {
   }, [a]);
 
   // a licence that changed or came new while the app is open: the agreements screen is back in front, and says it all (D29)
-  const licences = useLicenceCheck();
+  const { check: licences } = useLicenceGate();
   const checkLicences = useCallback(
     () =>
       licences().then((due) => {

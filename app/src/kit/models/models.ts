@@ -1,6 +1,6 @@
 // The words of the agreements screen (docs/decisions.md D29) and of Settings, Models (docs/generator.md 9.2): each
 // model's state in mono, the one action of the panel, sizes, and which models a refused make still waits on. Plain functions so bun tests cover them.
-import type { DueLicence, ModelView } from "../../api/contract";
+import type { DueLicence, LicencesDue, ModelView } from "../../api/contract";
 
 /**
  * Sizes in decimal units, the way Finder counts them: 606,773,440 bytes is "607 MB", 2,586,488,480 is "2.6 GB".
@@ -221,4 +221,14 @@ export function firstSelected(models: ModelView[], need: string[]): string | nul
   if (!need.length) return (models.find((m) => !isReady(m)) ?? models[0])?.id ?? null;
   const firstNeed = models.find((m) => need.includes(m.id));
   return firstNeed?.id ?? models[0]?.id ?? null;
+}
+
+/** Why Accept all did not go through: plain words, and the tool's own for Details when they add anything. */
+export type AcceptRefusal = { text: string; detail: string | null };
+
+/** The list shown, the list read again after the refusal, and what the core said. Nothing was accepted either way. */
+export function acceptRefusal(shown: LicencesDue, now: LicencesDue, said: string): AcceptRefusal {
+  const key = (d: LicencesDue) => d.models.map((m) => `${m.id} ${m.licence.sha256}`).join();
+  if (key(shown) !== key(now)) return { text: "The licences changed just now, so nothing was accepted. This is the new list: press Accept all again.", detail: null };
+  return { text: "Pipeline could not save your answer, so nothing was accepted. Press Accept all to try again.", detail: said };
 }

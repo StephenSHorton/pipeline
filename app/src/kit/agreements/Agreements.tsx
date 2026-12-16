@@ -10,22 +10,23 @@ import { ArrowLeft } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { LicencesDue, LicenceText } from "../../api/contract";
 import { Button } from "../button/Button";
+import { Details } from "../details/Details";
 import { LicenceBody } from "../licence-panel/LicenceBody";
 import { OutsideLink } from "../licence-panel/OutsideLink";
-import { agreementRows, dueSays, limitsLine, modelName, modelWhat } from "../models/models";
+import { type AcceptRefusal, agreementRows, dueSays, limitsLine, modelName, modelWhat } from "../models/models";
 import { SoftScroll } from "../soft-scroll/SoftScroll";
 import "./agreements.css";
 
 type Props = {
   due: LicencesDue;
-  /** Accept exactly the licences listed. A refusal rejects, and is said over the button. */
-  onAccept: () => Promise<unknown>;
+  /** Accept exactly the licences listed. Answers why when it did not go through: said beside the button. */
+  onAccept: () => Promise<AcceptRefusal | null>;
   readLicence: (id: string) => Promise<LicenceText>;
   /** In the app window: opens a licence's source page in the browser. Null where a plain link works. */
   onOpenPage?: ((id: string) => Promise<unknown>) | null;
   /** Lab only: start with this model's licence open, or a refusal on show. */
   reading?: string;
-  error?: string;
+  error?: AcceptRefusal;
 };
 
 const said = (e: unknown) => String((e as Error)?.message ?? e);
@@ -33,7 +34,7 @@ const said = (e: unknown) => String((e as Error)?.message ?? e);
 export function Agreements({ due, onAccept, readLicence, onOpenPage, reading: first, error: shown }: Props) {
   const h = useId();
   const [reading, setReading] = useState<string | null>(first ?? null);
-  const [error, setError] = useState<string | null>(shown ?? null);
+  const [error, setError] = useState<AcceptRefusal | null>(shown ?? null);
   const links = useRef(new Map<string, HTMLElement>());
   const title = useRef<HTMLHeadingElement>(null);
   const cameFrom = useRef<string | null>(null);
@@ -100,16 +101,17 @@ export function Agreements({ due, onAccept, readLicence, onOpenPage, reading: fi
         {limits && <p className="agr-limits">{limits}</p>}
         <div className="agr-foot">
           {error && (
-            <p className="agr-bad" role="alert">
-              {error}
-            </p>
+            <div className="agr-bad" role="alert">
+              {error.text}
+              {error.detail && <Details text={error.detail} />}
+            </div>
           )}
           <Button
             variant="primary"
             pendingAnnouncement="Saving"
             onClick={async () => {
               setError(null);
-              await onAccept().catch((e) => setError(said(e)));
+              setError(await onAccept());
             }}
           >
             Accept all
@@ -167,19 +169,24 @@ function Reader({ id, name, url, readLicence, onOpenPage, onBack }: ReaderProps)
   );
 }
 
-/** The licences cannot be listed (the registry, a text or the records do not read): why, and another try. */
+/** The licences cannot be listed (the registry, a text or the records do not read): why, and another try. The keyboard
+ *  starts on the heading; a try that fails again leaves it on the button. */
 export function AgreementsProblem({ why, onRetry }: { why: ReactNode; onRetry: () => Promise<unknown> | void }) {
   const h = useId();
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => title.current?.focus({ preventScroll: true }), []);
   return (
     <main className="agr" aria-labelledby={h}>
       <section className="agr-card">
         <span className="agr-logo" aria-hidden="true" />
-        <h1 id={h}>Pipeline could not read its model licences</h1>
+        <h1 id={h} tabIndex={-1} ref={title}>
+          Pipeline could not read its model licences
+        </h1>
         <p className="agr-bad" role="alert">
           {why}
         </p>
         <div className="agr-foot">
-          <Button onClick={onRetry}>Try again</Button>
+          <Button onClick={() => onRetry()}>Try again</Button>
         </div>
       </section>
     </main>

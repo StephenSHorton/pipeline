@@ -2,6 +2,7 @@ import { useState } from "react";
 import { SAMPLE_DUE, SAMPLE_LICENCE_TEXT } from "../../api/samples";
 import type { LicencesDue } from "../../api/contract";
 import { Agreements, AgreementsProblem } from "../../kit/agreements/Agreements";
+import { acceptRefusal } from "../../kit/models/models";
 import { Page, State } from "../State";
 
 const read = async (id: string) => {
@@ -9,14 +10,14 @@ const read = async (id: string) => {
   return { id, name: m.licence.name, url: m.licence.url, text: SAMPLE_LICENCE_TEXT, sha256: m.licence.sha256 };
 };
 const one: LicencesDue = { models: SAMPLE_DUE.models.slice(1, 2), again: true };
-const no = async () => undefined;
+const no = async () => null;
 
 function Live() {
   const [said, setSaid] = useState("nothing accepted");
   return (
     <>
       <div className="lab-agreements" data-live>
-        <Agreements due={SAMPLE_DUE} readLicence={read} onAccept={async () => setSaid(`accepted ${SAMPLE_DUE.models.length}`)} />
+        <Agreements due={SAMPLE_DUE} readLicence={read} onAccept={async () => (setSaid(`accepted ${SAMPLE_DUE.models.length}`), null)} />
       </div>
       <p className="lab-readout">{said}</p>
     </>
@@ -42,9 +43,14 @@ export function AgreementsLab() {
           <Agreements due={one} readLicence={read} onAccept={no} />
         </div>
       </State>
-      <State name="A refusal from the core" wide>
+      <State name="The list changed while it was open" wide>
         <div className="lab-agreements">
-          <Agreements due={one} readLicence={read} onAccept={no} error="DINOv3 ViT-L/16 image encoder: its licence changed since this list was made. Nothing was accepted" />
+          <Agreements due={one} readLicence={read} onAccept={no} error={acceptRefusal(SAMPLE_DUE, one, "")} />
+        </div>
+      </State>
+      <State name="The answer could not be saved" note="Plain words first; the tool's own under Details." wide>
+        <div className="lab-agreements">
+          <Agreements due={one} readLicence={read} onAccept={no} error={acceptRefusal(one, one, "licences-accepted.json: Permission denied (os error 13)")} />
         </div>
       </State>
       <State name="The registry cannot be read" wide>

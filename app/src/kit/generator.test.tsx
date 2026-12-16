@@ -10,7 +10,7 @@ import { DecisionBar } from "./decision-bar/DecisionBar";
 import { isWrapped, LicenceBody, licenceLines } from "./licence-panel/LicenceBody";
 import { LicencePanel } from "./licence-panel/LicencePanel";
 import { ModelList } from "./model-list/ModelList";
-import { agreementRows, applyModelEvent, bytes, dueSays, filesText, firstSelected, foundOnMac, isReady, licenceLead, limitsLine, modelName, modelWhat, panelAction, percent, progressBytes, rowFiles, settingsIntro, shortPath, stateText, stillWaiting, waitsBehind } from "./models/models";
+import { acceptRefusal, agreementRows, applyModelEvent, bytes, dueSays, filesText, firstSelected, foundOnMac, isReady, licenceLead, limitsLine, modelName, modelWhat, panelAction, percent, progressBytes, rowFiles, settingsIntro, shortPath, stateText, stillWaiting, waitsBehind } from "./models/models";
 import { SheetTile } from "./sheet-tile/SheetTile";
 import { TopBar } from "./top-bar/TopBar";
 import { TwinView } from "./twin-view/TwinView";
@@ -153,7 +153,7 @@ describe("Settings: one yellow button", () => {
     const m = byId("dinov3");
     const h = renderToStaticMarkup(
       <div>
-        <TopBar size={512} onSizeChange={noop} setName="farm" assetName={null} onMakeWords={noop} onMakeFile={noop} needs={[]} onNeed={noop} onSettings={noop} settingsOpen />
+        <TopBar size={512} onSizeChange={noop} onMakeWords={noop} onMakeFile={noop} setName="farm" assetName={null} needs={[]} onNeed={noop} onSettings={noop} settingsOpen />
         <ModelList models={SAMPLE_MODELS} selected="dinov3" onSelect={noop} need={SAMPLE_PICTURE_NEEDS} modelsDir={DIR} />
         <LicencePanel model={m} licence={licence(m)} onInstall={noop} onCancel={noop} />
       </div>,
@@ -183,7 +183,7 @@ describe("Settings: one yellow button", () => {
 
 describe("the agreements screen (D29)", () => {
   const read = () => new Promise<LicenceText>(noop);
-  const show = (due = SAMPLE_DUE) => renderToStaticMarkup(<Agreements due={due} readLicence={read} onAccept={async () => undefined} />);
+  const show = (due = SAMPLE_DUE) => renderToStaticMarkup(<Agreements due={due} readLicence={read} onAccept={async () => null} />);
   test("one yellow Accept all, a link per licence text, no checkbox", () => {
     const h = show();
     expect(primaries(h)).toHaveLength(1);
@@ -210,6 +210,20 @@ describe("the agreements screen (D29)", () => {
     expect(h.match(/<li>/g)).toHaveLength(1);
     expect(h).toContain(dueSays(true));
     expect(dueSays(true)).not.toBe(dueSays(false));
+  });
+  test("an accept that did not go through: plain words first, and what to press", () => {
+    const one = { models: SAMPLE_DUE.models.slice(1, 2), again: true };
+    const tool = "licences-accepted.json: Permission denied (os error 13)";
+    const save = acceptRefusal(one, { ...one }, tool);
+    expect(save.text).toMatch(/could not save.*nothing was accepted\. Press Accept all to try again\.$/);
+    expect(save.text).not.toContain("os error");
+    expect(save.detail).toBe(tool);
+    // another list came back: say so, and to press again; a changed text counts, with the same models
+    const m = one.models[0]!;
+    const changed = { again: true, models: [{ ...m, licence: { ...m.licence, sha256: "1".repeat(64) } }] };
+    for (const now of [SAMPLE_DUE, changed]) expect(acceptRefusal(one, now, tool)).toEqual({ text: expect.stringMatching(/new list: press Accept all again\.$/), detail: null });
+    const h = renderToStaticMarkup(<Agreements due={one} readLicence={read} onAccept={async () => null} error={save} />);
+    expect(h.indexOf(save.text)).toBeLessThan(h.indexOf("Details"));
   });
   test("a registry that cannot be read: the reason and Try again", () => {
     const h = renderToStaticMarkup(<AgreementsProblem why="stages/models.json: broken" onRetry={noop} />);

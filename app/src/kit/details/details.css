@@ -1,0 +1,30 @@
+.dtl {
+  min-width: 0;
+}
+.dtl-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+  border: 0;
+  border-radius: var(--r);
+  background: none;
+  font-size: 12px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.dtl-go:hover {
+  color: var(--ink);
+}
+.dtl-go svg {
+  transition: rotate 160ms;
+}
+.dtl-go[data-open] svg {
+  rotate: 180deg;
+}
+.dtl-text {
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  color: var(--ink-2);
+}
