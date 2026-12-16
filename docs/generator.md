@@ -653,9 +653,9 @@ $PY stages/bake/match.py --in <the paint after delight> --views OUT/generate/gen
     --out OUT/paint_matched.glb --report OUT/maps/match.json
 ```
 
-**Why.** TRELLIS.2 paints every asset greener and duller than the views it is shown. On the hen's Version 9 (side view,
+**Why.** TRELLIS.2 does not keep the hues of the views it is shown, and paints duller. On the hen's Version 9 (side view,
 median Lab) the body went from 95 / -0.8 / 10 in the drawing to 84 / -4.1 / 9 in the raw paint: cream became greenish white.
-The cart and the gate lean the same way. Delight, the bake, its size and its colour bits each move it by 0.5 at most. Why the
+The cart and the gate lean the same way; another hen, from another drawing, came out pinkish instead. Delight, the bake, its size and its colour bits each move it by 0.5 at most. Why the
 generator does it is not known; the port's texture constants match Microsoft's published ones.
 
 **What it does.** The paint is drawn from the four quarter views and laid on the drawn views by outline. For each paint
@@ -672,6 +672,11 @@ the drawing's, never lowered, and dark paint stays as dark as it is.
   fits: the paint is copied as it is, with `warn [match] no drawn view fits the mesh`. Otherwise `ok [match] hues matched to the
   drawing: off by 6.0 before, 3.8 after (fit: front 0.90, left 0.77, ...)`.
 - **What it cannot bring back:** detail the generator never painted (an eye's rim, feather stripes, a patch of red).
+  - An eye is kept or lost in the drawing. A pupil about 6 px wide in a 356 px tall view (one patch of the generator's image
+    encoder) came back as a smudge, from two builds. Drawn larger and sharper (9 x 12 px in a 527 px view, a wide orange rim round it; the words asked for
+    "very large round cartoon eyes", `sheet_size` 1536), it came back on both sides with its rim. One build only; the words decide
+    how large, and "oversized" at 1536 drew goggles, so look at the sheet before the build.
+  - It also takes texels: at 256 px such a small eye is two or three blocks, at 512 it reads.
 - Tried instead: one white balance for the whole model. As good on the hen, but it turned the cart's cream planks lilac.
 
 ## 8. Step `concept`: the drawing (owner: concept-stage)

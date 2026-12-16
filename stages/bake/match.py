@@ -3,7 +3,7 @@
 
     match.py --in paint.glb --views generate.json --out out.glb [--front=+z] [--strength 1] [--report r.json]
 
-TRELLIS.2 paints every asset greener and duller than the views it was shown. This step measures that and takes it out:
+TRELLIS.2 does not paint the hues of the views it was shown (mostly greener and duller, once pinker). This step measures that and takes it out:
 1. The paint is drawn square-on from each quarter view (the source step has already turned the mesh to its front) and
    stretched to the drawn view's outline. A view whose outline does not fit (FIT) has no say.
 2. Both pictures are blurred a little, and each pixel inside both gives a pair: this paint colour, that drawn colour.
@@ -36,7 +36,7 @@ FIT = .75      # a drawn view sharing less than this of its outline with the mes
 REACH = 4.     # Lab distance over which paint colours count as about the same
 BLUR = 3.      # pixels of 160
 OTHER = 25.    # a hue this far off is another part, not the same one shifted
-DARK, LIGHT = 40., 80.  # Lab lightness under which the light end's gain does nothing, and over which it is whole
+DARK, LIGHT = 58., 85.  # Lab lightness under which the light end's gain does nothing (grey feathers are 45 to 60), and over which it is whole
 
 
 def lab(c):

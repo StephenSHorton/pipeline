@@ -858,7 +858,7 @@ pub fn words_from_stem(stem: &str) -> Option<String> {
 /// A new asset's first settings for a picture or words (docs/generator.md 9.1). `metallic` 0 goes in the asset's own
 /// settings (TRELLIS.2 paints metal everywhere); `unspill` 0 (the fringe is cleaned in 2D before generating).
 /// `delight`: Marigold is accepted and ready. Half strength here, not a dropped model's 1 (D21): the drawing is already
-/// in flat light, and 1 turned the hen's grey tail cream. `match` 1: TRELLIS.2 paints greener and duller than it was
+/// in flat light, and 1 turned the hen's grey tail cream. `match` 1: TRELLIS.2 does not keep the hues it was
 /// shown, so the paint's hues go back to the drawing's (docs/generator.md 7.10).
 pub fn first_settings(route: &Route, delight: bool, seed: u64) -> Option<Value> {
     let (about, prompt, reference) = match route {

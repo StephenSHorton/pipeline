@@ -49,7 +49,7 @@
   "_delight_settings_note": "extra settings for delit.sh, by its names: HUE, LEVEL, ENS, BG, NET, SAME, BURNT, OTHER, TAME, LIFT. Empty = its defaults.",
 
   "match": 0,
-  "_match_note": "0 = off. A number up to 1 = how far the paint's hues go back to the approved drawing's (stages/bake/match.py): TRELLIS.2 paints everything greener and duller than it was shown. Only for a generated asset with its drawing (concept 1); never the person's own picture. No model. The app starts a new picture or words at 1.",
+  "_match_note": "0 = off. A number up to 1 = how far the paint's hues go back to the approved drawing's (stages/bake/match.py): TRELLIS.2 paints greener or pinker, and duller, than it was shown. Only for a generated asset with its drawing (concept 1); never the person's own picture. No model. The app starts a new picture or words at 1.",
 
   "parts": null,
   "_parts_note": "a parts file (one per asset: parts, example colours, roughness; see stages/bake/parts.py). null = every part keeps the paint's own roughness.",
