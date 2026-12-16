@@ -448,7 +448,7 @@ try {
     await page.click('.lnp-tablist [role="tab"]:nth-child(2)');
     await page.waitForSelector(".lnp-floor[data-ready]", { timeout: 60_000 });
     log(`pieces: ${(await text(page, ".lnp")).replace(/\s+/g, " ").slice(0, 300)}`);
-    await page.click(".lnp-brief-text");
+    await page.click(".lnp-brief-text", { count: 3 }); // in place of what is there
     await page.keyboard.type("Farmyard animals, chalky whites and barn reds, worn by weather");
     await page.keyboard.press("Tab");
     await new Promise((r) => setTimeout(r, 500));
