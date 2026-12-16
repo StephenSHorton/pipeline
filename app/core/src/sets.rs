@@ -1,6 +1,6 @@
 //! Sets (docs/decisions.md D18): an asset's parent folder is its set. `<set>/set.json` holds the set's name and
 //! its style brief, plain text that every drawing in the set will be made from (no palettes, no colours).
-use crate::state::{looks_like_asset, merged_settings, stem_of};
+use crate::state::{self, ShownModel, looks_like_asset, merged_settings, stem_of};
 use crate::versions::{self, VersionState};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -40,6 +40,16 @@ pub struct Piece {
     /// The newest version, when it failed or the app closed during it. Filled in by the service. One the person stopped
     /// is not here.
     pub failed: Option<Failed>,
+    /// The model this piece's picture shows: what there is to judge, else what stands in the set.
+    pub picture: Option<Picture>,
+}
+
+/// The version a piece's picture is of, and its model.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Picture {
+    pub n: u32,
+    #[serde(flatten)]
+    pub model: ShownModel,
 }
 
 /// A newest version that did not finish, for "Needs you".
@@ -297,6 +307,25 @@ pub fn list_set(
                 .take_while(|e| !e.version.accepted && e.version.went_back_to.is_none())
                 .map(|e| e.version.n)
                 .next();
+            // the one to judge, the accepted one, the newest finished one, else the newest that got as far as a model
+            let mut shown: Vec<&versions::VersionEntry> = vec![];
+            shown.extend(all.iter().find(|e| Some(e.version.n) == to_judge));
+            shown.extend(acc);
+            let ended = |want: fn(VersionState) -> bool| {
+                all.iter().rev().filter(move |e| want(e.version.state))
+            };
+            shown.extend(ended(|s| s == VersionState::Done));
+            shown.extend(ended(|s| {
+                matches!(s, VersionState::Failed | VersionState::Stopped)
+            }));
+            let picture = shown.into_iter().find_map(|e| {
+                let model =
+                    state::shown_model(p, &e.dir, &versions::settings_file(p, e), flow_json)?;
+                Some(Picture {
+                    n: e.version.n,
+                    model,
+                })
+            });
             Piece {
                 asset: p.display().to_string(),
                 name: folder_name(p),
@@ -310,6 +339,7 @@ pub fn list_set(
                 waiting,
                 to_judge,
                 failed: None,
+                picture,
             }
         })
         .collect())
@@ -463,6 +493,37 @@ mod tests {
         version(&hen, 9, true, VersionState::Done);
         let h = &list_set(&set, None, None).unwrap()[0];
         assert_eq!(h.to_judge, None);
+    }
+
+    #[test]
+    fn a_piece_is_pictured_by_what_there_is_to_judge() {
+        let d = tempfile::tempdir().unwrap();
+        let set = d.path().join("s");
+        let hen = set.join("hen");
+        std::fs::create_dir_all(&hen).unwrap();
+        std::fs::write(hen.join("settings.json"), br#"{"stem":"hen"}"#).unwrap();
+        let of = || list_set(&set, None, None).unwrap()[0].picture.clone();
+        let glb = |n: u32| {
+            let f = hen.join(format!("takes/{n}/hen.glb"));
+            std::fs::write(f, crate::glb::test_glb(3, 9, 16)).unwrap();
+        };
+        // a failed one that got as far as a model, when there is nothing better
+        version(&hen, 1, false, VersionState::Failed);
+        assert_eq!(of(), None);
+        glb(1);
+        assert_eq!(of().unwrap().n, 1);
+        version(&hen, 2, true, VersionState::Done);
+        glb(2);
+        version(&hen, 3, false, VersionState::Done);
+        glb(3);
+        version(&hen, 4, false, VersionState::Failed);
+        glb(4);
+        let p = of().unwrap();
+        assert_eq!((p.n, p.model.rel.as_str()), (3, "takes/3/hen.glb"));
+        version(&hen, 5, false, VersionState::Running);
+        version(&hen, 6, true, VersionState::Done);
+        glb(6);
+        assert_eq!(of().unwrap().n, 6);
     }
 
     #[test]

@@ -442,6 +442,10 @@ fn command(
         "go_back_to_version" => to(svc.go_back_to_version(&s("asset"), n(a, "n")?, queue.clone())),
         "set_brief" => to(svc.set_brief(&s("set"), &s("text"))),
         "list_set" => to(svc.list_set(&s("set"))),
+        // says where they are; only the window opens a folder
+        "open_files" => svc
+            .files_folder(&s("asset"), n(a, "n")?, a["engine"].as_str())
+            .map(|p| json!({"folder": p.display().to_string(), "opened": false})),
         "read_set" => to(svc.read_set(&s("set"))),
         "create_set" => to(svc.create_set(a["name"].as_str())),
         "list_sets" => to(Ok(svc.list_sets())),
@@ -791,6 +795,33 @@ mod tests {
         assert_eq!(
             call("accept_version", json!({"asset": h, "n": 1})).unwrap()["accepted"],
             true
+        );
+        // the bridge says where the game files are and opens nothing
+        let files = |e: Value| call("open_files", json!({"asset": h, "n": 1, "engine": e}));
+        assert!(
+            files(json!("roblox"))
+                .unwrap_err()
+                .contains("not on this Mac any more")
+        );
+        std::fs::create_dir_all(format!("{h}/takes/1/export/hen/roblox")).unwrap();
+        let r = files(json!("roblox")).unwrap();
+        assert!(
+            r["folder"]
+                .as_str()
+                .unwrap()
+                .ends_with("takes/1/export/hen/roblox")
+        );
+        assert_eq!(r["opened"], false);
+        assert!(
+            files(Value::Null).unwrap()["folder"]
+                .as_str()
+                .unwrap()
+                .ends_with("export/hen")
+        );
+        assert!(
+            files(json!("../.."))
+                .unwrap_err()
+                .starts_with("no such engine")
         );
 
         call(

@@ -92,6 +92,9 @@ pub struct Model {
     pub error: Option<String>,
 }
 
+/// The engines game files are written for: the exporters' names, and their folders'.
+pub const ENGINES: [&str; 3] = ["sbox", "unreal", "roblox"];
+
 #[derive(Debug, Clone, Serialize)]
 pub struct EngineOut {
     pub engine: String,
@@ -508,7 +511,7 @@ pub fn read_state_in(
                 },
             });
 
-    let export = ["sbox", "unreal", "roblox"]
+    let export = ENGINES
         .iter()
         .map(|e| {
             let rel = format!("{out}/export/{stem}/{e}");
