@@ -376,8 +376,28 @@ try {
   await wait(50);
   check((await page.$("[data-testid=dcb-readout][data-typing]")) === null, "decision bar: focus leaving the bar ends typing");
 
+  // Game files: the note after Roblox stays off the keyboard's way, and Escape closes it
+  await open("decision-bar");
+  check(await tabTo(page, ".gmf-btn", 8), "game files: Tab reaches the engines");
+  check(ringOk(await ringOn(page, ".gmf-btn")), "game files: real focus ring on an engine");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await wait(250);
+  check((await text("[data-testid=dcb-readout]")).includes("open roblox files"), "game files: Enter opens the engine's folder");
+  check(((await page.evaluate(() => document.activeElement?.textContent)) ?? "").includes("Roblox"), "game files: focus stays on the button");
+  check((await page.$$eval(".gmf-told", (els) => els.some((e) => (e as HTMLElement).innerText.includes("ResampleMode")))), "game files: Roblox says what to do after the import");
+
   // Top bar
   await open("top-bar");
+  check(await tabTo(page, ".stn"), "top bar: Tab reaches the set's menu");
+  check(ringOk(await ringOn(page, ".stn")), "top bar: real focus ring on the set's menu");
+  await page.keyboard.press("Enter");
+  await wait(150);
+  check((await focused(page, "role")) === "menuitemradio" && (await focused(page, "aria-checked")) === "true", "set menu: opens on the open set");
+  for (const k of ["ArrowDown", "ArrowDown", "ArrowDown", "Enter"] as const) await page.keyboard.press(k);
+  await wait(150);
+  check((await text(".lab-state:first-child .lab-readout")) === "last: new set", "set menu: the arrows go on to New set, Enter picks it");
   check(await tabTo(page, ".tpb-words"), "top bar: Tab reaches the Make field");
   await page.keyboard.type("a rusty lantern");
   await page.keyboard.press("Enter");
@@ -425,11 +445,27 @@ try {
   check(await tabTo(page, ".stl-stop"), "step line: Tab reaches Stop");
   check((await page.$$(".stl-steps li button, .stl-steps li a, .stl-steps li[tabindex]")).length === 0, "step line: steps are not clickable");
 
-  // Lineup
+  // Set screen: Pieces, then the lineup
   await open("lineup");
-  await drawn(".lnp-floor[data-ready]", "lineup: its sample pieces are drawn");
+  await page.waitForSelector(".pcs-list[data-ready]", { timeout: 60_000 });
+  const cards = await page.$$eval(".pcs-card", (els) => els.map((e) => e.querySelector(".pcs-name")!.textContent));
+  check(cards.join() === "Gate,Lamp,Crate,Barrel", `pieces: what waits on the person first, then the one being made (${cards.join(", ")})`);
+  check((await page.$$eval(".pcs-pic", (els) => els.every((e) => e.getAttribute("aria-hidden") === "true"))), "pieces: a card is named by its name and state, not its picture");
+  await page.focus(".pcs-card");
+  check(ringOk(await ringOn(page, ".pcs-card")), "pieces: real focus ring on a card");
+  await page.keyboard.press("Enter");
+  await wait(50);
+  check((await page.evaluate(() => document.querySelector(".lab-state .lab-note")?.textContent)) === "last: open sample/gate", "pieces: Enter opens the piece");
+  // by way of another page: the keyboard starts at the top again
+  await open("size-picker");
+  await open("lineup");
+  await drawn(".lnp-floor[data-ready] .lnp-labels[data-laid]", "lineup: its sample pieces are drawn");
   check((await page.$$(".lab-lineup .lnp-labels .lnp-piece")).length === 3, "lineup: three pieces stand on the floor");
-  check(await tabTo(page, ".lnp-brief-text"), "lineup: Tab reaches the brief");
+  check(await tabTo(page, ".lnp-brief-text"), "lineup: Tab reaches the style line");
+  await page.keyboard.type("x");
+  await page.keyboard.press("Enter");
+  await wait(50);
+  check((await page.evaluate(() => document.querySelector(".lab-state .lab-note")?.textContent)) === "last: brief saved", "lineup: Enter saves the style line");
   check(await tabTo(page, ".lnp-tab", 5), "lineup: Tab reaches the tabs");
   check(await tabTo(page, ".lnp-piece", 10), "lineup: Tab reaches a piece");
   await page.keyboard.press("Enter");

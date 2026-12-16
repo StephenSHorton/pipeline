@@ -444,6 +444,8 @@ try {
 
   if (phase === "set") {
     await page.goto(`${base}/#/set?set=${encodeURIComponent(set)}`, { waitUntil: "networkidle2" });
+    await page.waitForSelector(".pcs-list[data-ready]", { timeout: 60_000 });
+    await page.click('.lnp-tablist [role="tab"]:nth-child(2)');
     await page.waitForSelector(".lnp-floor[data-ready]", { timeout: 60_000 });
     log(`pieces: ${(await text(page, ".lnp")).replace(/\s+/g, " ").slice(0, 300)}`);
     await page.click(".lnp-brief-text");
@@ -456,7 +458,7 @@ try {
     for (let k = 0; k < 6; k++) await page.keyboard.press("PageUp");
     await new Promise((r) => setTimeout(r, 400));
     await shot(page, "d-set-light");
-    await page.click('.lnp-tab[value="sheets"], .lnp-tablist [role="tab"]:nth-child(2)');
+    await page.click('.lnp-tablist [role="tab"]:nth-child(3)');
     await shot(page, "d-sheets");
   }
 

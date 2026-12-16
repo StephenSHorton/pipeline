@@ -8,10 +8,10 @@
 // VERSION_DIR: a finished version of a generated asset (takes/<n>/). Its drawing, cut and model are copied into the scratch
 // folder and stand in for what a make gives: no model runs here, nothing is downloaded, and VERSION_DIR is only read.
 // SCRATCH_DIR must not exist yet. It starts its own bridge (PORT), Vite (PORT + 1) and download server (PORT + 2).
-import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import puppeteer from "puppeteer-core";
+import { standIn } from "./stand-in";
 
 const [bridgeBin, versionArg, scratchArg, out, portArg] = process.argv.slice(2);
 const at = process.argv.indexOf("--window");
@@ -22,7 +22,6 @@ if (!bridgeBin || !versionArg || !scratchArg || !out || !portArg || existsSync(s
 }
 const version = resolve(versionArg);
 const scratch = resolve(scratchArg);
-const port = Number(portArg);
 let code = 0;
 const must = (ok: boolean, what: string) => {
   console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
@@ -30,76 +29,9 @@ const must = (ok: boolean, what: string) => {
 };
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-// ---- a scratch checkout, as in prove-start.ts, and a make-asset that plays a make back, step by step ----
-const repo = resolve(import.meta.dir, "../..");
-const checkout = join(scratch, "checkout");
-const cfg = join(scratch, "cfg");
-const ctl = join(scratch, "ctl");
-const gives = join(scratch, "gives");
-const home = join(scratch, "home");
-for (const d of [join(checkout, "bin"), cfg, ctl, gives, home, out]) mkdirSync(d, { recursive: true });
-for (const d of ["stages/flow.json", "stages/models.json", "licences"]) cpSync(join(repo, d), join(checkout, d), { recursive: true });
-const stem = basename(dirname(dirname(version)));
-cpSync(join(version, "concept/sheet.png"), join(gives, "sheet.png"));
-cpSync(join(version, "cut.glb"), join(gives, "cut.glb"));
-cpSync(join(version, `${stem}.glb`), join(gives, "model.glb"));
-const regFile = join(checkout, "stages/models.json");
-const reg = JSON.parse(readFileSync(regFile, "utf8")) as { models: { files: { path: string; size: number; sha256: string }[] }[] };
-const sha = (s: string) => createHash("sha256").update(s).digest("hex");
-for (const m of reg.models) m.files = m.files.slice(0, 1).map((f) => ({ ...f, size: f.path.length, sha256: sha(f.path) }));
-writeFileSync(regFile, JSON.stringify(reg, null, 2));
-// `ctl/hold` names the step to stay in; `ctl/flat` makes the shape come out flat. "start" and "end" lines in ctl/log show
-// that no two ran at once.
-writeFileSync(
-  join(checkout, "bin/make-asset"),
-  `#!/bin/sh
-asset=$1; while [ $# -gt 0 ]; do case $1 in --out) out=$2;; --reuse-from) base=$2;; esac; shift; done
-name=$(basename "$asset"); ctl="${ctl}"; gives="${gives}"
-echo "start $name $(basename "$out")" >> "$ctl/log"; trap 'echo "end $name $(basename "$out")" >> "$ctl/log"' EXIT; trap 'exit 143' TERM
-at() { echo "+ py $1"; while [ "$(cat "$ctl/hold" 2>/dev/null)" = "$2" ]; do sleep 0.05; done; sleep 0.1; }
-says() { echo "@progress {\\"step\\": \\"$1\\", \\"done\\": $2, \\"what\\": \\"x\\"\${3:-}}"; }
-mkdir -p "$out/concept" "$out/maps"
-at "stages/concept/run.py" none; says concept 0.5; at "x" drawing
-cp "$gives/sheet.png" "$out/concept/sheet.png"; echo '{"views": []}' > "$out/concept/concept.json"; says concept 1 ', "image": "concept/sheet.png"'
-at "stages/generate/run.py" none; says generate 0.1; at "x" early; says generate 0.6; at "x" generate
-at "stages/generate/source.py" none
-[ -e "$ctl/flat" ] && { echo "  ok    [source] faces: 120,000"; echo "  FAIL  [source] flat card: thinnest side 0.094 of the longest, and 0.12 of the height where the drawing has 0.88 (limit 0.02; setting flat_ratio, null turns it off)"; exit 1; }
-at "stages/bake/match.py" none
-echo "+ sculta reduce --in x"; cp "$gives/cut.glb" "$out/cut.glb"; echo '{}' > "$out/maps/reduce.json"
-echo "+ sculta unwrap --in x"; at "x" unwrap
-[ -e "$ctl/mirrored" ] && { echo "ERR: unwrap: the layout failed its own check: 31 charts are mirrored" >&2; echo "step failed (1): sculta unwrap" >&2; exit 1; }
-echo "+ sculta bake --low x"; at "x" bake
-cp "$gives/model.glb" "$out/$name.glb"; echo "  ok    stand-in"
-`,
-);
-for (const f of ["trellis-cli", "python"]) writeFileSync(join(scratch, f), "");
-const settings = join(cfg, "settings.json");
-const base0 = { pipeline: checkout, py: "/bin/sh", trellis_cli: join(scratch, "trellis-cli"), concept_py: join(scratch, "python") };
-writeFileSync(settings, JSON.stringify(base0));
-const hold = (step: string | null) => writeFileSync(join(ctl, "hold"), step ?? "");
-const flag = (name: string, on: boolean) => (on ? writeFileSync(join(ctl, name), "") : rmSync(join(ctl, name), { force: true }));
-
-const hf = Bun.serve({ port: port + 2, hostname: "127.0.0.1", fetch: (r) => new Response(decodeURIComponent(new URL(r.url).pathname).split("/resolve/")[1]!.split("/").slice(1).join("/")) });
-// its own home and a short PATH: no Claude Code is on this pretend Mac
-const startBridge = () =>
-  Bun.spawn([resolve(bridgeBin), "--port", String(port), "--settings", settings, "--allow-accept"], {
-    env: { PATH: "/usr/bin:/bin", HOME: home, PIPELINE_HF_BASE: `http://127.0.0.1:${port + 2}`, HF_HOME: join(scratch, "hf") },
-    stdout: "ignore",
-    stderr: Bun.file(join(scratch, "bridge.log")),
-  });
-let bridge = startBridge();
-const vite = Bun.spawn(["bun", "node_modules/vite/bin/vite.js", "--port", String(port + 1), "--host", "127.0.0.1"], {
-  cwd: resolve(import.meta.dir, ".."),
-  env: { ...process.env, PIPELINE_BRIDGE: String(port) },
-  stdout: "ignore",
-  stderr: Bun.file(join(scratch, "vite.log")),
-});
-const base = `http://127.0.0.1:${port + 1}`;
-const call = async (cmd: string, args: object = {}) => (await fetch(`${base}/api/${cmd}`, { method: "POST", body: JSON.stringify(args) })).json();
-const up = async () => {
-  for (let i = 0; i < 100 && !(await fetch(`${base}/api/making`, { method: "POST", body: "{}" }).then((r) => r.ok, () => false)); i++) await wait(100);
-};
-await up();
+mkdirSync(out, { recursive: true });
+const mac = await standIn(bridgeBin, version, scratch, Number(portArg));
+const { base, cfg, ctl, call, hold, flag, changeSettings, until, idle } = mac;
 
 const browser = await puppeteer.launch({
   executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -132,14 +64,6 @@ try {
   const bar = () => page.$eval(".stl [role=progressbar]", (e) => Number(e.getAttribute("aria-valuenow"))).catch(() => -1);
   const titles = () => page.$$eval(".twv-title", (els) => els.map((e) => e.textContent).join(" | "));
   const making = async () => (await call("making")) as { name: string; n: number } | null;
-  const until = async (what: string, f: () => Promise<boolean>) => {
-    for (let i = 0; i < 1200; i++) {
-      if (await f()) return;
-      await wait(50);
-    }
-    throw new Error(`waited for ${what}`);
-  };
-  const idle = () => until("the make to end", async () => !(await making()));
   const ready = () => page.waitForSelector(".twv[data-ready]", { timeout: 60_000 });
   const go = async (hash: string) => {
     await page.evaluate((h) => (location.hash = h), hash);
@@ -150,7 +74,7 @@ try {
   const due = (await call("licences_due")).models as { id: string; licence: { sha256: string } }[];
   await call("accept_licences", { licences: due.map((m) => ({ id: m.id, sha256: m.licence.sha256 })) });
   await call("install_models", { ids: due.map((m) => m.id) });
-  await until("the models", async () => ((await call("list_models")) as { state: string }[]).every((m) => m.state === "ready"));
+  await mac.modelsReady();
 
   // ---- 4. the long wait ----
   hold("drawing");
@@ -191,7 +115,6 @@ try {
   await shot("4-first-finished");
 
   // ---- 5. when it goes wrong ----
-  const changeSettings = async (s: object) => call("save_settings", { settings: { ...(await call("get_settings")), ...s } });
   flag("flat", true);
   await changeSettings({ note_agent: `cat > /dev/null; echo '{"settings_change": [{"path": "seed", "to": 77, "reason": "a new drawing with thicker legs"}]}'`, note_agent_name: "Claude Code" });
   await page.type(".dcb-note", "Thicker legs");
@@ -309,11 +232,9 @@ try {
       return false;
     }
   };
-  bridge.kill("SIGKILL");
-  await bridge.exited;
+  await mac.kill();
   must(alive(), "killed: its make is still running by itself");
-  bridge = startBridge();
-  await up();
+  await mac.startAgain();
   must(!alive(), "opened again: that make is stopped");
   await page.goto("about:blank");
   await page.goto(`${base}/#/asset?asset=${encodeURIComponent(churn)}`, { waitUntil: "domcontentloaded" });
@@ -361,10 +282,6 @@ try {
   await p?.screenshot({ path: join(out, `stopped-${width}.png`) as `${string}.png` });
 } finally {
   await browser.close();
-  await fetch(`http://127.0.0.1:${port}/api/stop_make`, { method: "POST", body: "{}" }).catch(() => undefined);
-  await wait(300);
-  bridge.kill();
-  vite.kill();
-  await Promise.all([bridge.exited, vite.exited, hf.stop(true)]);
+  await mac.close();
 }
 process.exit(code);
