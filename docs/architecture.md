@@ -243,7 +243,7 @@ bake will use and turns each chart so that painted lines, such as the gaps betwe
 
 | | |
 |---|---|
-| Input | Dense mesh GLB, a triangle budget, a texture size for the asset class, and the painted dense mesh (for the direction of its lines only) |
+| Input | Dense mesh GLB, a triangle budget, the texture size picked for the asset (decisions.md D28), and the painted dense mesh (for the direction of its lines only) |
 | Output | Low-poly GLB with new UVs, plus a texel-density report (JSON) |
 | Tool | sculta fork: QEM `decimate`, plus LSCM unwrap and the MaxRects packer (`crates/sculta-core/src/uv.rs` upstream) |
 | Alternatives | xatlas (MIT, C++, no GPU; already used by trellis.cpp and by legacy reduce); QuadriFlow (MIT); Instant Meshes (reported BSD-3, LICENSE not read); trellis.cpp's all-quad path |
@@ -284,7 +284,7 @@ low-poly cut onto the dense mesh** and writes the lean PBR maps:
 - roughness
 - metallic, where the part is metal
 
-Maps are 128 to 256 px and use **nearest filtering**. The normal map lets feather clumps catch moving light without
+Maps are 128 to 1024 px, as picked (decisions.md D28), and use **nearest filtering**. The normal map lets feather clumps catch moving light without
 adding triangles. Delit albedo stops highlights from staying put when the light moves.
 
 | | |
@@ -331,7 +331,6 @@ log-luminance). It cannot tell shade from a dark material; it failed on the cow 
   tangents, and normal + AO + colour + roughness/metallic channels. This replaces the legacy KD-tree nearest-point
   rebake in pipeline-legacy:scripts/reduce_mesh.py; it is new code, not a parameter change.
 - Delighting in 3D (above).
-- A map-size rule per asset class. This is open; see the roadmap.
 
 ## Stage 5: Judge
 

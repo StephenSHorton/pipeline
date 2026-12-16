@@ -166,7 +166,9 @@ pieces are expected on the main path. The budget slider and map chips may return
 
 44px, panel, three things and nothing else besides the logo and the set / asset breadcrumb:
 
-- **Make field:** drop a picture or a model file, or type words, then "Make". No kind picker, no options.
+- **Make field:** drop a picture or a model file, or type words, then "Make". No kind picker. Between the field and
+  Make stands the one choice, the new asset's **texture size** ("Texture 512 px", a list of 128, 256, 512 and 1024 px,
+  D28). It is back at 512 px once a make starts; a refused make keeps it, like the words in the field.
   Starting a make while one runs is refused in words ("One make at a time: hen Version 5 is running").
   A picture or words start a make that draws the four-view sheet and builds from it (decisions.md D22,
   [generator.md](generator.md) section 9.1); a dense model file works as before. If a model the make needs is
@@ -210,7 +212,10 @@ One asset. Layout at 1440 x 900, 10px padding and gaps.
     a **turn slider** (turns both models), "Colour / Grey", and a small "Shaded" menu with Wire and Normals.
 - **Decision bar** (bottom, full width, panel): a text field "What's still wrong?", the plain button
   "Make Version 6 from this note", and the only yellow button, "Accept Version 5". A pin button adds what he is
-  looking at to the note ("Light 72° · turn 105°"). Under the bar, in mono: "Engine files written 4:18 PM ·
+  looking at to the note ("Light 72° · turn 105°"). Beside Make is the same **texture size** picker (D28): it says the
+  size the shown version was made with, also one that is not in the list (2048 px), and marks it with that version's
+  name. Once another size is picked its border turns ink, and Make works with no note: "Make Version 6 at 1024 px". With
+  a note too, Make reads as before and the picked size wins over the agent's. Showing another version drops the pick. Under the bar, in mono: "Engine files written 4:18 PM ·
   Show in Finder" and any engine note, for example Roblox's "Set ResampleMode to Pixelated after import".
   The engine files exist when a version finishes, so Accept is the last click. Once accepted, the button reads
   "Version 5 accepted" with a plain "Undo" beside it (D25).
@@ -248,8 +253,8 @@ me"). Build agents testing the app never run this against Stephen's own app.
 ### Settings: the model licences
 
 A screen at `#settings`, opened by the top bar's Settings button. One section now, **Models**; nothing else goes in
-it without a design pass. (The other choices the design page makes into settings, the PSX texture size per asset
-class and the engines to export to, wait for that pass. The generator is not a choice yet: TRELLIS.2 is the default
+it without a design pass. (The other choice the design page makes into a setting, the engines to export to, waits
+for that pass. The texture size is picked per make instead, D28. The generator is not a choice yet: TRELLIS.2 is the default
 and Hunyuan a later opt-in, D22.) Full spec: [generator.md](generator.md) section 9.2.
 
 - **Reached from** the Make field's "Review" link and from one "Needs you" item while a model the last refused make
@@ -353,7 +358,8 @@ the reference's.
 - **Preview link:** turning a map on makes it the map shown in the viewport. Turning off the shown map falls
   back to the first map still on.
 - **With it:**
-  - a "Texture size" `radiogroup` (128 px / 256 px; checked one in the accent selected style);
+  - a "Texture size" `radiogroup` (128 px / 256 px; checked one in the accent selected style). The app's own screens
+    use the texture size picker in the two bars instead (D28);
   - the list of files to write (`<asset>_<map>_<size>.png` with RGB or R8);
   - the note "Albedo has the light removed. Nearest filtering, no mips, so pixels stay pixels."
 

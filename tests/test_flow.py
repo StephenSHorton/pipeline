@@ -357,6 +357,16 @@ def test_reuse_when_only_later_settings_change(tmp_path, tools):
     for f in ("concept/sheet.png", "concept/concept.json", "generate/source.glb"):
         assert (two / f).stat().st_ino == (one / f).stat().st_ino and not (two / f).is_symlink(), f
     assert f"--shape {two}/generate/source.glb" in lines[0]
+    # a texture size picked in the app (docs/decisions.md D28)
+    log.unlink()
+    p, lines = version(a, tools, 3, base=2, size=1024)
+    assert p.returncode == 0 and steps(lines) == ["source.py"], p.stdout + p.stderr
+    assert "concept: reused from Version 2" in p.stdout and "generate: reused from Version 2" in p.stdout
+
+
+def test_an_asset_that_names_no_texture_size_keeps_256():
+    """New assets name theirs (512 px, docs/decisions.md D28); the ones made before must not change."""
+    assert json.loads((ROOT / "stages/flow.json").read_text())["size"] == 256
 
 
 def test_reused_steps_say_their_warnings_again(tmp_path, tools):

@@ -383,8 +383,8 @@ this Mac, RMBG-2.0 by default). The build spec is `docs/generator.md`.
 - metres, glTF axes
 - skin and clips when rigged
 
-Also decide the **PSX texture size per asset class**, for example 128 px for props and 256 px for heroes, the same
-across a set. That decision is Stephen's; put it to him on the card.
+The texture size is not a rule per asset class: the person picks it, and new assets start at 512 px (decisions.md
+D28).
 
 **Done when.** The hen's M7 GLB passes the inspect step, and a deliberately broken GLB fails it.
 
@@ -510,7 +510,7 @@ with the 3D core.
 |---|---|
 | Bake: our own, or adopt Hullyeah? | M2 |
 | Judge renderer: Jolteon, or the extended legacy viewer? | M3 |
-| PSX texture size per asset class | M9 (Stephen) |
+| PSX texture size per asset class | Decided 2026-12-16 (D28): no rule; the person picks, new assets start at 512 px |
 | Nearest filtering per engine | M10 |
 | FBX for rigs: keep Blender for that one step, or build FBX export into the fork? The skin-tokens.cpp licence also needs checking before rigging is ported. | Its own card, after M10 |
 | DINOv3 licence for the default generator | Decided 2026-12-13 (D22): the user accepts it in the app before any download |

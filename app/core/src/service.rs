@@ -12,6 +12,7 @@ use crate::sets::{self, Piece, SetJson, SetView};
 use crate::settings::Settings;
 use crate::show::{self, ShowArgs, ShowBoard, ShowRequest};
 use crate::state::{self, AssetState};
+use crate::texture;
 use crate::versions::{self, VersionEntry, VersionState};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -522,17 +523,23 @@ impl Service {
 
     /// The Make field (docs/generator.md 9.1): a dense .glb becomes a new asset in `set` (default: the open asset's
     /// set) and its first version starts (D21). A picture or words does the same with the generator, after the gate:
-    /// any needed model not accepted and installed, or a tool not set up, and nothing is created.
+    /// any needed model not accepted and installed, or a tool not set up, and nothing is created. `size`: the texture
+    /// size picked for the new asset (D28); None is the app's default.
     pub fn start_make_from_file(
         &self,
         path: &str,
         set: Option<&str>,
+        size: Option<&serde_json::Value>,
         sink: Arc<dyn Sink>,
     ) -> crate::Result<MakeFromFile> {
         let route = make::route(path);
         if let Route::No(m) = &route {
             return Ok(MakeFromFile::no(m.clone(), vec![]));
         }
+        let size = match size.map_or_else(|| Ok(texture::new_asset()), texture::check) {
+            Ok(px) => px,
+            Err(m) => return Ok(MakeFromFile::no(m, vec![])),
+        };
         let set = match set.filter(|s| !s.trim().is_empty()) {
             Some(s) => PathBuf::from(s),
             None => self
@@ -554,10 +561,14 @@ impl Service {
                 } else {
                     vec!["marigold-iid".to_string()]
                 };
-                (make::new_asset_from_file(&set, p, delight)?, None, needs)
+                (
+                    make::new_asset_from_file(&set, p, delight, size)?,
+                    None,
+                    needs,
+                )
             }
             _ => {
-                let first = make::first_settings(&route, delight, make::random_seed())
+                let first = make::first_settings(&route, delight, make::random_seed(), size)
                     .ok_or("not a picture or words")?;
                 let flow: Option<serde_json::Value> = st
                     .flow_json()
@@ -810,7 +821,7 @@ mod tests {
         let sink: Arc<dyn Sink> = Arc::new(Quiet);
         let setp = set.display().to_string();
         let make = |input: &str| {
-            svc.start_make_from_file(input, Some(&setp), sink.clone())
+            svc.start_make_from_file(input, Some(&setp), None, sink.clone())
                 .unwrap()
         };
         let empty = || std::fs::read_dir(&set).unwrap().count() == 0;
@@ -860,7 +871,11 @@ mod tests {
         let r = make(&glb.display().to_string());
         assert!(r.ok, "{:?}", r.message);
         assert_eq!(r.needs, ["marigold-iid"]);
-        assert_eq!(read(&set.join("crate/settings.json"))["delight"], 0);
+        let st = read(&set.join("crate/settings.json"));
+        assert_eq!(
+            (st["delight"].clone(), st["size"].clone()),
+            (0.into(), 512.into())
+        );
         wait_free(&svc);
 
         // installed: the picture makes Version 1
@@ -878,6 +893,7 @@ mod tests {
         assert_eq!(st["generator"], "trellis2");
         assert_eq!(st["prompt"], "hen photo");
         assert_eq!(st["reference"], "reference.png");
+        assert_eq!(st["size"], 512, "nothing picked: the app's default");
         let seed = st["seed"].as_u64().unwrap();
         assert!((1..=2_147_483_647).contains(&seed));
         assert_eq!(
@@ -900,6 +916,27 @@ mod tests {
         assert!(r.ok, "{:?}", r.message);
         assert_eq!(read(&set.join("hen-photo-2/settings.json"))["delight"], 0.5);
         wait_free(&svc);
+
+        // a picked texture size goes into the first settings; one not in the list is refused and creates nothing
+        let pick = |input: &str, px: serde_json::Value| {
+            svc.start_make_from_file(input, Some(&setp), Some(&px), sink.clone())
+                .unwrap()
+        };
+        let there = std::fs::read_dir(&set).unwrap().count();
+        let r = pick(&glb.display().to_string(), 2048.into());
+        assert_eq!(
+            (r.ok, r.message.as_deref()),
+            (
+                false,
+                Some("Texture size must be 128, 256, 512 or 1024 px, not 2048")
+            )
+        );
+        assert_eq!(std::fs::read_dir(&set).unwrap().count(), there);
+        for (input, px, name) in [(&glb, 128, "crate-2"), (&png, 1024, "hen-photo-3")] {
+            assert!(pick(&input.display().to_string(), px.into()).ok);
+            assert_eq!(read(&set.join(name).join("settings.json"))["size"], px);
+            wait_free(&svc);
+        }
 
         // a stage run needing a model that is not ready is refused; one that needs none is not
         std::fs::write(

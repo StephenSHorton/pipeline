@@ -2,7 +2,7 @@
 // (never Stephen's own; never a window on the desktop). Each phase takes shots into OUT and prints one timed line per
 // step; every shot is checked for sideways overflow and for more than one yellow button.
 //
-//   bun scripts/prove-screens.ts BASE ASSET_DIR OUT_DIR PHASE [--note "words"]
+//   bun scripts/prove-screens.ts BASE ASSET_DIR OUT_DIR PHASE [--note "words"] [--window 1440x900]
 //
 // Phases:
 //   open     the asset's light table as it opens
@@ -16,6 +16,8 @@
 //            first, an orbit changes none of them, each row's name, typing a name finds its row, what each failed or
 //            stopped version's tile says, no WebGL context or memory left over, and the longest the page was held up
 //   set      the set screen (the asset's parent folder)
+//   size     the texture size pickers (D28): the top bar's menu, then the decision bar's, with another size picked by
+//            keyboard (--size N, default 1024). With --make, Make is pressed with no note and watched to its end
 //   hold     type in the note, then an agent's `pipeline show` (POST /api/show) waits in the top bar; Show me opens it
 import puppeteer, { type Page } from "puppeteer-core";
 
@@ -26,7 +28,7 @@ const opt = (k: string, d: string) => {
   return i >= 0 ? process.argv[i + 1]! : d;
 };
 if (!base || !asset || !out || !phase) {
-  console.error("usage: bun scripts/prove-screens.ts BASE ASSET_DIR OUT_DIR open|make|judge|back|thumbs|set|hold [--note words]");
+  console.error("usage: bun scripts/prove-screens.ts BASE ASSET_DIR OUT_DIR open|make|judge|back|thumbs|set|size|hold [--note words] [--window WxH]");
   process.exit(2);
 }
 const t0 = Date.now();
@@ -72,11 +74,12 @@ async function tiles(page: Page): Promise<[string, string]> {
   return [await h(0), await h(1)];
 }
 
+const [width, height] = opt("--window", "1440x900").split("x").map(Number) as [number, number];
 const browser = await puppeteer.launch({
   executablePath: CHROME,
   headless: true,
   args: ["--force-prefers-reduced-motion", "--hide-scrollbars", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
-  defaultViewport: { width: 1440, height: 900, deviceScaleFactor: 1 },
+  defaultViewport: { width, height, deviceScaleFactor: 1 },
 });
 let code = 0;
 try {
@@ -353,6 +356,63 @@ try {
     await shot(page, "d-set-light");
     await page.click('.lnp-tab[value="sheets"], .lnp-tablist [role="tab"]:nth-child(2)');
     await shot(page, "d-sheets");
+  }
+
+  if (phase === "size") {
+    const must = (ok: boolean, what: string) => {
+      log(`${ok ? "ok  " : "FAIL"} ${what}`);
+      if (!ok) code = 1;
+    };
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const px = Number(opt("--size", "1024"));
+    const name = (s: string) => `h-${s}-${width}`;
+    const said = (sel: string) => page.$eval(sel, (e) => `${e.getAttribute("aria-label")}: ${e.textContent}`).catch(() => "");
+    const focus = () => page.evaluate(() => (document.activeElement?.getAttribute("aria-label") ?? (document.activeElement as HTMLElement)?.innerText ?? "").replace(/\s+/g, " "));
+    const at = () => page.$eval(".szp-menu [data-highlighted]", (e) => (e as HTMLElement).innerText.replace(/\s+/g, " ")).catch(() => "nothing");
+    const vs: { n: number }[] = await call("list_versions", { asset });
+    const now = Number(opt("--now", String(vs[vs.length - 1]!.n)));
+    const next = vs[vs.length - 1]!.n + 1;
+    const own = (await call("read_version", { asset, n: now })).outputs.settings.size;
+    await page.goto(assetUrl(`&now=${now}`), { waitUntil: "networkidle2" });
+    await ready(page);
+    await page.waitForSelector(".vcol[data-ready]", { timeout: 60_000 });
+    must((await said(".tpb .szp")) === "Texture size for the new asset: Texture 512 px", `top bar: "${await said(".tpb .szp")}"`);
+    must((await said(".dcb-size")) === `Texture size for Version ${next}: Texture ${own} px`, `decision bar: "${await said(".dcb-size")}"`);
+    must(await page.$eval(".dcb-make", (e) => (e as HTMLButtonElement).disabled), "Make is off with no note and no other size");
+    await shot(page, name("closed"));
+    await page.focus(".tpb .szp");
+    await page.keyboard.press("Enter");
+    await wait(300);
+    must((await at()) === "512 px", `top list: ${(await text(page, ".szp-menu")).replace(/\s+/g, " ")}; opens on "${await at()}"`);
+    await shot(page, name("top-open"));
+    await page.keyboard.press("Escape");
+    await wait(200);
+    await page.focus(".dcb-size");
+    await page.keyboard.press("Enter");
+    await wait(300);
+    must((await at()) === `${own} px Version ${now}`, `decision list: ${(await text(page, ".szp-menu")).replace(/\s+/g, " ")}; opens on "${await at()}"`);
+    await shot(page, name("bar-open"));
+    await page.keyboard.type(String(px));
+    await page.keyboard.press("Enter");
+    await wait(300);
+    must((await focus()) === `Texture size for Version ${next}` && (await said(".dcb-size")).endsWith(`${px} px`), `picked by keyboard, focus on "${await focus()}"`);
+    const make = await text(page, ".dcb-make");
+    must(make === `Make Version ${next} at ${px} px`, `Make says "${make}"`);
+    await shot(page, name("picked"));
+    if (process.argv.includes("--make")) {
+      await page.click(".dcb-make");
+      await page.waitForSelector(".stl-steps", { timeout: 30_000 });
+      log(`top bar: ${await text(page, ".tpb-status")}`);
+      await shot(page, name("making"));
+      while (await call("making")) await wait(1000);
+      const v = (await call("list_versions", { asset })).at(-1);
+      must(v.n === next && v.state === "done", `Version ${v.n} ${v.state}; checks ${JSON.stringify(v.checks)}; message ${v.message ?? "-"}`);
+      log(`settings change: ${JSON.stringify(v.settings_change)}; from ${v.from}; note ${v.note}`);
+      await wait(1500);
+      await ready(page);
+      must((await said(".dcb-size")) === `Texture size for Version ${next + 1}: Texture ${px} px`, `the new version's size: "${await said(".dcb-size")}"`);
+      await shot(page, name("made"));
+    }
   }
 
   if (phase === "hold") {

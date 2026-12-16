@@ -154,8 +154,11 @@
 .lab-menu-room {
   padding-top: 90px;
 }
+.lab-menu-room-up {
+  padding-top: 200px;
+}
 .lab-menu-room-down {
-  padding-bottom: 150px;
+  padding-bottom: 170px;
 }
 .lab-lineup {
   width: 100%;

@@ -395,9 +395,12 @@ fn command(
         "set_brief" => to(svc.set_brief(&s("set"), &s("text"))),
         "list_set" => to(svc.list_set(&s("set"))),
         "read_set" => to(svc.read_set(&s("set"))),
-        "start_make_from_file" => {
-            to(svc.start_make_from_file(&s("path"), a["set"].as_str(), queue.clone()))
-        }
+        "start_make_from_file" => to(svc.start_make_from_file(
+            &s("path"),
+            a["set"].as_str(),
+            a.get("size").filter(|v| !v.is_null()),
+            queue.clone(),
+        )),
         "show" => {
             if let Some(args) = a["args"].as_array() {
                 // the handoff's argv: the program name first, as a second launch would have it

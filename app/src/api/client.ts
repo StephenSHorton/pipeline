@@ -97,6 +97,7 @@ export function versionsApi(call: Call = inTauri() ? tauriCall : bridgeCall()): 
       const args: Record<string, unknown> = { asset, note, pins, from: o.from ?? null };
       if (o.by) args.by = o.by;
       if (o.changes) args.changes = o.changes;
+      if (o.size != null) args.size = o.size;
       return call<number>("make_version", args);
     },
     making: () => call<Making | null>("making"),
@@ -110,7 +111,7 @@ export function versionsApi(call: Call = inTauri() ? tauriCall : bridgeCall()): 
     pending_show: () => call<PendingShow[]>("pending_show"),
     dismiss_show: (id) => call<void>("dismiss_show", { id }),
     // an older core answers without `needs`
-    start_make_from_file: (path, set) => call<MakeFromFile>("start_make_from_file", { path, set: set ?? null }).then((r) => ({ ...r, needs: r.needs ?? [] })),
+    start_make_from_file: (path, set, size) => call<MakeFromFile>("start_make_from_file", { path, set: set ?? null, size: size ?? null }).then((r) => ({ ...r, needs: r.needs ?? [] })),
     set_typing: (typing) => call<void>("set_typing", { typing }),
     read_file: (rel, asset) => (tauri ? call<ArrayBuffer>("read_file", { rel, asset: asset ?? null }) : bridgeFile(rel, asset)),
     get_settings: () => call<{ last_asset?: string | null }>("get_settings"),

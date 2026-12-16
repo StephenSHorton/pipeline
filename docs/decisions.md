@@ -269,13 +269,27 @@ These follow from the decisions above and the corrections below.
   those terms and said the hen made with it "looks good, in terms of how it translated to 3D".
 - **Not decided by this:** the default texture size. The hen's eye needed 512 px; the app still starts at 256.
 
+## 2026-12-16 (Stephen)
+
+### D28. The person picks the texture size; a new asset starts at 512 px
+
+- **Decision:** a texture size picker (128, 256, 512 or 1024 px) stands beside Make at the top, at 512 px for every new
+  asset, and in the decision bar, at the size of the version shown. Another size there makes the next version with no
+  note needed, from the same drawing and mesh. If an agent also reads a note, the person's size wins. The size is
+  written into the asset's own settings; `flow.json` keeps 256, so assets that name no size, and their remakes, do not
+  change.
+- **Reason:** Stephen, 2026-12-16, asked whether new assets should start at 512 px instead of 256: "yes, but can people
+  just pick this? and we can set a default?"
+- **Replaces** the open question of a texture size per asset class, and D27's "the app still starts at 256".
+- **Not decided by this:** changing the default in Settings. It is one line in `app/texture-size.json`.
+
 ## Open (not decided)
 
 - **FBX for rigs.** sculta has no FBX export and BoneDry has none either. Keep a user-installed Blender for the
   s&box FBX step, or build FBX export into the fork?
 - **Triangle count per asset class.** The cart looked clearly better at 2,000 than at the 1,107 default (D23).
-- **PSX texture size per asset class**, for example 128 px for props and 256 px for heroes, the same across a
-  set.
+- **One texture size across a set.** The size per asset class that was open here is replaced by a pick per asset with a
+  512 px default (D28). Nothing holds the pieces of one set to the same size.
 - **Bake: write our own, or adopt Hullyeah.** Decide after a measured trial on the hen.
 - **Judge renderer:** Jolteon, or extend pipeline-legacy's viewer.
 - **Nearest filtering per engine** (C10).

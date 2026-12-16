@@ -101,11 +101,13 @@ pub fn default_command(claude: &Path) -> String {
 }
 
 /// What the agent is told. `own` is the previous version's own settings.json (what the change is applied to),
-/// `merged` the settings it ran with (flow.json defaults under it), `schema` stages/flow.json with its notes.
+/// `merged` the settings it ran with (flow.json defaults under it), both with the texture size the person picked, if any
+/// (`size`); `schema` stages/flow.json with its notes.
 pub fn prompt(
     asset_name: &str,
     note: &str,
     pins: &[Pin],
+    size: Option<u64>,
     own: &Value,
     merged: &Value,
     schema: Option<&Value>,
@@ -142,7 +144,7 @@ export_settings.roblox.name). Never change stem, never a key starting with _.
 - Keep each value's type (a number stays a number). Change as little as the note needs.
 - Drawing and 3D generation are not in the flow yet: if the note asks for something only a new drawing or a new \
 dense model could fix, say so in \"message\" and return no changes.
-- Answer with ONE JSON object and nothing else:
+{size}- Answer with ONE JSON object and nothing else:
   {{\"settings_change\": [{{\"path\": \"faces\", \"to\": 1300, \"reason\": \"one line, plain words\"}}], \"message\": null}}
 
 The note:
@@ -160,6 +162,12 @@ Every setting as the last version ran with it (defaults merged in):
 The settings schema with a note on each setting (stages/flow.json):
 {schema}
 ",
+        size = size
+            .map(|px| format!(
+                "- The person picked the texture size for the next version: {px} px (size, already in the settings \
+below). Never change it.\n"
+            ))
+            .unwrap_or_default(),
         own = pretty(own),
         merged = pretty(merged),
         schema = schema.map(pretty).unwrap_or_else(|| "(not found)".into()),
@@ -566,6 +574,7 @@ mod tests {
                 turn_deg: 105.0,
                 label: "Light 72° · turn 105°".into(),
             }],
+            None,
             &json!({"faces": 1107}),
             &merged(),
             Some(&json!({"faces": 1107, "_faces_note": "the most triangles allowed"})),

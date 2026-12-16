@@ -14,6 +14,7 @@ function Live() {
   const [pins, setPins] = useState<Pin[]>([]);
   const [typing, setTyping] = useState(false);
   const [log, setLog] = useState("—");
+  const [picked, setPicked] = useState<number | null>(null);
   const [accepted, setAccepted] = useState(false);
   return (
     <div className="lab-wide">
@@ -27,7 +28,10 @@ function Live() {
         pins={pins}
         onPinsChange={setPins}
         pinNow={() => makePin(72, 105)}
-        onMake={(n, p) => setLog(`make: "${n}" with ${p.length} pin(s)`)}
+        size={512}
+        picked={picked}
+        onPick={(px) => setPicked(px === 512 ? null : px)}
+        onMake={(n, p, px) => setLog(`make: "${n}" with ${p.length} pin(s)${px ? ` at ${px} px` : ""}`)}
         onAccept={() => {
           setAccepted(true);
           setLog("accepted Version 4");
@@ -49,6 +53,9 @@ function Live() {
 }
 
 const base = {
+  size: 512 as number | null,
+  picked: null as number | null,
+  onPick: noop,
   now: 4,
   nowState: "done",
   nowAccepted: false,
@@ -67,7 +74,7 @@ export function DecisionBarLab() {
   return (
     <Page
       title="Decision bar"
-      intro="Full width at the bottom of the light table. The note, a pin that adds the current view, the plain Make button (off until the note has words) and the only yellow button, Accept. Times and notes are samples; the pin here always adds Light 72° · turn 105°."
+      intro="Full width at the bottom of the light table. The note, a pin that adds the current view, the plain Make button (off until the note has words or another texture size is picked) and the only yellow button, Accept. Times and notes are samples; the pin here always adds Light 72° · turn 105°."
     >
       <State name="Live" note="Type to enable Make; Enter or the button makes. Pin adds a chip; its × removes it." wide>
         <Live />
@@ -77,6 +84,17 @@ export function DecisionBarLab() {
       </State>
       <State name="Hover and pressed" note="Make hovered, Accept pressed." wide>
         <DecisionBar {...base} note="comb too flat" pins={[]} force={{ make: "hover", accept: "pressed" }} />
+      </State>
+      <State name="Another texture size picked" note="Make works with no note and says the size." wide>
+        <DecisionBar {...base} picked={1024} note="" pins={[]} />
+      </State>
+      <State name="A size and a note" wide>
+        <DecisionBar {...base} picked={1024} note="comb too flat" pins={[]} />
+      </State>
+      <State name="Version 4 was made at 2,048 px, menu open" note="Not a size to pick, but its own, so it is said and marked." wide>
+        <div className="lab-wide lab-menu-room-up">
+          <DecisionBar {...base} size={2048} note="" pins={[]} sizeOpen />
+        </div>
       </State>
       <State name="A make is running" note="Make waits (one make at a time); Accept is off because the shown version is still being made." wide>
         <DecisionBar {...base} nowState="running" note="eye too dark" pins={[]} makeRunning engineFilesAt={null} />

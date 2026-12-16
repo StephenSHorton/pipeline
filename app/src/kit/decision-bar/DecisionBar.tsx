@@ -1,6 +1,7 @@
 // Decision bar (docs/design-ui.md, "Asset screen"): full width at the bottom. The note field "What's still wrong?",
 // a pin button that adds what Stephen is looking at to the note ("Light 72° · turn 105°"), the plain button
-// "Make Version N+1 from this note" (off while the note is empty), and the only yellow button, "Accept Version N".
+// "Make Version N+1 from this note" (off while the note is empty), the texture size beside it (D28: another size than
+// the shown version's makes the next version with no note, "Make Version N+1 at 1024 px"), and the only yellow button, "Accept Version N".
 // Once accepted it says "Version N accepted", with a plain "Undo" beside it.
 // Under it, in mono: "Engine files written 4:18 PM · Show in Finder" and any engine notes. It reports when Stephen
 // is typing, so an agent's show request waits (D19).
@@ -13,7 +14,8 @@ import { MapPin, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Pin } from "../../api/contract";
 import { Button } from "../button/Button";
-import { canAccept, canMake, engineLine, isTyping } from "./decision";
+import { SizePicker } from "../size-picker/SizePicker";
+import { canAccept, canMake, engineLine, isTyping, makeLabel } from "./decision";
 import "./decision-bar.css";
 
 type Props = {
@@ -27,9 +29,15 @@ type Props = {
   onNoteChange: (s: string) => void;
   pins: Pin[];
   onPinsChange: (p: Pin[]) => void;
+  /** The texture size the shown version was made with; null until it is read. */
+  size: number | null;
+  /** Another size picked for the next version, or null. */
+  picked: number | null;
+  onPick: (px: number) => void;
   /** What a pin would hold right now: the view controls' light and turn. */
   pinNow: () => Pin;
-  onMake: (note: string, pins: Pin[]) => void;
+  /** `size`: the picked size, or null to keep the shown version's. */
+  onMake: (note: string, pins: Pin[], size: number | null) => void;
   /** May return a promise: the button then waits for it and ignores presses meanwhile. */
   onAccept: () => unknown;
   onUndoAccept: () => unknown;
@@ -40,6 +48,7 @@ type Props = {
   engineNotes?: string[];
   onTypingChange?: (typing: boolean) => void;
   /** Lab only. */
+  sizeOpen?: boolean;
   force?: Partial<Record<"note" | "make" | "accept" | "pin", string>>;
 };
 
@@ -51,7 +60,7 @@ export function DecisionBar(p: Props) {
   useEffect(() => report.current?.(typing), [typing]);
   // leaving the screen mid-note must not hold shows back for good
   useEffect(() => () => report.current?.(false), []);
-  const make = canMake(p.note, !!p.makeRunning);
+  const make = canMake(p.note, !!p.makeRunning, p.picked);
   const accept = canAccept(p.nowState, p.nowAccepted);
   // Accept is spent once pressed and Undo is gone once pressed: focus goes to the other one, not to the page
   const acceptBtn = useRef<HTMLButtonElement>(null);
@@ -63,7 +72,7 @@ export function DecisionBar(p: Props) {
     const at = document.activeElement;
     if (!at || at === document.body || at === acceptBtn.current) (p.nowAccepted ? undoBtn : acceptBtn).current?.focus();
   }, [p.nowAccepted]);
-  const send = () => make && p.onMake(p.note.trim(), p.pins);
+  const send = () => make && p.onMake(p.note.trim(), p.pins, p.picked);
 
   return (
     <section
@@ -114,8 +123,17 @@ export function DecisionBar(p: Props) {
             <span className="mono">Pin</span>
           </Button>
         </div>
+        <SizePicker
+          className="dcb-size"
+          side="top"
+          value={p.picked ?? p.size}
+          onValueChange={p.onPick}
+          target={`Version ${p.next}`}
+          own={p.size != null ? { size: p.size, name: `Version ${p.now}` } : null}
+          open={p.sizeOpen}
+        />
         <Button className="dcb-make" disabled={!make} force={p.force?.make} onClick={send} title={p.makeRunning ? "One make at a time" : undefined}>
-          Make Version {p.next} from this note
+          {makeLabel(p.next, p.note, p.picked)}
         </Button>
         <Button className="dcb-accept" variant="primary" disabled={!accept} force={p.force?.accept} ref={acceptBtn} onClick={() => {
           pressed.current = true;

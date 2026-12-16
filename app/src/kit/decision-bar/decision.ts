@@ -1,9 +1,14 @@
 // The decision bar's rules, kept free of React so bun tests cover them.
 import { time12 } from "../words";
 
-/** "Make Version N+1 from this note" needs words in the note, and no make running anywhere. */
-export function canMake(note: string, makeRunning: boolean): boolean {
-  return note.trim().length > 0 && !makeRunning;
+/** Make needs words in the note or another texture size picked (D28), and no make running anywhere. */
+export function canMake(note: string, makeRunning: boolean, size: number | null = null): boolean {
+  return (note.trim().length > 0 || size != null) && !makeRunning;
+}
+
+/** "Make Version 7 from this note"; with only a size picked, "Make Version 7 at 1024 px". */
+export function makeLabel(next: number, note: string, size: number | null): string {
+  return `Make Version ${next} ${size != null && !note.trim() ? `at ${size} px` : "from this note"}`;
 }
 
 /** Accept is for a finished version that is not accepted yet. */

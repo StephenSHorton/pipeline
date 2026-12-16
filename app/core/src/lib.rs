@@ -7,6 +7,7 @@
 //! - [`glb`]: just enough of a GLB reader for the counts.
 //! - [`files`]: list files and read one, inside the open asset folder.
 //! - [`runner`]: run make-asset as a child process group, stream its lines and progress, cancel it.
+//! - [`texture`]: the texture sizes a person can pick, and what a new asset starts at, D28.
 //! - [`versions`]: an asset's versions on disk (`takes/<n>/`, version.json), D20.
 //! - [`agent`]: the note agent that turns a note into settings changes, D20.
 //! - [`make`]: one make at a time: a new version, the agent if there is a note, then the whole flow.
@@ -33,6 +34,7 @@ pub mod sets;
 pub mod settings;
 pub mod show;
 pub mod state;
+pub mod texture;
 pub mod versions;
 
 /// An error as the front end sees it: one plain sentence.

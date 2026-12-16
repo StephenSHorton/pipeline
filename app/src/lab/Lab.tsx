@@ -26,6 +26,7 @@ import { ModelListLab } from "./pages/ModelListLab";
 import { SoftScrollLab } from "./pages/SoftScrollLab";
 import { LicencePanelLab } from "./pages/LicencePanelLab";
 import { SettingsLab } from "./pages/SettingsLab";
+import { SizePickerLab } from "./pages/SizePickerLab";
 import { SheetTileLab } from "./pages/SheetTileLab";
 import "./lab.css";
 
@@ -48,6 +49,7 @@ export const PAGES: { id: string; name: string; block: string; Page: ComponentTy
   { id: "versions-column", name: "Versions column", block: "hand-rolled", Page: VersionsColumnLab },
   { id: "decision-bar", name: "Decision bar", block: "hand-rolled", Page: DecisionBarLab },
   { id: "top-bar", name: "Top bar", block: "upload-dropzone (ref)", Page: TopBarLab },
+  { id: "size-picker", name: "Texture size picker", block: "hand-rolled", Page: SizePickerLab },
   { id: "step-line", name: "Step line", block: "hand-rolled", Page: StepLineLab },
   { id: "lineup", name: "Lineup", block: "hand-rolled (three.js)", Page: LineupLab },
   { id: "light-table", name: "Light table, together", block: "all of the above", Page: LightTableLab },

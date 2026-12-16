@@ -139,6 +139,7 @@ fn make_version(
     from: Option<u32>,
     by: Option<String>,
     changes: Option<Vec<ChangeRequest>>,
+    size: Option<serde_json::Value>,
 ) -> Result<u32, String> {
     let req = MakeRequest {
         asset,
@@ -147,6 +148,7 @@ fn make_version(
         from,
         by,
         changes: changes.unwrap_or_default(),
+        size,
         ..Default::default()
     };
     svc.make_version(&req, sink(&app))
@@ -214,8 +216,9 @@ fn start_make_from_file(
     svc: State<'_, Service>,
     path: String,
     set: Option<String>,
+    size: Option<serde_json::Value>,
 ) -> Result<MakeFromFile, String> {
-    svc.start_make_from_file(&path, set.as_deref(), sink(&app))
+    svc.start_make_from_file(&path, set.as_deref(), size.as_ref(), sink(&app))
 }
 
 #[tauri::command]

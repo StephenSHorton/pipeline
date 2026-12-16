@@ -15,8 +15,10 @@ use crate::gate::Gate;
 use crate::runner::{RunEvent, Runner, Sink};
 use crate::show::ShowRequest;
 use crate::state::{merge_values, merged_settings_from};
+use crate::texture;
 use crate::versions::{
-    self, Checks, Pin, Version, VersionEntry, VersionEvent, VersionState, Why, WhyKind,
+    self, Checks, Pin, SettingChange, Version, VersionEntry, VersionEvent, VersionState, Why,
+    WhyKind,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -41,6 +43,9 @@ pub struct MakeRequest {
     /// Settings changes an agent decided on itself (docs/generator.md 9.4): checked against the merged settings
     /// (flow.json plus the base version's own copy) and recorded with their real `from`; the note agent is skipped.
     pub changes: Vec<ChangeRequest>,
+    /// The texture size the person picked (D28), checked against the list. It wins over `changes` and over what the
+    /// note agent answers. Null: the base version's own size.
+    pub size: Option<Value>,
     /// The first version's why, when the Make field made the asset ("First make, from hen.png").
     #[serde(skip)]
     pub first_why: Option<String>,
@@ -116,6 +121,12 @@ fn name_of(p: &Path) -> String {
     p.file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default()
+}
+
+/// An agent's changes without the texture size, when the person picked one.
+fn without_size(mut changes: Vec<SettingChange>, picked: Option<u64>) -> Vec<SettingChange> {
+    changes.retain(|c| picked.is_none() || c.path != "size");
+    changes
 }
 
 fn read_obj(p: &Path) -> crate::Result<Value> {
@@ -254,6 +265,7 @@ impl Maker {
         sink: Arc<dyn Sink>,
     ) -> crate::Result<u32> {
         let settings = &gate.settings;
+        let picked = req.size.as_ref().map(texture::check).transpose()?;
         let asset = PathBuf::from(&req.asset);
         if !asset.is_dir() {
             return Err(format!("no such asset folder: {}", req.asset));
@@ -313,7 +325,26 @@ impl Maker {
             let merged = merge_values(Some(defaults), &own);
             let text = serde_json::json!({ "settings_change": req.changes }).to_string();
             let a = agent::parse_answer(&text, &merged)?;
-            (agent::apply(&own, &merged, &a.changes), a.changes)
+            let asked = without_size(a.changes, picked);
+            (agent::apply(&own, &merged, &asked), asked)
+        };
+        // the picked size, on top of everything else; the size the base version already has is no change
+        let resize = match picked {
+            None => None,
+            Some(px) => {
+                let defaults = flow.as_ref().ok_or("flow.json is missing")?;
+                let merged = merge_values(Some(defaults), &own);
+                (merged["size"] != px).then(|| SettingChange {
+                    path: "size".into(),
+                    from: merged["size"].clone(),
+                    to: px.into(),
+                    reason: format!("Texture size picked: {px} px"),
+                })
+            }
+        };
+        let own = match &resize {
+            Some(c) => agent::apply(&own, &own, std::slice::from_ref(c)),
+            None => own,
         };
         // the gate: the models and tools these settings need, refused before any folder exists
         gate.check(&merge_values(flow.as_ref(), &own), None)?;
@@ -335,7 +366,7 @@ impl Maker {
         };
         fresh(versions::write_json(&dir.join("settings.json"), &own))?;
         let (merged, _, _) = merged_settings_from(&dir.join("settings.json"), flow_json.as_deref());
-        let ask_agent = note.is_some() && changes.is_empty();
+        let ask_agent = note.is_some() && req.changes.is_empty();
         let why = match &note {
             _ if !changes.is_empty() => Why {
                 kind: WhyKind::Note,
@@ -365,7 +396,10 @@ impl Maker {
             },
             None => Why {
                 kind: WhyKind::Redo,
-                text: "Made again with the same settings".into(),
+                text: resize.as_ref().map_or_else(
+                    || "Made again with the same settings".into(),
+                    |c| c.reason.clone(),
+                ),
                 by: by.clone(),
             },
         };
@@ -380,7 +414,7 @@ impl Maker {
             why,
             note: note.clone(),
             pins: req.pins.clone(),
-            settings_change: changes.clone(),
+            settings_change: resize.iter().chain(&changes).cloned().collect(),
             accepted: false,
             checks: None,
             engine_files_at: None,
@@ -427,6 +461,7 @@ impl Maker {
             &name,
             &note,
             &req.pins,
+            picked,
             &own,
             &merged,
             flow_json
@@ -440,6 +475,8 @@ impl Maker {
             me.read_note(
                 &cfg,
                 &prompt,
+                picked,
+                resize,
                 &own,
                 &merged,
                 &gate,
@@ -460,6 +497,8 @@ impl Maker {
         &self,
         cfg: &agent::AgentConfig,
         prompt: &str,
+        picked: Option<u64>,
+        resize: Option<SettingChange>,
         own: &Value,
         merged: &Value,
         gate: &Gate,
@@ -529,7 +568,10 @@ impl Maker {
                 );
             }
         };
-        if answer.changes.is_empty() {
+        // the picked size is already in `own`: the agent's own idea of it is left out
+        let asked = without_size(answer.changes, picked);
+        // with nothing from the agent, a newly picked size is still a version to make
+        if asked.is_empty() && resize.is_none() {
             return fail(
                 VersionState::Failed,
                 answer.message.unwrap_or_else(|| {
@@ -537,7 +579,7 @@ impl Maker {
                 }),
             );
         }
-        let new_own = agent::apply(own, merged, &answer.changes);
+        let new_own = agent::apply(own, merged, &asked);
         if let Err(e) = versions::write_json(&dir.join("settings.json"), &new_own) {
             return fail(VersionState::Failed, e);
         }
@@ -556,7 +598,7 @@ impl Maker {
             );
         }
         update(asset, n, sink.as_ref(), |v| {
-            v.settings_change = answer.changes.clone();
+            v.settings_change = resize.iter().chain(&asked).cloned().collect();
             v.agent = Some(cfg.name.clone());
             // message is only why a version waits, failed or stopped; with changes, their reasons say why, and the
             // agent's free text ("ok") stays in agent-answer.txt.
@@ -859,8 +901,9 @@ pub fn words_from_stem(stem: &str) -> Option<String> {
 /// settings (TRELLIS.2 paints metal everywhere); `unspill` 0 (the fringe is cleaned in 2D before generating).
 /// `delight`: Marigold is accepted and ready. Half strength here, not a dropped model's 1 (D21): the drawing is already
 /// in flat light, and 1 turned the hen's grey tail cream. `match` 1: TRELLIS.2 does not keep the hues it was
-/// shown, so the paint's hues go back to the drawing's (docs/generator.md 7.10).
-pub fn first_settings(route: &Route, delight: bool, seed: u64) -> Option<Value> {
+/// shown, so the paint's hues go back to the drawing's (docs/generator.md 7.10). `size`: the texture size picked, 512
+/// when none was (D28).
+pub fn first_settings(route: &Route, delight: bool, seed: u64, size: u64) -> Option<Value> {
     let (about, prompt, reference) = match route {
         Route::Picture(p) => {
             let ext = p
@@ -891,6 +934,7 @@ pub fn first_settings(route: &Route, delight: bool, seed: u64) -> Option<Value> 
         "photo": null,
         "unspill": 0,
         "match": 1,
+        "size": size,
         "delight": if delight { serde_json::json!(0.5) } else { serde_json::json!(0) }
     }))
 }
@@ -947,8 +991,13 @@ pub fn new_asset_generated(set: &Path, route: &Route, settings: &Value) -> crate
 /// Make a new asset folder in `set` for a dense .glb: the file copied in as source.glb, settings that use it as
 /// both shape and paint, no photo (so no unspill), then its first version.
 /// `delight`: write "delight": 1 into the new asset's settings (D21: on for dropped models when the Marigold
-/// weights are set up and the app setting allows it).
-pub fn new_asset_from_file(set: &Path, file: &Path, delight: bool) -> crate::Result<PathBuf> {
+/// weights are set up and the app setting allows it). `size`: as in [`first_settings`].
+pub fn new_asset_from_file(
+    set: &Path,
+    file: &Path,
+    delight: bool,
+    size: u64,
+) -> crate::Result<PathBuf> {
     if !set.is_dir() {
         return Err(format!("no such set folder: {}", set.display()));
     }
@@ -968,6 +1017,7 @@ pub fn new_asset_from_file(set: &Path, file: &Path, delight: bool) -> crate::Res
                 "paint": "source.glb",
                 "photo": null,
                 "unspill": 0,
+                "size": size,
                 "delight": if delight { 1 } else { 0 }
             }),
         )
@@ -1007,7 +1057,7 @@ mod tests {
         std::fs::create_dir_all(repo.join("stages")).unwrap();
         std::fs::write(
             repo.join("stages/flow.json"),
-            r#"{"stem": null, "shape": "shape.glb", "_shape_note": "dense", "faces": 1107, "_faces_note": "budget",
+            r#"{"stem": null, "shape": "shape.glb", "_shape_note": "dense", "faces": 1107, "_faces_note": "budget", "size": 256,
                 "export_settings": {"roblox": {}}}"#,
         )
         .unwrap();
@@ -1680,6 +1730,157 @@ echo 'Sure. {"settings_change":[{"path":"faces","to":1300,"reason":"room for the
     }
 
     #[test]
+    fn a_picked_texture_size_makes_the_next_version() {
+        let d = tempfile::tempdir().unwrap();
+        let s = checkout(d.path());
+        let a = d.path().join("hen");
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::write(a.join("settings.json"), br#"{"faces": 900}"#).unwrap();
+        let (m, r, sink) = (
+            Maker::default(),
+            Runner::new(),
+            Arc::new(Collect::default()),
+        );
+        let make = |s: &Settings, rq: MakeRequest| {
+            let n = m.make_version(&g(s), &r, &rq, sink.clone()).unwrap();
+            wait_for("the make", || m.making().is_none());
+            let own = read_obj(&a.join(format!("takes/{n}/settings.json"))).unwrap();
+            (versions::read(&a, n).unwrap().version, own)
+        };
+        let pick = |note: Option<&str>, from: u32, px: Value| MakeRequest {
+            from: Some(from),
+            size: Some(px),
+            ..req(&a, note)
+        };
+        let change = |v: &Version| {
+            v.settings_change
+                .iter()
+                .map(|c| (c.path.clone(), c.from.clone(), c.to.clone()))
+                .collect::<Vec<_>>()
+        };
+        let size = |from: u64, to: u64| ("size".to_string(), Value::from(from), Value::from(to));
+        make(&s, req(&a, None));
+        let first = snapshot(&a.join("takes/1"));
+
+        // no note: no agent, one recorded change, from the default the base version ran with
+        let (v, own) = make(&s, pick(None, 1, 1024.into()));
+        assert_eq!(v.state, VersionState::Done, "{:?}", v.message);
+        assert_eq!((change(&v), v.from), (vec![size(256, 1024)], Some(1)));
+        assert_eq!(v.settings_change[0].reason, "Texture size picked: 1024 px");
+        assert_eq!(
+            (v.why.kind, v.why.text.as_str()),
+            (WhyKind::Redo, "Texture size picked: 1024 px")
+        );
+        assert!(v.note.is_none() && v.agent.is_none());
+        assert_eq!(own, serde_json::json!({"faces": 900, "size": 1024}));
+        assert_eq!(
+            snapshot(&a.join("takes/1")),
+            first,
+            "Version 1 is untouched"
+        );
+
+        // the size it already has is no change
+        let (v, _) = make(&s, pick(None, 2, 1024.into()));
+        assert!(v.settings_change.is_empty());
+        assert_eq!(v.why.text, "Made again with the same settings");
+
+        // not in the list: refused in words, no folder
+        for px in [Value::from(300), "512".into(), 2048.into()] {
+            let e = m
+                .make_version(&g(&s), &r, &pick(None, 1, px), sink.clone())
+                .unwrap_err();
+            assert!(
+                e.starts_with("Texture size must be 128, 256, 512 or 1024 px, not "),
+                "{e}"
+            );
+        }
+        assert_eq!(versions::list(&a).len(), 3);
+
+        // with a note the agent is told, and its own size loses to the pick
+        let both = with_agent(
+            &s,
+            d.path(),
+            r#"grep -q 'texture size for the next version: 128 px' || exit 9
+echo '{"settings_change":[{"path":"size","to":512,"reason":"sharper"},{"path":"faces","to":1300,"reason":"room"}]}'"#,
+            5,
+        );
+        let (v, own) = make(&both, pick(Some("too rough"), 2, 128.into()));
+        assert_eq!(v.state, VersionState::Done, "{:?}", v.message);
+        assert_eq!(
+            change(&v),
+            [size(1024, 128), ("faces".into(), 900.into(), 1300.into())]
+        );
+        assert_eq!(
+            (v.agent.as_deref(), v.why.text.as_str()),
+            (Some("Stub"), "too rough")
+        );
+        assert_eq!(own, serde_json::json!({"faces": 1300, "size": 128}));
+
+        // an agent that finds nothing else to change: the picked size is still made
+        let none = with_agent(&s, d.path(), r#"echo '{"settings_change":[]}'"#, 5);
+        let (v, own) = make(&none, pick(Some("sharper please"), 1, 512.into()));
+        assert_eq!(v.state, VersionState::Done, "{:?}", v.message);
+        assert_eq!(
+            (change(&v), own["size"].as_u64()),
+            (vec![size(256, 512)], Some(512))
+        );
+        // with no size picked, its size is used as ever, and nothing to change still fails
+        let (v, own) = make(
+            &with_agent(
+                &s,
+                d.path(),
+                r#"echo '[{"path":"size","to":2048,"reason":"sharper"}]'"#,
+                5,
+            ),
+            MakeRequest {
+                from: Some(1),
+                ..req(&a, Some("sharper"))
+            },
+        );
+        assert_eq!(
+            (change(&v), own["size"].as_u64()),
+            (vec![size(256, 2048)], Some(2048))
+        );
+        assert_eq!(
+            make(&none, req(&a, Some("x"))).0.state,
+            VersionState::Failed
+        );
+        // a version at a size that cannot be picked is still made again as it is
+        let (v, own) = make(
+            &s,
+            MakeRequest {
+                from: Some(6),
+                ..req(&a, None)
+            },
+        );
+        assert_eq!(
+            (v.state, own["size"].as_u64()),
+            (VersionState::Done, Some(2048))
+        );
+
+        // an agent's own changes with a size: the pick wins there too
+        let (v, _) = make(
+            &s,
+            MakeRequest {
+                changes: vec![ChangeRequest {
+                    path: "size".into(),
+                    to: 512.into(),
+                    reason: "r".into(),
+                }],
+                ..pick(None, 1, 128.into())
+            },
+        );
+        assert_eq!(change(&v), [size(256, 128)]);
+        // no flow.json: refused, never recorded with a null from
+        std::fs::remove_file(d.path().join("repo/stages/flow.json")).unwrap();
+        assert_eq!(
+            m.make_version(&g(&s), &r, &pick(None, 1, 128.into()), sink.clone())
+                .unwrap_err(),
+            "flow.json is missing"
+        );
+    }
+
+    #[test]
     fn make_field_answers() {
         let d = tempfile::tempdir().unwrap();
         let glb = d.path().join("Old Lantern (dense).glb");
@@ -1718,13 +1919,16 @@ echo 'Sure. {"settings_change":[{"path":"faces","to":1300,"reason":"room for the
         assert_eq!(asset_name("Old Lantern (dense)"), "old-lantern-dense");
         let set = d.path().join("harbour");
         std::fs::create_dir_all(set.join("old-lantern-dense")).unwrap();
-        let a = new_asset_from_file(&set, &glb, true).unwrap();
+        let a = new_asset_from_file(&set, &glb, true, 512).unwrap();
         assert_eq!(a.file_name().unwrap(), "old-lantern-dense-2");
-        let b = new_asset_from_file(&set, &glb, false).unwrap();
+        let b = new_asset_from_file(&set, &glb, false, 128).unwrap();
         let sb: Value =
             serde_json::from_str(&std::fs::read_to_string(b.join("settings.json")).unwrap())
                 .unwrap();
-        assert_eq!(sb["delight"].as_i64(), Some(0));
+        assert_eq!(
+            (sb["delight"].as_i64(), sb["size"].as_i64()),
+            (Some(0), Some(128))
+        );
         assert!(a.join("source.glb").is_file());
         let st: Value =
             serde_json::from_str(&std::fs::read_to_string(a.join("settings.json")).unwrap())
@@ -1738,17 +1942,17 @@ echo 'Sure. {"settings_change":[{"path":"faces","to":1300,"reason":"room for the
             ),
             (Some("source.glb"), Some("source.glb"), Some(0), Some(1))
         );
-        assert!(new_asset_from_file(&d.path().join("nope"), &glb, false).is_err());
+        assert!(new_asset_from_file(&d.path().join("nope"), &glb, false, 512).is_err());
 
         // a picture: reference copied byte for byte, the first settings of 9.1
         let pic = Route::Picture(png.clone());
-        let s = first_settings(&pic, false, 1418210377).unwrap();
+        let s = first_settings(&pic, false, 1418210377, 512).unwrap();
         assert_eq!(
             s,
             serde_json::json!({"_about": "Made by the Pipeline app from a-ps1-style-graphics-of-a-chicken-2.PNG",
                 "generator": "trellis2", "concept": 1, "prompt": "a ps1 style graphics of a chicken 2",
                 "reference": "reference.png", "seed": 1418210377, "metallic": 0, "ground": true, "photo": null,
-                "unspill": 0, "match": 1, "delight": 0})
+                "unspill": 0, "match": 1, "size": 512, "delight": 0})
         );
         let a = new_asset_generated(&set, &pic, &s).unwrap();
         assert_eq!(
@@ -1762,7 +1966,7 @@ echo 'Sure. {"settings_change":[{"path":"faces","to":1300,"reason":"room for the
         );
         // words: no reference, the prompt is the words, the name their first six
         let w = Route::Words("a rusty lantern with a cracked glass door and a hook".into());
-        let s = first_settings(&w, true, 7).unwrap();
+        let s = first_settings(&w, true, 7, 1024).unwrap();
         assert_eq!(
             (
                 s["reference"].clone(),

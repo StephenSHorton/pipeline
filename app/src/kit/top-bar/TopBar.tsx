@@ -1,5 +1,5 @@
 // Top bar (docs/design-ui.md, "Top bar (every screen)"): 44px, panel. The logo and the set / asset breadcrumb, then
-// the Make field (drop a picture or a model file, or type words, then Make: no kind picker, no options), the mono
+// the Make field (drop a picture or a model file, or type words, then Make: no kind picker; the one choice is the texture size, D28), the mono
 // status line of the one running make (click opens that asset), "Needs you" with a count (a menu, never a page),
 // Settings, and, while Stephen types, an agent's queued show as one line with "Show me" (D19).
 // Look: bencho `upload-dropzone` and `file-wheel` (drop a file), `ai-chat-input` (type and send) were read; all are
@@ -13,6 +13,7 @@ import { ChevronDown, Paperclip, Settings, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { PendingShow } from "../../api/contract";
 import { Button } from "../button/Button";
+import { SizePicker } from "../size-picker/SizePicker";
 import { showLine } from "./top";
 import "../menu.css";
 import "./top-bar.css";
@@ -32,6 +33,9 @@ type Props = {
   onMakeWords: (text: string) => Sent;
   /** A file dropped on the Make field or chosen with the picker. Return true once the make started. */
   onMakeFile: (file: File) => Sent;
+  /** The texture size the new asset is made with. */
+  size: number;
+  onSizeChange: (px: number) => void;
   /** The answer to the last make: a refusal ("One make at a time: ..."), or the licence step's line with "Review". */
   makeMessage?: MakeMessage | null;
   /** The one running make: "hen · Version 5 · bake maps · 2:14". */
@@ -49,6 +53,7 @@ type Props = {
   onDismissShow?: (s: PendingShow) => void;
   /** Lab only. */
   needsOpen?: boolean;
+  sizeOpen?: boolean;
   force?: Partial<Record<"field" | "drop", string>>;
 };
 
@@ -131,6 +136,7 @@ export function TopBar(p: Props) {
             Drop to make
           </span>
         </FileInputDropzone>
+        <SizePicker value={p.size} onValueChange={p.onSizeChange} target="the new asset" open={p.sizeOpen} />
         <Button className="tpb-go" disabled={!ready} onClick={() => void send()}>
           Make
         </Button>

@@ -281,6 +281,9 @@ try {
   check((await text(".dcb .dcb-pin")).startsWith("Light 72° · turn 105°"), "decision bar: Pin adds the view chip");
   check((await page.$("[data-testid=dcb-readout][data-typing]")) !== null, "decision bar: still typing while focus is on Pin");
   await page.keyboard.press("Tab");
+  check((await focused(page, "aria-label")) === "Texture size for Version 6", "decision bar: Tab reaches the texture size");
+  check(ringOk(await ringOn(page, ".dcb-size")), "decision bar: real focus ring on the texture size");
+  await page.keyboard.press("Tab");
   check((await page.evaluate(() => document.activeElement?.textContent)) === "Make Version 6 from this note", "decision bar: Tab reaches Make");
   await page.keyboard.press("Enter");
   await wait(50);
@@ -301,6 +304,23 @@ try {
   await (await page.$(".dcb .dcb-accept"))!.click({ count: 2 });
   await wait(50);
   check((await text(".dcb .dcb-accept")) === "Version 4 accepted", "decision bar: a double click on Accept leaves it accepted");
+  // another texture size, by keyboard alone, makes with no note (by way of another page, so the note typed above is gone)
+  await open("size-picker");
+  await open("decision-bar");
+  check(await tabTo(page, ".dcb-size"), "decision bar: Tab reaches the texture size again");
+  await page.keyboard.press("Enter");
+  await wait(150);
+  check((await page.$eval(".szp-menu [data-highlighted]", (e) => e.textContent)) === "512 pxVersion 4", "texture size: the list opens on the shown version's size");
+  check((await page.$$eval(".szp-menu:has([data-highlighted]) .szp-check", (es) => es.filter((e) => getComputedStyle(e).visibility === "visible").map((e) => e.parentElement?.textContent).join())) === "512 pxVersion 4", "texture size: one check mark, on the size it holds");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await wait(200);
+  check((await focused(page, "aria-label")) === "Texture size for Version 6" && (await page.evaluate(() => document.activeElement?.textContent)) === "Texture 1024 px", "texture size: Enter picks, and focus is back on the button");
+  await page.keyboard.press("Tab");
+  check((await page.evaluate(() => document.activeElement?.textContent)) === "Make Version 6 at 1024 px", "decision bar: a picked size turns Make on and names it");
+  await page.keyboard.press("Enter");
+  await wait(50);
+  check((await text("[data-testid=dcb-readout]")).includes('make: "" with 0 pin(s) at 1024 px'), "decision bar: Make sends the size with no note");
   // in the fixed heading, an action never makes the two views different sizes
   await open("twin-view");
   const heads = await page.$$eval(".lab-state", (els) => {
@@ -326,6 +346,8 @@ try {
   await wait(50);
   check((await text(".lab-state:first-child .tpb-msg-text")).startsWith("Pipeline needs your OK"), "top bar: words get the licence line");
   check((await page.evaluate(() => (document.querySelector(".lab-state:first-child .tpb-words") as HTMLInputElement).value)) === "a rusty lantern", "top bar: refused words stay in the field");
+  check(await tabTo(page, ".lab-state:first-child .tpb .szp", 3), "top bar: Tab reaches the texture size");
+  check((await focused(page, "aria-label")) === "Texture size for the new asset", "top bar: the texture size says what it is for");
   check(await tabTo(page, ".lab-state:first-child .tpb-msg-go", 5), "top bar: Tab reaches Review");
   check(await tabTo(page, ".tpb-needs", 10), "top bar: Tab reaches Needs you");
   await page.keyboard.press("Enter");

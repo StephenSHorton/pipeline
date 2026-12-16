@@ -59,7 +59,7 @@
   "faces": 1107,
   "_faces_note": "the most triangles allowed (reduce, and the checks)",
   "size": 256,
-  "_size_note": "texture size in pixels. The size per asset class is still open (roadmap M9, Stephen's call).",
+  "_size_note": "texture size in pixels, for an asset whose settings name none. The app writes the picked size into a new asset's own settings, 512 when nobody picks (docs/decisions.md D28; the sizes to pick are app/texture-size.json).",
   "relief": 0.5,
   "_relief_note": "normal map strength of <stem>.glb, 0 to 1; <stem>_full.glb (1) and <stem>_flat.glb (0) are always made beside it",
   "shading": "flat",

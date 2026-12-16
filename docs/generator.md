@@ -383,8 +383,8 @@ Commands (same names over Tauri and the dev bridge `POST /api/<name>`):
 | `accept_licence` | `{id, sha256}` | `AcceptRecord` (Tauri; bridge only with `--allow-accept`) |
 | `install_models` | `{ids: string[]}` | `null`; progress comes as `model-event` |
 | `cancel_install` | `{id}` | `null` |
-| `start_make_from_file` | `{path, set}` (unchanged name; `path` is a file path or typed words) | `MakeFromFile` with new `needs` |
-| `make_version` | as today plus `by`, `changes` (section 9.4) | version number |
+| `start_make_from_file` | `{path, set, size}` (unchanged name; `path` is a file path or typed words) | `MakeFromFile` with new `needs` |
+| `make_version` | as today plus `by`, `changes`, `size` (section 9.4) | version number |
 
 ```ts
 type ModelState = "missing" | "checking" | "downloading" | "ready" | "failed" | "cancelled";
@@ -764,7 +764,9 @@ Port **by reading and re-writing** (CLAUDE.md section 7), citing each source as 
 
 ### 9.1 Make field: picture or words (core and ui)
 
-`start_make_from_file(path, set)`:
+`start_make_from_file(path, set, size)`. `size` is the texture size picked beside Make (decisions.md D28): one of
+`app/texture-size.json`'s `choices`, its `new_asset` (512) when left out, and anything else is refused ("Texture size must be
+128, 256, 512 or 1024 px, not 300") with nothing created. It goes into the first settings of all three routes.
 
 | Input | Answer |
 |---|---|
@@ -785,7 +787,7 @@ the picture copied in as `reference.<ext>` byte for byte, and first settings:
 ```json
 {"_about": "Made by the Pipeline app from hen.png",
  "generator": "trellis2", "concept": 1, "prompt": "<the words, or null>", "reference": "reference.png",
- "seed": 1418210377, "metallic": 0, "ground": true, "photo": null, "unspill": 0, "match": 1, "delight": 0.5}
+ "seed": 1418210377, "metallic": 0, "ground": true, "photo": null, "unspill": 0, "match": 1, "size": 512, "delight": 0.5}
 ```
 
 `prompt`: the typed words; with none, the picture's original file stem with `-` and `_` turned into spaces when it
@@ -848,6 +850,13 @@ exists in design-ui.md; until now it said drawing is not in the flow).
    `agent::parse_answer` against the merged settings (`flow.json` defaults plus the base version's own copy) and
    records `from` from that merge. Test: `metallic` with no override records `"from": "source"`. If `flow.json`
    cannot be read, the change is refused ("flow.json is missing"), never recorded as null.
+
+3. **The picked texture size** (decisions.md D28): `MakeRequest` gains `size`, checked against `app/texture-size.json`
+   before any folder exists. When it differs from the base version's it is recorded in `settings_change` with the reason
+   "Texture size picked: 1024 px", and the version is made with or without a note. The note agent is told the size and
+   that the person picked it; a `size` in its answer, or in `changes`, is left out. A size is in no reuse key (7.7), so
+   the drawing, the mesh and the light estimate are reused and no model runs, as long as what they were made from has not
+   changed since (the set's brief and the model files are in those keys, as for any remake).
 
 Bridge: `make_version` already deserialises `MakeRequest`, so `by` and `changes` come through as JSON fields.
 
@@ -1048,7 +1057,7 @@ this change, a make runs the old reducer and nothing says so: `sculta reduce --h
 unclear", which was a false alarm (the open end and the shaft face +z, as drawn). Delight ran again each time, to the same bytes; it is reused since (7.7).
 
 **What limits the cart now is the texture.** At 256 px the thin dark seams between planks bake as a woven zig-zag where a chart lies at an angle to them. At 512 px, on the
-same 2,000 triangles, most of them read as planks again. The default is unchanged (texture size per asset class is open in decisions.md).
+same 2,000 triangles, most of them read as planks again. The size is a pick now, and new assets start at 512 px (decisions.md D28).
 
 **Painted lines follow the pixels** (2026-12-15). `sculta unwrap` turned each chart to its tightest box plus 16 free turns, so a plank's dark seam met the pixel grid at any
 angle and baked as a saw. make-asset now hands unwrap the paint the bake reads (`--lines PAINT --ray RAY`). Unwrap looks the paint up as the bake does, at half a texel,

@@ -166,8 +166,8 @@ export type ModelEvent = {
 /** A settings change an agent asks for directly (make_version `changes`): the core records `from` itself. */
 export type ChangeRequest = { path: string; to: unknown; reason: string };
 
-/** make_version's extra fields (docs/generator.md 9.4). */
-export type MakeOptions = { from?: number | null; by?: string | null; changes?: ChangeRequest[] | null };
+/** make_version's extra fields (docs/generator.md 9.4). `size`: the texture size the person picked (D28). */
+export type MakeOptions = { from?: number | null; by?: string | null; changes?: ChangeRequest[] | null; size?: number | null };
 
 /** Commands, the same names over Tauri and the dev bridge. */
 export interface VersionsApi {
@@ -175,7 +175,8 @@ export interface VersionsApi {
   read_version(asset: string, n: number): Promise<VersionView>;
   /**
    * Refuses with a plain message when a make is running anywhere (one make at a time), or when a model the make
-   * needs is not accepted and ready. `by` names who asked (default "you"); `changes` skips the note agent.
+   * needs is not accepted and ready. `by` names who asked (default "you"); `changes` skips the note agent; `size` is one
+   * of app/texture-size.json's, refused otherwise, and wins over what an agent answers.
    */
   make_version(asset: string, note: string | null, pins: Pin[], opts?: MakeOptions | number | null): Promise<number>;
   /** The one running make, or null. */
@@ -197,9 +198,9 @@ export interface VersionsApi {
   /**
    * The Make field: a dense model file, a picture (png, jpg, jpeg, webp) or typed words start a new asset in `set`
    * (default: the open asset's set). A picture or words first need the generator's models accepted and ready:
-   * otherwise {ok:false, message, needs}, and nothing is created.
+   * otherwise {ok:false, message, needs}, and nothing is created. `size`: the new asset's texture size (default 512).
    */
-  start_make_from_file(path: string, set?: string | null): Promise<MakeFromFile>;
+  start_make_from_file(path: string, set?: string | null, size?: number | null): Promise<MakeFromFile>;
   /** The decision bar's typing state (D19): while true, `pipeline show` requests wait in the top bar. */
   set_typing(typing: boolean): Promise<void>;
   /** A file inside the open asset folder, or inside `asset`. */

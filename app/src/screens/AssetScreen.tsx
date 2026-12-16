@@ -8,6 +8,7 @@ import { Button } from "../kit/button/Button";
 import { DecisionBar } from "../kit/decision-bar/DecisionBar";
 import { ignoreHeld } from "../kit/held";
 import { SheetTile } from "../kit/sheet-tile/SheetTile";
+import { madeSize, pickedSize } from "../kit/size-picker/sizes";
 import { StepLine } from "../kit/step-line/StepLine";
 import { TwinView, type TwinSide } from "../kit/twin-view/TwinView";
 import { START_LIGHT } from "../kit/twin-view/camera";
@@ -66,6 +67,8 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
   const [normals, setNormals] = useState(false);
   const [note, setNote] = useState("");
   const [pins, setPins] = useState<Pin[]>([]);
+  // a texture size picked for the next version, held for the version it was picked on only
+  const [pick, setPick] = useState<{ n: number; size: number } | null>(null);
   const [stopping, setStopping] = useState(false);
   const [photo, setPhoto] = useState<string | null>(null);
   const [items, setItems] = useState<CheckItem[]>([]);
@@ -134,6 +137,9 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
   const beforeGlb = useModel(asset, beforeV?.model);
   const nowGlb = useModel(asset, nowV?.model);
   const nowOut = now != null ? loaded[now]?.outputs : undefined;
+
+  const size = madeSize(nowOut?.settings);
+  const picked = pickedSize(pick, now, size);
 
   // each version's picture in the list: its own model, always from the twin view's opening angle and light
   const seen = useRef(new Set<number>());
@@ -287,7 +293,7 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
     try {
       await a.stop_make();
       await waitUntilIdle(() => a.making());
-      const n = await a.make_version(asset, text, pins, { from });
+      const n = await a.make_version(asset, text, pins, { from, size: picked });
       setNote("");
       setPins([]);
       go(from, n);
@@ -380,9 +386,12 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
           pins={pins}
           onPinsChange={setPins}
           pinNow={() => makePin(light, turn)}
-          onMake={async (text, ps) => {
+          size={size}
+          picked={picked}
+          onPick={(px) => setPick({ n: now, size: px })}
+          onMake={async (text, ps, px) => {
             try {
-              const n = await a.make_version(asset, text, ps, now);
+              const n = await a.make_version(asset, text || null, ps, { from: now, size: px });
               setNote("");
               setPins([]);
               go(now, n);

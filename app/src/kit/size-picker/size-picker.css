@@ -1,0 +1,58 @@
+.szp {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 30px;
+  padding: 0 8px 0 10px;
+  border: 1px solid var(--hairline-em);
+  border-radius: var(--r);
+  background: var(--body);
+  font: 400 12px/1 var(--font-ui);
+  white-space: nowrap;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+/* as wide for 128 as for 1024, so a pick moves nothing beside it */
+.szp-px {
+  min-width: 7ch;
+  text-align: left;
+  color: var(--ink);
+}
+.szp:not(:disabled):hover,
+.szp[data-force~="hover"] {
+  border-color: var(--hairline-strong);
+  background: var(--raised);
+}
+.szp[data-force~="focus"] {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.szp-menu {
+  min-width: 150px;
+}
+/* another size than the shown version's is picked: the next version will have it */
+.szp[data-changed] {
+  border-color: var(--ink);
+  background: var(--raised);
+  color: var(--ink);
+}
+.szp[data-changed] .szp-px {
+  font-weight: 700;
+}
+.szp:disabled {
+  cursor: default;
+}
+.szp-check {
+  display: grid;
+  flex: none;
+  width: 14px;
+  visibility: hidden;
+}
+.szp-item[data-selected] .szp-check {
+  visibility: visible;
+}
+.szp-own {
+  margin-left: auto;
+  padding-left: 16px;
+}

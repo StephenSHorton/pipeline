@@ -6,6 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { api, inTauri } from "../api/client";
 import type { AppEvent, Making, ModelView, PendingShow, SetPiece } from "../api/contract";
 import { Button } from "../kit/button/Button";
+import { NEW_ASSET_SIZE } from "../kit/size-picker/sizes";
 import { type MakeMessage, TopBar } from "../kit/top-bar/TopBar";
 import { statusLine } from "../kit/top-bar/top";
 import { stillWaiting } from "../kit/models/models";
@@ -49,6 +50,10 @@ export function App({ route }: { route: Route }) {
   const [needed, setNeeded] = useState<string[]>([]);
   const [models, setModels] = useState<ModelView[]>([]);
   const lastInput = useRef<string | null>(null);
+  // the new asset's texture size (D28): back to the default once its make starts
+  const [size, setSize] = useState(NEW_ASSET_SIZE);
+  const sizeNow = useRef(size);
+  sizeNow.current = size;
   const [clearField, setClearField] = useState(0);
   const [, setClock] = useState(0);
   const typing = useRef(false);
@@ -164,7 +169,7 @@ export function App({ route }: { route: Route }) {
     }
     lastInput.current = what;
     try {
-      const r = await a.start_make_from_file(what, set);
+      const r = await a.start_make_from_file(what, set, sizeNow.current);
       if (!r.ok) {
         if (r.needs.length) {
           // the licence step: one line with Review; the field keeps what was sent, so Make works again later
@@ -174,6 +179,7 @@ export function App({ route }: { route: Route }) {
         return false;
       }
       setNeeded([]);
+      setSize(NEW_ASSET_SIZE);
       lastInput.current = null;
       if (r.asset) go(assetHash(r.asset, null, r.n));
       return true;
@@ -245,6 +251,8 @@ export function App({ route }: { route: Route }) {
           onOpenSet={set && route.kind !== "set" ? () => go(setHash(set)) : undefined}
           onMakeWords={(w) => startFrom(w)}
           onMakeFile={onMakeFile}
+          size={size}
+          onSizeChange={setSize}
           makeMessage={shown}
           status={status}
           needs={needs}

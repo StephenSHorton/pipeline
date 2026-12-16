@@ -68,6 +68,7 @@ Re-checked on 2026-12-13 against the installed 0.1.0-beta.25 (its bundled docs i
 | Versions column (with a picture per version) | none close: searched "version history list timeline rows" (reply-versions is a pager, timeline is a Gantt, liq-arrange and roster are other lists) and "version history list with thumbnail previews per row" (the same ones, and image-gen) | `Listbox activation="manual"` (arrows move, Enter / Space sets the before); `Collapsible` for the checks list | built: `app/src/kit/versions-column/` | `#/versions-column` |
 | Decision bar | `ai-chat-input`, `feedback-bar` read (searched "bottom bar text input note with primary action button"); chat and feedback widgets, Bencho Pro: not used | `Input` for the note; kit `Button` (UI SDK `Button`) for Pin, Make, Accept, Undo, Show in Finder (searched "undo button after confirm action": `confirm`, Bencho Pro, an undo on a timer: not used) | built: `app/src/kit/decision-bar/` | `#/decision-bar` |
 | Top bar | `upload-dropzone`, `file-wheel` (drop a file) and `ai-chat-input` read (searched "drop file or type prompt field", "top bar app header breadcrumb notifications count menu"); all Bencho Pro gestures of their own: not used | `FileInput` + `FileInputDropzone` + `FileInputTrigger` for the drop and picker; `Input`; `Menu` for Needs you; `Button` | built: `app/src/kit/top-bar/` | `#/top-bar` |
+| Texture size picker (top bar, decision bar; D28) | none close: searched "small dropdown to pick one option from a short list, shows current value" (avatar-picker, option-wheel, picker-wheel, picker: a drum, a swelling picker and an assignee pill) | `Select` (opens on the size it holds; arrows, typing a number, Escape), in the view controls' dropdown look | built: `app/src/kit/size-picker/` | `#/size-picker` |
 | Step line | `thinking`, `progress-tracker` read (searched "step progress line ticks running steps"); both draw lists or checkboxes, which design-ui.md rules out, and are Bencho Pro | the line is display-only (listed below); Stop is the kit `Button` | built: `app/src/kit/step-line/` | `#/step-line` |
 | Lineup (set screen) | none: searched "gallery lineup of items on a floor with labels" (card-fan, photo-flow, orbit-cards, nearby; none stands models on a floor) | the twin view's stage for the 3D; `Tabs` (Lineup / Sheets), `Textarea` for the brief, a `Button` per piece | built: `app/src/kit/lineup/` | `#/lineup` |
 | All Light Table parts together | (composition only) | as above | lab only | `#/light-table` |
@@ -89,7 +90,7 @@ parts".
 
 Searched on 2026-12-13 and built (all hand-rolled, see below):
 
-- Texture size picker (128 px / 256 px): `ChoicePills` on `RadioGroup` + `Radio`, `app/src/kit/choice/`, lab
+- Texture size pills of the old Bake screen (128 px / 256 px): `ChoicePills` on `RadioGroup` + `Radio`, `app/src/kit/choice/`, lab
   `#/buttons`.
 - Judge light rows: `LightRows` on `RadioGroup` + `Radio`, `app/src/kit/light-rows/`, lab `#/light-rows`. The flow
   measures no light score yet, so a row says "no score" instead of drawing a bar.
@@ -129,7 +130,8 @@ still takes its behaviour from the UI SDK and still gets a lab page.
 | Set rail (`app/src/kit/set-rail/`) | `collapsing-sidebar` is the match but Bencho Pro: written from design-ui.md, its row rhythm read as a reference. | `Button` (`aria-current`) |
 | Run log (`app/src/kit/run-log/`) | `agent-run` and `progress-tracker` are the matches but Bencho Pro: written here, ideas only. | `Collapsible`, `Progress` |
 | Buttons (`app/src/kit/button/`) | Bencho has no plain action button ("button press primary action": glyph-button, sweep-button, pay-button, escape are effects). | `Button` |
-| Texture size (`app/src/kit/choice/`) | Bencho's pick-one blocks are a tab bar, a swelling picker, a dropdown and a drum ("segmented radio choice toggle", "pick one option from a short list of rows radio"). | `RadioGroup`, `Radio` |
+| Texture size picker (`app/src/kit/size-picker/`) | Nothing close (search above). Not `ChoicePills`: its checked pill is yellow, and the only yellow button on a screen is Accept; four pills are also too wide for either bar. | `Select` |
+| Texture size pills (`app/src/kit/choice/`) | Bencho's pick-one blocks are a tab bar, a swelling picker, a dropdown and a drum ("segmented radio choice toggle", "pick one option from a short list of rows radio"). | `RadioGroup`, `Radio` |
 | Judge light rows (`app/src/kit/light-rows/`) | Same searches; nothing is a row list with a value. | `RadioGroup`, `Radio` |
 | Readouts (`app/src/kit/readouts/`) | "key value stats readout rows meter score bar": context-meter, gauge, race-bars, stacked-bars are charts. | `Meter` (facts display-only) |
 | PSX viewport (`app/src/kit/psx-viewport/`) | Nothing in bencho draws a 3D mesh. three.js (MIT, NOTICE). | none (canvas; toolbar drives it) |

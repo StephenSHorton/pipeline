@@ -3,9 +3,10 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SAMPLE_CHECK_ITEMS, SAMPLE_PIECES, SAMPLE_SHOW, SAMPLE_STEPS, SAMPLE_VERSIONS, SAMPLE_VERSIONS_RUNNING, SAMPLE_WENT_BACK } from "../api/samples";
 import type { Version } from "../api/contract";
-import { canAccept, canMake, engineLine, isTyping } from "./decision-bar/decision";
+import { canAccept, canMake, engineLine, isTyping, makeLabel } from "./decision-bar/decision";
 import { DecisionBar } from "./decision-bar/DecisionBar";
 import { labelsChanged } from "./lineup/layout";
+import { madeSize, NEW_ASSET_SIZE, pickedSize, SIZES, sizeChoices } from "./size-picker/sizes";
 import { stepStates } from "./step-line/steps";
 import { StepLine } from "./step-line/StepLine";
 import { statusLine, showLine } from "./top-bar/top";
@@ -213,9 +214,11 @@ describe("versions column", () => {
 
 const bar = (note: string, extra: Partial<Parameters<typeof DecisionBar>[0]> = {}) =>
   renderToStaticMarkup(
-    <DecisionBar now={4} nowState="done" nowAccepted={false} next={6} note={note} onNoteChange={noop} pins={[]} onPinsChange={noop} pinNow={() => makePin(72, 105)} onMake={noop} onAccept={noop} onUndoAccept={noop} engineFilesAt={null} {...extra} />,
+    <DecisionBar size={512} picked={null} onPick={noop} now={4} nowState="done" nowAccepted={false} next={6} note={note} onNoteChange={noop} pins={[]} onPinsChange={noop} pinNow={() => makePin(72, 105)} onMake={noop} onAccept={noop} onUndoAccept={noop} engineFilesAt={null} {...extra} />,
   );
 const makeButton = (h: string) => h.match(/<button[^>]*class="btn dcb-make"[^>]*>/)?.[0] ?? "";
+/** What the texture size button says. */
+const said = (h: string) => (h.match(/<button[^>]*dcb-size[^>]*>(.*?)<svg/)?.[1] ?? "").replace(/<[^>]*>/g, "");
 
 describe("decision bar", () => {
   test("Make is off while the note is empty, on once it has words", () => {
@@ -227,6 +230,16 @@ describe("decision bar", () => {
   test("Make waits while a make runs anywhere", () => {
     expect(makeButton(bar("tail", { makeRunning: true }))).toContain("disabled");
     expect(canMake("tail", true)).toBe(false);
+  });
+  test("another texture size makes the next version with no note", () => {
+    const h = bar("", { picked: 1024 });
+    expect(makeButton(h)).not.toContain("disabled");
+    expect(h).toContain("Make Version 6 at 1024 px");
+    expect(said(h)).toBe("Texture 1024 px");
+    expect(makeLabel(6, "comb flat", 1024)).toBe("Make Version 6 from this note");
+    expect(makeButton(bar("", { picked: 1024, makeRunning: true }))).toContain("disabled");
+    expect(said(bar(""))).toBe("Texture 512 px");
+    expect(bar("")).toContain('aria-label="Texture size for Version 6"');
   });
   test("Accept is for a finished version not yet accepted", () => {
     expect(canAccept("done", false)).toBe(true);
@@ -254,11 +267,33 @@ describe("decision bar", () => {
   });
 });
 
+describe("texture size (D28)", () => {
+  test("four sizes, 512 for a new asset; a version at another size still shows its own", () => {
+    expect(SIZES).toEqual([128, 256, 512, 1024]);
+    expect(NEW_ASSET_SIZE).toBe(512);
+    expect(sizeChoices(512)).toEqual(SIZES);
+    expect(sizeChoices(2048)).toEqual([128, 256, 512, 1024, 2048]);
+    expect(said(bar("", { size: 2048 }))).toBe("Texture 2048 px");
+  });
+  test("a version made before sizes were named ran at 256; unread settings say nothing yet", () => {
+    expect(madeSize({ size: 1024 })).toBe(1024);
+    expect(madeSize({ faces: 900 })).toBe(256);
+    expect(madeSize(undefined)).toBe(null);
+  });
+  test("a pick is for the version it was made on, and its own size again is no pick", () => {
+    expect(pickedSize({ n: 6, size: 1024 }, 6, 512)).toBe(1024);
+    expect(pickedSize({ n: 6, size: 512 }, 6, 512)).toBe(null);
+    expect(pickedSize({ n: 6, size: 1024 }, 7, 512)).toBe(null);
+    expect(pickedSize({ n: 6, size: 1024 }, 6, null)).toBe(null);
+    expect(pickedSize(null, 6, 512)).toBe(null);
+  });
+});
+
 describe("one yellow button", () => {
   test("the whole light table shows exactly one accent button, and it is Accept", () => {
     const h = renderToStaticMarkup(
       <div>
-        <TopBar setName="farm" assetName="hen" onMakeWords={noop} onMakeFile={noop} status={{ line: "hen · Version 5", onOpen: noop }} show={SAMPLE_SHOW} onShowMe={noop} onDismissShow={noop} needs={[{ id: "a", text: "x" }]} onNeed={noop} onSettings={noop} />
+        <TopBar size={512} onSizeChange={noop} setName="farm" assetName="hen" onMakeWords={noop} onMakeFile={noop} status={{ line: "hen · Version 5", onOpen: noop }} show={SAMPLE_SHOW} onShowMe={noop} onDismissShow={noop} needs={[{ id: "a", text: "x" }]} onNeed={noop} onSettings={noop} />
         <VersionsColumn thumbs={{}} versions={SAMPLE_VERSIONS_RUNNING} before={2} now={4} onBeforeChange={noop} checks={SAMPLE_VERSIONS[0]!.checks} checkItems={SAMPLE_CHECK_ITEMS} />
         <StepLine n={5} steps={SAMPLE_STEPS} done={2} state="running" onStop={noop} />
         <TwinView before={{ role: "before", label: "Version 2", glb: null }} now={{ role: "now", label: "Version 4", glb: null }} light={72} turn={0} shade={{ look: "colour", wire: false, normals: false }} />

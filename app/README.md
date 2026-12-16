@@ -107,7 +107,7 @@ into this version's settings copy only, the state turns to `running` and the flo
 | Agent outcome | Version |
 |---|---|
 | good changes | `running`, then `done` / `failed` / `stopped` from the run |
-| no changes (the agent explains in `message`) | `failed`, with the agent's message |
+| no changes (the agent explains in `message`) | `failed`, with the agent's message; with another texture size picked, the version is made at that size |
 | no JSON, or a change refused | `failed`, "<agent>'s answer could not be used: ..." |
 | no answer within `note_agent_timeout_s` (default 300) | `failed`, "<agent> did not answer within N s" |
 | command not found (exit 127) | `waiting_for_agent`, "Waiting for an agent to read your note: <agent> was not found" |
@@ -136,7 +136,7 @@ Stephen's own app: test it through the dev bridge (`POST /api/show`) and the uni
 |---|---|---|
 | `list_versions` | `asset` | `Version[]`, oldest first: version.json + `dir` (`takes/<n>` or `out`) + `legacy` + `model` (`{rel, bytes, modified, outline}`: the model it shows, the finished one or else the reduced cut, and its outermost points to frame it by; null when it has none). A version left `running` by an app that closed mid-make reads as `stopped`. |
 | `read_version` | `asset`, `n` | the same + `outputs`: an AssetState read from the version's folder with its own settings (model, reports, maps, steps, export) |
-| `make_version` | `asset`, `note` (string or null), `pins` (array, may be omitted), `from` (number or null, optional), `by` (who asks; default "you", written to `why.by`), `changes` (`[{path, to, reason}]`, optional: an agent's own settings changes; the note agent is skipped and each `from` is the merged value the base version ran with) | the new version's number, at once; then events. Refused before any folder when the settings need a model that is not ready ("Accept the model licences in Settings first: DINOv3, BiRefNet") |
+| `make_version` | `asset`, `note` (string or null), `pins` (array, may be omitted), `from` (number or null, optional), `by` (who asks; default "you", written to `why.by`), `changes` (`[{path, to, reason}]`, optional: an agent's own settings changes; the note agent is skipped and each `from` is the merged value the base version ran with), `size` (optional: the texture size the person picked, one of `texture-size.json`'s; recorded in `settings_change`, and it wins over `changes` and the note agent, D28) | the new version's number, at once; then events. Refused before any folder when the settings need a model that is not ready ("Accept the model licences in Settings first: DINOv3, BiRefNet") or the size is not in the list |
 | `stop_make` | none | null; error "No make is running" |
 | `making` | none | null, or `{asset, name, n, phase: agent|run, run, step, started}` for the status line |
 | `accept_version` | `asset`, `n` | the version (only a `done` one can be accepted; `unaccept_version` undoes it) |
@@ -145,7 +145,7 @@ Stephen's own app: test it through the dev bridge (`POST /api/show`) and the uni
 | `set_brief` | `set` (folder), `text` | `{name, brief}` |
 | `list_set` | `set` (folder) | the pieces: `[{asset, name, stem, accepted, accepted_model, latest, state, making, making_step, waiting, to_judge}]`; `state` is the newest version's, `accepted_model` is relative to the piece's folder; `waiting` lists every version waiting for an agent, `to_judge` the newest finished version newer than the accepted one and than any version made by going back, which Stephen chose himself (Needs you lists both, not only the newest version) |
 | `read_set` | `set` (folder) | `{name, path, brief}` |
-| `start_make_from_file` | `path` (a file path, or the words typed), `set` (optional; default the open asset's set) | `{ok, message, asset, n, needs}`: a `.glb` becomes `<set>/<name>/` (copied in as source.glb, shape = paint = it, no photo, unspill off) and its Version 1 starts (`needs` may be `["marigold-iid"]`: delight stays off, never blocking); a `.png`/`.jpg`/`.jpeg`/`.webp` or words: when every needed model is accepted and installed and trellis.cpp (and the Concept Python) are set up, a new asset with `generator: "trellis2"`, the picture copied in as `reference.<ext>`, a random `seed`, `metallic` 0, `ground` true, `unspill` 0, and its Version 1 starts; otherwise `{ok: false, message, needs}` and nothing is created; another picture type: "Save it as PNG or JPEG first" |
+| `start_make_from_file` | `path` (a file path, or the words typed), `set` (optional; default the open asset's set), `size` (optional; the new asset's texture size, default 512, refused when not in `texture-size.json`) | `{ok, message, asset, n, needs}`: a `.glb` becomes `<set>/<name>/` (copied in as source.glb, shape = paint = it, no photo, unspill off) and its Version 1 starts (`needs` may be `["marigold-iid"]`: delight stays off, never blocking); a `.png`/`.jpg`/`.jpeg`/`.webp` or words: when every needed model is accepted and installed and trellis.cpp (and the Concept Python) are set up, a new asset with `generator: "trellis2"`, the picture copied in as `reference.<ext>`, a random `seed`, `metallic` 0, `ground` true, `unspill` 0, and its Version 1 starts; otherwise `{ok: false, message, needs}` and nothing is created; another picture type: "Save it as PNG or JPEG first" |
 | `list_models` | none | `ModelView[]`: `{id, name, for, steps, licence: {name, url, text, sha256}, size_bytes, accepted, accept_valid, state, done_bytes, message, found_at}`; `state` is `missing`, `checking`, `downloading`, `ready`, `failed` or `cancelled` |
 | `read_licence` | `id` | `{id, name, url, text, sha256}`; refused when the bundled text does not hash to the registry's value |
 | `accept_licence` | `id`, `sha256` (the hash of the text shown) | `{model, licence_sha256, accepted_at}`; the dev bridge serves it only with `--allow-accept`, and refuses that flag on the real app settings |
@@ -250,7 +250,7 @@ CARGO_TARGET_DIR=$PWD/../target cargo test --workspace   # Rust: state, argument
 CARGO_TARGET_DIR=$PWD/../target cargo clippy --workspace --all-targets
 bun run a11y http://localhost:5287                    # keyboard pass over the lab (dev server up, no bridge needed)
 bun run shots http://localhost:5287                   # lab screenshots into app/shots/ (git-ignored)
-bun scripts/prove-screens.ts http://localhost:5287 /path/to/COPY/of/asset shots/screens open|make|judge|back|thumbs|set|hold
+bun scripts/prove-screens.ts http://localhost:5287 /path/to/COPY/of/asset shots/screens open|make|judge|back|thumbs|set|size|hold
                                                       # the screens end to end, headless; `make` runs the whole flow
                                                       # (with delight on it loads Marigold: one heavy job at a time)
 ```

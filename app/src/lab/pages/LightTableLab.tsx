@@ -33,6 +33,8 @@ export function LightTableLab() {
       <State name="Version 4 against Version 2, Version 5 running" note={`typing: ${typing ? "yes" : "no"}`} wide>
         <div className="lab-lt">
           <TopBar
+            size={512}
+            onSizeChange={noop}
             setName="farm"
             assetName="hen"
             onMakeWords={noop}
@@ -58,6 +60,9 @@ export function LightTableLab() {
             </div>
           </div>
           <DecisionBar
+            size={512}
+            picked={null}
+            onPick={noop}
             now={4}
             nowState="done"
             nowAccepted={false}
