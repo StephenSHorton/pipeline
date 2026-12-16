@@ -36,7 +36,8 @@ export function SizePicker({ value, onValueChange, target, own, side = "bottom",
         data-changed={(own && value !== own.size) || undefined}
         data-force={force}
       >
-        Texture <span className="szp-px mono">{value ?? "–"} px</span>
+        <span className="szp-word">Texture </span>
+        <span className="szp-px mono">{value ?? "–"} px</span>
         <ChevronDown size={14} strokeWidth={2} aria-hidden="true" />
       </SelectTrigger>
       <SelectContent className="kmenu szp-menu" side={side} align="end" sideOffset={6} alignItemWithTrigger={false}>

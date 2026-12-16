@@ -45,7 +45,29 @@ export type Version = {
  * A version as list_versions returns it: version.json flattened, plus where its outputs are relative to the asset
  * (`takes/<n>`, or `out` for an asset made before versions, read in place as Version 1 with `legacy`).
  */
-export type VersionEntry = Version & { dir: string; legacy: boolean; model?: VersionModel | null };
+export type VersionEntry = Version & {
+  dir: string;
+  legacy: boolean;
+  // from list_versions only
+  model?: VersionModel | null;
+  /** Its drawn sheet, relative to the asset folder, once there is one. */
+  drawing?: string | null;
+  /** What it was made from when nothing was drawn: the dense model, relative to the asset folder. */
+  source?: string | null;
+  /** Why it did not finish, and what can be done. Null for a finished one and the one being made. */
+  trouble?: Trouble | null;
+};
+
+/** app/core/src/trouble.rs: one plain sentence, a hint, what Try again does (null: it could not help), the tools' words. */
+export type Trouble = {
+  say: string;
+  hint: string | null;
+  /** "drawing": a new seed; "same": the same settings; "note": the note is read again; "read": into this same version. */
+  again: "drawing" | "same" | "note" | "read" | null;
+  /** Claude Code reads notes and is not on this Mac. */
+  get_claude: boolean;
+  details: string | null;
+};
 
 /**
  * The model a version shows, from list_versions (read_version leaves it out): its finished model, else the reduced cut
@@ -78,6 +100,8 @@ export type SetPiece = {
   waiting: number[];
   /** The newest finished version newer than the accepted one and not accepted (even under newer failed ones). */
   to_judge: number | null;
+  /** The newest version, when it failed or the app closed during it (not one the person stopped). */
+  failed?: { n: number; say: string; closed: boolean } | null;
 };
 
 /** read_set: the set folder's set.json name (default: the folder's name), its path and brief. */
@@ -101,7 +125,39 @@ export type Making = {
   run: number | null;
   step: string | null;
   started: string;
+  /** The steps these settings run, in order. */
+  steps: string[];
+  /** An agent reads a note first. */
+  note: boolean;
+  /** How far the whole make is, 0 to 1; never less than it was (app/core/src/progress.rs). */
+  done: number;
+  /** It draws or builds in 3D, which can take over an hour. */
+  long: boolean;
 };
+
+/**
+ * A make waiting its turn (app/core/src/line.rs). Nothing exists on disk for it yet, so it has no version number.
+ * `held`: it waits for the person instead: it was in line when the app closed, or it could not start (`problem`).
+ */
+export type Waiting = {
+  id: string;
+  /** The asset folder; null for a new asset. */
+  asset: string | null;
+  /** The asset folder's name, or a new asset's words or file name. */
+  name: string;
+  note: string | null;
+  from: number | null;
+  /** The version it tries again. */
+  again: number | null;
+  size: number | null;
+  by: string;
+  since: string;
+  held: boolean;
+  problem: string | null;
+};
+
+/** What a press on Make or Try again came to: the version's number, or its place in the line (`waits`, an id). */
+export type Asked = { n: number | null; asset: string | null; waits: string | null };
 
 /** Sent on `version-event` whenever a version.json changes. */
 export type VersionEvent = { asset: string; name: string; n: number; state: VersionState; message: string | null };
@@ -121,11 +177,11 @@ export type PendingShow = {
 };
 
 /**
- * The Make field's answer: a new asset and its first version, or a plain message. `needs` lists the models (registry
+ * The Make field's answer: a new asset and its first version, or its place in the line (`waits`), or a plain message. `needs` lists the models (registry
  * ids) whose licence is not accepted or whose files are not ready; the core refuses before it creates anything
  * (docs/generator.md 5.2, 9.1).
  */
-export type MakeFromFile = { ok: boolean; message: string | null; asset: string | null; n: number | null; needs: string[] };
+export type MakeFromFile = { ok: boolean; message: string | null; asset: string | null; n: number | null; waits?: string | null; needs: string[] };
 
 // ---- models and their licences (docs/generator.md section 5.5) ----
 
@@ -181,21 +237,32 @@ export type ModelEvent = {
 /** A settings change an agent asks for directly (make_version `changes`): the core records `from` itself. */
 export type ChangeRequest = { path: string; to: unknown; reason: string };
 
-/** make_version's extra fields (docs/generator.md 9.4). `size`: the texture size the person picked (D28). */
-export type MakeOptions = { from?: number | null; by?: string | null; changes?: ChangeRequest[] | null; size?: number | null };
+/**
+ * make_version's extra fields (docs/generator.md 9.4). `size`: the texture size the person picked (D28). `instead`: in
+ * place of the version of this asset being made now, which is stopped ("Redraw with this note").
+ */
+export type MakeOptions = { from?: number | null; by?: string | null; changes?: ChangeRequest[] | null; size?: number | null; instead?: boolean };
 
 /** Commands, the same names over Tauri and the dev bridge. */
 export interface VersionsApi {
   list_versions(asset: string): Promise<VersionEntry[]>;
   read_version(asset: string, n: number): Promise<VersionView>;
   /**
-   * Refuses with a plain message when a make is running anywhere (one make at a time), or when a model the make
-   * needs is not accepted and ready. `by` names who asked (default "you"); `changes` skips the note agent; `size` is one
+   * One make runs at a time: while one does, this one waits in line (`waits`). Refuses with a plain message when a model
+   * the make needs is not accepted and ready. `by` names who asked (default "you"); `changes` skips the note agent; `size` is one
    * of app/texture-size.json's, refused otherwise, and wins over what an agent answers.
    */
-  make_version(asset: string, note: string | null, pins: Pin[], opts?: MakeOptions | number | null): Promise<number>;
+  make_version(asset: string, note: string | null, pins: Pin[], opts?: MakeOptions | number | null): Promise<Asked>;
+  /** Make a version that did not finish again, the way its `trouble.again` says. */
+  try_again(asset: string, n: number): Promise<Asked>;
+  /** The makes that wait, in the order they will start. */
+  waiting_makes(): Promise<Waiting[]>;
+  remove_waiting(id: string): Promise<void>;
+  /** Give held makes their turn: one, or all of them. */
+  start_waiting(id?: string | null): Promise<void>;
   /** The one running make, or null. */
   making(): Promise<Making | null>;
+  /** Stop the one running make. The next in line starts. */
   stop_make(): Promise<void>;
   accept_version(asset: string, n: number): Promise<VersionEntry>;
   /** Undo an accept: the lineup falls back to the version accepted before it, or none. */
@@ -245,10 +312,12 @@ export interface VersionsApi {
   accept_licences(licences: { id: string; sha256: string }[]): Promise<AcceptRecord[]>;
   /** Open a licence's source page in the user's browser. Only in the app window: null in a browser, where a link works. */
   open_licence_page: ((id: string) => Promise<void>) | null;
+  /** Open the page Claude Code is got from in the user's browser. Null in a browser, where a link works. */
+  open_claude_page: (() => Promise<void>) | null;
   /** Adopt files already on this Mac, else download; progress comes as model-event. Refused without an accept. */
   install_models(ids: string[]): Promise<void>;
   cancel_install(id: string): Promise<void>;
-  /** Every event (run-event, version-event, show, model-event) on both transports. Returns a function that stops listening. */
+  /** Every event (run-event, version-event, show, model-event, line-event) on both transports. Returns a function that stops listening. */
   listen(cb: (e: AppEvent) => void): () => void;
 }
 
@@ -256,13 +325,15 @@ export type AppEvent =
   | { channel: "run-event"; event: VersionRunEvent }
   | { channel: "version-event"; event: VersionEvent }
   | { channel: "show"; event: PendingShow }
-  | { channel: "model-event"; event: ModelEvent };
+  | { channel: "model-event"; event: ModelEvent }
+  /** What waits in line now. */
+  | { channel: "line-event"; event: Waiting[] };
 
 /** The run event as today, plus the version it belongs to. */
 export type VersionRunEvent = { n?: number } & (
   | { kind: "started"; run: number; commands: string[]; steps: string[] }
   | { kind: "log"; run: number; stream: "stdout" | "stderr"; line: string }
-  | { kind: "progress"; run: number; step: string; index: number; total: number }
+  | { kind: "progress"; run: number; step: string; index: number; total: number; overall?: number | null }
   | RunDetail
   | { kind: "finished"; run: number; ok: boolean; code: number | null; cancelled: boolean; error: string | null }
 );
@@ -271,4 +342,4 @@ export type VersionRunEvent = { n?: number } & (
  * A step's own progress (`@progress` lines, docs/generator.md 7.8): `done` 0 to 1, what it is doing, and optionally a
  * picture relative to the version folder (`concept/sheet.png`), shown as soon as it exists (D17).
  */
-export type RunDetail = { kind: "detail"; run: number; n?: number; step: string; done: number | null; what: string | null; image: string | null };
+export type RunDetail = { kind: "detail"; run: number; n?: number; step: string; done: number | null; what: string | null; image: string | null; overall?: number | null };

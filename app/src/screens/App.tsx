@@ -5,17 +5,18 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import { listenForDrops, type PickedFile, pickFile, pickFolder } from "../api/files";
-import type { AppEvent, Making, ModelView, PendingShow, SetPiece } from "../api/contract";
+import type { AppEvent, Making, ModelView, PendingShow, SetPiece, Waiting } from "../api/contract";
 import { NEW_ASSET_SIZE } from "../kit/size-picker/sizes";
 import type { MakeField } from "../kit/start-make/field";
 import { StartMake } from "../kit/start-make/StartMake";
 import { type MakeMessage, MessageLine, ShowLine } from "../kit/message-line/MessageLine";
+import { MakeLine } from "../kit/make-line/MakeLine";
 import { TopBar } from "../kit/top-bar/TopBar";
 import { statusLine } from "../kit/top-bar/top";
 import { stillWaiting } from "../kit/models/models";
-import { assetWords, dropKind, oneAtATime, SAVE_AS_PNG } from "../kit/words";
+import { assetWords, dropKind, SAVE_AS_PNG, startsWhen, waitingName } from "../kit/words";
 import { AssetScreen } from "./AssetScreen";
-import { assetHash, baseName, leadsToSettings, makingStep, modelsRefusal, needsList, parentDir, type Route, secondsSince, setHash, settingsHash } from "./logic";
+import { assetHash, baseName, leadsToSettings, LINE_NEED, makingStep, modelsRefusal, needsList, parentDir, type Route, secondsSince, setHash, settingsHash } from "./logic";
 import { useLicenceGate } from "./LicenceGate";
 import { SetScreen } from "./SetScreen";
 import { SettingsScreen } from "./SettingsScreen";
@@ -27,6 +28,8 @@ type Listen = (cb: (e: AppEvent) => void) => () => void;
 export type Shell = {
   listen: Listen;
   making: Making | null;
+  /** The makes that wait in line, in order. */
+  waiting: Waiting[];
   setTyping: (t: boolean) => void;
   /** A plain line under the top bar (a refusal, an error). */
   say: (m: MakeMessage | null) => void;
@@ -46,6 +49,8 @@ function go(hash: string, replace = false) {
 export function App({ route }: { route: Route }) {
   const a = api();
   const [making, setMaking] = useState<Making | null>(null);
+  const [line, setLine] = useState<Waiting[]>([]);
+  const [lineOpen, setLineOpen] = useState(false);
   const [shows, setShows] = useState<PendingShow[]>([]);
   const [pieces, setPieces] = useState<SetPiece[]>([]);
   const [setName, setSetName] = useState<string | null>(null);
@@ -55,8 +60,8 @@ export function App({ route }: { route: Route }) {
   const [models, setModels] = useState<ModelView[]>([]);
   // that make's own message, kept true while it shows (modelsRefusal)
   const waits = useRef<MakeMessage | null>(null);
-  // "One make runs at a time" is true only while one does: it goes when that make ends
-  const busy = useRef<MakeMessage | null>(null);
+  // "It waits in line" is true only while it does: the message goes when that make leaves the line
+  const queued = useRef<{ id: string; message: MakeMessage } | null>(null);
   // the new asset's texture size (D28): back to the default once its make starts
   const [size, setSize] = useState(NEW_ASSET_SIZE);
   // what is in the Make field, on the start screen and in the top bar: kept until its make starts, so a refused make can
@@ -110,6 +115,7 @@ export function App({ route }: { route: Route }) {
 
   useEffect(() => {
     void refreshMaking();
+    a.waiting_makes().then(setLine).catch(() => undefined);
     a.pending_show().then((l) => {
       setShows(l);
       take(l);
@@ -118,6 +124,9 @@ export function App({ route }: { route: Route }) {
       if (e.channel === "show") {
         if (e.event.held) void refreshShows();
         else take([e.event]);
+      } else if (e.channel === "line-event") {
+        setLine(e.event);
+        void refreshMaking();
       } else if (e.channel === "model-event") {
         // only the end of an install changes what a make waits on
         if (e.event.state !== "downloading" && e.event.state !== "checking") void refreshModels();
@@ -149,8 +158,11 @@ export function App({ route }: { route: Route }) {
   }, [making]);
 
   useEffect(() => {
-    if (!making) setMsg((m) => (m && m === busy.current ? null : m));
-  }, [making]);
+    const q = queued.current;
+    if (!q || line.some((w) => w.id === q.id)) return;
+    queued.current = null;
+    setMsg((m) => (m === q.message ? null : m));
+  }, [line]);
 
   const setTyping = useCallback((t: boolean) => {
     if (typing.current === t) return;
@@ -182,18 +194,13 @@ export function App({ route }: { route: Route }) {
     [checkLicences],
   );
 
-  const shell = useMemo<Shell>(() => ({ listen, making, setTyping, say, go }), [listen, making, setTyping, say]);
+  const shell = useMemo<Shell>(() => ({ listen, making, waiting: line, setTyping, say, go }), [listen, making, line, setTyping, say]);
 
   /** Make from what the field holds: a picked or dropped file, else the words. */
   const make = async () => {
     const what = file ? file.path : words.trim();
     if (!what || sending.current) return;
     setMsg(null);
-    if (making) {
-      const m: MakeMessage = { kind: "refused", text: oneAtATime(making.name, file ? "file" : "words") };
-      busy.current = m;
-      return setMsg(m);
-    }
     sending.current = true;
     try {
       const r = await a.start_make_from_file(what, set, size);
@@ -213,6 +220,17 @@ export function App({ route }: { route: Route }) {
       if (file) setFile((cur) => (cur === file ? null : cur));
       else setWords((cur) => (cur.trim() === what ? "" : cur));
       if (r.asset) go(assetHash(r.asset, null, r.n));
+      else if (r.waits) {
+        // it starts later, and this screen stays: the person may be in the middle of something here
+        const now = await a.waiting_makes().catch(() => line);
+        const at = now.findIndex((w) => w.id === r.waits);
+        if (at < 0) return; // its turn came already
+        const ahead = now.slice(0, at).filter((w) => !w.held).map(waitingName);
+        const message: MakeMessage = { kind: "info", text: `“${file ? file.name : what}” waits in line. ${startsWhen(making ? assetWords(making.name) : null, ahead)}` };
+        queued.current = { id: r.waits, message };
+        setLine(now);
+        setMsg(message);
+      }
     } catch (e) {
       say({ kind: "refused", text: String((e as Error).message ?? e) });
     } finally {
@@ -275,7 +293,7 @@ export function App({ route }: { route: Route }) {
         onOpen: () => go(assetHash(making.asset, null, making.n)),
       }
     : null;
-  const needs = needsList(pieces, shows);
+  const needs = needsList(pieces, shows, line);
   // the refusal stays true as models get ready, and needs no "Open Settings" there
   const shown: MakeMessage | null =
     msg && msg === waits.current && needed.length > 0
@@ -306,8 +324,23 @@ export function App({ route }: { route: Route }) {
             onOpenSet={set && route.kind !== "set" ? () => go(setHash(set)) : undefined}
             make={starting ? null : field}
             status={status}
+            line={
+              <MakeLine
+                waiting={line}
+                open={lineOpen}
+                onOpenChange={setLineOpen}
+                onRemove={(id) => a.remove_waiting(id).catch(refuse)}
+                onStart={(id) => a.start_waiting(id).catch(refuse)}
+                onGo={(w) => {
+                  setLineOpen(false);
+                  go(assetHash(w.asset!, null, w.from));
+                }}
+              />
+            }
             needs={needs}
             onNeed={(id) => {
+              // once the menu has closed and given the keyboard back
+              if (id === LINE_NEED) return void setTimeout(() => setLineOpen(true), 0);
               const n = needs.find((x) => x.id === id);
               if (!n) return;
               const s = id.startsWith("show:") ? shows.find((x) => `show:${x.id}` === id) : null;

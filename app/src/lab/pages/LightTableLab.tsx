@@ -45,7 +45,7 @@ export function LightTableLab() {
             make={{ words: "", onWordsChange: noop, file: null, onRemoveFile: noop, onPick: noop, size: 512, onSizeChange: noop, onMake: noop }}
             setName="farm"
             assetName="Hen"
-            status={{ name: "Hen", line: statusLine("hen", 5, "Bake maps", 134), onOpen: noop }}
+            status={{ name: "Hen", line: statusLine("hen", 5, "Painting", 134), onOpen: noop }}
             needs={[{ id: "1", text: "Hen Version 4 is finished", sub: "judge it" }]}
             onNeed={noop}
             onSettings={noop}
@@ -55,7 +55,7 @@ export function LightTableLab() {
           <div className="lab-lt-body">
             <SampleColumn versions={SAMPLE_VERSIONS_RUNNING} before={pair.before} now={pair.now} onPut={(s, n) => setPair(putOn(s, n, pair))} />
             <div className="lab-lt-main">
-              <StepLine n={5} steps={SAMPLE_STEPS} done={2} state="running" onStop={noop} />
+              <StepLine n={5} steps={SAMPLE_STEPS} done={4} value={0.95} long state="running" onStop={noop} />
               <TwinView
                 before={{ role: "before", ...side(pair.before) }}
                 now={{ role: "now", ...side(pair.now), foot: <Checks checks={now.checks} state={now.state} items={[SAMPLE_CHECK_ITEMS[1]!]} /> }}

@@ -1,5 +1,8 @@
 import { useState } from "react";
 import { Button } from "../../kit/button/Button";
+import { SAMPLE_TROUBLE } from "../../api/samples";
+import { MakingTile } from "../../kit/sheet-tile/SheetTile";
+import { Trouble } from "../../kit/trouble/Trouble";
 import { TwinView } from "../../kit/twin-view/TwinView";
 import type { Look } from "../../kit/twin-view/stage";
 import { ViewControls } from "../../kit/view-controls/ViewControls";
@@ -91,10 +94,21 @@ export function TwinViewLab() {
         <div className="lab-twin-views lab-twin-short">
           <TwinView
             before={{ role: "before", label: "Version 4", glb: now }}
-            now={{ role: "now", label: "Version 5", glb: null, empty: "Making · cut to budget" }}
+            now={{ role: "now", label: "Version 5", glb: null, content: <MakingTile doing="Simplifying it to few triangles" paused /> }}
             light={72}
             turn={0}
             shade={{ look: "colour", wire: false, normals: true }}
+          />
+        </div>
+      </State>
+      <State name="Failed with a model, and failed without one" note="The word is in the heading; the sentence is never over a model." wide>
+        <div className="lab-twin-views lab-twin-short">
+          <TwinView
+            before={{ role: "before", label: "Version 4", state: "failed", bad: true, glb: before, under: <Trouble trouble={SAMPLE_TROUBLE.none} onAgain={() => undefined} under /> }}
+            now={{ role: "now", label: "Version 5", state: "failed", bad: true, glb: null, content: <Trouble trouble={SAMPLE_TROUBLE.flat} onAgain={() => undefined} /> }}
+            light={72}
+            turn={0}
+            shade={{ look: "colour", wire: false, normals: false }}
           />
         </div>
       </State>

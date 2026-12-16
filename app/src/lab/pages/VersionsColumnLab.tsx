@@ -34,7 +34,7 @@ export function VersionsColumnLab() {
       title="Versions column"
       intro="A nav labelled Versions: one row per version, newest first, with a picture of its model, its day and time, short marks, and the Before / Now switch. All the pictures share one camera and light. Up and Down move; Left (or Enter, or a click on the row) makes a row the Before, Right the Now. Putting one where it already is on the other side swaps the two. All versions and times here are samples; the models are built in code."
     >
-      <State name="Live: Version 5 waiting for an agent" note="The reference picture is a synthetic drawing. Try the switches and the arrow keys.">
+      <State name="Live: nobody here can read Version 5's note" note="The reference picture is a synthetic drawing. Try the switches and the arrow keys.">
         <Live />
       </State>
       <State name="Running" note="Version 5 is being made: the loader stands where its picture will.">

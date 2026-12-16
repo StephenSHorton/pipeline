@@ -11,7 +11,7 @@ import { isWrapped, LicenceBody, licenceLines } from "./licence-panel/LicenceBod
 import { LicencePanel } from "./licence-panel/LicencePanel";
 import { ModelList } from "./model-list/ModelList";
 import { acceptRefusal, agreementRows, applyModelEvent, bytes, dueSays, filesText, firstSelected, foundOnMac, isReady, licenceLead, limitsLine, modelName, modelWhat, panelAction, percent, progressBytes, rowFiles, settingsIntro, shortPath, stateText, stillWaiting, waitsBehind } from "./models/models";
-import { SheetTile } from "./sheet-tile/SheetTile";
+import { MakingTile } from "./sheet-tile/SheetTile";
 import { TopBar } from "./top-bar/TopBar";
 import { TwinView } from "./twin-view/TwinView";
 import { dropKind, flawWords, sheetLines } from "./words";
@@ -234,31 +234,32 @@ describe("the agreements screen (D29)", () => {
 });
 
 describe("generating state", () => {
-  test("the sheet shows with the loader under it and Redraw beside it; the tile is no longer an image", () => {
+  test("the sheet shows with what is happening under it and Redraw beside it; the tile is no longer an image", () => {
     const h = renderToStaticMarkup(
       <TwinView
         before={{ role: "before", label: "Version 1", glb: null }}
-        now={{ role: "now", label: "Version 2", glb: null, content: <SheetTile value={64} doing="Drawing four views" sheet={sampleSheet(64)} onRedraw={noop} noteReady /> }}
+        now={{ role: "now", label: "Version 2", glb: null, content: <MakingTile doing="Drawing four views" sheet={sampleSheet(64)} redraw={{ onRedraw: noop, ready: true }} /> }}
         light={72}
         turn={0}
         shade={{ look: "colour", wire: false, normals: false }}
       />,
     );
-    expect(h).toContain("The drawn four-view sheet");
+    expect(h).toContain("The drawing: front, right, back and left views");
     expect(h).toContain("Drawing four views");
     expect(h).toContain("Redraw with this note");
-    expect(h).toContain('aria-valuenow="64"');
+    // how far the make is, is the step line's one bar
+    expect(h).not.toContain("aria-valuenow");
     expect(h.match(/role="img"/g)?.length).toBe(1);
   });
   test("Redraw waits for a note", () => {
-    const h = renderToStaticMarkup(<SheetTile value={12} doing="Building the source mesh" onRedraw={noop} />);
-    expect(h).toMatch(/<button[^>]*disabled[^>]*>Redraw with this note/);
+    const h = renderToStaticMarkup(<MakingTile doing="Building it in 3D" redraw={{ onRedraw: noop, ready: false }} />);
+    expect(h).toMatch(/<button[^>]*aria-disabled[^>]*>Redraw with this note/);
     expect(h).toContain("Type what to change in the note below");
   });
   test("no yellow button in the tile: Accept stays the only one", () => {
     const h = renderToStaticMarkup(
       <div>
-        <SheetTile value={64} doing="Drawing four views" sheet={sampleSheet(64)} onRedraw={noop} noteReady />
+        <MakingTile doing="Drawing four views" sheet={sampleSheet(64)} redraw={{ onRedraw: noop, ready: true }} />
         <DecisionBar size={512} picked={null} onPick={noop} now={2} nowState="running" nowAccepted={false} next={3} note="beak too long" onNoteChange={noop} pins={[]} onPinsChange={noop} pinNow={() => ({ light_deg: 0, turn_deg: 0, label: "" })} onMake={noop} onAccept={noop} onUndoAccept={noop} running="Hen" engineFilesAt={null} />
       </div>,
     );

@@ -3,6 +3,7 @@
 import type {
   AcceptRecord,
   AppEvent,
+  Asked,
   KnownSet,
   LastPlace,
   LicencesDue,
@@ -20,6 +21,7 @@ import type {
   VersionEntry,
   VersionsApi,
   VersionView,
+  Waiting,
 } from "./contract";
 
 export type Call = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
@@ -40,7 +42,7 @@ const bridgeCall =
     return v as T;
   };
 
-const CHANNELS = ["run-event", "version-event", "show", "model-event"] as const;
+const CHANNELS = ["run-event", "version-event", "show", "model-event", "line-event"] as const;
 
 /** Tauri: one `listen` per event name. */
 function tauriListen(cb: (e: AppEvent) => void): () => void {
@@ -102,8 +104,13 @@ export function versionsApi(call: Call = inTauri() ? tauriCall : bridgeCall()): 
       if (o.by) args.by = o.by;
       if (o.changes) args.changes = o.changes;
       if (o.size != null) args.size = o.size;
-      return call<number>("make_version", args);
+      if (o.instead) args.instead = true;
+      return call<Asked>("make_version", args);
     },
+    try_again: (asset, n) => call<Asked>("try_again", { asset, n }),
+    waiting_makes: () => call<Waiting[]>("waiting_makes"),
+    remove_waiting: (id) => call<void>("remove_waiting", { id }),
+    start_waiting: (id) => call<void>("start_waiting", { id: id ?? null }),
     making: () => call<Making | null>("making"),
     stop_make: () => call<void>("stop_make"),
     accept_version: (asset, n) => call<VersionEntry>("accept_version", { asset, n }),
@@ -128,6 +135,7 @@ export function versionsApi(call: Call = inTauri() ? tauriCall : bridgeCall()): 
     licences_due: () => call<LicencesDue>("licences_due"),
     accept_licences: (licences) => call<AcceptRecord[]>("accept_licences", { licences }),
     open_licence_page: tauri ? (id) => call<void>("open_licence_page", { id }) : null,
+    open_claude_page: tauri ? () => call<void>("open_claude_page") : null,
     install_models: (ids) => call<void>("install_models", { ids }),
     cancel_install: (id) => call<void>("cancel_install", { id }),
     reveal: tauri ? (path) => call<void>("reveal", { path }) : null,

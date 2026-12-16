@@ -96,8 +96,14 @@ export function DecisionBarLab() {
           <DecisionBar {...base} size={2048} note="" pins={[]} sizeOpen />
         </div>
       </State>
-      <State name="A make is running" note="Make waits (one make at a time), and says so beside it; Accept is off because the shown version is still being made." wide>
+      <State name="A make is running" note="Make puts it in line, and says what it waits for; Accept is off because the shown version is still being made." wide>
         <DecisionBar {...base} nowState="running" note="eye too dark" pins={[]} running="Old wooden cart" engineFilesAt={null} />
+      </State>
+      <State name="A note sent, waiting in line" note="It can still be read." wide>
+        <DecisionBar {...base} next={7} note="" pins={[]} running="Old wooden cart" ahead={["Hen"]} sent={["“comb looks flat under the lantern”"]} />
+      </State>
+      <State name="A version that failed" wide>
+        <DecisionBar {...base} nowState="failed" note="" pins={[]} engineFilesAt={null} />
       </State>
       <State name="Already accepted" note="Accept is spent, with a plain Undo beside it; the line keeps the engine files." wide>
         <DecisionBar {...base} nowAccepted note="" pins={[]} />

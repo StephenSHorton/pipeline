@@ -1,10 +1,12 @@
 // The Light Table parts: camera sync, words, the decision bar's rules, and the one-yellow-button rule.
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { SAMPLE_CHECK_ITEMS, SAMPLE_PIECES, SAMPLE_SHOW, SAMPLE_STEPS, SAMPLE_VERSIONS, SAMPLE_VERSIONS_RUNNING, SAMPLE_WENT_BACK } from "../api/samples";
+import { SAMPLE_CHECK_ITEMS, SAMPLE_LINE, SAMPLE_PIECES, SAMPLE_SHOW, SAMPLE_STEPS, SAMPLE_TROUBLE, SAMPLE_VERSIONS, SAMPLE_VERSIONS_RUNNING, SAMPLE_WENT_BACK } from "../api/samples";
+import { MakeLine } from "./make-line/MakeLine";
+import { Trouble } from "./trouble/Trouble";
 import type { Version } from "../api/contract";
 import { Checks } from "./checks/Checks";
-import { canAccept, canMake, engineLine, isTyping, makeLabel, whyOff } from "./decision-bar/decision";
+import { canAccept, canMake, engineLine, isTyping, lineSays, makeLabel } from "./decision-bar/decision";
 import { DecisionBar } from "./decision-bar/DecisionBar";
 import { labelsChanged } from "./lineup/layout";
 import { madeSize, NEW_ASSET_SIZE, pickedSize, SIZES, sizeChoices } from "./size-picker/sizes";
@@ -18,7 +20,7 @@ import { Facts, TwinView, type TwinSide } from "./twin-view/TwinView";
 import { VersionsColumn } from "./versions-column/VersionsColumn";
 import { shadedLabel, tickKind } from "./view-controls/ticks";
 import { ViewControls } from "./view-controls/ViewControls";
-import { assetWords, checksCount, checksToRead, checksWord, deg, dropKind, makePin, messageLine, newestFirst, pieceWords, pinLabel, rowTime, stateWord, time12 } from "./words";
+import { assetWords, checksCount, checksToRead, checksWord, deg, dropKind, makePin, newestFirst, pieceWords, pinLabel, rowTime, startsWhen, stateWord, time12, waitingName, waitingWords } from "./words";
 
 const noop = () => undefined;
 const cam: CameraState = { az: 30, el: 15, dist: 3, target: [0, 0.5, 0] };
@@ -102,24 +104,20 @@ describe("words", () => {
     expect(makePin(72.4, 105)).toEqual({ light_deg: 72, turn_deg: 105, label: "Light 72° · turn 105°" });
     expect(deg(400)).toBe("40°");
   });
-  test("a row's time and state, and the message its tile shows", () => {
-    const [v1, v2, v3, , v5] = SAMPLE_VERSIONS as [Version, Version, Version, Version, Version];
+  test("a row's time and state", () => {
+    const [v1, , v3, , v5] = SAMPLE_VERSIONS as [Version, Version, Version, Version, Version];
     const today = new Date(2026, 11, 13, 20, 0);
     expect(rowTime(v1, today)).toEqual({ day: null, time: "1:02 PM" });
     // the day too, once it is not today's; the year, once it is not this one
     expect(rowTime(v1, new Date(2026, 11, 14, 0, 1))).toEqual({ day: "Dec 13", time: "1:02 PM" });
     expect(rowTime(v1, new Date(2027, 0, 2))).toEqual({ day: "Dec 13, 2026", time: "1:02 PM" });
-    expect([stateWord(v1), stateWord(v3), stateWord(v5), stateWord(SAMPLE_VERSIONS_RUNNING[4]!)]).toEqual([null, "Failed", "Waiting for an agent", "Making"]);
+    expect([stateWord(v1), stateWord(v3), stateWord(v5), stateWord(SAMPLE_VERSIONS_RUNNING[4]!)]).toEqual([null, "Failed", "Needs Claude Code", "Making"]);
     // one that never finished says when it started
     expect(rowTime({ ...v3, made: null, started: new Date(2026, 11, 13, 9, 7).toISOString() }, today).time).toBe("9:07 AM");
     expect(rowTime({ ...v3, made: null })).toEqual({ day: null, time: "" });
-    expect(messageLine(v5)).toBe("No agent is set up: set note_agent in Settings");
-    expect(messageLine(v1)).toBeNull();
-    // an agent's free text on a running or finished version is not shown
-    expect(messageLine({ ...v2, state: "running", message: "ok" })).toBeNull();
-    expect(messageLine({ ...v2, state: "done", message: "ok" })).toBeNull();
-    expect(messageLine({ ...v2, state: "failed", message: "FAIL  z" })).toBe("z");
-    expect(messageLine({ ...v2, state: "stopped", message: "Stopped" })).toBeNull();
+    // a note being read is not a note nobody can read
+    expect(stateWord({ ...v5, trouble: null })).toBe("Reading your note");
+    expect(stateWord({ state: "waiting_for_agent", trouble: { ...SAMPLE_TROUBLE.claude, get_claude: false } })).toBe("Not started");
   });
   test("checks: passed unless one failed, and a version that never finished did not pass", () => {
     expect(checksWord({ ok: 46, warn: 0, fail: 0 }, "done")).toBe("Checks passed");
@@ -150,7 +148,7 @@ describe("words", () => {
   });
   test("lineup words", () => {
     expect(pieceWords(SAMPLE_PIECES[0]!)).toBe("Version 3 · accepted");
-    expect(pieceWords(SAMPLE_PIECES[1]!)).toBe("making · bake maps");
+    expect(pieceWords(SAMPLE_PIECES[1]!)).toBe("making · painting");
     expect(pieceWords(SAMPLE_PIECES[2]!)).toBe("waiting for you");
     expect(pieceWords({ ...SAMPLE_PIECES[0]!, latest: 6, state: "failed", accepted: 1, to_judge: 3 })).toBe("waiting for you");
     // one he went back to does not wait for him
@@ -164,9 +162,11 @@ describe("words", () => {
     expect(statusLine("hen", 5, "Bake maps", 134)).toBe("Hen · Version 5 · bake maps · 2:14");
   });
   test("step line and ticks", () => {
-    expect(stepStates(4, 2, "running")).toEqual(["done", "done", "now", "todo"]);
-    expect(stepStates(4, 2, "failed")).toEqual(["done", "done", "failed", "todo"]);
-    expect(stepStates(4, 1, "done")).toEqual(["done", "done", "done", "done"]);
+    expect(stepStates(4, 2)).toEqual(["done", "done", "now", "todo"]);
+    const h = renderToStaticMarkup(<StepLine n={1} steps={SAMPLE_STEPS} done={2} value={0.4567} long state="running" onStop={noop} />);
+    expect(h).toContain('aria-valuenow="45.7"');
+    expect(h.replace(/<[^>]+>/g, "")).toContain("Can take over an hour. You can leave it running.");
+    expect(renderToStaticMarkup(<StepLine n={1} steps={SAMPLE_STEPS} done={2} value={0.4} state="running" onStop={noop} />)).not.toContain("hour");
     expect(tickKind(0, 0)).toBe("major on");
     expect(tickKind(1, 0)).toBe("minor off");
     expect(shadedLabel(true, true)).toBe("Shaded · Wire, Normals");
@@ -176,15 +176,51 @@ describe("words", () => {
 describe("twin view tiles", () => {
   const tiles = (before: Partial<TwinSide>) =>
     renderToStaticMarkup(<TwinView before={{ role: "before", label: "Version 3", glb: null, ...before }} now={{ role: "now", label: "Version 4", glb: null }} light={72} turn={0} shade={{ look: "colour", wire: false, normals: false }} />);
-  test("why a version failed is in its tile, and in the tile's name", () => {
-    const h = tiles({ empty: "Version 3 failed before it had a model", reason: "front view unusable", failed: true });
-    expect(h).toContain('aria-label="Version 3, before: Version 3 failed before it had a model. front view unusable"');
-    expect(h).toContain('<p class="twv-reason" data-failed="true">front view unusable</p>');
+  test("a failed version with no model says what happened and what to press, in its tile", () => {
+    const h = tiles({ state: "failed", bad: true, content: <Trouble trouble={SAMPLE_TROUBLE.flat} onAgain={noop} /> });
+    expect(h).toContain('data-bad="true"> · failed</span>');
+    expect(h).toContain("The 3D shape came out flat, like a card.");
+    expect(h).toMatch(/<button[^>]*>Try again</);
+    // the tools' words only once Details is opened
+    expect(h).not.toContain("[source]");
+    expect(h).toContain("Details");
   });
   test("a failed version with a model says why under it", () => {
-    const h = tiles({ glb: new ArrayBuffer(0), reason: "step failed (1): unwrap", failed: true });
-    expect(h).toMatch(/class="twv-foot">.*?step failed \(1\): unwrap/);
+    const h = tiles({ glb: new ArrayBuffer(0), state: "failed", bad: true, under: <Trouble trouble={SAMPLE_TROUBLE.none} onAgain={noop} under /> });
+    expect(h).toMatch(/class="twv-foot">.*?did not pass Pipeline&#x27;s checks/);
+    // making it again as it is could not help: no button, and the words say so
+    expect(h).not.toMatch(/Try again</);
     expect(h).toContain('aria-label="Version 3, before: PSX preview"');
+  });
+});
+
+describe("trouble", () => {
+  const t = (p: Partial<Parameters<typeof Trouble>[0]>) => renderToStaticMarkup(<Trouble trouble={SAMPLE_TROUBLE.flat} onAgain={noop} {...p} />);
+  test("no Claude Code: the way to get it, and Try again", () => {
+    const h = t({ trouble: SAMPLE_TROUBLE.claude });
+    expect(h.match(/<button[^>]*>([^<]*)</g)?.map((b) => b.replace(/.*>(.*)</, "$1"))).toEqual(["Get Claude Code", "Try again"]);
+  });
+  test("a stopped one starts again; one whose Try again waits in line has no second button", () => {
+    expect(t({ trouble: SAMPLE_TROUBLE.stopped, stopped: true })).toContain(">Start again<");
+    const h = t({ inLine: true });
+    expect(h).toContain("Waiting in line");
+    expect(h).not.toContain("Try again<");
+  });
+});
+
+describe("makes in line", () => {
+  test("what each one is, in words", () => {
+    expect(SAMPLE_LINE.map(waitingName)).toEqual(["Hen", "a tin milk churn with a dented lid", "Crate"]);
+    expect(SAMPLE_LINE.map(waitingWords)).toEqual(["“comb looks flat under the lantern”", "New asset", "New version at 1024 px"]);
+    expect(waitingWords({ ...SAMPLE_LINE[2]!, size: null, again: 7 })).toBe("Version 7 again");
+    expect(startsWhen("Hen", [])).toBe("It starts when Hen is done.");
+    expect(startsWhen("Hen", ["Crate", "Lamp"])).toBe("It starts when Hen, Crate and Lamp are done.");
+    expect(startsWhen("Hen", ["a", "b", "c"])).toBe("It starts when Hen, a and 2 more are done.");
+  });
+  test("a count beside the running make; nothing while nothing waits", () => {
+    const h = (l: typeof SAMPLE_LINE) => renderToStaticMarkup(<MakeLine waiting={l} onRemove={noop} onStart={noop} onGo={noop} />);
+    expect(h(SAMPLE_LINE)).toContain("3 waiting");
+    expect(h([])).toBe("");
   });
 });
 
@@ -259,15 +295,17 @@ describe("decision bar", () => {
   test("the note names the version it is about", () => {
     expect(bar("")).toContain('placeholder="What&#x27;s still wrong with Version 4?"');
   });
-  test("Make waits while a make runs anywhere, and says why beside it once there is something to make", () => {
+  test("while a make runs, Make puts the next one in line and says what it waits for", () => {
     const h = bar("tail", { running: "Old cart" });
-    expect(makeButton(h)).toContain("disabled");
-    expect(h).toContain("Make turns on when Old cart is done. Your note is kept.");
+    expect(makeButton(h)).not.toContain("disabled");
+    expect(h).toContain("Makes run one at a time. It starts when Old cart is done.");
     expect(makeButton(h)).toContain("aria-describedby");
-    expect(whyOff("", "Old cart", 1024)).toBe("Make turns on when Old cart is done.");
-    expect(whyOff("", "Old cart", null)).toBeNull();
-    expect(whyOff("tail", null, null)).toBeNull();
-    expect(canMake("tail", true)).toBe(false);
+    expect(lineSays("", 1024, "Old cart", ["Hen"], [])).toBe("Makes run one at a time. It starts when Old cart and Hen are done.");
+    expect(lineSays("", null, "Old cart", [], [])).toBeNull();
+    expect(lineSays("tail", null, null, [], [])).toBeNull();
+    expect(canMake("tail")).toBe(true);
+    // a note that was sent can still be read while it waits
+    expect(bar("", { running: "Old cart", sent: ["“rounder wheels”"] })).toContain("Waiting in line: “rounder wheels”");
   });
   test("another texture size makes the next version with no note", () => {
     const h = bar("", { picked: 1024 });
@@ -275,7 +313,6 @@ describe("decision bar", () => {
     expect(h).toContain("Make Version 6 at 1024 px");
     expect(said(h)).toBe("Texture 1024 px");
     expect(makeLabel(6, "comb flat", 1024)).toBe("Make Version 6 from this note");
-    expect(makeButton(bar("", { picked: 1024, running: "Hen" }))).toContain("disabled");
     expect(said(bar(""))).toBe("Texture 512 px");
     expect(bar("")).toContain('aria-label="Texture size for Version 6"');
   });
@@ -301,7 +338,8 @@ describe("decision bar", () => {
   });
   test("engine line", () => {
     expect(engineLine(new Date(2026, 11, 13, 16, 18).toISOString())).toBe("Engine files written 4:18 PM");
-    expect(engineLine(null)).toBe("Engine files are written when the version finishes");
+    expect(engineLine(null)).toBe("Game files are written when the version finishes");
+    expect(engineLine(null, "failed")).toBe("No game files: this version did not finish");
   });
 });
 
@@ -335,7 +373,9 @@ describe("one yellow button", () => {
         <ShowLine show={SAMPLE_SHOW} onShowMe={noop} onDismiss={noop} />
         <MessageLine message={{ kind: "refused", text: "x", action: { label: "Open Settings", onClick: noop } }} onClose={noop} />
         <VersionsColumn thumbs={{}} versions={SAMPLE_VERSIONS_RUNNING} before={2} now={4} onPut={noop} />
-        <StepLine n={5} steps={SAMPLE_STEPS} done={2} state="running" onStop={noop} />
+        <StepLine n={5} steps={SAMPLE_STEPS} done={2} value={0.3} state="running" onStop={noop} />
+        <Trouble trouble={SAMPLE_TROUBLE.claude} onAgain={noop} />
+        <MakeLine waiting={SAMPLE_LINE} onRemove={noop} onStart={noop} onGo={noop} />
         <TwinView before={{ role: "before", label: "Version 2", glb: null }} now={{ role: "now", label: "Version 4", glb: null }} light={72} turn={0} shade={{ look: "colour", wire: false, normals: false }} />
         <Checks checks={SAMPLE_VERSIONS[0]!.checks} state="done" items={SAMPLE_CHECK_ITEMS} />
         <ViewControls light={72} turn={0} onLightChange={noop} onTurnChange={noop} look="colour" onLookChange={noop} wire={false} normals={false} onWireChange={noop} onNormalsChange={noop} />

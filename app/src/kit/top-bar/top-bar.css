@@ -8,6 +8,7 @@
   border-radius: var(--r-panel);
   width: 100%;
   min-width: 0;
+  container-type: inline-size;
 }
 .tpb-logo {
   flex: none;
@@ -67,6 +68,15 @@ button.tpb-crumb:hover {
   /* wide enough for the hint in full, also at the smallest window */
   flex: 1 0 612px;
   max-width: 660px;
+}
+/* a small window with makes in line: the size alone, so what is being made can still be read */
+@container (width < 1300px) {
+  .tpb:has(.mkl) .szp-word {
+    display: none;
+  }
+  .tpb:has(.mkl) .tpb-make {
+    flex-basis: 556px;
+  }
 }
 .tpb-drop {
   position: relative;
@@ -159,7 +169,7 @@ button.tpb-crumb:hover {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-width: 0;
+  min-width: 104px;
   max-width: 280px;
   height: 30px;
   padding: 0 10px;

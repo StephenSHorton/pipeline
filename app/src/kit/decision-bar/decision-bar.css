@@ -84,9 +84,12 @@
   gap: 4px 24px;
   min-height: 20px;
 }
-.dcb-off {
-  flex: none;
+.dcb-line {
+  min-width: 0;
   margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 13px;
 }
 .dcb-engine {

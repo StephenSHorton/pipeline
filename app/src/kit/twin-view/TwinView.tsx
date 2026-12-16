@@ -16,14 +16,15 @@ import "./twin-view.css";
 export type TwinSide = {
   /** "Version 4"; the tile puts "Before ·" or "Now ·" in front. */
   label: string;
-  /** The label stands alone: there is no version on this side ("No earlier version"). */
+  /** The label stands alone: there is no version on this side ("No earlier version", "The drawing it is made from"). */
   bare?: boolean;
   glb: ArrayBuffer | null;
   /** What the tile says while it has no model ("Making: cut to budget", "No model yet"). */
   empty?: string;
-  /** Why this version failed, stopped or waits, in words: under `empty`, or under the triangle count of its model. */
-  reason?: string | null;
-  failed?: boolean;
+  /** After the label, how its version stands: "failed", "stopped", "not started", "not painted yet". */
+  state?: string | null;
+  /** The state is a failure: red. */
+  bad?: boolean;
   /** Marks the tile ("before" or "now") for assistive tech and the lab. */
   role: "before" | "now";
   /**
@@ -35,6 +36,10 @@ export type TwinSide = {
   action?: ReactNode;
   /** At the right under the tile, in line with its triangle count (the checks). */
   foot?: ReactNode;
+  /** Under the tile when what it holds is not a model ("Front · right · back · left"). */
+  caption?: string | null;
+  /** One row under the tile, below a model that is there (why its version did not finish). */
+  under?: ReactNode;
 };
 
 type Props = {
@@ -76,12 +81,6 @@ export function Facts({ mine, other }: { mine: Info; other: Info }) {
     </p>
   );
 }
-
-const Reason = ({ side }: { side: TwinSide }) => (
-  <p className="twv-reason" data-failed={side.failed || undefined}>
-    {side.reason}
-  </p>
-);
 
 export function TwinView({ before, now, light, turn, shade, pixel = 2, frameKey = 0, onError, onFrame }: Props) {
   const host = useRef<HTMLDivElement>(null);
@@ -170,6 +169,12 @@ export function TwinView({ before, now, light, turn, shade, pixel = 2, frameKey 
             <span className="twv-title mono">
               {!s.bare && <span className="twv-side">{s.role === "now" ? "Now" : "Before"} · </span>}
               <span className="twv-label">{s.label}</span>
+              {s.state && (
+                <span className="twv-state" data-bad={s.bad || undefined}>
+                  {" · "}
+                  {s.state}
+                </span>
+              )}
             </span>
             {s.action}
           </figcaption>
@@ -191,7 +196,7 @@ export function TwinView({ before, now, light, turn, shade, pixel = 2, frameKey 
             }}
             className="twv-view"
             role="img"
-            aria-label={`${s.label}, ${s.role === "now" ? "now" : "before"}: ${s.glb ? "PSX preview" : [s.empty ?? "No model yet", s.reason].filter(Boolean).join(". ")}`}
+            aria-label={`${s.label}, ${s.role === "now" ? "now" : "before"}: ${s.glb ? "PSX preview" : (s.empty ?? "No model yet")}`}
             onPointerDown={(e) => {
               (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
               drag.current = { x: e.clientX, y: e.clientY, pan: e.shiftKey || e.button === 2, id: e.pointerId };
@@ -215,17 +220,16 @@ export function TwinView({ before, now, light, turn, shade, pixel = 2, frameKey 
             {!s.glb && (
               <div className="twv-empty">
                 <span className="mono">{s.empty ?? "No model yet"}</span>
-                {s.reason && <Reason side={s} />}
               </div>
             )}
           </div>
           )}
           <div className="twv-foot">
             <div className="twv-facts">
-              <Facts mine={info[i]!} other={info[1 - i]!} />
+              {s.caption && !s.glb ? <p className="twv-tris mono">{s.caption}</p> : <Facts mine={info[i]!} other={before.bare || now.bare ? NO_INFO : info[1 - i]!} />}
               {s.foot}
             </div>
-            {s.glb && s.reason && <Reason side={s} />}
+            {s.under}
           </div>
         </figure>
       ))}

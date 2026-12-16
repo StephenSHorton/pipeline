@@ -1,16 +1,16 @@
 import { useState } from "react";
 import { sampleSheet } from "../../api/samples";
-import { SheetTile } from "../../kit/sheet-tile/SheetTile";
+import { Drawing, MakingTile, Redraw, SHEET_VIEWS } from "../../kit/sheet-tile/SheetTile";
 import { TwinView } from "../../kit/twin-view/TwinView";
 import { Page, State } from "../State";
 
 const SHEET = sampleSheet();
 const noop = () => undefined;
 
-function Tile(props: Parameters<typeof SheetTile>[0]) {
+function Tile(props: Parameters<typeof MakingTile>[0]) {
   return (
     <div className="lab-sheet-tile">
-      <SheetTile {...props} />
+      <MakingTile {...props} />
     </div>
   );
 }
@@ -20,12 +20,12 @@ function InTwin() {
   return (
     <div className="lab-twin-short">
       <TwinView
-        before={{ role: "before", label: "Version 1", glb: null, empty: "Only one version so far" }}
+        before={{ role: "before", label: "The drawing it is made from", bare: true, glb: null, content: <Drawing src={SHEET} />, caption: SHEET_VIEWS, action: <Redraw ready onRedraw={() => setRedrawing(true)} busy={redrawing} /> }}
         now={{
           role: "now",
-          label: "Version 2",
+          label: "Version 1",
           glb: null,
-          content: <SheetTile value={64} doing="Drawing four views" sheet={SHEET} noteReady onRedraw={() => setRedrawing(true)} redrawing={redrawing} paused />,
+          content: <MakingTile doing="Building it in 3D" paused />,
         }}
         light={72}
         turn={0}
@@ -39,24 +39,24 @@ export function SheetTileLab() {
   return (
     <Page
       title="Generating, with the drawing"
-      intro="The now tile while a make draws its four views or builds the source mesh (D17: it does not wait for anyone). The pixel loader first; once the sheet exists, the sheet with the loader under it and Redraw with this note. The sheet is plain synthetic shapes."
+      intro="A tile while its version has no model yet (D17: it does not wait for anyone): the pixel grid with what is happening in plain words; once the sheet exists, the sheet with that line under it and Redraw with this note. How far the make is, is the step line's one bar. The sheet is plain synthetic shapes."
     >
+      <State name="A note being read" note="In the person's own words, so it can still be read.">
+        <Tile doing="Reading your note" note="The wheels should be rounder, and the barrel a little darker" paused />
+      </State>
       <State name="Drawing, no sheet yet">
-        <Tile value={12} doing="Drawing four views" onRedraw={noop} paused />
+        <Tile doing="Drawing four views" redraw={{ onRedraw: noop, ready: false }} paused />
       </State>
-      <State name="Drawing, sheet written, note typed">
-        <Tile value={88} doing="Drawing four views" sheet={SHEET} onRedraw={noop} noteReady paused />
-      </State>
-      <State name="Building the source mesh, no note yet" note="Redraw waits for words in the decision bar's note.">
-        <Tile value={42} doing="Building the source mesh" sheet={SHEET} onRedraw={noop} paused />
+      <State name="Building, sheet drawn, note typed">
+        <Tile doing="Building it in 3D" sheet={SHEET} redraw={{ onRedraw: noop, ready: true }} paused />
       </State>
       <State name="Stopping to redraw">
-        <Tile value={42} doing="Building the source mesh" sheet={SHEET} onRedraw={noop} noteReady redrawing paused />
+        <Tile doing="Building it in 3D" sheet={SHEET} redraw={{ onRedraw: noop, ready: true, busy: true }} paused />
       </State>
-      <State name="Checking the source: the sheet stays, no redraw">
-        <Tile value={null} doing="Check the source" sheet={SHEET} paused />
+      <State name="Tidying: the sheet stays, no redraw">
+        <Tile doing="Tidying the 3D shape" sheet={SHEET} paused />
       </State>
-      <State name="In the twin view's now tile" wide>
+      <State name="A first make: the drawing on the left" wide>
         <InTwin />
       </State>
     </Page>

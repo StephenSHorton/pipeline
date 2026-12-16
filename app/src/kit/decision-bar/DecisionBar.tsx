@@ -15,7 +15,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { Pin } from "../../api/contract";
 import { Button } from "../button/Button";
 import { SizePicker } from "../size-picker/SizePicker";
-import { canAccept, canMake, engineLine, isTyping, makeLabel, whyOff } from "./decision";
+import { canAccept, canMake, engineLine, isTyping, lineSays, makeLabel } from "./decision";
 import "./decision-bar.css";
 
 type Props = {
@@ -41,8 +41,12 @@ type Props = {
   /** May return a promise: the button then waits for it and ignores presses meanwhile. */
   onAccept: () => unknown;
   onUndoAccept: () => unknown;
-  /** What is being made ("Hen", "Version 5"): Make waits for it (one make at a time), and says so. */
+  /** What is being made ("Hen", "Version 5"): a make pressed now waits for it, and the bar says so. */
   running?: string | null;
+  /** What waits in line already, in order: a make pressed now comes after them. */
+  ahead?: string[];
+  /** This asset's own makes in that line, in words. */
+  sent?: string[];
   engineFilesAt: string | null;
   onShowInFinder?: () => void;
   engineNotes?: string[];
@@ -54,15 +58,15 @@ type Props = {
 
 export function DecisionBar(p: Props) {
   const [focused, setFocused] = useState(false);
-  const offId = useId();
+  const lineId = useId();
   const typing = isTyping(focused, p.note);
   const report = useRef(p.onTypingChange);
   report.current = p.onTypingChange;
   useEffect(() => report.current?.(typing), [typing]);
   // leaving the screen mid-note must not hold shows back for good
   useEffect(() => () => report.current?.(false), []);
-  const make = canMake(p.note, !!p.running, p.picked);
-  const off = whyOff(p.note, p.running ?? null, p.picked);
+  const make = canMake(p.note, p.picked);
+  const line = lineSays(p.note, p.picked, p.running ?? null, p.ahead ?? [], p.sent ?? []);
   const accept = canAccept(p.nowState, p.nowAccepted);
   // Accept is spent once pressed and Undo is gone once pressed: focus goes to the other one, not to the page
   const acceptBtn = useRef<HTMLButtonElement>(null);
@@ -134,7 +138,7 @@ export function DecisionBar(p: Props) {
           own={p.size != null ? { size: p.size, name: `Version ${p.now}` } : null}
           open={p.sizeOpen}
         />
-        <Button className="dcb-make" disabled={!make} force={p.force?.make} onClick={send} focusableWhenDisabled={!!off} aria-describedby={off ? offId : undefined}>
+        <Button className="dcb-make" disabled={!make} force={p.force?.make} onClick={send} aria-describedby={make && line ? lineId : undefined}>
           {makeLabel(p.next, p.note, p.picked)}
         </Button>
         <Button className="dcb-accept" variant="primary" disabled={!accept} force={p.force?.accept} ref={acceptBtn} onClick={() => {
@@ -162,7 +166,7 @@ export function DecisionBar(p: Props) {
       </div>
       <div className="dcb-under">
       <p className="dcb-engine mono">
-        <span>{engineLine(p.engineFilesAt)}</span>
+        <span>{engineLine(p.engineFilesAt, p.nowState)}</span>
         {p.engineFilesAt && p.onShowInFinder && (
           <>
             <span aria-hidden="true"> · </span>
@@ -178,9 +182,9 @@ export function DecisionBar(p: Props) {
           </span>
         ))}
       </p>
-      {off && (
-        <p className="dcb-off" id={offId}>
-          {off}
+      {line && (
+        <p className="dcb-line" id={lineId} title={line}>
+          {line}
         </p>
       )}
       </div>

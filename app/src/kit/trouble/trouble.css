@@ -1,0 +1,77 @@
+.trb {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  max-width: 460px;
+  padding: 0 24px;
+  text-align: center;
+  user-select: text;
+}
+.trb p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.trb-say {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-wrap: balance;
+}
+.trb-hint {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+.trb-do {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+.trb-line {
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.trb .mor {
+  font-family: var(--font-ui);
+  font-size: 13px;
+}
+.trb-details {
+  margin: 0;
+  padding: 2px 4px;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+/* under a model: the words on the left, what to press on the right */
+.trb[data-under] {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "say do" "hint do";
+  justify-items: start;
+  align-items: center;
+  gap: 2px 12px;
+  max-width: none;
+  margin-top: 4px;
+  padding: 0 2px;
+  text-align: left;
+}
+.trb[data-under] .trb-say {
+  grid-area: say;
+  font-size: 13px;
+}
+.trb[data-under] .trb-hint {
+  grid-area: hint;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.trb[data-under] .trb-do {
+  grid-area: do;
+  margin: 0;
+}
+.trb[data-under] .btn {
+  height: 26px;
+}

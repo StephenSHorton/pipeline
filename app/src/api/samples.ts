@@ -1,10 +1,30 @@
 // SAMPLE DATA for the lab pages only. Every number, time and note here is made up to show the parts' states; none
 // of it is measured or read from an asset.
-import type { LicencesDue, ModelView, PendingShow, SetPiece, Version } from "./contract";
+import type { LicencesDue, ModelView, PendingShow, SetPiece, Trouble, Version, VersionEntry, Waiting } from "./contract";
 
 const at = (h: number, m: number) => new Date(2026, 11, 13, h, m).toISOString();
 
-export const SAMPLE_VERSIONS: Version[] = [
+/** Failures, in the core's words (app/core/src/trouble.rs); the tools' lines are made up. */
+export const SAMPLE_TROUBLE = {
+  flat: {
+    say: "The 3D shape came out flat, like a card.",
+    hint: "Try again makes a new drawing. Or say below what to change.",
+    again: "drawing",
+    get_claude: false,
+    details: "[source] flat card: thinnest side 0.004 of the longest (limit 0.02)\n\nThe end of its log:\n  ok    [source] faces: 120,000\n  FAIL  [source] flat card: thinnest side 0.004 of the longest (limit 0.02)",
+  },
+  none: {
+    say: "The finished model did not pass Pipeline's checks.",
+    hint: "The same model with the same settings would fail the same way. Say below what to change.",
+    again: null,
+    get_claude: false,
+    details: "[metal] 100% of the map is metal but no part is declared metal",
+  },
+  claude: { say: "Notes need Claude Code, which is not on this Mac.", hint: "Install it, then try again. Your note is kept.", again: "read", get_claude: true, details: null },
+  stopped: { say: "This version was stopped.", hint: "Start again keeps the drawing it already made.", again: "same", get_claude: false, details: null },
+} satisfies Record<string, Trouble>;
+
+export const SAMPLE_VERSIONS: (Version & Pick<VersionEntry, "trouble">)[] = [
   {
     n: 1,
     made: at(13, 2),
@@ -64,7 +84,7 @@ export const SAMPLE_VERSIONS: Version[] = [
     note: "eye reads too dark at noon",
     pins: [{ light_deg: 30, turn_deg: 340, label: "Light 30° · turn 340°" }],
     settings_change: [],
-    message: "No agent is set up: set note_agent in Settings",
+    trouble: SAMPLE_TROUBLE.claude,
     accepted: false,
     checks: null,
     engine_files_at: null,
@@ -72,9 +92,9 @@ export const SAMPLE_VERSIONS: Version[] = [
 ];
 
 /** The same five with Version 5 running after its agent wrote the change. */
-export const SAMPLE_VERSIONS_RUNNING: Version[] = SAMPLE_VERSIONS.map((v) =>
+export const SAMPLE_VERSIONS_RUNNING: typeof SAMPLE_VERSIONS = SAMPLE_VERSIONS.map((v) =>
   v.n === 5
-    ? { ...v, state: "running", message: null, settings_change: [{ path: "bake.ao_strength", from: 1, to: 0.7, reason: "so the eye is not lost in shadow" }] }
+    ? { ...v, state: "running", trouble: null, settings_change: [{ path: "bake.ao_strength", from: 1, to: 0.7, reason: "so the eye is not lost in shadow" }] }
     : v,
 );
 
@@ -85,13 +105,22 @@ export const SAMPLE_CHECK_ITEMS = [
 
 export const SAMPLE_PIECES: SetPiece[] = [
   { asset: "sample/barrel", name: "barrel", stem: "barrel", accepted: 3, accepted_model: "takes/3/barrel.glb", latest: 3, state: "done", making: false, making_step: null, waiting: [], to_judge: null },
-  { asset: "sample/crate", name: "crate", stem: "crate", accepted: 1, accepted_model: "takes/1/crate.glb", latest: 2, state: "running", making: true, making_step: "Bake maps", waiting: [], to_judge: null },
+  { asset: "sample/crate", name: "crate", stem: "crate", accepted: 1, accepted_model: "takes/1/crate.glb", latest: 2, state: "running", making: true, making_step: "bake", waiting: [], to_judge: null },
   { asset: "sample/lamp", name: "lamp", stem: "lamp", accepted: null, accepted_model: null, latest: 1, state: "done", making: false, making_step: null, waiting: [], to_judge: 1 },
 ];
 
 export const SAMPLE_SHOW: PendingShow = { id: "show-1", asset: "sample/hen", name: "hen", before: 4, now: 5, by: "Pipeline Lead" };
 
-export const SAMPLE_STEPS = ["Clean source", "Cut to budget", "Bake maps", "Write engine files"];
+export const SAMPLE_STEPS = ["Drawing", "Building in 3D", "Tidying", "Simplifying", "Painting", "Saving game files"];
+
+const waiting = (w: Partial<Waiting> & Pick<Waiting, "id" | "name">): Waiting => ({ asset: null, note: null, from: null, again: null, size: null, by: "you", since: at(16, 30), held: false, problem: null, ...w });
+
+/** A line of waiting makes: a note, a new asset from words, one at another size. */
+export const SAMPLE_LINE: Waiting[] = [
+  waiting({ id: "1", asset: "sample/hen", name: "hen", note: "comb looks flat under the lantern", from: 4 }),
+  waiting({ id: "2", name: "a tin milk churn with a dented lid" }),
+  waiting({ id: "3", asset: "sample/crate", name: "crate", size: 1024, from: 2 }),
+];
 
 /** Version 6 after going back to Version 2: a copy of it, marked. */
 export const SAMPLE_WENT_BACK: Version = {

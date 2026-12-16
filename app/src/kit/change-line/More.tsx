@@ -13,19 +13,21 @@ type Props = {
   /** Red: something failed. */
   bad?: boolean;
   className?: string;
+  /** Which way it opens, when there is room. */
+  side?: "top" | "bottom";
   children: ReactNode;
   /** Lab only. */
   open?: boolean;
 };
 
-export function More({ word, title, bad, className, children, open }: Props) {
+export function More({ word, title, bad, className, side = "top", children, open }: Props) {
   return (
     <Popover defaultOpen={open} modal={false}>
       <PopoverTrigger className={["mor", "mono", className].filter(Boolean).join(" ")} data-bad={bad || undefined}>
         {word}
         <ChevronDown size={14} strokeWidth={2} aria-hidden="true" />
       </PopoverTrigger>
-      <PopoverContent className="kmenu mor-pop" side="top" align="end" sideOffset={8}>
+      <PopoverContent className="kmenu mor-pop" side={side} align="end" sideOffset={8}>
         <PopoverTitle className="section-label mor-title">{title}</PopoverTitle>
         <SoftScroll region={title}>{children}</SoftScroll>
       </PopoverContent>
