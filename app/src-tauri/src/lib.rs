@@ -20,7 +20,7 @@ use pipeline_app_core::service::{
     LicenceView, LicencesDue, ListedVersion, ModelView, RunRequest, RunStarted, Service,
     VersionView,
 };
-use pipeline_app_core::sets::{Piece, SetJson, SetView};
+use pipeline_app_core::sets::{self, KnownSet, LastPlace, OpenedSet, Piece, SetJson, SetView};
 use pipeline_app_core::settings::Settings;
 use pipeline_app_core::show::ShowRequest;
 use pipeline_app_core::state::AssetState;
@@ -212,6 +212,26 @@ fn read_set(svc: State<'_, Service>, set: String) -> Result<SetView, String> {
 }
 
 #[tauri::command]
+fn create_set(svc: State<'_, Service>, name: Option<String>) -> Result<SetView, String> {
+    svc.create_set(name.as_deref())
+}
+
+#[tauri::command]
+fn list_sets(svc: State<'_, Service>) -> Vec<KnownSet> {
+    svc.list_sets()
+}
+
+#[tauri::command]
+fn open_set(svc: State<'_, Service>, path: String) -> Result<OpenedSet, String> {
+    svc.open_set(&path)
+}
+
+#[tauri::command]
+fn last_place(svc: State<'_, Service>) -> LastPlace {
+    svc.last_place()
+}
+
+#[tauri::command]
 fn start_make_from_file(
     app: AppHandle,
     svc: State<'_, Service>,
@@ -326,7 +346,9 @@ pub fn start() {
             // settings.json in the app's config folder (macOS: ~/Library/Application Support/<identifier>/)
             let dir = app.path().app_config_dir()?;
             let svc = Service::new(dir.join("settings.json"))
-                .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
+                .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?
+                // new sets go where the person can find them
+                .with_sets_home(app.path().home_dir()?.join(sets::HOME_FOLDER));
             app.manage(svc);
             let argv: Vec<String> = std::env::args().collect();
             let cwd = std::env::current_dir().unwrap_or_default();
@@ -355,6 +377,10 @@ pub fn start() {
             set_brief,
             list_set,
             read_set,
+            create_set,
+            list_sets,
+            open_set,
+            last_place,
             start_make_from_file,
             list_models,
             read_licence,

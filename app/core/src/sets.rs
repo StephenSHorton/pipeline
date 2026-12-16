@@ -3,7 +3,7 @@
 use crate::state::{looks_like_asset, merged_settings, stem_of};
 use crate::versions::{self, VersionState};
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SetJson {
@@ -75,6 +75,162 @@ pub fn set_brief(set: &Path, text: &str) -> crate::Result<SetJson> {
     Ok(j)
 }
 
+// ---- the sets this app knows, and making one (D30) ----
+
+/// What the app calls the folder new sets go in: in the person's home folder.
+pub const HOME_FOLDER: &str = "Pipeline sets";
+/// The first set's name, and any set made with no name given.
+pub const FIRST_SET: &str = "My set";
+/// The sets opened before, newest first, beside the app settings.
+pub const FILE: &str = "sets.json";
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+struct Known {
+    #[serde(default)]
+    sets: Vec<String>,
+}
+
+/// One set the app knows (`list_sets`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct KnownSet {
+    pub name: String,
+    pub path: String,
+}
+
+/// `open_set`: the set, and the piece picked when the folder given was an asset inside it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct OpenedSet {
+    pub name: String,
+    pub path: String,
+    pub brief: String,
+    pub asset: Option<String>,
+}
+
+/// `last_place`: what was open last and is still there. Both null: nothing is open.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct LastPlace {
+    pub asset: Option<String>,
+    pub set: Option<String>,
+}
+
+pub fn is_asset(p: &Path) -> bool {
+    p.is_dir() && (looks_like_asset(p) || p.join("takes").is_dir())
+}
+
+/// A folder is a set when it has a set.json or holds an asset.
+pub fn is_set(p: &Path) -> bool {
+    p.join("set.json").is_file() || holds_assets(p)
+}
+
+fn holds_assets(p: &Path) -> bool {
+    std::fs::read_dir(p)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|e| is_asset(&e.path()))
+}
+
+fn known_file(settings_path: &Path) -> PathBuf {
+    settings_path.parent().unwrap_or(Path::new(".")).join(FILE)
+}
+
+/// The folders opened before, newest first. The list is a convenience: one that cannot be read is an empty one.
+pub fn known(settings_path: &Path) -> Vec<PathBuf> {
+    std::fs::read_to_string(known_file(settings_path))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Known>(&t).ok())
+        .unwrap_or_default()
+        .sets
+        .into_iter()
+        .map(PathBuf::from)
+        .collect()
+}
+
+/// Put a set first in the known list.
+pub fn remember(settings_path: &Path, set: &Path) -> crate::Result<()> {
+    let mut all = known(settings_path);
+    if all.first().is_some_and(|p| p == set) {
+        return Ok(());
+    }
+    all.retain(|p| p != set);
+    all.insert(0, set.to_path_buf());
+    let file = known_file(settings_path);
+    if let Some(d) = file.parent() {
+        std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
+    }
+    let sets = all.iter().map(|p| p.display().to_string()).collect();
+    versions::write_json(&file, &Known { sets })
+}
+
+/// Make a new, empty set in `home` (made too when missing). A folder already there is never touched: the next free
+/// name is taken ("My set 2"). Returns the set's folder.
+pub fn create(home: &Path, name: &str) -> crate::Result<PathBuf> {
+    // a folder name: no separators (":" is one in Finder), not hidden
+    let clean: String = name
+        .chars()
+        .map(|c| {
+            if c == '/' || c == ':' || c.is_control() {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
+    let clean = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+    let clean = clean.trim_start_matches(['.', ' ']);
+    let base = if clean.is_empty() { FIRST_SET } else { clean };
+    let no = |p: &Path, e: std::io::Error| {
+        format!("Pipeline could not make the folder {}: {e}", p.display())
+    };
+    std::fs::create_dir_all(home).map_err(|e| no(home, e))?;
+    for i in 1.. {
+        let name = if i == 1 {
+            base.to_string()
+        } else {
+            format!("{base} {i}")
+        };
+        let p = home.join(&name);
+        // create_dir, not create_dir_all: an existing folder or file is never written into
+        match std::fs::create_dir(&p) {
+            Ok(()) => {
+                let j = SetJson {
+                    name,
+                    brief: String::new(),
+                };
+                if let Err(e) = versions::write_json(&p.join("set.json"), &j) {
+                    remove_if_unused(&p);
+                    return Err(e);
+                }
+                return Ok(p.canonicalize().unwrap_or(p));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(no(&p, e)),
+        }
+    }
+    unreachable!()
+}
+
+/// A set with nothing in it but its own set.json (and hidden files Finder leaves).
+pub fn unused(set: &Path) -> bool {
+    set.join("set.json").is_file()
+        && std::fs::read_dir(set).is_ok_and(|d| {
+            d.flatten().all(|e| {
+                let n = e.file_name();
+                n == "set.json" || n.to_string_lossy().starts_with('.')
+            })
+        })
+}
+
+/// Take away a set this app has just made and put nothing in.
+pub fn remove_if_unused(set: &Path) {
+    let _ = std::fs::read_dir(set).map(|d| {
+        if d.flatten().all(|e| e.file_name() == "set.json") {
+            let _ = std::fs::remove_file(set.join("set.json"));
+            let _ = std::fs::remove_dir(set);
+        }
+    });
+}
+
 /// The set and its pieces: every asset folder in it (settings.json, shape.glb or takes/), by name. `making` is the
 /// asset being made now and its current step.
 pub fn list_set(
@@ -89,7 +245,7 @@ pub fn list_set(
         .map_err(|e| format!("{}: {e}", set.display()))?
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.is_dir() && (looks_like_asset(p) || p.join("takes").is_dir()))
+        .filter(|p| is_asset(p))
         .collect();
     dirs.sort();
     Ok(dirs
@@ -181,6 +337,55 @@ mod tests {
             },
         )
         .unwrap();
+    }
+
+    #[test]
+    fn a_new_set_never_touches_what_is_there() {
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path().join("Pipeline sets");
+        let one = create(&home, FIRST_SET).unwrap();
+        assert!(one.ends_with("Pipeline sets/My set"));
+        assert!(unused(&one) && is_set(&one));
+        std::fs::write(
+            one.join("set.json"),
+            r#"{"name": "farm", "brief": "chalky"}"#,
+        )
+        .unwrap();
+        std::fs::write(home.join("My set 2"), "a file of his own").unwrap();
+        let three = create(&home, FIRST_SET).unwrap();
+        assert!(three.ends_with("My set 3"));
+        assert_eq!(read_set_json(&three).name, "My set 3");
+        assert_eq!(read_set_json(&one).brief, "chalky");
+        assert_eq!(
+            std::fs::read_to_string(home.join("My set 2")).unwrap(),
+            "a file of his own"
+        );
+        // a name cannot climb out, hide, or be empty
+        assert!(
+            create(&home, "../a/b: c")
+                .unwrap()
+                .ends_with("Pipeline sets/a b c")
+        );
+        assert!(create(&home, " / ").unwrap().ends_with("My set 4"));
+        // only a set with nothing in it is taken away
+        remove_if_unused(&three);
+        assert!(!three.exists());
+        std::fs::create_dir(one.join("hen")).unwrap();
+        remove_if_unused(&one);
+        assert!(one.join("set.json").is_file() && !unused(&one));
+    }
+
+    #[test]
+    fn known_sets_newest_first() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("cfg/settings.json");
+        assert!(known(&f).is_empty());
+        for s in ["/a", "/b", "/a"] {
+            remember(&f, Path::new(s)).unwrap();
+        }
+        assert_eq!(known(&f), [PathBuf::from("/a"), PathBuf::from("/b")]);
+        std::fs::write(f.with_file_name(FILE), "{nope").unwrap();
+        assert!(known(&f).is_empty());
     }
 
     #[test]

@@ -8,7 +8,7 @@ use crate::licences::{self, AcceptRecord, Agreed};
 use crate::make::{self, MakeFromFile, MakeRequest, Maker, MakingInfo, Route};
 use crate::models;
 use crate::runner::{Runner, Sink};
-use crate::sets::{self, Piece, SetJson, SetView};
+use crate::sets::{self, KnownSet, LastPlace, OpenedSet, Piece, SetJson, SetView};
 use crate::settings::Settings;
 use crate::show::{self, ShowArgs, ShowBoard, ShowRequest};
 use crate::state::{self, AssetState};
@@ -22,6 +22,8 @@ pub struct Service {
     settings_path: PathBuf,
     settings: Mutex<Settings>,
     asset: Mutex<Option<PathBuf>>,
+    /// The folder new sets are made in.
+    sets_home: PathBuf,
     pub runner: Runner,
     /// One make at a time (D16): a new version, its note agent, its run.
     pub maker: Maker,
@@ -134,6 +136,8 @@ impl Service {
     pub fn new(settings_path: PathBuf) -> crate::Result<Service> {
         let settings = Settings::load(&settings_path)?;
         Ok(Service {
+            // beside the settings unless told otherwise, so a test or the dev bridge never writes in the home folder
+            sets_home: settings_path.with_file_name("sets"),
             settings_path,
             settings: Mutex::new(settings),
             asset: Mutex::new(None),
@@ -142,6 +146,11 @@ impl Service {
             shows: ShowBoard::default(),
             installer: Installer::default(),
         })
+    }
+
+    /// Make new sets in this folder (the app window: `sets::HOME_FOLDER` in the person's home folder).
+    pub fn with_sets_home(self, sets_home: PathBuf) -> Service {
+        Service { sets_home, ..self }
     }
 
     /// The model gate over the current settings and this settings file's records.
@@ -366,6 +375,9 @@ impl Service {
                 eprintln!("could not remember the asset folder: {e}");
             }
         }
+        if let Some(set) = p.parent() {
+            self.remember_set(set);
+        }
         Ok(st)
     }
 
@@ -584,6 +596,99 @@ impl Service {
         })
     }
 
+    /// Remembering a set is a convenience: what was asked for goes ahead even if this save fails.
+    fn remember_set(&self, set: &Path) {
+        if let Err(e) = sets::remember(&self.settings_path, set) {
+            eprintln!("could not remember the set: {e}");
+        }
+    }
+
+    /// Make a new, empty set in the sets folder. Never writes into a folder that is already there: the next free name
+    /// is taken. No name: "My set".
+    pub fn create_set(&self, name: Option<&str>) -> crate::Result<SetView> {
+        let p = sets::create(&self.sets_home, name.unwrap_or(sets::FIRST_SET))?;
+        self.remember_set(&p);
+        self.read_set(&p.display().to_string())
+    }
+
+    /// The sets this app knows and that are still there, the one opened last first: those opened before, the last
+    /// asset's, and those in the sets folder.
+    pub fn list_sets(&self) -> Vec<KnownSet> {
+        let mut dirs = sets::known(&self.settings_path);
+        dirs.extend(
+            self.get_settings()
+                .last_asset
+                .and_then(|a| Path::new(&a).parent().map(Path::to_path_buf)),
+        );
+        let mut made: Vec<PathBuf> = std::fs::read_dir(&self.sets_home)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .map(|p| p.canonicalize().unwrap_or(p))
+            .collect();
+        made.sort();
+        dirs.extend(made);
+        let mut out: Vec<KnownSet> = vec![];
+        for p in dirs.iter().filter(|p| sets::is_set(p)) {
+            let path = p.display().to_string();
+            if out.iter().all(|k| k.path != path) {
+                out.push(KnownSet {
+                    name: sets::read_set_json(p).name,
+                    path,
+                });
+            }
+        }
+        out
+    }
+
+    /// Open a set the person picked: its folder, or an asset's folder inside it (then that asset is named too). Writes
+    /// nothing in it. A folder that is neither is refused.
+    pub fn open_set(&self, path: &str) -> crate::Result<OpenedSet> {
+        let p = Path::new(path);
+        if !p.is_dir() {
+            return Err(format!("no such set folder: {path}"));
+        }
+        let p = p.canonicalize().map_err(|e| format!("{path}: {e}"))?;
+        let (set, asset) = if sets::is_set(&p) {
+            (p, None)
+        } else if let (true, Some(set)) = (sets::is_asset(&p), p.parent()) {
+            (set.to_path_buf(), Some(p.display().to_string()))
+        } else {
+            let name = p.file_name().unwrap_or_default().to_string_lossy();
+            return Err(format!(
+                "There are no assets in \"{name}\". Pick the folder your assets are in"
+            ));
+        };
+        self.remember_set(&set);
+        let j = sets::read_set_json(&set);
+        Ok(OpenedSet {
+            name: j.name,
+            path: set.display().to_string(),
+            brief: j.brief,
+            asset,
+        })
+    }
+
+    /// What to show when the app opens: the last asset, else (it is gone, or none was opened) the last set, else
+    /// nothing.
+    pub fn last_place(&self) -> LastPlace {
+        let asset = self
+            .get_settings()
+            .last_asset
+            .filter(|a| Path::new(a).is_dir());
+        LastPlace {
+            set: match asset {
+                Some(_) => None,
+                None => sets::known(&self.settings_path)
+                    .into_iter()
+                    .find(|p| sets::is_set(p))
+                    .map(|p| p.display().to_string()),
+            },
+            asset,
+        }
+    }
+
     pub fn list_set(&self, set: &str) -> crate::Result<Vec<Piece>> {
         let making = self.maker.making();
         let m = making
@@ -597,7 +702,7 @@ impl Service {
     }
 
     /// The Make field (docs/generator.md 9.1): a dense .glb becomes a new asset in `set` (default: the open asset's
-    /// set) and its first version starts (D21). A picture or words does the same with the generator, after the gate:
+    /// set; with nothing open, a new first set, D30) and its first version starts (D21). A picture or words does the same with the generator, after the gate:
     /// any needed model not accepted and installed, or a tool not set up, and nothing is created. `size`: the texture
     /// size picked for the new asset (D28); None is the app's default.
     pub fn start_make_from_file(
@@ -607,6 +712,38 @@ impl Service {
         size: Option<&serde_json::Value>,
         sink: Arc<dyn Sink>,
     ) -> crate::Result<MakeFromFile> {
+        let mut fresh = None;
+        let r = self.start_make_in(path, set, size, sink, &mut fresh);
+        match (&r, &fresh) {
+            (Ok(m), Some(s)) if m.ok => self.remember_set(s),
+            // nothing was made after all: the set made for it goes too
+            (_, Some(s)) => sets::remove_if_unused(s),
+            _ => {}
+        }
+        r
+    }
+
+    /// The set a make goes in, when none was named and none is open: the first set, made now. One made before that is
+    /// still empty is used as it is.
+    fn first_set(&self, fresh: &mut Option<PathBuf>) -> crate::Result<PathBuf> {
+        let there = self.sets_home.join(sets::FIRST_SET);
+        if sets::unused(&there) {
+            return Ok(there.canonicalize().unwrap_or(there));
+        }
+        let p = sets::create(&self.sets_home, sets::FIRST_SET)?;
+        *fresh = Some(p.clone());
+        Ok(p)
+    }
+
+    /// `fresh`: the set made for this make, if one was.
+    fn start_make_in(
+        &self,
+        path: &str,
+        set: Option<&str>,
+        size: Option<&serde_json::Value>,
+        sink: Arc<dyn Sink>,
+        fresh: &mut Option<PathBuf>,
+    ) -> crate::Result<MakeFromFile> {
         let route = make::route(path);
         if let Route::No(m) = &route {
             return Ok(MakeFromFile::no(m.clone(), vec![]));
@@ -615,14 +752,16 @@ impl Service {
             Ok(px) => px,
             Err(m) => return Ok(MakeFromFile::no(m, vec![])),
         };
-        let set = match set.filter(|s| !s.trim().is_empty()) {
-            Some(s) => PathBuf::from(s),
+        let open = match set.filter(|s| !s.trim().is_empty()) {
+            Some(s) => Some(PathBuf::from(s)),
             None => self
                 .current()
                 .ok()
                 .and_then(|a| a.parent().map(Path::to_path_buf))
-                .ok_or("Open an asset first, so the new one has a set to go in")?,
+                .filter(|s| s.is_dir()),
         };
+        // only once nothing can refuse the make any more: a refused one leaves no folder
+        let mut set = || open.clone().map_or_else(|| self.first_set(fresh), Ok);
         self.maker.check_free(&self.runner)?;
         let gate = self.gate_rechecking(&sink);
         let st = &gate.settings;
@@ -637,7 +776,7 @@ impl Service {
                     vec!["marigold-iid".to_string()]
                 };
                 (
-                    make::new_asset_from_file(&set, p, delight, size)?,
+                    make::new_asset_from_file(&set()?, p, delight, size)?,
                     None,
                     needs,
                 )
@@ -692,7 +831,7 @@ impl Service {
                     return Ok(MakeFromFile::no(e, vec![]));
                 }
                 (
-                    make::new_asset_generated(&set, &route, &first)?,
+                    make::new_asset_generated(&set()?, &route, &first)?,
                     make::first_why(&route),
                     vec![],
                 )
@@ -846,6 +985,59 @@ mod tests {
             })
             .is_err()
         );
+    }
+
+    #[test]
+    fn sets_are_created_listed_and_opened() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().canonicalize().unwrap();
+        let svc = Service::new(root.join("cfg/settings.json")).unwrap();
+        assert!(svc.list_sets().is_empty());
+        let names = || {
+            let l = svc.list_sets();
+            l.into_iter().map(|s| s.name).collect::<Vec<_>>()
+        };
+        // a set made before the app knew sets: the last asset's folder is enough to find it
+        let hen = root.join("farm/hen");
+        std::fs::create_dir_all(&hen).unwrap();
+        std::fs::write(hen.join("settings.json"), "{}").unwrap();
+        svc.save_settings(Settings {
+            last_asset: Some(hen.display().to_string()),
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(names(), ["farm"]);
+        let s = svc.create_set(Some("Harbour town")).unwrap();
+        assert_eq!(
+            s.path,
+            root.join("cfg/sets/Harbour town").display().to_string()
+        );
+        assert_eq!(svc.create_set(None).unwrap().name, "My set");
+        assert_eq!(names(), ["My set", "Harbour town", "farm"]);
+        // the last asset wins over the last set
+        assert_eq!(svc.last_place().asset, Some(hen.display().to_string()));
+        // opening a set, or a piece in it, writes nothing there
+        let o = svc
+            .open_set(&root.join("farm").display().to_string())
+            .unwrap();
+        assert_eq!((o.name.as_str(), o.asset), ("farm", None));
+        let o = svc.open_set(&hen.display().to_string()).unwrap();
+        assert_eq!(o.path, root.join("farm").display().to_string());
+        assert_eq!(o.asset, Some(hen.display().to_string()));
+        assert_eq!(std::fs::read_dir(root.join("farm")).unwrap().count(), 1);
+        assert_eq!(names(), ["farm", "My set", "Harbour town"]);
+        std::fs::create_dir(root.join("Downloads")).unwrap();
+        assert_eq!(
+            svc.open_set(&root.join("Downloads").display().to_string())
+                .unwrap_err(),
+            "There are no assets in \"Downloads\". Pick the folder your assets are in"
+        );
+        // the asset is gone: its set, if it is still one; a set that is gone is not listed
+        std::fs::remove_dir_all(&hen).unwrap();
+        let last = svc.last_place();
+        assert_eq!(last.asset, None);
+        assert!(last.set.unwrap().ends_with("My set"));
+        assert_eq!(names(), ["My set", "Harbour town"]);
     }
 
     #[derive(Default)]
@@ -1016,6 +1208,48 @@ mod tests {
         assert!(r.ok, "{:?}", r.message);
         assert_eq!(read(&set.join("hen-photo-2/settings.json"))["delight"], 0.5);
         wait_free(&svc);
+
+        // nothing open and no set named: the first set is made, and only once the make can start
+        let home = d.join("home/Pipeline sets");
+        let new = Service::new(d.join("new/settings.json"))
+            .unwrap()
+            .with_sets_home(home.clone());
+        new.save_settings(svc.get_settings()).unwrap();
+        assert_eq!(new.last_place(), LastPlace::default());
+        let first = |input: &str| new.start_make_from_file(input, None, None, sink.clone());
+        assert!(
+            !first("a rusty lantern").unwrap().ok,
+            "nothing accepted here"
+        );
+        assert!(!first("/no/such.png").unwrap().ok);
+        let odd = d.join("notes.txt");
+        std::fs::write(&odd, "x").unwrap();
+        assert!(!first(&odd.display().to_string()).unwrap().ok);
+        assert!(!home.exists(), "a refused make leaves no set");
+        let r = first(&glb.display().to_string()).unwrap();
+        assert!(r.ok, "{:?}", r.message);
+        wait_free(&new);
+        let made = home.canonicalize().unwrap().join("My set");
+        assert_eq!(r.asset.unwrap(), made.join("crate").display().to_string());
+        assert_eq!(new.list_sets()[0].name, "My set");
+        // still nothing open: the set that has a piece in it is left alone, and the next one gets its own
+        assert!(first(&glb.display().to_string()).unwrap().ok);
+        wait_free(&new);
+        assert!(home.join("My set 2/crate/takes/1").is_dir());
+        // a set made for a make that then cannot start goes again; one that was there and empty is used and stays
+        let third = home.join("My set 3");
+        let flow = repo.join("bin/make-asset");
+        let script = std::fs::read(&flow).unwrap();
+        std::fs::remove_file(&flow).unwrap();
+        assert!(first(&glb.display().to_string()).is_err());
+        assert!(!third.exists());
+        std::fs::write(&flow, script).unwrap();
+        // an open asset's set is where the next one goes
+        new.open_asset(&made.join("crate").display().to_string())
+            .unwrap();
+        assert!(first(&glb.display().to_string()).unwrap().ok);
+        wait_free(&new);
+        assert!(made.join("crate-2/takes/1").is_dir());
 
         // a picked texture size goes into the first settings; one not in the list is refused and creates nothing
         let pick = |input: &str, px: serde_json::Value| {

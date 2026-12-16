@@ -145,7 +145,11 @@ Stephen's own app: test it through the dev bridge (`POST /api/show`) and the uni
 | `set_brief` | `set` (folder), `text` | `{name, brief}` |
 | `list_set` | `set` (folder) | the pieces: `[{asset, name, stem, accepted, accepted_model, latest, state, making, making_step, waiting, to_judge}]`; `state` is the newest version's, `accepted_model` is relative to the piece's folder; `waiting` lists every version waiting for an agent, `to_judge` the newest finished version newer than the accepted one and than any version made by going back, which Stephen chose himself (Needs you lists both, not only the newest version) |
 | `read_set` | `set` (folder) | `{name, path, brief}` |
-| `start_make_from_file` | `path` (a file path, or the words typed), `set` (optional; default the open asset's set), `size` (optional; the new asset's texture size, default 512, refused when not in `texture-size.json`) | `{ok, message, asset, n, needs}`: a `.glb` becomes `<set>/<name>/` (copied in as source.glb, shape = paint = it, no photo, unspill off) and its Version 1 starts (`needs` may be `["marigold-iid"]`: delight stays off, never blocking); a `.png`/`.jpg`/`.jpeg`/`.webp` or words: when every needed model is accepted and installed and trellis.cpp (and the Concept Python) are set up, a new asset with `generator: "trellis2"`, the picture copied in as `reference.<ext>`, a random `seed`, `metallic` 0, `ground` true, `unspill` 0, and its Version 1 starts; otherwise `{ok: false, message, needs}` and nothing is created; another picture type: "Save it as PNG or JPEG first" |
+| `create_set` | `name` (optional; default "My set") | `{name, path, brief}`: a new, empty set in the sets folder (below). Never writes into a folder that is there: the next free name is taken ("My set 2") |
+| `list_sets` | none | `[{name, path}]`: the sets this app knows that are still there, the one opened last first |
+| `open_set` | `path` (a set's folder, or an asset's folder in one) | `{name, path, brief, asset}`; `asset` is the piece picked, else null. Writes nothing in it; a folder with no assets is refused in words |
+| `last_place` | none | `{asset, set}`: the last asset if its folder is still there, else the last set; both null when nothing is open |
+| `start_make_from_file` | `path` (a file path, or the words typed), `set` (optional; default the open asset's set, and with nothing open a new first set, made only once the make can start), `size` (optional; the new asset's texture size, default 512, refused when not in `texture-size.json`) | `{ok, message, asset, n, needs}`: a `.glb` becomes `<set>/<name>/` (copied in as source.glb, shape = paint = it, no photo, unspill off) and its Version 1 starts (`needs` may be `["marigold-iid"]`: delight stays off, never blocking); a `.png`/`.jpg`/`.jpeg`/`.webp` or words: when every needed model is accepted and installed and trellis.cpp (and the Concept Python) are set up, a new asset with `generator: "trellis2"`, the picture copied in as `reference.<ext>`, a random `seed`, `metallic` 0, `ground` true, `unspill` 0, and its Version 1 starts; otherwise `{ok: false, message, needs}` and nothing is created; another picture type: "Save it as PNG or JPEG first" |
 | `list_models` | none | `ModelView[]`: `{id, name, for, steps, licence: {name, url, text, sha256}, size_bytes, accepted, accept_valid, state, done_bytes, message, found_at}`; `state` is `missing`, `checking`, `downloading`, `ready`, `failed` or `cancelled` |
 | `read_licence` | `id` | `{id, name, url, text, sha256}`; refused when the bundled text does not hash to the registry's value |
 | `licences_due` | none | `{models: [{id, name, for, licence: {name, url, sha256}}], again}`: the licences not validly accepted; while there is one the app shows only the agreements screen (D29). `again`: something was accepted before |
@@ -165,6 +169,15 @@ state change). A run event with `kind: "detail"` (`{run, n, step, done, what, im
 `@progress` line (docs/generator.md 7.8). The
 dev bridge's `GET /api/events` gives `{seq, channel, event}` with `channel` the Tauri event name; it sends only run
 events unless asked with `&channels=all` (or a comma list), as the lab's run-log page expects; the screens ask for `channels=all`.
+
+## Where sets live (D30)
+
+A set is a folder of asset folders, anywhere on the Mac. New sets are made in **`Pipeline sets` in the person's home
+folder** (`~/Pipeline sets/My set`), so they are easy to find in Finder. Not in Documents: macOS asks before an app may
+write there, and iCloud may copy Documents off the Mac, where one set can be many gigabytes. The app remembers the sets it opened in
+`sets.json` beside its settings file (paths only, newest first); `list_sets` adds the last asset's set and what is in
+`Pipeline sets`. The core never works the home folder out itself: the window passes it in
+(`Service::with_sets_home`); the dev bridge and the tests make sets in `sets/` beside their own settings file.
 
 ## Settings
 

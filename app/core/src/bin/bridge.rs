@@ -10,6 +10,9 @@
 //!
 //!   POST /api/<command>     JSON arguments in, JSON result out ({"error": "..."} with status 400 on failure)
 //!   GET  /api/file?rel=R[&asset=DIR]  a file inside the open asset folder (or inside DIR)
+//!   POST /api/upload?name=N   the body is a file picked or dropped in the browser, which has no path: it is written under
+//!                             `picked/` beside the settings file and the answer is {"path"}. The app window has no such
+//!                             route: there the Mac's own picker and the window drop give the path.
 //!   GET  /api/events?after=N[&channels=C]  events after sequence N (waits up to 2 s for one; wait=0 answers at
 //!                             once), as {"events": [{"seq", "channel", "event"}], "next": M}; channel is the Tauri
 //!                             event name: "run-event", "version-event", "show" or "model-event". Only run events unless
@@ -327,6 +330,21 @@ fn handle(mut req: Request, svc: &Service, queue: &Arc<Queue>, allow_accept: boo
                 .collect();
             json_response(200, &json!({"events": events, "next": next}))
         }
+        (Method::Post, "/api/upload") => {
+            let mut body = vec![];
+            let r = req
+                .as_reader()
+                .read_to_end(&mut body)
+                .map_err(|e| e.to_string())
+                .and_then(|_| {
+                    let name = query(&url, "name").unwrap_or_default();
+                    keep_picked(svc.settings_path(), &name, &body)
+                });
+            match r {
+                Ok(p) => json_response(200, &json!({"path": p})),
+                Err(e) => json_response(400, &json!({"error": e})),
+            }
+        }
         (Method::Post, p) if p.starts_with("/api/") => {
             let mut body = String::new();
             let _ = req.as_reader().read_to_string(&mut body);
@@ -339,6 +357,27 @@ fn handle(mut req: Request, svc: &Service, queue: &Arc<Queue>, allow_accept: boo
         _ => json_response(404, &json!({"error": format!("no such route: {path}")})),
     };
     let _ = req.respond(resp);
+}
+
+/// A picked file's bytes, in a folder of its own under `picked/` beside the settings file, so it keeps its name.
+fn keep_picked(settings: &std::path::Path, name: &str, body: &[u8]) -> Result<PathBuf, String> {
+    let name = std::path::Path::new(name)
+        .file_name()
+        .filter(|n| !n.to_string_lossy().starts_with('.'))
+        .ok_or("a file name is needed")?;
+    let all = settings.with_file_name("picked");
+    for i in 1.. {
+        let dir = all.join(i.to_string());
+        std::fs::create_dir_all(&all).map_err(|e| format!("{}: {e}", all.display()))?;
+        match std::fs::create_dir(&dir) {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            r => r.map_err(|e| format!("{}: {e}", dir.display()))?,
+        }
+        let p = dir.join(name);
+        std::fs::write(&p, body).map_err(|e| format!("{}: {e}", p.display()))?;
+        return Ok(p);
+    }
+    unreachable!()
 }
 
 fn n(a: &Value, k: &str) -> Result<u32, String> {
@@ -396,6 +435,10 @@ fn command(
         "set_brief" => to(svc.set_brief(&s("set"), &s("text"))),
         "list_set" => to(svc.list_set(&s("set"))),
         "read_set" => to(svc.read_set(&s("set"))),
+        "create_set" => to(svc.create_set(a["name"].as_str())),
+        "list_sets" => to(Ok(svc.list_sets())),
+        "open_set" => to(svc.open_set(&s("path"))),
+        "last_place" => to(Ok(svc.last_place())),
         "start_make_from_file" => to(svc.start_make_from_file(
             &s("path"),
             a["set"].as_str(),
@@ -633,6 +676,19 @@ mod tests {
     }
 
     #[test]
+    fn a_picked_file_gets_a_path() {
+        let d = tempfile::tempdir().unwrap();
+        let st = d.path().join("settings.json");
+        let a = keep_picked(&st, "my hen.png", b"1").unwrap();
+        let b = keep_picked(&st, "../../my hen.png", b"2").unwrap();
+        assert!(a.ends_with("picked/1/my hen.png") && b.ends_with("picked/2/my hen.png"));
+        assert_eq!(std::fs::read(a).unwrap(), b"1");
+        for bad in ["", "..", "a/..", ".hidden"] {
+            assert!(keep_picked(&st, bad, b"").is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn decodes_query_values() {
         assert_eq!(decode("out%2Fhen.glb"), "out/hen.glb");
         assert_eq!(decode("a+b%20c"), "a b c");
@@ -761,6 +817,23 @@ mod tests {
         );
         assert_eq!(words["needs"], json!([]));
         assert!(!set.join("a-rusty-lantern").exists());
+
+        // sets: a new one in the sets folder (here beside the settings), the known ones, opening one, the last place
+        let new = call("create_set", json!({})).unwrap();
+        assert_eq!(new["name"], "My set");
+        assert!(d.path().join("sets/My set/set.json").is_file());
+        let o = call("open_set", json!({"path": h})).unwrap();
+        assert!(o["asset"].as_str().unwrap().ends_with("birds/hen"));
+        let l = call("list_sets", json!({})).unwrap();
+        assert_eq!(
+            (l[0]["name"].clone(), l[1]["name"].clone()),
+            (json!("birds"), json!("My set"))
+        );
+        let last = call("last_place", json!({})).unwrap();
+        assert_eq!(
+            (last["asset"].clone(), last["set"].clone()),
+            (Value::Null, o["path"].clone())
+        );
 
         // go back to Version 1: a new version, marked; accept it, then undo: the lineup falls back to Version 1
         let back = call("go_back_to_version", json!({"asset": h, "n": 1})).unwrap();
