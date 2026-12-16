@@ -261,6 +261,14 @@ These follow from the decisions above and the corrections below.
 - **Reason:** Stephen, 2026-12-15: "Selecting a version by the way isn't very intuitive because they can't see like a
   thumbnail of it?" And on the text: "neither will the text on them. So I'd rather see thumbnails on those instead".
 
+### D27. New assets have their paint's colours brought back to the drawing
+
+- **Decision:** the `match` step (docs/generator.md 7.10) is on for new assets made in the app and off for any asset
+  that does not ask for it, so finished versions and their remakes keep their look.
+- **Reason:** TRELLIS.2 shifts the drawing's hues (the hen came out green-white). Stephen, 2026-12-15, said yes to it on
+  those terms and said the hen made with it "looks good, in terms of how it translated to 3D".
+- **Not decided by this:** the default texture size. The hen's eye needed 512 px; the app still starts at 256.
+
 ## Open (not decided)
 
 - **FBX for rigs.** sculta has no FBX export and BoneDry has none either. Keep a user-installed Blender for the
