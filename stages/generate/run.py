@@ -292,7 +292,7 @@ def main(argv=None) -> int:
     if build["code"] or not glb.is_file():
         raise SystemExit(f"generate: trellis-cli failed ({build['code']}): {tail(log_path)}")
 
-    said.end("Built the source mesh")
+    said.end("Built the 3D shape")
     n = triangles(glb)
     check("ok", "generate", (f"built {n:,} triangles from {len(cleaned)} view(s)" if n is not None else "built source.glb") + f" in {build['seconds']:.0f} s"
           + (f", after waiting {build['waited_seconds']:.0f} s for another model run" if (build["waited_seconds"] or 0) >= 1 else ""))

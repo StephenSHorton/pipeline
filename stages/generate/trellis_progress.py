@@ -76,7 +76,7 @@ STAGE = re.compile(r"^\[([2-7])/\d+\]")
 class Cut:
     """The cut-out call (--bg-only): one line as each drawing starts, then nothing until the next."""
 
-    QUIET = "The cutting tool reports nothing until this drawing is done."
+    QUIET = "The bar stands still until this drawing is done."
 
     def __init__(self, p: Progress, lo: float, hi: float, views: int):
         self.p, self.lo, self.hi, self.n, self.what = p, lo, hi, views, ""
@@ -92,7 +92,7 @@ class Cut:
         if m:
             k, n = int(m.group(1) or 1), int(m.group(2) or 1)
             self.what = f"Cutting out drawing {k} of {n}" if n > 1 else "Cutting out the picture"
-            note = self.QUIET if n > 1 else "The cutting tool reports nothing until the picture is done."
+            note = self.QUIET if n > 1 else "The bar stands still until the picture is done."
             self._say((k - 1) / n, self.what, note + (" The first one also loads the model." if k == 1 and n > 1 else ""))
         elif "retrying BiRefNet on the CPU" in line and self.what:
             # it ran out of graphics memory: the same cut on the processor
@@ -148,10 +148,10 @@ class Build:
                 part = "fine"
             self.ended = False
             if part == "finish":
-                self._say(part, 0.0, "Tidying the mesh", "The tool says when each piece of this is done, not how far along it is.")
+                self._say(part, 0.0, "Tidying the mesh", "The bar moves when a piece of this is done, not in between.")
             else:
                 self._say(part, 0.0, WORDS[part],
-                          "The tool reports nothing until this part is done." if part in ("study", "mesh") else None)
+                          "The bar stands still until this part is done." if part in ("study", "mesh") else None)
             return
         m = FRAME.search(line)
         if m and self.part in PASSES:
@@ -160,7 +160,7 @@ class Build:
                 self.part, self.ended = "fine", False
             if n and k >= n:
                 self.ended = True
-                self._say(self.part, 1.0, WORDS[self.part] + ": finishing this part", "The tool reports nothing until the next part starts.")
+                self._say(self.part, 1.0, WORDS[self.part] + ": finishing this part", "The bar stands still until the next part starts.")
             elif n and not self.ended:
                 self._say(self.part, k / n, f"{WORDS[self.part]}: step {k + 1} of {n}")
             return
@@ -168,7 +168,7 @@ class Build:
             for i, (mark, over, what) in enumerate(FINISH):
                 if i > self.piece and mark in line:
                     self.piece = i
-                    self._say("finish", over, what, "The tool says when each piece of this is done, not how far along it is.")
+                    self._say("finish", over, what, "The bar moves when a piece of this is done, not in between.")
 
 
 # The usual range ------------------------------------------------------------------------------------------------------

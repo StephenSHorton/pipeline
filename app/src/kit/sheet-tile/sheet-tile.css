@@ -35,6 +35,13 @@
 .sht-doing {
   font-weight: 500;
 }
+.sht-time,
+.sht-why {
+  color: var(--ink-2);
+}
+.sht-time {
+  font-variant-numeric: tabular-nums;
+}
 .sht-note {
   display: -webkit-box;
   overflow: hidden;

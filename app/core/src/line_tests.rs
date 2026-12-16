@@ -554,3 +554,24 @@ fn the_next_make_waits_for_all_of_the_one_before() {
     assert_eq!(version(&b, 1).state, VersionState::Done);
     assert!(w.svc.waiting_makes().is_empty());
 }
+
+/// A screen opened in the middle of a silent stretch still gets the words said before it opened; the next step's start
+/// takes them away.
+#[test]
+fn the_last_words_of_the_running_step_are_kept_for_a_screen_opened_later() {
+    let w = World::new("off");
+    let a = w.asset("a", "{}");
+    w.make(&a, None, None);
+    wait("the words", || {
+        w.svc.making().is_some_and(|m| m.detail.is_some())
+    });
+    let m = serde_json::to_value(w.svc.making().unwrap()).unwrap();
+    assert_eq!(m["detail"]["what"], "Drawing four views");
+    assert_eq!(
+        (&m["detail"]["n"], &m["detail"]["step"]),
+        (&1.into(), &m["step"])
+    );
+    assert_eq!(m["detail"]["overall"], m["done"]);
+    w.go("all");
+    w.idle();
+}

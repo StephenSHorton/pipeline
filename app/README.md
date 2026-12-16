@@ -179,7 +179,7 @@ Stephen's own app: test it through the dev bridge (`POST /api/show`) and the uni
 | `read_version` | `asset`, `n` | the same + `outputs`: an AssetState read from the version's folder with its own settings (model, reports, maps, steps, export) |
 | `make_version` | `asset`, `note` (string or null), `pins` (array, may be omitted), `from` (number or null, optional), `by` (who asks; default "you", written to `why.by`), `changes` (`[{path, to, reason}]`, optional: an agent's own settings changes; the note agent is skipped and each `from` is the merged value the base version ran with), `size` (optional: the texture size the person picked, one of `texture-size.json`'s; recorded in `settings_change`, and it wins over `changes` and the note agent, D28), `instead` (optional, true: in place of this asset's version being made now, which is stopped; it goes to the front of the line) | `{n, asset, waits}`: the new version's number at once, or its id in the line; then events. Refused before any folder when the settings need a model that is not ready ("Accept the model licences in Settings first: DINOv3, BiRefNet") or the size is not in the list |
 | `stop_make` | none | null; error "No make is running". The next in line starts |
-| `making` | none | null, or `{asset, name, n, phase: agent|run, run, step, started, steps, note, done, long}`: the steps its settings run, whether a note is read first, how far the whole make is (0 to 1), and whether it draws or builds in 3D |
+| `making` | none | null, or `{asset, name, n, phase: agent|run, run, step, started, steps, note, done, long, detail}`: the steps its settings run, whether a note is read first, how far the whole make is (0 to 1), whether it draws or builds in 3D, and the running step's last `detail` event (null when it has said nothing) |
 | `try_again` | `asset`, `n` | as `make_version`: a version that did not finish made again the way its `trouble.again` says; refused when that is null |
 | `waiting_makes` | none | the line, in order: `[{id, asset, name, note, from, again, size, by, since, held, problem}]`; `asset` is null for a new one |
 | `remove_waiting` | `id` | null |
@@ -213,7 +213,7 @@ Events: `run-event` (as before, each now with `n`: the version its run makes, nu
 `version-event` (`{asset, name, n, state, message}` whenever a version.json changes), `show` (a ShowRequest),
 `line-event` (the line as `waiting_makes` gives it, on every change) and
 `model-event` (`{model, state, file, done_bytes, total_bytes, message}`, at most every 250 ms per model and on every
-state change). A run event with `kind: "detail"` (`{run, n, step, done, what, image}`) carries a step's own
+state change). A run event with `kind: "detail"` (`{run, n, step, done, what, image, overall, part, started, usual, note}`) carries a step's own
 `@progress` line (docs/generator.md 7.8). The
 dev bridge's `GET /api/events` gives `{seq, channel, event}` with `channel` the Tauri event name; it sends only run
 events unless asked with `&channels=all` (or a comma list), as the lab's run-log page expects; the screens ask for `channels=all`.

@@ -294,7 +294,10 @@ Stop. Never a time left.
 - **The first make** has nothing to stand beside, so while there is one version the left tile holds what it is made from:
   "The drawing it is made from" (under it "Front · right · back · left"), or "The model it is made from" for a dropped
   one. From Version 2 on the left is the earlier version.
-- **Before there is a model** the now tile holds the pixel grid with what is happening ("Drawing four views"). From Version
+- **Before there is a model** the now tile holds the pixel grid with what is happening, in the running step's own words
+  ("Drawing four views", "Cutting out drawing 2 of 4", "Painting it: step 5 of 12"). Under that, how long this part has run,
+  counted each second, and what it took before ("4 min 12 s so far, usually 12 to 18 min"): what it took, still never a time
+  left. Where the bar cannot move, a sentence says so ("The bar stands still until this drawing is done."). From Version
   2 on the drawn sheet shows there as soon as it exists (D17).
 - **"Redraw with this note"** stands beside the drawing while the drawing is the newest thing (it draws or builds), off
   until the note has words. It stops this make and makes the next version in its place, before anything that waits in line.

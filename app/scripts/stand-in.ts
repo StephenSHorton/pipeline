@@ -15,11 +15,12 @@ asset=$1; while [ $# -gt 0 ]; do case $1 in --out) out=$2;; --reuse-from) base=$
 name=$(basename "$asset"); ctl="${ctl}"; gives="${gives}"
 echo "start $name $(basename "$out")" >> "$ctl/log"; trap 'echo "end $name $(basename "$out")" >> "$ctl/log"' EXIT; trap 'exit 143' TERM
 at() { echo "+ py $1"; while [ "$(cat "$ctl/hold" 2>/dev/null)" = "$2" ]; do sleep 0.05; done; sleep 0.1; }
-says() { echo "@progress {\\"step\\": \\"$1\\", \\"done\\": $2, \\"what\\": \\"x\\"\${3:-}}"; }
+says() { echo "@progress {\\"step\\": \\"$1\\", \\"done\\": $2, \\"what\\": \\"$3\\"\${4:-}}"; }
 mkdir -p "$out/concept" "$out/maps"
-at "stages/concept/run.py" none; says concept 0.5; at "x" drawing
-cp "$gives/sheet.png" "$out/concept/sheet.png"; echo '{"views": []}' > "$out/concept/concept.json"; says concept 1 ', "image": "concept/sheet.png"'
-at "stages/generate/run.py" none; says generate 0.1; at "x" early; says generate 0.6; at "x" generate
+at "stages/concept/run.py" none; says concept 0.5 "Drawing four views"; at "x" drawing
+cp "$gives/sheet.png" "$out/concept/sheet.png"; echo '{"views": []}' > "$out/concept/concept.json"; says concept 1 "Drawing four views" ', "image": "concept/sheet.png"'
+at "stages/generate/run.py" none; says generate 0.1 "Getting ready to cut out the drawings"; at "x" early
+says generate 0.6 "Cutting out drawing 2 of 4" ", \\"part\\": \\"cut\\", \\"started\\": $(date +%s), \\"usual\\": [739, 1092], \\"note\\": \\"The bar stands still until this drawing is done.\\""; at "x" generate
 at "stages/generate/source.py" none
 [ -e "$ctl/flat" ] && { echo "  ok    [source] faces: 120,000"; echo "  FAIL  [source] flat card: thinnest side 0.094 of the longest, and 0.12 of the height where the drawing has 0.88 (limit 0.02; setting flat_ratio, null turns it off)"; exit 1; }
 at "stages/bake/match.py" none

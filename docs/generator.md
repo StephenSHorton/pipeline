@@ -657,7 +657,7 @@ A reader that does not know them ignores them.
 
 ```
 @progress {"step": "generate", "done": 0.02, "what": "Cutting out drawing 2 of 4", "part": "cut", "started": 1797457264.3,
-           "usual": [739, 1092], "note": "The cutting tool reports nothing until this drawing is done."}
+           "usual": [739, 1092], "note": "The bar stands still until this drawing is done."}
 ```
 
 The number moves only when the tool prints something that means work is finished, and never goes back. Where each part
@@ -665,7 +665,7 @@ gets its signal:
 
 | Part | Signal | Between signals |
 |---|---|---|
-| `wait` | another process holds the model lock | nothing; `started` is when the wait began |
+| `wait` | another process holds the model lock when the call starts (only with `PIPELINE_MODEL_LOCK`; the app sets none unless `model_lock` is filled in, so most people never see it). A run that takes the lock in the instant after that look is not noticed: the words then stay "Getting ready" until the lock is free | nothing; `started` is when the wait began |
 | `cut` | a line as each drawing starts | one drawing |
 | `rough`, `shape`, `fine`, `paint` | the pass counts its own steps (12 each) | one step: 110 s at most on the cart, the longest make so far |
 | `study`, `mesh` | none | the whole part |
@@ -679,7 +679,9 @@ other work running on the Mac:
 | a pig | not split | 327 s | 23 s | 280 s | 157 s | 919 s |
 | a farm gate | 130 s | 333 s | 8 s | 250 s | 112 s (81 of them reducing the triangles) | 832 s |
 
-The cut keeps the first 8% whatever it takes; in the gate's run it was 711 s, 46% of the two together.
+The cut keeps the first 8% whatever it takes, so each of four drawings moves this step by 2%, and the whole make by less. In
+the gate's run the cut was 711 s, 46% of the two together, and the bar was all but still for it: what shows life there is the
+words, the clock and the note (9.3).
 
 trellis-cli redraws a pass's counter in place and ends the line only with the next redraw, so `run.py` reads the
 unfinished line too; otherwise every step would be told one step late.
@@ -696,7 +698,9 @@ therefore starts with no range instead of the old one's.
   `stages/generate/run.py` to `generate`, `stages/generate/source.py` to `source`; `stage_ranges("concept")` is
   `concept..concept`, `stage_ranges("generate")` is `generate..source`.
 - `make_version_command` adds `--reuse-from <dir>` when the base version folder exists.
-- `RunEvent::Detail {run, n, step, done, what, image}` with `"kind": "detail"` on the wire.
+- `RunEvent::Detail {run, n, step, done, what, image, overall, part, started, usual, note}` with `"kind": "detail"` on the
+  wire; the last four (7.8) are null when the line has none. `making` gives the running step's last one as `detail`, so a
+  screen opened in a silent stretch says the same as one that was open all along.
 - Before a run: when `generator` is set, refuse a `seed` that is not a whole number from 1 to 2147483647 ("seed must
   be a whole number from 1 to 2147483647").
 
@@ -892,8 +896,12 @@ files only. Nothing else goes in it without a design pass.
 
 ### 9.3 Generating state (ui)
 
-Until a version has a model its tile shows the pixel grid with the step in plain words ("Drawing four views", "Building it in
-3D"; `logic.ts`, `doingWords`), never `RunEvent::Detail.what`, which is for the log. When a `Detail` carries `image`, the
+Until a version has a model its tile shows the pixel grid with what is happening: the running step's own words
+(`RunEvent::Detail.what`, so every `what` must read well to someone who does not code), and before it has said any, fixed
+ones ("Drawing four views", "Building it in 3D"; `logic.ts`, `saying` and `doingWords`). Under them, when the step gives
+them: how long this part has run, counted each second, with what it took in earlier makes ("4 min 12 s so far, usually 12
+to 18 min"), and why the bar stands still. Words of another version or of the step before are dropped. A screen reader
+hears only the fixed words, since the others can change every few seconds. When a `Detail` carries `image`, the
 sheet shows (D17): on the left while there is one version, else in that tile. A step's `done` moves the one bar for the
 whole make (`app/core/src/progress.rs`; decisions.md D30), sent as `overall` on `Progress` and `Detail` events and as
 `done` in `making`. The step line's words are in `words.ts` (`stepWord`). When Concept was reused, the step line shows it

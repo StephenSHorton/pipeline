@@ -12,6 +12,7 @@ import { DecisionBar } from "./decision-bar/DecisionBar";
 import { labelsChanged } from "./lineup/layout";
 import { madeSize, NEW_ASSET_SIZE, pickedSize, SIZES, sizeChoices } from "./size-picker/sizes";
 import { stepStates } from "./step-line/steps";
+import { MakingTile } from "./sheet-tile/SheetTile";
 import { StepLine } from "./step-line/StepLine";
 import { MessageLine, ShowLine } from "./message-line/MessageLine";
 import { statusLine, showLine } from "./top-bar/top";
@@ -21,7 +22,7 @@ import { Facts, TwinView, type TwinSide } from "./twin-view/TwinView";
 import { VersionsColumn } from "./versions-column/VersionsColumn";
 import { shadedLabel, tickKind } from "./view-controls/ticks";
 import { ViewControls } from "./view-controls/ViewControls";
-import { assetWords, checksCount, checksToRead, checksWord, deg, dropKind, makePin, newestFirst, pieceOrder, pieceStand, pinLabel, rowTime, startsWhen, stateWord, time12, waitingName, waitingWords } from "./words";
+import { assetWords, checksCount, checksToRead, checksWord, deg, dropKind, makePin, newestFirst, pieceOrder, pieceStand, pinLabel, rowTime, startsWhen, stateWord, time12, waitingName, waitingWords, soFar, span } from "./words";
 
 const noop = () => undefined;
 const cam: CameraState = { az: 30, el: 15, dist: 3, target: [0, 0.5, 0] };
@@ -176,6 +177,17 @@ describe("words", () => {
   test("top bar lines", () => {
     expect(showLine(SAMPLE_SHOW)).toBe("Pipeline Lead wants to show you Hen, Version 4 against 5");
     expect(statusLine("hen", 5, "Bake maps", 134)).toBe("Hen · Version 5 · bake maps · 2:14");
+  });
+  test("how long a part has run, and what it took before: never a time left", () => {
+    expect([span(45.9), span(252), span(3900), span(-3)]).toEqual(["45 s", "4 min 12 s", "1 h 5 min", "0 s"]);
+    const at = 1_797_457_264.3;
+    expect(soFar(at, null, (at + 252) * 1000)).toBe("4 min 12 s so far");
+    expect(soFar(at, [739, 1092], (at + 252) * 1000)).toBe("4 min 12 s so far, usually 12 to 18 min");
+    expect(soFar(at, [28, 33], (at + 5) * 1000)).toBe("5 s so far, usually 28 to 33 s");
+    expect(soFar(at, [290, 310], (at + 5) * 1000)).toBe("5 s so far, usually about 5 min");
+    const h = renderToStaticMarkup(<MakingTile doing="Cutting out drawing 2 of 4" label="Building it in 3D" started={Date.now() / 1000 - 90} why="The bar stands still until this drawing is done." />);
+    expect(h).toContain('aria-label="Building it in 3D"');
+    expect(h.replace(/<[^>]+>/g, "|")).toMatch(/Cutting out drawing 2 of 4\|+1 min 30 s so far\|+The bar stands still until this drawing is done\./);
   });
   test("step line and ticks", () => {
     expect(stepStates(4, 2)).toEqual(["done", "done", "now", "todo"]);

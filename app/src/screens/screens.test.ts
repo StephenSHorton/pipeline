@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import type { SetPiece } from "../api/contract";
+import type { RunDetail, SetPiece } from "../api/contract";
 import { SAMPLE_LINE, SAMPLE_TROUBLE } from "../api/samples";
 import { READING } from "../kit/words";
-import { assetHash, attempt, canRedraw, doingWords, goBackTo, leadsToSettings, makingStep, modelsRefusal, nextNumber, settingsHash, tileState, unpainted, baseName, checkItems, needsList, parentDir, parseRoute, pickPair, putOn, robloxNote, samePath, setHash, stepLine, stepsDone } from "./logic";
+import { assetHash, attempt, canRedraw, doingWords, goBackTo, heard, leadsToSettings, makingStep, modelsRefusal, nextNumber, settingsHash, tileState, unpainted, baseName, checkItems, needsList, parentDir, parseRoute, pickPair, putOn, robloxNote, samePath, saying, setHash, stepLine, stepsDone } from "./logic";
 
 describe("routes", () => {
   test("asset and set routes round-trip; other hashes are the lab", () => {
@@ -163,6 +163,23 @@ describe("the generator in the screens (docs/generator.md 9)", () => {
     expect(doingWords({ phase: "run", step: null })).toBe("Starting");
     expect(doingWords({ phase: "agent", step: null })).toBe("Reading your note");
     expect([canRedraw("concept"), canRedraw("generate"), canRedraw("source"), canRedraw(null)]).toEqual([true, true, false, false]);
+  });
+  test("the tile says what the running step said last, and nothing of another step or version", () => {
+    const d: RunDetail = { kind: "detail", run: 1, n: 1, step: "generate", done: 0.02, what: "Cutting out drawing 2 of 4", image: null, part: "cut", started: 1000, usual: [739, 1092], note: "The bar stands still until this drawing is done." };
+    const m = { phase: "run" as const, step: "generate", n: 1 };
+    expect(saying(m, d)).toEqual({ doing: "Cutting out drawing 2 of 4", started: 1000, usual: [739, 1092], why: "The bar stands still until this drawing is done." });
+    const fixed = { doing: "Building it in 3D", started: null, usual: null, why: null };
+    expect(saying(m, null)).toEqual(fixed);
+    expect(saying({ ...m, n: 2 }, d)).toEqual(fixed);
+    expect(saying({ ...m, step: "source" }, d).doing).toBe("Tidying the 3D shape");
+    expect(saying({ ...m, phase: "agent", step: null }, d).doing).toBe("Reading your note");
+    // a step that prints only the old fields
+    expect(saying(m, { kind: "detail", run: 1, n: 1, step: "generate", done: 0, what: "Cleaning", image: null })).toEqual({ ...fixed, doing: "Cleaning" });
+    // a line that only moves the bar keeps the words; another step's does not
+    const moved = { ...d, what: null, note: null, started: null, overall: 0.5 };
+    expect(saying(m, heard(d, moved)).doing).toBe("Cutting out drawing 2 of 4");
+    expect(heard(d, moved).overall).toBe(0.5);
+    expect(heard(d, { ...moved, step: "delight" }).what).toBeNull();
   });
   test("the heading says failed, stopped, not started or not painted yet", () => {
     const model = (rel: string) => ({ rel, bytes: 1, modified: 1, outline: [] });

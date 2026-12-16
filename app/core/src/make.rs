@@ -105,6 +105,9 @@ pub struct MakingInfo {
     pub done: f64,
     /// It draws or builds in 3D, which can take over an hour.
     pub long: bool,
+    /// The last `detail` event of the step running now that said something, for a screen opened after it was sent: a
+    /// step can say nothing new for many minutes.
+    pub detail: Option<RunEvent>,
 }
 
 struct Making {
@@ -605,6 +608,7 @@ impl Maker {
                 note: ask_agent,
                 done: 0.0,
                 long: false,
+                detail: None,
             },
             bar: Bar::new(&steps_of(&merged), ask_agent),
             asset: asset.clone(),
@@ -923,6 +927,10 @@ impl Sink for VersionSink {
                         what: None,
                         image: None,
                         overall: Some(overall),
+                        part: None,
+                        started: None,
+                        usual: None,
+                        note: None,
                     });
                 }
             }
@@ -930,6 +938,7 @@ impl Sink for VersionSink {
                 *overall = self
                     .bar(|m| {
                         m.info.step = Some(step.clone());
+                        m.info.detail = None;
                         m.bar.step(step);
                     })
                     .map(|b| b.0);
@@ -939,7 +948,11 @@ impl Sink for VersionSink {
                 done,
                 overall,
                 ..
-            } => *overall = self.bar(|m| m.bar.detail(step, *done)).map(|b| b.0),
+            } => {
+                *overall = self.bar(|m| m.bar.detail(step, *done)).map(|b| b.0);
+                let said = ev.clone();
+                self.bar(|m| m.info.detail = Some(said));
+            }
             RunEvent::Finished {
                 ok,
                 cancelled,

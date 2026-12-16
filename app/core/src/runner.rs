@@ -43,7 +43,8 @@ pub enum RunEvent {
         overall: Option<f64>,
     },
     /// A step's own progress, from a `@progress {json}` line it printed (docs/generator.md 7.8). `done` is 0 to 1;
-    /// `image` is relative to the version folder (the sheet, shown as soon as it exists).
+    /// `image` is relative to the version folder (the sheet, shown as soon as it exists). The last four say more about
+    /// a stretch where `done` cannot move; a step that does not print them leaves them null.
     Detail {
         run: u64,
         #[serde(rename = "n")]
@@ -53,6 +54,14 @@ pub enum RunEvent {
         what: Option<String>,
         image: Option<String>,
         overall: Option<f64>,
+        /// The stretch of work this belongs to ("cut").
+        part: Option<String>,
+        /// When that stretch began, in seconds since 1970.
+        started: Option<f64>,
+        /// The shortest and the longest whole seconds it took in earlier makes.
+        usual: Option<[u64; 2]>,
+        /// A sentence that explains a number standing still.
+        note: Option<String>,
     },
     Finished {
         run: u64,
@@ -102,7 +111,8 @@ pub trait Sink: Send + Sync + 'static {
     fn model(&self, _ev: crate::install::ModelEvent) {}
 }
 
-/// A `@progress {"step", "done", "what", "image"}` line as a Detail event (without its run). Anything else: None.
+/// A `@progress {"step", "done", "what", "image", "part", "started", "usual", "note"}` line as a Detail event (without
+/// its run). Only `step` must be there. Anything else: None.
 pub fn detail_from_line(run: u64, line: &str) -> Option<RunEvent> {
     let j: serde_json::Value =
         serde_json::from_str(line.trim().strip_prefix("@progress")?.trim()).ok()?;
@@ -115,6 +125,12 @@ pub fn detail_from_line(run: u64, line: &str) -> Option<RunEvent> {
         what: text("what"),
         image: text("image"),
         overall: None,
+        part: text("part"),
+        started: j["started"].as_f64(),
+        usual: serde_json::from_value::<[u64; 2]>(j["usual"].clone())
+            .ok()
+            .filter(|[low, high]| low <= high),
+        note: text("note"),
     })
 }
 
@@ -707,6 +723,24 @@ mod tests {
             detail_from_line(1, "@progress {\"done\": 1}").is_none(),
             "no step, no detail"
         );
+        // what a still number needs (docs/generator.md 7.8), as trellis_progress.py prints it
+        let said = |line: &str| serde_json::to_value(detail_from_line(1, line).unwrap()).unwrap();
+        let cut = said(
+            r#"@progress {"step": "generate", "done": 0.02, "what": "Cutting out drawing 2 of 4", "part": "cut", "started": 1797457264.3, "usual": [739, 1092], "note": "Nothing until this drawing is done."}"#,
+        );
+        assert_eq!(
+            (&cut["part"], &cut["started"]),
+            (&"cut".into(), &1797457264.3.into())
+        );
+        assert_eq!(cut["usual"], serde_json::json!([739, 1092]));
+        assert_eq!(cut["note"], "Nothing until this drawing is done.");
+        // none of them, or nonsense in them: the line still counts
+        let odd = said(
+            r#"@progress {"step": "generate", "started": "now", "usual": [9, 3], "note": ""}"#,
+        );
+        for k in ["part", "started", "usual", "note"] {
+            assert!(odd[k].is_null() && wire[k].is_null(), "{k}");
+        }
     }
 
     #[test]

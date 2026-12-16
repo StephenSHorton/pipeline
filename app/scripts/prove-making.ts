@@ -93,8 +93,25 @@ try {
   await says(".stl [data-step=now]", "Building in 3D");
   await wait(500);
   bars.push(await bar());
+  // the running step's own words, its clock and why the bar stands still
+  const tile = async () => await text(".sht-words");
+  const cutting = /^Cutting out drawing 2 of 4 (\d+) s so far, usually 12 to 18 min The bar stands still until this drawing is done\.$/;
+  await says(".sht-words", "Cutting out drawing 2 of 4");
+  const first = await tile();
+  await wait(2200);
+  const later = await tile();
+  must(cutting.test(first) && cutting.test(later) && Number(cutting.exec(later)![1]) > Number(cutting.exec(first)![1]), `the tile: "${first}", then "${later}"`);
   must((await text(".stl-say")) === `Can take over an hour.${width < 1320 ? "" : " You can leave it running."}`, `the line: "${await text(".stl")}"`);
   await shot("2-building");
+  // nothing more is said while the step is held: a screen opened now still says it, by a link in the app and from nothing
+  await go(`#/set?set=${encodeURIComponent(sets)}`);
+  await page.waitForSelector(".ssc");
+  await go(`#/asset?asset=${encodeURIComponent(hen)}`);
+  await says(".sht-words", "Cutting out drawing 2 of 4");
+  await page.goto("about:blank");
+  await page.goto(`${base}/#/asset?asset=${encodeURIComponent(hen)}`, { waitUntil: "domcontentloaded" });
+  await says(".sht-words", "Cutting out drawing 2 of 4");
+  must(cutting.test(await tile()), `opened again in the middle of it: "${await tile()}"`);
   hold("unwrap");
   await says(".twv-title", "not painted yet");
   await ready();

@@ -48,7 +48,7 @@ def test_the_cut_says_which_drawing_it_is_on():
                      ("Cutting out drawing 3 of 4", 0.04), ("Cutting out drawing 4 of 4", 0.06)]
     assert s.done == sorted(s.done) and said[-1]["what"] == "Saving the cut-out drawings" and said[-1]["done"] == 0.08
     assert all(d["part"] == "cut" and d["started"] == 1000.0 and d["usual"] == [700, 1100] for d in said), "one clock for the whole cut"
-    assert "reports nothing" in said[2]["note"] and "loads the model" in said[1]["note"] and "loads" not in said[2]["note"]
+    assert "stands still" in said[2]["note"] and "loads the model" in said[1]["note"] and "loads" not in said[2]["note"]
 
 
 def test_one_picture_is_not_called_a_drawing():
@@ -104,7 +104,7 @@ def test_the_number_stands_still_when_the_tool_says_nothing_new():
     for line in ["      [c2s-subdiv-stream] blocks.1.16 N=79582 chunks=2x65536", "ggml_metal: something", "      [stats] x"] * 5:
         s.now += 60
         b.feed(line)
-    assert len(s.said) == n and "reports nothing" in s.said[-1]["note"]
+    assert len(s.said) == n and "stands still" in s.said[-1]["note"]
 
 
 def test_one_pass_at_512_is_the_fine_shape():

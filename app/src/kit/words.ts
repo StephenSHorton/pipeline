@@ -61,6 +61,26 @@ export const READING = "Reading your note";
 
 export const stepWord = (step: string): string => STEP_WORD[step] ?? step;
 
+/** "45 s", "4 min 12 s", "1 h 5 min". */
+export function span(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  if (s < 60) return `${s} s`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ${s % 60} s`;
+  return `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
+}
+
+/**
+ * How long a stretch of a make has run, and what it took before: "4 min 12 s so far, usually 12 to 18 min". What it took,
+ * never a time left (docs/design-ui.md).
+ */
+export function soFar(started: number, usual: [number, number] | null, now = Date.now()): string {
+  const said = `${span(now / 1000 - started)} so far`;
+  if (!usual) return said;
+  const [unit, by] = usual[1] < 120 ? ["s", 1] : ["min", 60];
+  const [low, high] = usual.map((v) => Math.max(1, Math.round(v / by)));
+  return `${said}, usually ${low === high ? `about ${low}` : `${low} to ${high}`} ${unit}`;
+}
+
 /** "a", "a and b", "a, b and 2 more". */
 function listed(l: string[]): string {
   if (l.length > 3) return `${l.slice(0, 2).join(", ")} and ${l.length - 2} more`;
