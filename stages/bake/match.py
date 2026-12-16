@@ -36,7 +36,7 @@ FIT = .75      # a drawn view sharing less than this of its outline with the mes
 REACH = 4.     # Lab distance over which paint colours count as about the same
 BLUR = 3.      # pixels of 160
 OTHER = 25.    # a hue this far off is another part, not the same one shifted
-DARK, LIGHT = 58., 85.  # Lab lightness under which the light end's gain does nothing (grey feathers are 45 to 60), and over which it is whole
+DARK, LIGHT = 58., 85.  # Lab lightness under which the light end's gain does nothing and over which it is whole: mid grey paint stays as dark as it was. Chosen on one asset, looked at on two more
 
 
 def lab(c):

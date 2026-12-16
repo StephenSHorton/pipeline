@@ -104,8 +104,8 @@ def test_strength(tmp_path):
 
 
 def test_only_the_light_end_is_raised():
-    """a gain lifts white paint and leaves dark paint where it is"""
-    grey = np.rint(srgb(linear(np.array([[[20., 0, 0], [35, 0, 0], [60, 0, 0], [85, 0, 0]]]))) * 255).astype(np.uint8)
+    """a gain lifts white paint and leaves dark and mid grey paint where it is"""
+    grey = np.rint(srgb(linear(np.array([[[20., 0, 0], [50, 0, 0], [70, 0, 0], [85, 0, 0]]]))) * 255).astype(np.uint8)
     still = lambda L: np.zeros((len(L), 2))
     before, after = lab(grey / 255.)[0, :, 0], lab(apply(grey, still, 1.3, 1.) / 255.)[0, :, 0]
     assert np.abs(after[:2] - before[:2]).max() < .6 and after[3] > before[3] + 6 and np.all(np.diff(after) > 0)
