@@ -71,6 +71,9 @@
   .tpb:has(.mkl) .szp-word {
     display: none;
   }
+  .tpb:has(.mkl) .tpb-crumbs {
+    min-width: 152px;
+  }
   .tpb:has(.mkl) .tpb-make {
     flex-basis: 556px;
   }
