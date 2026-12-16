@@ -179,7 +179,11 @@ screen: an app that has opened something opens the last asset, or its set when t
 
 ### Top bar (every screen)
 
-44px, panel, three things and nothing else besides the logo and the set / asset breadcrumb:
+44px, panel: the logo, the set's menu, the asset's name in words, then the parts below and nothing else.
+
+- **The set's name is a menu** (D30): the sets the app knows with the open one ticked, then **New set** and **Open a
+  folder**. Picking a set goes to its screen, and so does picking the open one: that is the way from an asset to its set.
+  Two sets with one name show their folders under it. New set makes "My set", "My set 2" and so on, and opens it.
 
 - **Make field:** labelled **"New asset"**, with the button **"Make new"**, so it is never taken for the note about the
   asset below (D30). Drop a picture or a model file, or type words, then "Make new". No kind picker. Between the field and
@@ -264,9 +268,18 @@ One asset. Layout at 1440 x 900, 10px padding and gaps.
   name. Once another size is picked its border turns ink, and Make works with no note: "Make Version 6 at 1024 px". With
   a note too, Make reads as before and the picked size wins over the agent's. Making the version, or showing
   another one, drops the pick. While a make runs, Make puts this one in line, and once there is something to make the bar says
-  so: "Makes run one at a time. It starts when Old cart is done." Under the bar, in mono: "Engine files written 4:18 PM · Show in Finder" and any engine note, for example Roblox's "Set ResampleMode to Pixelated after import".
-  The engine files exist when a version finishes, so Accept is the last click. Once accepted, the button reads
+  so: "Makes run one at a time. It starts when Old cart is done." The
+  game files exist when a version finishes, so Accept is the last click. Once accepted, the button reads
   "Version 5 accepted" with a plain "Undo" beside it (D25).
+- **The line under the bar** (D30): what Accept does, then the game files.
+  - "Accept puts it in the farm set", and once accepted "✓ In the farm set". The set holds one version of each piece, the
+    newest accepted one, so an older version says "Version 8 is in the farm set". A set named "My set" reads "In My set".
+  - "Game files for" **s&box**, **Unreal**, **Roblox**: a plain button for each engine that has files, which opens that
+    engine's folder in Finder. "All files" opens the folder they are all in; its tooltip has the time they were written.
+  - Only Roblox has something left to do by hand, so only pressing Roblox says it, in a small note over the button:
+    "Roblox files opened in Finder. After import, set ResampleMode to Pixelated." It stays while he is in Finder.
+  - A version with no game files says why instead: "Game files are written when the version finishes", "No game files: this
+    version did not finish".
 
 **While a make runs**, the same frame: the "now" tile shows the version being made as its steps finish
 (the reduced cut, then the baked model), the before tile stays. Above the tiles, one plain line of
@@ -316,15 +329,24 @@ can read it the version is "not started": "Notes need Claude Code, which is not 
 with "Get Claude Code" and "Try again", which reads the note into that same version. Once made, it stands on the
 what-changed line.
 
-### Set screen: the lineup
+### Set screen
 
-- The set's accepted versions stand together on one floor under the set's one key light, with one light
-  slider for all of them. Each piece is shown once.
-- Under each piece, its state in words: "Version 3 · accepted", "making · painting", "waiting for you".
-  A version made by going back never waits for him, here or in "Needs you": he chose it himself.
-  Clicking a piece opens its light table.
-- The set's style brief (text) at the top, editable in place (D18).
-- A second tab, **Sheets**: each piece's newest drawing (`concept/sheet.png`) side by side with its flaws in
+- **The style line** on top (D18): "Style for everything new in this set", then the words, editable in place. It is as
+  tall as its words. Enter or leaving it saves.
+- **Pieces**, the first tab (D30): every piece as a card with a picture, its name in words and how it stands. A click opens
+  its light table, on the version that waits if one does.
+  - What waits on him comes first, edged in ink: "Ready to judge · Version 6", "Version 3 failed", "Version 4 not started".
+    Then the one being made ("Making · painting"), then the rest by name ("Version 8 · accepted"). These are the rules of
+    Needs you. A version made by going back never waits for him: he chose it himself.
+  - The picture is of the version there is to judge, else the accepted one, else the newest with a model. It is drawn like
+    the versions list's pictures, by the same small renderer, one at a time, the cards on screen first. Each piece is framed
+    on its own; how big they are beside each other is for the Lineup. No model yet: the pixel grid while it is made, else
+    "No model yet".
+  - Nothing of the other two tabs is read until they are opened.
+- **Lineup**: the accepted versions stand together on one floor under the set's one key light, with one light slider for all
+  of them, each piece's name and state under it. A name is cut to the room under its piece; on a full floor (under 96px a
+  piece) there are none, and a line says the Pieces tab has them. Another line counts the pieces not accepted yet.
+- **Sheets**: each piece's newest drawing (`concept/sheet.png`) side by side with its flaws in
   words. Under D17 the make does not wait for this review.
 
 ### Agents showing Stephen a model (D19)

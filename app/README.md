@@ -1,26 +1,26 @@
 # Pipeline app
 
 Pipeline's desktop app: the screens of docs/design-ui.md, "Screens" (the top bar, the Asset screen or light table, the Set
-screen or lineup) in the "Dither" look, inside a Tauri 2 shell (docs/decisions.md D15), plus the UI kit's lab pages.
+screen) in the "Dither" look, inside a Tauri 2 shell (docs/decisions.md D15), plus the UI kit's lab pages.
 macOS first; nothing here needs the Windows PC.
 
 ## Layout
 
 | Path | What it holds |
 |---|---|
-| `src/screens/` | The app screens: `App.tsx` (the top bar on every screen, the running make, `pipeline show` requests, Needs you, the routes), `AssetScreen.tsx` (the light table), `SetScreen.tsx` (the lineup and Sheets), `logic.ts` (routes, the step line's words, which two versions show, Needs you, check lines; covered by `screens.test.ts`). Built only from the kit parts. |
+| `src/screens/` | The app screens: `App.tsx` (the top bar on every screen, the running make, `pipeline show` requests, Needs you, the routes), `AssetScreen.tsx` (the light table), `SetScreen.tsx` (Pieces, Lineup and Sheets), `logic.ts` (routes, the step line's words, which two versions show, Needs you, check lines; covered by `screens.test.ts`). Built only from the kit parts. |
 | `src/api/` | The versions contract with the core (D16 to D20): `contract.ts` (types mirrored from `core/src/versions.rs`, `sets.rs`, `show.rs`, `make.rs`), `client.ts` (the commands and the three events over Tauri or the dev bridge), `samples.ts` (made-up data for lab pages only); `backend.ts` and `types.ts`, the asset-state commands the lab's 3D pages use. |
 | `src/kit/` | The parts. Each folder has the component, its CSS and a plain `.ts` file with the logic the tests cover. `tokens.css` holds the Dither tokens. |
 | `src/lab/` | The lab: one page per part, at `#/<part>`. |
 | `core/` | Rust crate `pipeline-app-core`: every command the app serves, with no Tauri types (settings, flow mapping and make-asset arguments, asset state, files, the runner, versions, the note agent, the make gate, sets, `pipeline show`, the model registry, licence accepts, model installs and the model gate of docs/generator.md). `src/bin/bridge.rs` is the dev bridge. |
-| `src-tauri/` | The Tauri 2 shell: one `#[tauri::command]` per core command, the `run-event`, `version-event`, `show`, `model-event` and `line-event` events, the folder picker, `reveal` (Show in Finder; the window only). |
-| `scripts/` | `shot.ts` (one headless shot once the page is ready), `shots.sh` (every lab page), `a11y.ts` (keyboard pass), `prove-screens.ts` (the screens end to end on a copy of an asset), `prove-start.ts` (the first Make from new settings: it starts its own bridge and stand-in make-asset), `prove-making.ts` (the same way: the long wait, failures and Try again, makes in line, the app killed and opened again), `prove-agreements.ts` (the agreements screen end to end on scratch settings and a scratch checkout copy). |
+| `src-tauri/` | The Tauri 2 shell: one `#[tauri::command]` per core command, the `run-event`, `version-event`, `show`, `model-event` and `line-event` events, the folder picker, `open_files` (a version's game files in Finder; the dev bridge only says where they are). |
+| `scripts/` | `shot.ts` (one headless shot once the page is ready), `shots.sh` (every lab page), `a11y.ts` (keyboard pass), `prove-screens.ts` (the screens end to end on a copy of an asset), `prove-start.ts` (the first Make from new settings: it starts its own bridge and stand-in make-asset), `prove-set.ts` (the game files line and the set screen, also with thirty pieces), `prove-walk.ts` (the whole app once as a new person), `stand-in.ts` (the pretend Mac and make-asset of `prove-walk.ts` and `prove-making.ts`), `prove-making.ts` (the same way: the long wait, failures and Try again, makes in line, the app killed and opened again), `prove-agreements.ts` (the agreements screen end to end on scratch settings and a scratch checkout copy). |
 
 ## Screens and routes
 
 - `#/asset?asset=<folder>&before=N&now=M`: the light table. Without `now` the newest version is the now; without
   `before`, the one before it. Clicking a version row sets the before.
-- `#/set?set=<folder>`: the lineup (each piece's accepted version under one light, its state in words, the style brief)
+- `#/set?set=<folder>`: the set (every piece as a picture, the lineup, the drawings, the style line)
   and the Sheets tab.
 - An empty hash opens the last asset, or its set when the asset is gone (`last_place`); there is no home screen between
   (D16). With nothing to open it shows the start screen: the Make field in the middle of the window (D30). Any other
@@ -188,7 +188,7 @@ Stephen's own app: test it through the dev bridge (`POST /api/show`) and the uni
 | `unaccept_version` | `asset`, `n` | the version, no longer accepted; `list_set` falls back to the version accepted before it, or none. Refused when it is not accepted |
 | `go_back_to_version` | `asset`, `n` | the new version, a copy of Version n (only a `done` one; refused while this asset is being made or a stage run is going) |
 | `set_brief` | `set` (folder), `text` | `{name, brief}` |
-| `list_set` | `set` (folder) | the pieces: `[{asset, name, stem, accepted, accepted_model, latest, state, making, making_step, waiting, to_judge, failed}]`; `state` is the newest version's, `accepted_model` is relative to the piece's folder; `waiting` lists every version waiting for an agent, `to_judge` the newest finished version newer than the accepted one and than any version made by going back, which Stephen chose himself (Needs you lists both, not only the newest version); `failed` is `{n, say, closed}` for a newest version that failed or that the app closed on |
+| `list_set` | `set` (folder) | the pieces: `[{asset, name, stem, accepted, accepted_model, latest, state, making, making_step, waiting, to_judge, failed, picture}]`; `picture` is the version its card shows and that model (`{n, rel, bytes, modified, outline}`), or null; `state` is the newest version's, `accepted_model` is relative to the piece's folder; `waiting` lists every version waiting for an agent, `to_judge` the newest finished version newer than the accepted one and than any version made by going back, which Stephen chose himself (Needs you lists both, not only the newest version); `failed` is `{n, say, closed}` for a newest version that failed or that the app closed on |
 | `read_set` | `set` (folder) | `{name, path, brief}` |
 | `create_set` | `name` (optional; default "My set") | `{name, path, brief}`: a new, empty set in the sets folder (below). Never writes into a folder that is there: the next free name is taken ("My set 2") |
 | `list_sets` | none | `[{name, path}]`: the sets this app knows that are still there, the one opened last first |
@@ -200,6 +200,7 @@ Stephen's own app: test it through the dev bridge (`POST /api/show`) and the uni
 | `licences_due` | none | `{models: [{id, name, for, licence: {name, url, sha256}}], again}`: the licences not validly accepted; while there is one the app shows only the agreements screen (D29). `again`: something was accepted before |
 | `accept_licences` | `licences` (`[{id, sha256}]`, exactly what the screen listed) | `[{model, licence_sha256, accepted_at}]`, all or nothing; starts no download, only a check of files already on this Mac; the dev bridge serves it only with `--allow-accept`, and refuses that flag on the real app settings |
 | `install_models` | `ids` | null; refused unless every id has a valid accept. Finds the files on this Mac by sha256 (`models_dir`, `model_search`, the Hugging Face cache), else downloads them; progress as `model-event` |
+| `open_files` | `asset`, `n`, `engine` (optional: `sbox`, `unreal` or `roblox`; none: all of them) | `{folder, opened}`; the window opens that folder of the version's game files in Finder, the bridge opens nothing and says `opened: false` |
 | `open_licence_page` | `id` | null; opens the licence's source page in the browser (app window only, not served by the bridge) |
 | `open_claude_page` | none | null; opens the page Claude Code is got from in the browser (app window only) |
 | `cancel_install` | `id` | null; a download stops between chunks and keeps its `.part` for a later resume |
@@ -296,7 +297,7 @@ all (or a `licences-accepted.json` from an earlier scratch run) before `shot.ts`
 with it on the real app settings, so only Stephen's own click in the app ever writes a real accept record.
 
 Work on a `cp -R` copy of an asset folder (symlinks stay links): a make writes `takes/<n>/` into it and the first one
-moves its `out/`. The bridge never opens a window, and `reveal` (Show in Finder) is not served by it.
+moves its `out/`. The bridge never opens a window: its `open_files` only says where the game files are.
 
 Lab pages: `#/dither`, `#/stage-picker`, `#/budget-slider`, `#/image-compare`, `#/map-chips`, `#/pixel-loader`,
 `#/viewport-toolbar`, `#/buttons`, `#/readouts`, `#/set-rail`, `#/run-log`, `#/light-rows`, `#/psx-viewport`, and the
@@ -316,6 +317,8 @@ bun run a11y http://localhost:5287                    # keyboard pass over the l
 bun run shots http://localhost:5287                   # lab screenshots into app/shots/ (git-ignored)
 bun scripts/prove-start.ts ../target/debug/pipeline-bridge MODEL.glb NEW_SCRATCH_DIR shots/start 5487   # the first Make, no model runs
 bun scripts/prove-making.ts ../target/debug/pipeline-bridge COPY/of/asset/takes/N NEW_SCRATCH_DIR shots/making 5490   # no model runs
+bun scripts/prove-walk.ts ../target/debug/pipeline-bridge COPY/of/asset/takes/N NEW_SCRATCH_DIR shots/walk 5490   # no model runs
+bun scripts/prove-set.ts http://localhost:5287 COPY/of/a/set shots/set --many COPY/of/a/set/of/thirty
 bun scripts/prove-screens.ts http://localhost:5287 /path/to/COPY/of/asset shots/screens open|make|judge|back|thumbs|compare|set|size|hold
                                                       # the screens end to end, headless; `make` runs the whole flow
                                                       # (with delight on it loads Marigold: one heavy job at a time)
