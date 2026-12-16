@@ -333,6 +333,7 @@ try {
   await idle();
   must((await call("list_versions", { asset: hen }))[5].note === "Shorter legs", "started by hand, it is Version 6 of the hen");
   await press("Start again", ".trb");
+  await says(".twv-title", "Now · Version 3");
   await idle();
   await ready();
   await shot("20-started-again");

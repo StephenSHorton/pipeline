@@ -25,6 +25,7 @@ pub const KEPT: &str = "line";
 /// What a waiting make is.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant)] // a handful of these at most
 pub enum Want {
     /// A new asset, from the Make field's words or file.
     Asset {

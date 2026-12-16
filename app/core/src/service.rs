@@ -752,6 +752,12 @@ impl Service {
         let svc = self.clone();
         std::thread::spawn(move || {
             let mut l = svc.line.lock().unwrap();
+            // nothing of ours will say when another copy of the app is done: look again
+            while l.turn().is_some() && svc.runner.held_elsewhere() {
+                drop(l);
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                l = svc.line.lock().unwrap();
+            }
             while svc.maker.check_free(&svc.runner).is_ok()
                 && let Some(i) = l.turn()
             {

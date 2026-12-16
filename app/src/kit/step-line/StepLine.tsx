@@ -1,9 +1,9 @@
 // Step line (docs/design-ui.md, "While a make runs"): one plain line of the steps that really run, ticked as they finish,
 // with Stop at its end, and under it the one bar for the whole make (D30). The bar only moves forward: the core works it
 // out (app/core/src/progress.rs). Not boxes, not clickable.
-// Look: bencho `progress-tracker`, `step-player` and `loading-state` came up (searched "single progress bar with step
-// labels"); they are Bencho Pro and draw steps as checkboxes, dots or seconds, which design-ui.md rules out. Written here,
-// with the kit's 75 % dither bar. Behaviour: Stop is the kit Button, the bar a UI SDK Progress; the line itself is
+// Look: bencho `thinking` and `progress-tracker` were read earlier (Bencho Pro; lists and checkboxes, which design-ui.md
+// rules out). Searched again for the bar ("single progress bar with step labels"): by their descriptions `step-player` and
+// `progress` are a player and a scrubber. Written here, with the kit's 75 % dither bar. Behaviour: Stop is the kit Button, the bar a UI SDK Progress; the line itself is
 // display-only (an ordered list with aria-current on the running step).
 import { Progress, ProgressIndicator, ProgressTrack } from "@ui-sdk/react/progress";
 import { Check } from "lucide-react";

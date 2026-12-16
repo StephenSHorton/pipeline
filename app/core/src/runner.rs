@@ -158,11 +158,16 @@ fn take(dir: &Path) -> crate::Result<Option<File>> {
     let f = std::fs::create_dir_all(dir)
         .and_then(|()| File::options().create(true).append(true).open(&p))
         .map_err(|e| format!("{}: {e}", p.display()))?;
-    match f.try_lock() {
-        Ok(()) => Ok(Some(f)),
-        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
-        Err(e) => Err(format!("{}: {e}", p.display())),
+    // a child being started anywhere in this app has a copy of every open file until it execs, so a lock just let go can
+    // look taken for a moment
+    for _ in 0..15 {
+        match f.try_lock() {
+            Ok(()) => return Ok(Some(f)),
+            Err(std::fs::TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(20)),
+            Err(e) => return Err(format!("{}: {e}", p.display())),
+        }
     }
+    Ok(None)
 }
 
 /// Is something of this run left over from an app that is gone? Its group's leader then has launchd for a parent, or is
@@ -231,6 +236,17 @@ impl Runner {
         r
     }
 
+    /// Nothing runs here, but something outside this app still does under the same settings (it holds the lock): another
+    /// copy of the app, or what is left of a run.
+    pub fn held_elsewhere(&self) -> bool {
+        let g = self.inner.lock().unwrap();
+        g.current.is_none()
+            && self
+                .guard
+                .as_ref()
+                .is_some_and(|d| matches!(take(d), Ok(None)))
+    }
+
     /// Stop what runs and wait until it is gone (the app is closing).
     pub fn close(&self) {
         let Some(run) = self.running() else { return };
@@ -287,6 +303,7 @@ impl Runner {
         });
         let inner = self.inner.clone();
         let guard = self.guard.clone().zip(door);
+        let grace = self.grace;
         std::thread::spawn(move || {
             let fin = drive(
                 run,
@@ -295,6 +312,7 @@ impl Runner {
                 &steps,
                 &inner,
                 guard.as_ref(),
+                grace,
                 sink.as_ref(),
             );
             if let Some((dir, _)) = &guard {
@@ -347,6 +365,12 @@ fn kill_group(pgid: i32, sig: i32) {
     }
 }
 
+fn group_alive(pgid: i32) -> bool {
+    // SAFETY: signal 0 only asks whether the group has a process left.
+    unsafe { libc::killpg(pgid, 0) == 0 }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn drive(
     run: u64,
     specs: &[CommandSpec],
@@ -354,6 +378,7 @@ fn drive(
     steps: &[String],
     inner: &Arc<Mutex<Inner>>,
     guard: Option<&(PathBuf, Arc<File>)>,
+    grace: Duration,
     sink: &dyn Sink,
 ) -> RunEvent {
     let total = steps.len();
@@ -503,6 +528,16 @@ fn drive(
             let _ = r.join();
         }
         let status = child.wait();
+        // the run is over when all of its group is: a model that outlives make-asset must not meet the next one's
+        let group = child.id() as i32;
+        let t = Instant::now();
+        while group_alive(group) {
+            if t.elapsed() > grace {
+                kill_group(group, libc::SIGKILL);
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
         let cancelled = {
             let mut g = inner.lock().unwrap();
             let c = g.current.as_mut();

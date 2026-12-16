@@ -391,7 +391,8 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
       {now != null && (
         <DecisionBar
           now={now}
-          nowState={nowV?.state ?? null}
+          // a note being read is a make going on; one nobody can read has not started
+          nowState={nowV?.state === "waiting_for_agent" && !nowV.trouble ? "running" : (nowV?.state ?? null)}
           nowAccepted={!!nowV?.accepted}
           next={nextNumber(versions, here.filter((w) => !w.held).length)}
           note={note}

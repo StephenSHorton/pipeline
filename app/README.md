@@ -115,7 +115,9 @@ ready) is refused at the press. The rules:
 **Nothing runs two at once, also across a restart.** make-asset runs in its own process group, so it would outlive the
 app. On quit the app stops the group and waits for it; the version reads "The app closed while this version was being made".
 An app that was killed cannot: the run holds a lock (`make.lock`) for as long as any of it lives, so no other can start,
-and `make.json` names it; the next start of the app stops what is left of exactly that run first.
+and `make.json` names it; the next start of the app stops what is left of exactly that run first. A run is over only when
+every process of its group is gone (killed after 3 seconds), so a slow one never meets the next make. While another copy of
+the app makes something on the same settings, a make here waits in line and starts by itself.
 
 **One bar** (`core/src/progress.rs`): `making().done` is how far the whole make is, 0 to 1, and never goes down. Each step
 weighs about the minutes it took in the fifteen makes kept from 2026-12-13 to 2026-12-16 (drawing 5, building 30, taking
