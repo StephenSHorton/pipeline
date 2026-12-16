@@ -122,7 +122,7 @@ try {
     await (await page.$$(".agr-link"))[i]!.click();
     await page.waitForSelector(".agr-reader pre");
     const l = reg.models.find((m) => m.licence.name === name)!.licence;
-    const words = (s: string) => s.replace(/[#*\s]/g, "");
+    const words = (s: string) => s.replace(/<\/?ins>|[#*\s]/g, "");
     const got = await page.$eval(".agr-reader pre", (e) => e.textContent ?? "");
     const want = readFileSync(join(checkout, l.text), "utf8");
     must(words(got) === words(want), `${name}: all ${want.length} characters of ${l.text}`);

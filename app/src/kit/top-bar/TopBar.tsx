@@ -19,7 +19,7 @@ import "../menu.css";
 import "./top-bar.css";
 
 export type Need = { id: string; text: string; sub?: string };
-/** A plain line in the top bar; `action` adds one plain link after it ("· Review", "· Make again"). */
+/** A plain line in the top bar; `action` adds one plain link after it ("· Open Settings", "· Make again"). */
 export type MakeMessage = { kind: "refused" | "info"; text: string; action?: { label: string; onClick: () => void } };
 
 /** A make's answer to the field: true when the make started, so the field empties; anything else keeps what is in it. */

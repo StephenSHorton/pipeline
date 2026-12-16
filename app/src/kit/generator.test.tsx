@@ -101,10 +101,11 @@ describe("model states in words", () => {
       const shown = licenceLines(text).map((l) => l.runs.map((r) => r.text).join("")).join("\n");
       expect(isWrapped(text)).toBe(/^(mit|apache)/.test(f));
       // only the Markdown marks themselves are gone, and only DINOv3's text has any
-      if (f === "dinov3.txt") expect(shown.replaceAll("#", "").replaceAll("*", "").replaceAll(" ", "")).toBe(text.replaceAll("#", "").replaceAll("*", "").replaceAll(" ", ""));
+      if (f === "dinov3.txt") expect(shown.replaceAll("#", "").replaceAll("*", "").replaceAll(" ", "")).toBe(text.replace(/<\/?ins>/g, "").replaceAll("#", "").replaceAll("*", "").replaceAll(" ", ""));
       else expect(shown).toBe(text);
     }
-    const h = renderToStaticMarkup(<LicenceBody text={`# Title\n\n**“Agreement”** means ${"the terms ".repeat(20)}`} />);
+    const h = renderToStaticMarkup(<LicenceBody text={`# Title\n\n**“Agreement”** means ${"the terms ".repeat(20)}\n\na. <ins>Grant of Rights</ins>.`} />);
+    expect(h).toContain("a. <u>Grant of Rights</u>.");
     expect(h).toContain("<strong>“Agreement”</strong> means");
     expect(h).not.toContain("**");
   });

@@ -1,6 +1,6 @@
 // The licence text, word for word, laid out so it reads. Some licences are plain text files wrapped at 80 columns with
 // centred headings (MIT, Apache): those keep their columns, in mono. Others are long paragraphs with a few Markdown
-// marks (DINOv3): headings and bold are shown as such instead of as # and **. No word is changed, added or left out;
+// marks (DINOv3): headings, bold and underline are shown as such instead of as #, ** and <ins>. No word is changed, added or left out;
 // the hash accepted is of the file itself. Display only.
 import { Fragment } from "react";
 
@@ -9,10 +9,10 @@ export function isWrapped(text: string): boolean {
   return text.split("\n").every((l) => l.length <= 100);
 }
 
-export type Run = { text: string; as: "plain" | "bold" | "italic" };
+export type Run = { text: string; as: "plain" | "bold" | "italic" | "under" };
 export type Line = { heading: boolean; runs: Run[] };
 
-/** Headings (# at the start of a line), **bold** and a whole *italic* line; anything else stays as it is written. */
+/** Headings (# at the start of a line), **bold**, <ins>underline</ins> and a whole *italic* line; anything else stays as it is written. */
 export function licenceLines(text: string): Line[] {
   return text.split("\n").map((raw) => {
     const h = /^#{1,6} (.*)$/.exec(raw);
@@ -21,9 +21,9 @@ export function licenceLines(text: string): Line[] {
     if (it) return { heading: !!h, runs: [{ text: it[1]!, as: "italic" }] };
     const runs: Run[] = [];
     let at = 0;
-    for (const m of line.matchAll(/\*\*([^*]+)\*\*/g)) {
+    for (const m of line.matchAll(/\*\*([^*]+)\*\*|<ins>([^<]+)<\/ins>/g)) {
       if (m.index > at) runs.push({ text: line.slice(at, m.index), as: "plain" });
-      runs.push({ text: m[1]!, as: "bold" });
+      runs.push(m[1] != null ? { text: m[1], as: "bold" } : { text: m[2]!, as: "under" });
       at = m.index + m[0].length;
     }
     if (at < line.length) runs.push({ text: line.slice(at), as: "plain" });
@@ -36,7 +36,7 @@ export function LicenceBody({ text }: { text: string }) {
   return (
     <pre>
       {licenceLines(text).map((l, i) => {
-        const runs = l.runs.map((r, k) => (r.as === "bold" ? <strong key={k}>{r.text}</strong> : r.as === "italic" ? <em key={k}>{r.text}</em> : r.text));
+        const runs = l.runs.map((r, k) => (r.as === "bold" ? <strong key={k}>{r.text}</strong> : r.as === "italic" ? <em key={k}>{r.text}</em> : r.as === "under" ? <u key={k}>{r.text}</u> : r.text));
         return (
           <Fragment key={i}>
             {i > 0 && "\n"}

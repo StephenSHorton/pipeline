@@ -348,7 +348,7 @@ try {
   check((await page.evaluate(() => (document.querySelector(".lab-state:first-child .tpb-words") as HTMLInputElement).value)) === "a rusty lantern", "top bar: refused words stay in the field");
   check(await tabTo(page, ".lab-state:first-child .tpb .szp", 3), "top bar: Tab reaches the texture size");
   check((await focused(page, "aria-label")) === "Texture size for the new asset", "top bar: the texture size says what it is for");
-  check(await tabTo(page, ".lab-state:first-child .tpb-msg-go", 5), "top bar: Tab reaches Review");
+  check(await tabTo(page, ".lab-state:first-child .tpb-msg-go", 5), "top bar: Tab reaches Open Settings");
   check(await tabTo(page, ".tpb-needs", 10), "top bar: Tab reaches Needs you");
   await page.keyboard.press("Enter");
   await wait(150);

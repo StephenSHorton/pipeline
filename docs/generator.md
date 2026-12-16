@@ -1,4 +1,4 @@
-# Generator build spec: pictures and words to a dense source, behind the licence step
+# Generator build spec: pictures and words to a dense source, behind the model licences
 
 Status: **built**, 2026-12-13. Written as the build spec, kept up with the code since. It turns decisions.md **D22** (TRELLIS.2 through trellis.cpp is the default
 generator, behind a step where the user accepts each model licence) into work five builders can do at once.
