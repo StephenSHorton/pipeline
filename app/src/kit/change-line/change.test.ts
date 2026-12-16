@@ -50,7 +50,7 @@ describe("what changed between two versions: only what is recorded", () => {
   });
   test("the pair the other way round speaks of the one that was made from the other", () => {
     const c = changeBetween(v(8), v(7));
-    expect([c.key, c.text, c.n]).toEqual(["8 → 7", "Version 8 was made from Version 7. Made again with the same settings.", 8]);
+    expect([c.key, c.text, c.n]).toEqual(["8 ← 7", "Version 8 was made from Version 7. Made again with the same settings.", 8]);
     // two steps apart: of the right one
     expect(text(v(8), v(6))).toBe("Version 6 was made from Version 5. Made again with the same settings.");
   });

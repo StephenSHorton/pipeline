@@ -241,7 +241,8 @@ One asset. Layout at 1440 x 900, 10px padding and gaps.
     checker's words;
   - why a version failed or stopped is said in its tile when it is picked: in the middle when it has no model, else
     under the triangle count;
-  - **what changed**, one line right under the two views (D30): "7 → 8", then what is recorded, and no more:
+  - **what changed**, one line right under the two views (D30): "7 → 8" (the arrow points at the
+    newer one), then what is recorded, and no more:
     - a note is quoted as a note: You asked: “The wheels should be rounder” (an agent's note carries the agent's name);
     - a reason an agent wrote carries its name: "Claude: The spokes are uneven";
     - nothing changed: "Made again with the same settings." and the recorded reason, if there is one. A setting named with

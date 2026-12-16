@@ -60,7 +60,7 @@ export function TopBarLab() {
       <State name="Live, a make running" note="Type words and press Make new or Enter: refused until the models are downloaded, and the words stay. The paperclip puts a sample file in the field (the app opens the Mac's picker): it waits there until Make new. Making Hen opens the running asset." wide>
         <Live />
       </State>
-      <State name="A make runs, a long asset name" note="The name in words (its folder name is in the tooltip) gives way; the field's hint, what is being made and Needs you stay whole." wide>
+      <State name="A make runs, a long asset name" note="The name in words (its folder name is in the tooltip) and what is being made give way; the field's hint and Needs you stay whole." wide>
         <TopBar make={FIELD} setName="farm" assetName="An old wooden milk churn cart with two wheels" assetTitle="an-old-wooden-milk-churn-cart-with-two-wheels" onOpenSet={noop} status={{ name: "An old five bar wooden farm gate", line: RUNNING, onOpen: noop }} needs={[]} onNeed={noop} onSettings={noop} />
       </State>
       <State name="On Settings" note="The breadcrumb says Settings and leads back to the set; the gear is now Close Settings." wide>

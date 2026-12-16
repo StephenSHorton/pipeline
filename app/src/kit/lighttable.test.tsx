@@ -264,7 +264,7 @@ describe("decision bar", () => {
     expect(makeButton(h)).toContain("disabled");
     expect(h).toContain("Make turns on when Old cart is done. Your note is kept.");
     expect(makeButton(h)).toContain("aria-describedby");
-    expect(whyOff("", "Old cart", 1024)).toBe("Make turns on when Old cart is done. Your texture size is kept.");
+    expect(whyOff("", "Old cart", 1024)).toBe("Make turns on when Old cart is done.");
     expect(whyOff("", "Old cart", null)).toBeNull();
     expect(whyOff("tail", null, null)).toBeNull();
     expect(canMake("tail", true)).toBe(false);

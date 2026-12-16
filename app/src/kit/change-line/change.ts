@@ -45,7 +45,8 @@ export type Change = { key: string; text: string; n: number; from: number | null
  * right one (an older version put on the right). When the two are not one step apart it says what each was made from.
  */
 export function changeBetween(before: Version | undefined, now: Version): Change {
-  const key = before ? `${before.n} → ${now.n}` : `Version ${now.n}`;
+  // the arrow points at the newer one, also with the older one on the right
+  const key = before ? `${before.n} ${before.n < now.n ? "→" : "←"} ${now.n}` : `Version ${now.n}`;
   const of = before && before.from === now.n ? before : now;
   const from = of.from ?? null;
   const base = { key, n: of.n, from, changes: realChanges(of) };

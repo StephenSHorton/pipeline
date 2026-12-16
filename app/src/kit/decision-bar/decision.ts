@@ -12,7 +12,7 @@ export function canMake(note: string, makeRunning: boolean, size: number | null 
  */
 export function whyOff(note: string, running: string | null, size: number | null): string | null {
   if (!running || !canMake(note, false, size)) return null;
-  return `Make turns on when ${running} is done. Your ${note.trim() ? "note" : "texture size"} is kept.`;
+  return `Make turns on when ${running} is done.${note.trim() ? " Your note is kept." : ""}`;
 }
 
 /** "Make Version 7 from this note"; with only a size picked, "Make Version 7 at 1024 px". */
