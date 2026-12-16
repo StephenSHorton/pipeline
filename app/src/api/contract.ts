@@ -83,6 +83,15 @@ export type SetPiece = {
 /** read_set: the set folder's set.json name (default: the folder's name), its path and brief. */
 export type SetView = { name: string; path: string; brief: string };
 
+/** list_sets: a set this app knows and that is still there. */
+export type KnownSet = { name: string; path: string };
+
+/** open_set: the set, and the piece picked when the folder given was an asset's. */
+export type OpenedSet = SetView & { asset: string | null };
+
+/** last_place: the last asset, else the last set; both null when nothing is open. */
+export type LastPlace = { asset: string | null; set: string | null };
+
 /** making(): the one make going on now, for the top bar's status line (app/core/src/make.rs `MakingInfo`). */
 export type Making = {
   asset: string;
@@ -199,11 +208,19 @@ export interface VersionsApi {
   set_brief(set: string, text: string): Promise<SetInfo>;
   read_set(set: string): Promise<SetView>;
   list_set(set: string): Promise<SetPiece[]>;
+  /** Make a new, empty set in the sets folder ("My set" with no name); never writes into a folder already there. */
+  create_set(name?: string | null): Promise<SetView>;
+  /** The sets this app knows that are still there, the one opened last first. */
+  list_sets(): Promise<KnownSet[]>;
+  /** Open a picked folder: a set's, or an asset's in one. Refuses, in words, a folder with no assets. */
+  open_set(path: string): Promise<OpenedSet>;
+  /** Where the app opens. */
+  last_place(): Promise<LastPlace>;
   pending_show(): Promise<PendingShow[]>;
   dismiss_show(id: string): Promise<void>;
   /**
    * The Make field: a dense model file, a picture (png, jpg, jpeg, webp) or typed words start a new asset in `set`
-   * (default: the open asset's set). A picture or words first need the generator's models accepted and ready:
+   * (default: the open asset's set; with nothing open the core makes a first set). A picture or words first need the generator's models accepted and ready:
    * otherwise {ok:false, message, needs}, and nothing is created. `size`: the new asset's texture size (default 512).
    */
   start_make_from_file(path: string, set?: string | null, size?: number | null): Promise<MakeFromFile>;

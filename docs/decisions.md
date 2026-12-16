@@ -300,6 +300,27 @@ These follow from the decisions above and the corrections below.
   an install without it. Accept all starts no download (the models are over 100 GB together): it only checks files
   already on this Mac. Downloads stay in Settings, each with its size, and a refused make names what is missing.
 
+### D30. The design pass: the app explains itself, and a first Make just works
+
+- **Decision:** eight changes to the screens, agreed together after before and after mock-ups:
+  1. The first Make works: with nothing open, the Make field is in the middle of the window, and pressing Make creates a
+     set and starts.
+  2. Versions say what changed: one line under the two pictures, and any version can go on either side. The versions list
+     stays pictures (D26).
+  3. "New asset" is clearly separate from a note on the asset being looked at.
+  4. The long wait makes sense: the drawing or the dropped model on the left while there is one version, one progress bar
+     that only moves forward, plain step words, "not painted yet" on the grey model.
+  5. Failures say what to do in plain words, with Try again and the full tool text under Details.
+  6. After Accept the game files are right there: a button each for s&box, Unreal and Roblox, and All files.
+  7. The set shows every piece as a picture, waiting ones first; its name is a menu of your sets.
+  8. Several makes may wait in line. They still run strictly one at a time.
+- **Reason:** Stephen, 2026-12-16, shown the review and its mock-ups: "yes to all".
+- **As built, change 1.** The first set is `Pipeline sets/My set` in the person's home folder, made only once the make can
+  start: a refused make leaves no folder, and a folder already there is never written into (the next is "My set 2").
+  Not in Documents: macOS asks before an app may write there, and iCloud may copy Documents off the Mac, where one set can
+  be many gigabytes. Where it goes is our pick, not Stephen's words. A file comes from the Mac's own picker or a drop anywhere on the
+  window, both with a real path. An unsent note stays with its asset while the app is open.
+
 ## Open (not decided)
 
 - **FBX for rigs.** sculta has no FBX export and BoneDry has none either. Keep a user-installed Blender for the

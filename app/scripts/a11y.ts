@@ -1,8 +1,5 @@
 // Keyboard pass over the lab, in headless Chrome: every part is reachable with Tab, and its keys change its
 // ARIA state. Run with the dev server up: bun scripts/a11y.ts [base-url]
-import { mkdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import puppeteer, { type Page } from "puppeteer-core";
 
 const BASE = process.argv[2] ?? "http://localhost:5287";
@@ -185,6 +182,16 @@ try {
 
   // ---- Light Table parts ----
   const text = (sel: string) => page.evaluate((s) => document.querySelector(s)?.textContent ?? "", sel);
+  const yellowIn = (scope: string) =>
+    page.evaluate((sc) =>
+      [...document.querySelectorAll(`${sc} button`)]
+        .filter((b) => {
+          const st = getComputedStyle(b);
+          const r = b.getBoundingClientRect();
+          return r.width > 0 && (st.backgroundImage + st.backgroundColor).includes("228, 240, 74");
+        })
+        .map((b) => b.textContent),
+    scope);
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
   const ringAround = (sel: string) =>
     page.evaluate((s) => {
@@ -356,6 +363,32 @@ try {
   await page.keyboard.press("Escape");
   await wait(150);
 
+  await page.focus(".lab-state:first-child .tpb-words");
+  check(await tabTo(page, ".lab-state:first-child .tpb-pick", 1), "top bar: Tab reaches Choose a picture or model");
+  await page.keyboard.press("Enter");
+  await wait(50);
+  check((await page.$(".lab-state:first-child .tpb-words")) === null && (await text(".lab-state:first-child .fch-name")) === "crate.glb", "top bar: a file takes the place of the words");
+  await page.focus(".lab-state:first-child .fch-x");
+  await page.keyboard.press("Enter");
+  await wait(100);
+  check((await page.evaluate(() => (document.activeElement as HTMLInputElement).value)) === "a rusty lantern", "top bar: taking the file out brings the words back, with focus in them");
+
+  // Start screen
+  await open("start-make");
+  check(await tabTo(page, "[data-live] .stm-words"), "start: Tab reaches the words");
+  check(ringOk(await ringOn(page, ".stm-box")), "start: real focus ring on the field");
+  await page.keyboard.press("Enter");
+  check((await text(".lab-state:first-child .lab-readout")) === "nothing made", "start: Enter with no words makes nothing");
+  await page.keyboard.type("an old cart");
+  for (const [sel, what] of [[".stm-foot .btn", "Choose a picture or model"], [".szp", "the texture size"], [".stm-foot .btn[data-variant=primary]", "Make"], [".stm-open", "Open a set you already have"]] as const)
+    check(await tabTo(page, `[data-live] ${sel}`, 1), `start: then ${what}`);
+  check(ringOk(await ringOn(page, ".stm-open")), "start: real focus ring on the link");
+  check((await yellowIn("[data-live]")).join() === "Make", "start: one yellow button");
+  await page.focus("[data-live] .stm-words");
+  await page.keyboard.press("Enter");
+  await wait(50);
+  check((await text(".lab-state:first-child .lab-readout")) === "make an old cart at 512 px", "start: Enter makes");
+
   // Step line
   await open("step-line");
   check(await tabTo(page, ".stl-stop"), "step line: Tab reaches Stop");
@@ -402,28 +435,15 @@ try {
 
   // Top bar: a picked file waits in the field until Make, then gets its answer
   {
-    const dir = join(tmpdir(), "pipeline-a11y");
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "crate_source.glb"), "glTF");
-    writeFileSync(join(dir, "crate.png"), "png");
     await open("top-bar");
-    const input = (await page.$(".lab-state:first-child .tpb input[type=file]")) as import("puppeteer-core").ElementHandle<HTMLInputElement> | null;
-    if (input) {
-      await input.uploadFile(join(dir, "crate_source.glb"));
-      await wait(100);
-      check((await text(".lab-state:first-child .tpb-file")).startsWith("crate_source.glb"), "top bar: a picked model file waits in the field");
-      check((await text(".lab-state:first-child .tpb-msg")) === "", "top bar: nothing is made before Make");
-      await (await page.$(".lab-state:first-child .tpb-go"))!.click();
-      await wait(50);
-      check((await text(".lab-state:first-child .tpb-msg")) === "One make at a time: hen Version 5 is running", `top bar: Make with a model file gets the one-at-a-time refusal here (${await text(".lab-state:first-child .tpb-msg")})`);
-      await input.uploadFile(join(dir, "crate.png"));
-      await wait(100);
-      await (await page.$(".lab-state:first-child .tpb-go"))!.click();
-      await wait(50);
-      const pic = await text(".lab-state:first-child .tpb-msg");
-      check(pic.startsWith("4 models to download first: TRELLIS.2") && pic.endsWith("Open Settings"), `top bar: a picture gets the same line with Open Settings (${pic})`);
-      check((await text(".lab-state:first-child .tpb-file")).startsWith("crate.png"), "top bar: the refused picture stays in the field for Make again");
-    } else check(false, "top bar: file input present");
+    await page.click(".lab-state:first-child .tpb-pick");
+    await wait(50);
+    check((await text(".lab-state:first-child .fch")).startsWith("crate.glb"), "top bar: a picked model file waits in the field");
+    check((await text(".lab-state:first-child .tpb-msg")) === "", "top bar: nothing is made before Make");
+    await page.click(".lab-state:first-child .tpb-go");
+    await wait(50);
+    check((await text(".lab-state:first-child .tpb-msg")) === "One make at a time: hen Version 5 is running", `top bar: Make with a model file gets the one-at-a-time refusal here (${await text(".lab-state:first-child .tpb-msg")})`);
+    check((await text(".lab-state:first-child .fch")).startsWith("crate.glb"), "top bar: the refused file stays in the field for Make again");
     check(await tabTo(page, ".tpb-needs", 15), "top bar: Tab reaches Needs you (again)");
     await page.keyboard.press("Enter");
     await wait(150);
@@ -496,16 +516,6 @@ try {
   }, firstLive);
   await wait(300);
   check((await edgeH("top")) > 0 && (await edgeH("bottom")) === 0, `licence: at the end only the top edge softens (${await edgeH("top")}, ${await edgeH("bottom")})`);
-  const yellowIn = (scope: string) =>
-    page.evaluate((sc) =>
-      [...document.querySelectorAll(`${sc} button`)]
-        .filter((b) => {
-          const st = getComputedStyle(b);
-          const r = b.getBoundingClientRect();
-          return r.width > 0 && (st.backgroundImage + st.backgroundColor).includes("228, 240, 74");
-        })
-        .map((b) => b.textContent),
-    scope);
   const y1 = await yellowIn(firstLive);
   check(y1.length === 1 && y1[0] === "Download (607 MB)", `settings: one yellow button (${JSON.stringify(y1)})`);
   check(await tabTo(page, `${firstLive} .lcp-foot button`, 5), "licence: Tab reaches Download");

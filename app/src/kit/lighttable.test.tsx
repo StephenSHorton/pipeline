@@ -293,7 +293,7 @@ describe("one yellow button", () => {
   test("the whole light table shows exactly one accent button, and it is Accept", () => {
     const h = renderToStaticMarkup(
       <div>
-        <TopBar size={512} onSizeChange={noop} setName="farm" assetName="hen" onMakeWords={noop} onMakeFile={noop} status={{ line: "hen · Version 5", onOpen: noop }} show={SAMPLE_SHOW} onShowMe={noop} onDismissShow={noop} needs={[{ id: "a", text: "x" }]} onNeed={noop} onSettings={noop} />
+        <TopBar make={{ words: "", onWordsChange: noop, file: null, onRemoveFile: noop, onPick: noop, size: 512, onSizeChange: noop, onMake: noop }} setName="farm" assetName="hen" status={{ line: "hen · Version 5", onOpen: noop }} show={SAMPLE_SHOW} onShowMe={noop} onDismissShow={noop} needs={[{ id: "a", text: "x" }]} onNeed={noop} onSettings={noop} />
         <VersionsColumn thumbs={{}} versions={SAMPLE_VERSIONS_RUNNING} before={2} now={4} onBeforeChange={noop} checks={SAMPLE_VERSIONS[0]!.checks} checkItems={SAMPLE_CHECK_ITEMS} />
         <StepLine n={5} steps={SAMPLE_STEPS} done={2} state="running" onStop={noop} />
         <TwinView before={{ role: "before", label: "Version 2", glb: null }} now={{ role: "now", label: "Version 4", glb: null }} light={72} turn={0} shade={{ look: "colour", wire: false, normals: false }} />

@@ -1,0 +1,35 @@
+.fch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 22px;
+  padding: 0 2px 0 6px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r);
+  background: var(--raised);
+  font-size: 11px;
+}
+.fch-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.fch-x {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r);
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.fch-x:hover {
+  color: var(--ink);
+}

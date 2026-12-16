@@ -153,7 +153,7 @@ describe("Settings: one yellow button", () => {
     const m = byId("dinov3");
     const h = renderToStaticMarkup(
       <div>
-        <TopBar size={512} onSizeChange={noop} onMakeWords={noop} onMakeFile={noop} setName="farm" assetName={null} needs={[]} onNeed={noop} onSettings={noop} settingsOpen />
+        <TopBar make={{ words: "", onWordsChange: noop, file: null, onRemoveFile: noop, onPick: noop, size: 512, onSizeChange: noop, onMake: noop }} setName="farm" assetName={null} needs={[]} onNeed={noop} onSettings={noop} settingsOpen />
         <ModelList models={SAMPLE_MODELS} selected="dinov3" onSelect={noop} need={SAMPLE_PICTURE_NEEDS} modelsDir={DIR} />
         <LicencePanel model={m} licence={licence(m)} onInstall={noop} onCancel={noop} />
       </div>,

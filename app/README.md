@@ -14,7 +14,7 @@ macOS first; nothing here needs the Windows PC.
 | `src/lab/` | The lab: one page per part, at `#/<part>`. |
 | `core/` | Rust crate `pipeline-app-core`: every command the app serves, with no Tauri types (settings, flow mapping and make-asset arguments, asset state, files, the runner, versions, the note agent, the make gate, sets, `pipeline show`, the model registry, licence accepts, model installs and the model gate of docs/generator.md). `src/bin/bridge.rs` is the dev bridge. |
 | `src-tauri/` | The Tauri 2 shell: one `#[tauri::command]` per core command, the `run-event`, `version-event`, `show` and `model-event` events, the folder picker, `reveal` (Show in Finder; the window only). |
-| `scripts/` | `shot.ts` (one headless shot once the page is ready), `shots.sh` (every lab page), `a11y.ts` (keyboard pass), `prove-screens.ts` (the screens end to end on a copy of an asset), `prove-agreements.ts` (the agreements screen end to end on scratch settings and a scratch checkout copy). |
+| `scripts/` | `shot.ts` (one headless shot once the page is ready), `shots.sh` (every lab page), `a11y.ts` (keyboard pass), `prove-screens.ts` (the screens end to end on a copy of an asset), `prove-start.ts` (the first Make from new settings: it starts its own bridge and stand-in make-asset), `prove-agreements.ts` (the agreements screen end to end on scratch settings and a scratch checkout copy). |
 
 ## Screens and routes
 
@@ -22,12 +22,18 @@ macOS first; nothing here needs the Windows PC.
   `before`, the one before it. Clicking a version row sets the before.
 - `#/set?set=<folder>`: the lineup (each piece's accepted version under one light, its state in words, the style brief)
   and the Sheets tab.
-- An empty hash opens the last asset (`last_asset` in the settings); there is no home screen between (D16). Any other
+- An empty hash opens the last asset, or its set when the asset is gone (`last_place`); there is no home screen between
+  (D16). With nothing to open it shows the start screen: the Make field in the middle of the window (D30). Any other
   hash is the kit lab in development (`bun run dev`); a built app leaves the lab out and opens the last asset.
 
-The top bar's Make field sends words or a file path to `start_make_from_file`. A browser `File` has no path, so in the
-window the path comes from Tauri's drag-and-drop event (a file dropped on the window); a file chosen with the picker
-gets a plain line asking to drop it instead. A make, Stop, Accept, its Undo, Go back, the note and its pins go to
+The Make field (on the start screen and in the top bar, one state in `App.tsx`) sends words or a file path to
+`start_make_from_file`. `src/api/files.ts` gives the path: in the window the Mac's own picker (the dialog plugin) and
+Tauri's drag-and-drop event. With `dragDropEnabled` on (the default), Tauri 2 takes every file drop before the page, so the
+page's own drop events never fire in the window, wherever the file lands; the app listens to Tauri's event and treats
+the whole window as the target. In a browser a File has no path: its bytes go to the dev bridge (`POST /api/upload`),
+which writes them under `picked/` beside the scratch settings and answers a path; a folder's path is typed into a prompt.
+What only the real window can prove: the Mac's picker opening, and a drop from Finder reaching the field. Unsent notes
+are kept per asset in memory (`src/screens/notes.ts`). A make, Stop, Accept, its Undo, Go back, the note and its pins go to
 `make_version`, `stop_make`, `accept_version`, `unaccept_version`, `go_back_to_version`. The screens listen to `version-event` and run events and read the core again; nothing is
 cached across a change, because the first make moves an old `out/` to `takes/1/`. While the decision bar is being
 typed in (focus in it and words in the note) the app calls `set_typing(true)`, so `pipeline show` requests wait in
@@ -253,7 +259,7 @@ moves its `out/`. The bridge never opens a window, and `reveal` (Show in Finder)
 
 Lab pages: `#/dither`, `#/stage-picker`, `#/budget-slider`, `#/image-compare`, `#/map-chips`, `#/pixel-loader`,
 `#/viewport-toolbar`, `#/buttons`, `#/readouts`, `#/set-rail`, `#/run-log`, `#/light-rows`, `#/psx-viewport`, and the
-Light Table parts: `#/twin-view`, `#/view-controls`, `#/versions-column`, `#/decision-bar`, `#/top-bar`, `#/step-line`,
+Light Table parts: `#/twin-view`, `#/view-controls`, `#/versions-column`, `#/decision-bar`, `#/start-make`, `#/top-bar`, `#/step-line`,
 `#/lineup`, `#/soft-scroll`, `#/light-table` (all of them together). The models on the twin view, lineup, versions column
 and light table pages are built in code (`src/lab/sampleMeshes.ts`: a lamp, a crate, a barrel), so those pages look the
 same with or without a bridge. Only `#/psx-viewport` reads the bridge's open asset.
@@ -267,6 +273,7 @@ CARGO_TARGET_DIR=$PWD/../target cargo test --workspace   # Rust: state, argument
 CARGO_TARGET_DIR=$PWD/../target cargo clippy --workspace --all-targets
 bun run a11y http://localhost:5287                    # keyboard pass over the lab (dev server up, no bridge needed)
 bun run shots http://localhost:5287                   # lab screenshots into app/shots/ (git-ignored)
+bun scripts/prove-start.ts ../target/debug/pipeline-bridge MODEL.glb NEW_SCRATCH_DIR shots/start 5487   # the first Make, no model runs
 bun scripts/prove-screens.ts http://localhost:5287 /path/to/COPY/of/asset shots/screens open|make|judge|back|thumbs|set|size|hold
                                                       # the screens end to end, headless; `make` runs the whole flow
                                                       # (with delight on it loads Marigold: one heavy job at a time)

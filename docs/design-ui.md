@@ -162,6 +162,21 @@ The six M12 kit parts stay in the kit with their lab pages; only `image-compare`
 pieces are expected on the main path. The budget slider and map chips may return inside Settings or a
 "Shaded" menu, never as a stage panel.
 
+### Start: nothing is open (D30)
+
+With no asset and no set to open, the window holds the Make field in its middle and nothing else to decide:
+
+- the heading "What do you want to make?" and one box (720px): words (Enter makes, Shift and Enter starts a new line),
+  "Choose a picture or model" (the Mac's file picker), the texture size, and **Make**, the only yellow button, off until
+  there are words or a file. The keyboard starts in the words;
+- under it "Or drop a picture or model anywhere in this window." A refused make says why in that place, with its link
+  ("Open Settings", "Make again"), and what was typed stays;
+- a small link, "Open a set you already have": the folder picker. An asset's own folder opens that asset; a folder with
+  no assets is refused in words.
+
+Make creates the set itself ("My set") and opens the new asset. The top bar has no Make field here. This is not a home
+screen: an app that has opened something opens the last asset, or its set when that asset is gone.
+
 ### Top bar (every screen)
 
 44px, panel, three things and nothing else besides the logo and the set / asset breadcrumb:
@@ -169,6 +184,9 @@ pieces are expected on the main path. The budget slider and map chips may return
 - **Make field:** drop a picture or a model file, or type words, then "Make". No kind picker. Between the field and
   Make stands the one choice, the new asset's **texture size** ("Texture 512 px", a list of 128, 256, 512 and 1024 px,
   D28). It is back at 512 px once a make starts; a refused make keeps it, like the words in the field.
+  The paperclip opens the Mac's file picker, and a file dropped anywhere on the window lands in the field ("Drop to make"
+  shows there while it is held over the window). A file waits in the field, in place of the words, until Make; taking it
+  out brings the words back.
   Starting a make while one runs is refused in words ("One make at a time: hen Version 5 is running").
   A picture or words start a make that draws the four-view sheet and builds from it (decisions.md D22,
   [generator.md](generator.md) section 9.1); a dense model file works as before. If a model the make needs is
@@ -212,7 +230,8 @@ One asset. Layout at 1440 x 900, 10px padding and gaps.
     a **turn slider** (turns both models), "Colour / Grey", and a small "Shaded" menu with Wire and Normals.
 - **Decision bar** (bottom, full width, panel): a text field "What's still wrong?", the plain button
   "Make Version 6 from this note", and the only yellow button, "Accept Version 5". A pin button adds what he is
-  looking at to the note ("Light 72° · turn 105°"). Beside Make is the same **texture size** picker (D28): it says the
+  looking at to the note ("Light 72° · turn 105°"). An unsent note and its pins stay with their asset while the app is
+  open (D30). Beside Make is the same **texture size** picker (D28): it says the
   size the shown version was made with, also one that is not in the list (2048 px), and marks it with that version's
   name. Once another size is picked its border turns ink, and Make works with no note: "Make Version 6 at 1024 px". With
   a note too, Make reads as before and the picked size wins over the agent's. Making the version, or showing
@@ -257,6 +276,14 @@ a short heading, one sentence, a compact list (what each model does, its licence
 licences that limit use, and the only yellow button, **"Accept all"**. No checkboxes, no forced scrolling, no Decline. A
 link opens that licence word for word in the same place, with Back. Focus starts on the heading, goes to Back in a
 licence, and returns to the link that opened it. It fits the smallest window without scrolling.
+
+- **While the licences are being read** the window is the bare ground: no panel, no hairline.
+- **After Accept all** the keyboard goes back to where it was in the app, or on a first start to the start screen's field.
+- **When the accept could not be saved:** plain words first ("Pipeline could not save your answer, so nothing was
+  accepted. Press Accept all to try again."), the tool's text under Details. When the list changed meanwhile, the new list
+  shows and says to press Accept all again.
+- **When a licence cannot be read,** at the start or while the app is open, "Pipeline could not read its model licences"
+  stands in front with the reason and Try again, the keyboard on its heading. The app behind keeps what was typed.
 
 ### Settings: the models
 

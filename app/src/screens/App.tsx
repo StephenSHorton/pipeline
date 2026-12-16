@@ -1,12 +1,14 @@
 // The app (docs/design-ui.md, "Screens"): the top bar on every screen, then the Asset screen (the light table) or the
 // Set screen (the lineup). Routes: #/asset?asset=<folder>&before=N&now=M and #/set?set=<folder>; an empty hash opens
-// the last asset (no home screen in between, D16). Everything is read from the core through src/api/client.ts:
+// the last asset (no home screen in between, D16), and with nothing open the start screen: the Make field alone (D30). Everything is read from the core through src/api/client.ts:
 // Tauri invoke in the window, the dev bridge in a browser.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { api, inTauri } from "../api/client";
+import { api } from "../api/client";
+import { listenForDrops, type PickedFile, pickFile, pickFolder } from "../api/files";
 import type { AppEvent, Making, ModelView, PendingShow, SetPiece } from "../api/contract";
-import { Button } from "../kit/button/Button";
 import { NEW_ASSET_SIZE } from "../kit/size-picker/sizes";
+import type { MakeField } from "../kit/start-make/field";
+import { StartMake } from "../kit/start-make/StartMake";
 import { type MakeMessage, TopBar } from "../kit/top-bar/TopBar";
 import { statusLine } from "../kit/top-bar/top";
 import { stillWaiting } from "../kit/models/models";
@@ -47,21 +49,23 @@ export function App({ route }: { route: Route }) {
   const [pieces, setPieces] = useState<SetPiece[]>([]);
   const [setName, setSetName] = useState<string | null>(null);
   const [msg, setMsg] = useState<MakeMessage | null>(null);
-  // the models the last refused make needed, the list as the core reports it, and what that make was sent with
+  // the models the last refused make needed, and the list as the core reports it
   const [needed, setNeeded] = useState<string[]>([]);
   const [models, setModels] = useState<ModelView[]>([]);
-  const lastInput = useRef<string | null>(null);
   // that make's own message, kept true while it shows (modelsRefusal)
   const waits = useRef<MakeMessage | null>(null);
   // the new asset's texture size (D28): back to the default once its make starts
   const [size, setSize] = useState(NEW_ASSET_SIZE);
-  const sizeNow = useRef(size);
-  sizeNow.current = size;
-  const [clearField, setClearField] = useState(0);
+  // what is in the Make field, on the start screen and in the top bar: kept until its make starts, so a refused make can
+  // be sent again as it is
+  const [words, setWords] = useState("");
+  const [file, setFile] = useState<PickedFile | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const sending = useRef(false);
+  // nothing is open: the start screen holds the Make field, not the top bar
+  const [nothing, setNothing] = useState(false);
   const [, setClock] = useState(0);
   const typing = useRef(false);
-  // paths of files dropped on the window (Tauri gives paths; a browser File has none)
-  const dropped = useRef(new Map<string, string>());
 
   // one subscription to the core's events, fanned out to the screens
   const subs = useRef(new Set<(e: AppEvent) => void>());
@@ -141,20 +145,6 @@ export function App({ route }: { route: Route }) {
     return () => clearInterval(t);
   }, [making]);
 
-  // Tauri: a file dropped on the window comes with its path
-  useEffect(() => {
-    if (!inTauri()) return;
-    let stop: (() => void) | null = null;
-    void import("@tauri-apps/api/webview").then(({ getCurrentWebview }) =>
-      getCurrentWebview()
-        .onDragDropEvent((e) => {
-          if (e.payload.type === "drop") for (const p of e.payload.paths) dropped.current.set(baseName(p), p);
-        })
-        .then((un) => (stop = un)),
-    );
-    return () => stop?.();
-  }, []);
-
   const setTyping = useCallback((t: boolean) => {
     if (typing.current === t) return;
     typing.current = t;
@@ -162,7 +152,7 @@ export function App({ route }: { route: Route }) {
   }, [a]);
 
   // a licence that changed or came new while the app is open: the agreements screen is back in front, and says it all (D29)
-  const { check: licences } = useLicenceGate();
+  const { check: licences, front: behind } = useLicenceGate();
   const checkLicences = useCallback(
     () =>
       licences().then((due) => {
@@ -187,73 +177,82 @@ export function App({ route }: { route: Route }) {
 
   const shell = useMemo<Shell>(() => ({ listen, making, setTyping, say, go }), [listen, making, setTyping, say]);
 
-  /** Send a picture's path, a model's path or words to the core; true once a make started. */
-  const startFrom = async (what: string): Promise<boolean> => {
+  /** Make from what the field holds: a picked or dropped file, else the words. */
+  const make = async () => {
+    const what = file ? file.path : words.trim();
+    if (!what || sending.current) return;
     setMsg(null);
-    if (making) {
-      setMsg({ kind: "refused", text: oneAtATime(making.name, making.n) });
-      return false;
-    }
-    lastInput.current = what;
+    if (making) return setMsg({ kind: "refused", text: oneAtATime(making.name, making.n) });
+    sending.current = true;
     try {
-      const r = await a.start_make_from_file(what, set, sizeNow.current);
+      const r = await a.start_make_from_file(what, set, size);
       if (!r.ok) {
-        if (r.needs.length) {
-          // one line naming the models, with the way to them; the field keeps what was sent, so Make works again later
-          const m: MakeMessage = { kind: "refused", text: r.message ?? "Some models are not ready", action: { label: "Open Settings", onClick: () => go(settingsHash(r.needs)) } };
-          waits.current = m;
-          setNeeded(r.needs);
-          setMsg(m);
-          void checkLicences();
-        } else setMsg({ kind: "refused", text: r.message ?? "Pipeline could not start that make" });
-        return false;
+        const text = r.message ?? "Pipeline could not start that make";
+        if (!r.needs.length) return say({ kind: "refused", text });
+        // one line naming the models, with the way to them
+        const m: MakeMessage = { kind: "refused", text, action: { label: "Open Settings", onClick: () => go(settingsHash(r.needs)) } };
+        waits.current = m;
+        setNeeded(r.needs);
+        setMsg(m);
+        void checkLicences();
+        return;
       }
       setNeeded([]);
       setSize(NEW_ASSET_SIZE);
-      lastInput.current = null;
+      if (file) setFile((cur) => (cur === file ? null : cur));
+      else setWords((cur) => (cur.trim() === what ? "" : cur));
       if (r.asset) go(assetHash(r.asset, null, r.n));
-      return true;
     } catch (e) {
-      setMsg({ kind: "refused", text: String((e as Error).message ?? e) });
-      return false;
+      say({ kind: "refused", text: String((e as Error).message ?? e) });
+    } finally {
+      sending.current = false;
     }
   };
+  const makeNow = useRef(make);
+  makeNow.current = make;
 
-  const onMakeFile = (f: File): boolean | Promise<boolean> => {
-    if (making) {
-      setMsg({ kind: "refused", text: oneAtATime(making.name, making.n) });
-      return false;
+  /** A picked or dropped file goes in the field and waits there for Make; a picture Pipeline cannot read does not. */
+  const hold = useCallback((f: PickedFile) => {
+    if (dropKind(f.name) === "other-picture") return setMsg({ kind: "refused", text: `${f.name}: ${SAVE_AS_PNG}` });
+    setMsg(null);
+    setFile(f);
+  }, []);
+  const refuse = useCallback((e: unknown) => setMsg({ kind: "refused", text: String((e as Error)?.message ?? e) }), []);
+
+  // a file dropped anywhere on the window; nothing gets in while the agreements are in front (D29)
+  useEffect(() => {
+    if (behind) return setDragging(false);
+    return listenForDrops({
+      over: setDragging,
+      drop: (l) => {
+        hold(l[0]!);
+        if (l.length > 1) setMsg({ kind: "info", text: `One file makes one asset: ${l[0]!.name} is in the field` });
+      },
+      failed: refuse,
+    });
+  }, [behind, hold, refuse]);
+
+  const openSet = async () => {
+    setMsg(null);
+    try {
+      const p = await pickFolder("Open a set");
+      if (!p) return;
+      const s = await a.open_set(p);
+      go(s.asset ? assetHash(s.asset) : setHash(s.path));
+    } catch (e) {
+      refuse(e);
     }
-    if (dropKind(f.name) === "other-picture") {
-      setMsg({ kind: "refused", text: `${f.name}: ${SAVE_AS_PNG}` });
-      return false;
-    }
-    const path = dropped.current.get(f.name) ?? (f as File & { path?: string }).path;
-    if (!path) {
-      setMsg({ kind: "refused", text: `${f.name}: drop the file on the window so Pipeline knows where it is` });
-      return false;
-    }
-    return startFrom(path);
   };
 
   // every model the refused make needed is ready now: say so, with Make again (the field still holds the input)
   const allReady = needed.length > 0 && models.length > 0 && waiting === 0;
   useEffect(() => {
     if (!allReady) return;
-    const input = lastInput.current;
     setNeeded([]);
     setMsg({
       kind: "info",
       text: "Models ready",
-      action: input
-        ? {
-            label: "Make again",
-            onClick: () =>
-              void startFrom(input).then((ok) => {
-                if (ok) setClearField((c) => c + 1);
-              }),
-          }
-        : undefined,
+      action: file || words.trim() ? { label: "Make again", onClick: () => void makeNow.current() } : undefined,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allReady]);
@@ -270,20 +269,29 @@ export function App({ route }: { route: Route }) {
     msg && msg === waits.current && needed.length > 0
       ? { kind: "refused", text: modelsRefusal(msg.text, waiting, needed.length), action: route.kind === "settings" ? undefined : msg.action }
       : msg;
+  const field: MakeField = {
+    words,
+    onWordsChange: setWords,
+    file,
+    onRemoveFile: () => setFile(null),
+    onPick: () => pickFile().then((f) => f && hold(f), refuse),
+    dragging,
+    size,
+    onSizeChange: setSize,
+    onMake: make,
+  };
+  const starting = route.kind === "home" && nothing;
   const held = [...shows].reverse().find((s) => s.held) ?? null;
 
   return (
     <ShellContext.Provider value={shell}>
-      <div className="app">
+      <div className="app" tabIndex={-1}>
         <TopBar
-          setName={setName}
+          setName={set ? setName : null}
           assetName={route.kind === "asset" ? baseName(route.asset) : route.kind === "settings" ? "Settings" : null}
           onOpenSet={set && route.kind !== "set" ? () => go(setHash(set)) : undefined}
-          onMakeWords={(w) => startFrom(w)}
-          onMakeFile={onMakeFile}
-          size={size}
-          onSizeChange={setSize}
-          makeMessage={shown}
+          make={starting ? null : field}
+          makeMessage={starting ? null : shown}
           status={status}
           needs={needs}
           onNeed={(id) => {
@@ -295,7 +303,6 @@ export function App({ route }: { route: Route }) {
           }}
           onSettings={() => go(route.kind === "settings" ? cameFrom.current : settingsHash(needed))}
           settingsOpen={route.kind === "settings"}
-          clearField={clearField}
           show={held}
           onShowMe={open}
           onDismissShow={(s) => void a.dismiss_show(s.id).then(refreshShows)}
@@ -312,42 +319,34 @@ export function App({ route }: { route: Route }) {
             onModelsChange={onModelsChange}
           />
         )}
-        {route.kind === "home" && <Home />}
+        {route.kind === "home" && <Home nothing={nothing} onNothing={setNothing} field={field} message={shown} onOpenSet={openSet} />}
       </div>
     </ShellContext.Provider>
   );
 }
 
-/** An empty hash opens the last asset; with none, one plain line and the folder picker (in the window). */
-function Home() {
+type HomeProps = { nothing: boolean; onNothing: (b: boolean) => void; field: MakeField; message: MakeMessage | null; onOpenSet: () => unknown };
+
+/** An empty hash opens the last asset, or its set when the asset is gone; with nothing open, the start screen. */
+function Home({ nothing, onNothing, field, message, onOpenSet }: HomeProps) {
   const a = api();
-  const [none, setNone] = useState(false);
   useEffect(() => {
     // a show request at launch (`pipeline show` with the app closed) may open an asset first: then stay there
     const start = location.hash;
-    a.get_settings()
-      .then((s) => {
+    a.last_place()
+      .then((p) => {
         if (location.hash !== start) return;
-        if (s.last_asset) go(assetHash(s.last_asset), true);
-        else setNone(true);
+        onNothing(!p.asset && !p.set);
+        if (p.asset) go(assetHash(p.asset), true);
+        else if (p.set) go(setHash(p.set), true);
       })
-      .catch(() => setNone(true));
-  }, [a]);
-  if (!none) return <main className="app-empty" aria-busy="true" />;
-  return (
-    <main className="app-empty">
-      <p>No asset is open. Drop a picture or a model file on Make, type words, or open an asset folder.</p>
-      {inTauri() && (
-        <Button
-          onClick={async () => {
-            const { open } = await import("@tauri-apps/plugin-dialog");
-            const p = await open({ directory: true, multiple: false, title: "Open an asset folder" });
-            if (typeof p === "string") go(assetHash(p));
-          }}
-        >
-          Open an asset folder
-        </Button>
-      )}
-    </main>
-  );
+      .catch(() => onNothing(true));
+  }, [a, onNothing]);
+  // the field is the one thing here to do: the keyboard starts in it, unless it is somewhere already
+  useEffect(() => {
+    const at = document.activeElement;
+    if (nothing && (!at || at === document.body || at.matches(".app"))) document.querySelector<HTMLElement>(".stm-words")?.focus();
+  }, [nothing]);
+  if (!nothing) return <main className="app-empty" aria-busy="true" />;
+  return <StartMake field={field} message={message} onOpenSet={onOpenSet} />;
 }

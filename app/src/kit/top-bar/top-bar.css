@@ -80,7 +80,7 @@ button.tpb-crumb:hover {
   border-radius: var(--r);
   background: var(--body);
 }
-.tpb-field:focus-within,
+.tpb-field:has(.tpb-words:focus-visible),
 .tpb-field[data-force~="focus"] {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -107,6 +107,7 @@ button.tpb-crumb:hover {
   border: 0;
   border-radius: var(--r);
   background: transparent;
+  margin-left: auto;
   color: var(--ink-2);
   cursor: pointer;
 }
@@ -127,8 +128,7 @@ button.tpb-crumb:hover {
   color: var(--ink);
   pointer-events: none;
 }
-.tpb-drop[data-dragging] .tpb-drop-say,
-.tpb-drop[data-force~="dragging"] .tpb-drop-say {
+.tpb-drop[data-dragging] .tpb-drop-say {
   display: grid;
 }
 .tpb-go {
@@ -277,41 +277,4 @@ button.tpb-crumb:hover {
   flex: none;
   width: 30px;
   padding: 0;
-}
-.tpb-file {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 75%;
-  height: 22px;
-  margin-right: 6px;
-  padding: 0 2px 0 6px;
-  border: 1px solid var(--hairline-strong);
-  border-radius: var(--r);
-  background: var(--raised);
-  font-size: 11px;
-}
-.tpb-file-name {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.tpb-file-x {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--r);
-  background: transparent;
-  color: var(--ink-2);
-  cursor: pointer;
-}
-.tpb-file-x:hover {
-  color: var(--ink);
 }

@@ -4,16 +4,18 @@
 // Settings, and, while Stephen types, an agent's queued show as one line with "Show me" (D19).
 // Look: bencho `upload-dropzone` and `file-wheel` (drop a file), `ai-chat-input` (type and send) were read; all are
 // Bencho Pro and big gestures of their own, so the bar is written here from design-ui.md. Behaviour: UI SDK
-// FileInput (drop and the system picker), Input, Button, and Menu for "Needs you".
+// Input, Button, and Menu for "Needs you". Not FileInput: a browser File has no path, and in the app window the page never
+// gets a drop, so the app asks the Mac's own picker and takes drops for the whole window (src/api/files.ts).
 import { Button as SdkButton } from "@ui-sdk/react/button";
-import { FileInput, FileInputDropzone, FileInputTrigger } from "@ui-sdk/react/file-input";
 import { Input } from "@ui-sdk/react/input";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { ChevronDown, Paperclip, Settings, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useRef } from "react";
 import type { PendingShow } from "../../api/contract";
 import { Button } from "../button/Button";
+import { FileChip } from "../file-chip/FileChip";
 import { SizePicker } from "../size-picker/SizePicker";
+import { canStart, type MakeField } from "../start-make/field";
 import { showLine } from "./top";
 import "../menu.css";
 import "./top-bar.css";
@@ -22,20 +24,12 @@ export type Need = { id: string; text: string; sub?: string };
 /** A plain line in the top bar; `action` adds one plain link after it ("· Open Settings", "· Make again"). */
 export type MakeMessage = { kind: "refused" | "info"; text: string; action?: { label: string; onClick: () => void } };
 
-/** A make's answer to the field: true when the make started, so the field empties; anything else keeps what is in it. */
-type Sent = boolean | void | Promise<boolean | void>;
-
 type Props = {
   setName: string | null;
   assetName: string | null;
   onOpenSet?: () => void;
-  /** Words typed in the Make field. Return true once the make started; a refusal keeps the words for Make again. */
-  onMakeWords: (text: string) => Sent;
-  /** A file dropped on the Make field or chosen with the picker. Return true once the make started. */
-  onMakeFile: (file: File) => Sent;
-  /** The texture size the new asset is made with. */
-  size: number;
-  onSizeChange: (px: number) => void;
+  /** The Make field. Null while nothing is open: then it stands in the middle of the window (kit/start-make). */
+  make: MakeField | null;
   /** The answer to the last make: a refusal ("One make at a time: ..."), or the models still to download, with "Open Settings". */
   makeMessage?: MakeMessage | null;
   /** The one running make: "hen · Version 5 · bake maps · 2:14". */
@@ -45,8 +39,6 @@ type Props = {
   onSettings: () => void;
   /** The Settings screen is open: the breadcrumb says so and its button becomes the way back. */
   settingsOpen?: boolean;
-  /** Change it to empty the field (a make started from outside it, "Make again"). */
-  clearField?: number;
   /** An agent's show request queued while Stephen typed. */
   show?: PendingShow | null;
   onShowMe?: (s: PendingShow) => void;
@@ -54,31 +46,10 @@ type Props = {
   /** Lab only. */
   needsOpen?: boolean;
   sizeOpen?: boolean;
-  force?: Partial<Record<"field" | "drop", string>>;
+  force?: Partial<Record<"field", string>>;
 };
 
 export function TopBar(p: Props) {
-  const [words, setWords] = useState("");
-  // a dropped or picked file waits in the field as a chip until Make is pressed
-  const [file, setFile] = useState<File | null>(null);
-  const ready = !!file || !!words.trim();
-  const cleared = useRef(p.clearField);
-  useEffect(() => {
-    if (p.clearField === cleared.current) return;
-    cleared.current = p.clearField;
-    setWords("");
-    setFile(null);
-  }, [p.clearField]);
-  // the field keeps what it holds until the make starts, so a refused make can be sent again as it is
-  const send = async () => {
-    if (file) {
-      const f = file;
-      if ((await p.onMakeFile(f)) === true) setFile((cur) => (cur === f ? null : cur));
-      return;
-    }
-    const t = words.trim();
-    if (t && (await p.onMakeWords(t)) === true) setWords((cur) => (cur.trim() === t ? "" : cur));
-  };
   return (
     <header className="tpb">
       <span className="tpb-logo" aria-hidden="true" />
@@ -95,52 +66,7 @@ export function TopBar(p: Props) {
           </span>
         )}
       </nav>
-      <FileInput
-        className="tpb-make"
-        value={[]}
-        onValueChange={(v, d) => {
-          d.cancel();
-          if (v[0]) setFile(v[0]);
-        }}
-      >
-        <FileInputDropzone className="tpb-drop" data-force={p.force?.drop}>
-          <div className="tpb-field" data-force={p.force?.field}>
-            {file && (
-              <span className="tpb-file mono">
-                <span className="tpb-file-name" title={file.name}>
-                  {file.name}
-                </span>
-                <SdkButton className="tpb-file-x" aria-label={`Remove ${file.name}`} onClick={() => setFile(null)}>
-                  <X size={12} strokeWidth={2} aria-hidden="true" />
-                </SdkButton>
-              </span>
-            )}
-            <Input
-              className="tpb-words"
-              aria-label="Make: type words, or drop a picture or a model file"
-              placeholder={file ? "" : "Drop a picture or model, or type words"}
-              value={words}
-              onValueChange={setWords}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  void send();
-                }
-              }}
-            />
-            <FileInputTrigger className="tpb-pick" aria-label="Choose a file">
-              <Paperclip size={14} strokeWidth={2} aria-hidden="true" />
-            </FileInputTrigger>
-          </div>
-          <span className="tpb-drop-say mono" aria-hidden="true">
-            Drop to make
-          </span>
-        </FileInputDropzone>
-        <SizePicker value={p.size} onValueChange={p.onSizeChange} target="the new asset" open={p.sizeOpen} />
-        <Button className="tpb-go" disabled={!ready} onClick={() => void send()}>
-          Make
-        </Button>
-      </FileInput>
+      {p.make && <Field make={p.make} sizeOpen={p.sizeOpen} force={p.force?.field} />}
       {p.makeMessage && (
         <p className="tpb-msg" role="status" data-kind={p.makeMessage.kind} title={p.makeMessage.text}>
           <span className="tpb-msg-text">{p.makeMessage.text}</span>
@@ -199,5 +125,52 @@ export function TopBar(p: Props) {
         {p.settingsOpen ? <X size={16} strokeWidth={2} aria-hidden="true" /> : <Settings size={16} strokeWidth={2} aria-hidden="true" />}
       </Button>
     </header>
+  );
+}
+
+function Field({ make: f, sizeOpen, force }: { make: MakeField; sizeOpen?: boolean; force?: string }) {
+  const words = useRef<HTMLInputElement>(null);
+  const ready = canStart(f);
+  return (
+    <div className="tpb-make">
+      <div className="tpb-drop" data-dragging={f.dragging || undefined}>
+        <div className="tpb-field" data-force={force}>
+          {f.file ? (
+            <FileChip
+              name={f.file.name}
+              onRemove={() => {
+                f.onRemoveFile();
+                // the x goes with the file: the keyboard goes to the words, once they are back
+                requestAnimationFrame(() => words.current?.focus());
+              }}
+            />
+          ) : (
+            <Input
+              ref={words}
+              className="tpb-words"
+              aria-label="Make: type words, or drop a picture or a model file"
+              placeholder="Drop a picture or model, or type words"
+              value={f.words}
+              onValueChange={f.onWordsChange}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+                e.preventDefault();
+                if (ready && !e.repeat) void f.onMake();
+              }}
+            />
+          )}
+          <SdkButton className="tpb-pick" aria-label="Choose a picture or model" onClick={f.onPick}>
+            <Paperclip size={14} strokeWidth={2} aria-hidden="true" />
+          </SdkButton>
+        </div>
+        <span className="tpb-drop-say mono" aria-hidden="true">
+          Drop to make
+        </span>
+      </div>
+      <SizePicker value={f.size} onValueChange={f.onSizeChange} target="the new asset" open={sizeOpen} />
+      <Button className="tpb-go" disabled={!ready} onClick={f.onMake}>
+        Make
+      </Button>
+    </div>
   );
 }

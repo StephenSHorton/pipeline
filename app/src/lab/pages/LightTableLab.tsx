@@ -33,12 +33,9 @@ export function LightTableLab() {
       <State name="Version 4 against Version 2, Version 5 running" note={`typing: ${typing ? "yes" : "no"}`} wide>
         <div className="lab-lt">
           <TopBar
-            size={512}
-            onSizeChange={noop}
+            make={{ words: "", onWordsChange: noop, file: null, onRemoveFile: noop, onPick: noop, size: 512, onSizeChange: noop, onMake: noop }}
             setName="farm"
             assetName="hen"
-            onMakeWords={noop}
-            onMakeFile={noop}
             status={{ line: statusLine("hen", 5, "Bake maps", 134), onOpen: noop }}
             show={typing ? SAMPLE_SHOW : null}
             needs={[{ id: "1", text: "hen Version 4 is finished", sub: "judge it" }]}

@@ -18,6 +18,7 @@ import { TwinViewLab } from "./pages/TwinViewLab";
 import { ViewControlsLab } from "./pages/ViewControlsLab";
 import { VersionsColumnLab } from "./pages/VersionsColumnLab";
 import { DecisionBarLab } from "./pages/DecisionBarLab";
+import { StartMakeLab } from "./pages/StartMakeLab";
 import { TopBarLab } from "./pages/TopBarLab";
 import { StepLineLab } from "./pages/StepLineLab";
 import { LineupLab } from "./pages/LineupLab";
@@ -49,6 +50,7 @@ export const PAGES: { id: string; name: string; block: string; Page: ComponentTy
   { id: "view-controls", name: "View controls", block: "scrubber (ref)", Page: ViewControlsLab },
   { id: "versions-column", name: "Versions column", block: "hand-rolled", Page: VersionsColumnLab },
   { id: "decision-bar", name: "Decision bar", block: "hand-rolled", Page: DecisionBarLab },
+  { id: "start-make", name: "Start screen", block: "ai-chat-input (ref)", Page: StartMakeLab },
   { id: "top-bar", name: "Top bar", block: "upload-dropzone (ref)", Page: TopBarLab },
   { id: "size-picker", name: "Texture size picker", block: "hand-rolled", Page: SizePickerLab },
   { id: "step-line", name: "Step line", block: "hand-rolled", Page: StepLineLab },
