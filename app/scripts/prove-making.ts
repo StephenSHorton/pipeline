@@ -61,6 +61,11 @@ try {
     }));
     must(!c.over && !c.cut.length && c.yellow.length <= 1, `shot ${path}: ${c.over ? "OVERFLOW" : "fits"}${c.cut.length ? `, cut off: ${c.cut.join(", ")}` : ""}, yellow: ${c.yellow.join(", ") || "none"}`);
   };
+  /** What is being made never lies over Make new. */
+  const apart = async () => {
+    const [end, start] = [await page.$eval(".tpb-go", (e) => e.getBoundingClientRect().right), await page.$eval(".tpb-status", (e) => e.getBoundingClientRect().left)];
+    must(end < start, `Make new ends at ${Math.round(end)}, what is being made starts at ${Math.round(start)}`);
+  };
   const bar = () => page.$eval(".stl [role=progressbar]", (e) => Number(e.getAttribute("aria-valuenow"))).catch(() => -1);
   const titles = () => page.$$eval(".twv-title", (els) => els.map((e) => e.textContent).join(" | "));
   const making = async () => (await call("making")) as { name: string; n: number } | null;
@@ -103,6 +108,7 @@ try {
   must(cutting.test(first) && cutting.test(later) && Number(cutting.exec(later)![1]) > Number(cutting.exec(first)![1]), `the tile: "${first}", then "${later}"`);
   must((await text(".stl-say")) === `Can take over an hour.${width < 1320 ? "" : " You can leave it running."}`, `the line: "${await text(".stl")}"`);
   await shot("2-building");
+  await apart();
   // nothing more is said while the step is held: a screen opened now still says it, by a link in the app and from nothing
   await go(`#/set?set=${encodeURIComponent(sets)}`);
   await page.waitForSelector(".ssc");
@@ -210,9 +216,7 @@ try {
   await page.click(".mkl");
   await says(".mkl-pop", "garden gnome");
   await shot("13-in-line");
-  const go2 = await page.$eval(".tpb-go", (e) => e.getBoundingClientRect().right);
-  const running = await page.$eval(".tpb-status", (e) => e.getBoundingClientRect().left);
-  must(go2 < running, `Make new ends at ${Math.round(go2)}, what is being made starts at ${Math.round(running)}`);
+  await apart();
   await page.click('.mkl-x[aria-label="Remove a garden gnome from the line"]');
   await says(".mkl", "2 waiting");
   await wait(200);
