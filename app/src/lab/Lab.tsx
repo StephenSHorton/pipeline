@@ -31,6 +31,7 @@ import { SoftScrollLab } from "./pages/SoftScrollLab";
 import { LicencePanelLab } from "./pages/LicencePanelLab";
 import { AgreementsLab } from "./pages/AgreementsLab";
 import { SettingsLab } from "./pages/SettingsLab";
+import { ThisMacLab } from "./pages/ThisMacLab";
 import { SizePickerLab } from "./pages/SizePickerLab";
 import { MakeLineLab } from "./pages/MakeLineLab";
 import { TroubleLab } from "./pages/TroubleLab";
@@ -72,6 +73,7 @@ export const PAGES: { id: string; name: string; block: string; Page: ComponentTy
   { id: "licence-panel", name: "Licence panel", block: "hand-rolled", Page: LicencePanelLab },
   { id: "agreements", name: "Agreements", block: "hand-rolled", Page: AgreementsLab },
   { id: "settings-models", name: "Settings, Models", block: "all of the above", Page: SettingsLab },
+  { id: "this-mac", name: "This Mac", block: "hand-rolled", Page: ThisMacLab },
 ];
 
 const route = () => window.location.hash.replace(/^#\/?/, "") || PAGES[0]!.id;

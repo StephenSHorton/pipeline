@@ -1,0 +1,188 @@
+// Proves the hardware banner (docs/decisions.md D32) in headless Chrome against the dev bridge, on new SCRATCH settings:
+// this Mac as it is, then made-up Macs (the bridge's --pretend-hardware): the banner on the start screen, its close
+// kept across a reload and dropped when the facts change, Settings' This Mac, and the lines over a model's Download.
+//
+//   bun scripts/prove-hardware.ts BRIDGE NEW_SCRATCH_DIR OUT_DIR PORT [--window 1440x900]
+//
+// It starts its own bridge (PORT, again for each made-up Mac) and Vite (PORT + 1), and stops them. The licences are
+// accepted on the scratch settings only (--allow-accept). The made-up Macs get an empty Hugging Face cache, so their
+// models count as not on the Mac; "this Mac" keeps the real one. No model runs and nothing is downloaded.
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import type { Subprocess } from "bun";
+import puppeteer from "puppeteer-core";
+
+const [bridgeBin, scratchArg, out, portArg] = process.argv.slice(2);
+const at = process.argv.indexOf("--window");
+const [width, height] = (at >= 0 ? process.argv[at + 1]! : "1440x900").split("x").map(Number) as [number, number];
+if (!bridgeBin || !scratchArg || !out || !portArg || existsSync(scratchArg)) {
+  console.error("usage: bun scripts/prove-hardware.ts BRIDGE NEW_SCRATCH_DIR OUT_DIR PORT [--window WxH]");
+  process.exit(2);
+}
+const scratch = resolve(scratchArg);
+const port = Number(portArg);
+let code = 0;
+const must = (ok: boolean, what: string) => {
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
+  if (!ok) code = 1;
+};
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+mkdirSync(out, { recursive: true });
+mkdirSync(join(scratch, "empty-hf"), { recursive: true });
+
+let bridge: Subprocess | null = null;
+const startBridge = async (name: string, pretend: string | null) => {
+  if (bridge) {
+    bridge.kill();
+    await bridge.exited;
+  }
+  const cfg = join(scratch, `cfg-${name}`);
+  const settings = join(cfg, "settings.json");
+  if (!existsSync(settings)) {
+    mkdirSync(cfg, { recursive: true });
+    writeFileSync(settings, JSON.stringify({ note_agent: "off" }));
+  }
+  const args = [resolve(bridgeBin), "--port", String(port), "--settings", settings, "--allow-accept", ...(pretend ? ["--pretend-hardware", pretend] : [])];
+  bridge = Bun.spawn(args, {
+    env: { ...process.env, ...(pretend ? { HF_HOME: join(scratch, "empty-hf") } : {}) },
+    stdout: "ignore",
+    stderr: Bun.file(join(scratch, `bridge-${name}.log`)),
+  });
+  for (let i = 0; i < 100 && !(await call("making").then(() => true, () => false)); i++) await wait(100);
+  // the scratch settings only: Accept all as a person would press it, so the app opens
+  const due = (await call("licences_due")) as { models: { id: string; licence: { sha256: string } }[] };
+  if (due.models.length) await call("accept_licences", { licences: due.models.map((m) => ({ id: m.id, sha256: m.licence.sha256 })) });
+};
+
+const vite = Bun.spawn(["bun", "node_modules/vite/bin/vite.js", "--port", String(port + 1), "--host", "127.0.0.1", "--strictPort"], {
+  cwd: resolve(import.meta.dir, ".."),
+  env: { ...process.env, PIPELINE_BRIDGE: String(port) },
+  stdout: "ignore",
+  stderr: Bun.file(join(scratch, "vite.log")),
+});
+const base = `http://127.0.0.1:${port + 1}`;
+// a new page load each time (a change of hash alone keeps the app and what it read)
+let loads = 0;
+async function call(cmd: string, args: object = {}): Promise<unknown> {
+  const r = await fetch(`http://127.0.0.1:${port}/api/${cmd}`, { method: "POST", body: JSON.stringify(args) });
+  if (!r.ok) throw new Error(`${cmd}: ${await r.text()}`);
+  return r.json();
+}
+for (let i = 0; i < 100 && !(await fetch(base).then((r) => r.ok, () => false)); i++) await wait(100);
+
+const browser = await puppeteer.launch({
+  executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  headless: true,
+  args: ["--force-prefers-reduced-motion", "--hide-scrollbars", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+  defaultViewport: { width, height, deviceScaleFactor: 1 },
+});
+try {
+  const page = await browser.newPage();
+  page.on("pageerror", (e) => must(false, `page error: ${e}`));
+  const banner = () => page.$eval(".hwl", (e) => (e as HTMLElement).innerText.replace(/\s+/g, " ").trim()).catch(() => null);
+  const shot = async (name: string) => {
+    const path = join(out, `${name}.png`);
+    await wait(300);
+    await page.screenshot({ path: path as `${string}.png` });
+    const c = await page.evaluate(() => ({
+      over: document.documentElement.scrollWidth > document.documentElement.clientWidth || document.documentElement.scrollHeight > document.documentElement.clientHeight,
+      yellow: [...document.querySelectorAll("button")].filter((b) => b.checkVisibility({ visibilityProperty: true }) && (getComputedStyle(b).backgroundImage + getComputedStyle(b).backgroundColor).includes("228, 240, 74")).map((b) => b.textContent),
+    }));
+    must(!c.over && c.yellow.length <= 1, `shot ${path}: ${c.over ? "OVERFLOW" : "fits"}, yellow: ${c.yellow.join(", ") || "none"}`);
+  };
+  /** The start screen, once it has read this Mac. */
+  const start = async () => {
+    await page.goto(`${base}/?load=${++loads}#/`, { waitUntil: "networkidle2" });
+    await page.waitForSelector(".stm-words");
+    await wait(400);
+  };
+
+  // ---- this Mac, as it is ----
+  await startBridge("this-mac", null);
+  const real = (await call("read_hardware")) as { facts: { chip_name: string; memory: number }; warnings: { say: string }[]; rows: { warn: boolean }[] };
+  console.log(`this Mac: ${real.facts.chip_name}, ${Math.round(real.facts.memory / 2 ** 30)} GB; warnings: ${real.warnings.map((w) => w.say).join(" | ") || "none"}`);
+  await start();
+  must(((await banner()) !== null) === real.warnings.length > 0, `this Mac: ${(await banner()) ?? "no banner"}`);
+  await shot("1-this-mac");
+  await page.goto(`${base}/?load=${++loads}#/settings`, { waitUntil: "networkidle2" });
+  await page.waitForSelector(".mac");
+  const warns = real.rows.filter((x) => x.warn).length;
+  must((await page.$$(".mac-row[data-warn]")).length === warns, `Settings, This Mac: ${warns} rows warn, as the core says`);
+  await shot("2-this-mac-settings");
+
+  // ---- made-up Macs ----
+  const cases: [string, string, string][] = [
+    ["m1-16", "3-m1-16", "This Mac has 16 GB of memory. Drawing the four views needs about 52 GB, so it will likely fail or be very slow."],
+    ["m3-pro-36", "4-m3-pro-36", "This Mac has 36 GB of memory. Drawing the four views needs about 52 GB, so it may be very slow or fail."],
+    ["low-disk", "5-low-disk", "needs about 111 GB, and the disk they go on has 40 GB free"],
+    ["intel", "6-intel", "This Mac has an Intel chip."],
+    ["old-macos", "7-old-macos", "need macOS 14 or later"],
+    ["m-64", "8-m-64", ""],
+  ];
+  for (const [pretend, name, words] of cases) {
+    await startBridge(name, pretend);
+    await start();
+    const said = await banner();
+    must(words ? !!said?.includes(words) : said === null, `${pretend}: ${said ?? "no banner"}`);
+    await shot(name);
+  }
+
+  // ---- closing it: kept across a reload, back when the facts change ----
+  await startBridge("dismiss", "m1-16");
+  await start();
+  must(!!(await banner()), "16 GB: the banner stands");
+  await page.click(".hwl-x");
+  await page.waitForFunction(() => !document.querySelector(".hwl"), { timeout: 5000 });
+  await start();
+  must((await banner()) === null, "closed, and still closed after the app reads it again");
+  await shot("9-dismissed");
+  await startBridge("dismiss", "m3-pro-36");
+  await start();
+  must(!!(await banner())?.includes("36 GB"), "the same settings on a Mac with other memory: the banner is back");
+
+  // ---- Settings and the models screen on a Mac that warns ----
+  await startBridge("many", "many");
+  await start();
+  must(!!(await banner())?.includes("2 more in Settings"), `several at once: ${await banner()}`);
+  await shot("10-many");
+  await page.click(".hwl-go");
+  await page.waitForSelector(".mac");
+  must(page.url().includes("#/settings"), "the banner's link opens Settings");
+  must((await page.$$(".mac-row[data-warn]")).length >= 3, "Settings, This Mac: the rows that warn are marked");
+  const room = await page.evaluate(() => ({
+    list: document.querySelector(".stg-left .mdl")!.getBoundingClientRect().height,
+    column: document.querySelector(".stg-left")!.getBoundingClientRect().height,
+    facts: document.querySelector(".mac-scroll .sfs-viewport")!.clientHeight,
+  }));
+  must(room.list >= room.column * 0.45 && room.facts > 100, `Settings: the models list keeps ${Math.round(room.list)} of ${Math.round(room.column)} px, the facts scroll in ${room.facts} px`);
+  must((await banner()) !== null && (await page.$(".hwl-go")) === null, "on Settings the banner has no link");
+  await shot("11-settings-many");
+  await page.goto(`${base}/?load=${++loads}#/settings?model=qwen-image-2512`, { waitUntil: "networkidle2" });
+  await page.waitForSelector(".mfit");
+  const fit = await page.$eval(".mfit", (e) => (e as HTMLElement).innerText);
+  must(fit.includes("macOS 14") && fit.includes("95 GB"), `over Download: ${fit.replace(/\s+/g, " ")}`);
+  must((await page.$(".lcp-foot .btn[data-variant=primary]")) !== null, "Download is still there: it warns, never blocks");
+  await shot("12-models-screen");
+  await startBridge("low-models", "low-disk");
+  await page.goto(`${base}/?load=${++loads}#/settings?model=trellis2`, { waitUntil: "networkidle2" });
+  await page.waitForSelector(".lcp");
+  await wait(300);
+  must((await page.$(".mfit")) === null, "TRELLIS.2 (15 GB) fits in 40 GB: nothing over its Download");
+  await page.goto(`${base}/?load=${++loads}#/settings?model=qwen-image-edit-2511`, { waitUntil: "networkidle2" });
+  await page.waitForSelector(".mfit");
+  await shot("13-models-screen-low-disk");
+
+  // the kit part's lab page, every state, whole
+  await page.goto(`${base}/?load=${++loads}#/this-mac`, { waitUntil: "networkidle2" });
+  await page.waitForSelector(".hwl");
+  await wait(300);
+  await page.screenshot({ path: join(out, "14-lab-this-mac.png") as `${string}.png`, fullPage: true });
+  must((await page.$$(".hwl")).length >= 7 && (await page.$$(".mac")).length === 5, `lab: ${(await page.$$(".hwl")).length} banners, ${(await page.$$(".mac")).length} This Mac sections`);
+} catch (e) {
+  must(false, String(e));
+} finally {
+  await browser.close();
+  if (bridge) (bridge as Subprocess).kill();
+  vite.kill();
+}
+process.exit(code);

@@ -21,6 +21,7 @@
 //! - [`licences`]: the user's accept records (`licences-accepted.json`), never written by save_settings.
 //! - [`install`]: adopt or download model files, sha256-checked, one install at a time (`models-installed.json`).
 //! - [`gate`]: which models and tools a run needs, refused in the core when one is not accepted or installed.
+//! - [`hardware`]: this Mac's chip, memory, macOS and free space against what the steps need, D32 (warns, never blocks).
 //! - [`service`]: the commands as the front end calls them, shared by the Tauri shell and the dev bridge.
 
 pub mod agent;
@@ -28,6 +29,7 @@ pub mod files;
 pub mod flow;
 pub mod gate;
 pub mod glb;
+pub mod hardware;
 pub mod height;
 #[cfg(test)]
 mod height_tests;

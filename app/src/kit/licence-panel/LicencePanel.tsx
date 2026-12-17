@@ -13,6 +13,7 @@ import type { LicenceText, ModelView } from "../../api/contract";
 import { Button } from "../button/Button";
 import { bytes, filesText, licenceLead, modelName, modelWhat, panelAction, percent, progressBytes, shortPath } from "../models/models";
 import { SoftScroll } from "../soft-scroll/SoftScroll";
+import { ModelFitLines } from "../this-mac/MacFacts";
 import { dayTime } from "../words";
 import { LicenceBody } from "./LicenceBody";
 import { OutsideLink } from "./OutsideLink";
@@ -33,13 +34,15 @@ type Props = {
   modelsDir?: string | null;
   /** Another model installs first: its name. */
   waitsFor?: string | null;
+  /** What this Mac means for this model, said before Download (D32): it never stops the download. */
+  fit?: string[];
   /** A refusal from the core, in one line, under the bar. */
   error?: string | null;
   /** Lab only. */
   force?: Partial<Record<"install" | "cancel", string>>;
 };
 
-export function LicencePanel({ model: m, licence, licenceError, onOpenPage, onInstall, onCancel, modelsDir, waitsFor, error, force }: Props) {
+export function LicencePanel({ model: m, licence, licenceError, onOpenPage, onInstall, onCancel, modelsDir, waitsFor, fit = [], error, force }: Props) {
   const act = panelAction(m);
   const lead = licenceLead(m);
   const pct = percent(m.done_bytes, m.size_bytes);
@@ -111,6 +114,7 @@ export function LicencePanel({ model: m, licence, licenceError, onOpenPage, onIn
         )}
         {act.kind === "install" && (
           <>
+            <ModelFitLines say={fit} />
             <p className="lcp-say">
               {m.state === "cancelled" && m.done_bytes > 0
                 ? `Stopped at ${progressBytes(m.done_bytes, m.size_bytes)}. Resume goes on from there.`

@@ -323,6 +323,20 @@ fn read_licence(svc: State<'_, Service>, id: String) -> Result<LicenceView, Stri
     svc.read_licence(&id)
 }
 
+/// This Mac's hardware against what the steps need (D32). Always the real Mac: the window has no way to pretend.
+#[tauri::command]
+fn read_hardware(svc: State<'_, Service>) -> Result<pipeline_app_core::hardware::Report, String> {
+    svc.read_hardware()
+}
+
+#[tauri::command]
+fn dismiss_hardware(
+    svc: State<'_, Service>,
+    key: String,
+) -> Result<pipeline_app_core::hardware::Report, String> {
+    svc.dismiss_hardware(&key)
+}
+
 #[tauri::command]
 fn licences_due(svc: State<'_, Service>) -> Result<LicencesDue, String> {
     svc.licences_due()
@@ -483,6 +497,8 @@ pub fn start() {
             list_models,
             read_licence,
             licences_due,
+            read_hardware,
+            dismiss_hardware,
             accept_licences,
             open_licence_page,
             open_claude_page,

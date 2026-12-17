@@ -12,9 +12,9 @@ macOS first; nothing here needs the Windows PC.
 | `src/api/` | The versions contract with the core (D16 to D20): `contract.ts` (types mirrored from `core/src/versions.rs`, `sets.rs`, `show.rs`, `make.rs`), `client.ts` (the commands and the three events over Tauri or the dev bridge), `samples.ts` (made-up data for lab pages only); `backend.ts` and `types.ts`, the asset-state commands the lab's 3D pages use. |
 | `src/kit/` | The parts. Each folder has the component, its CSS and a plain `.ts` file with the logic the tests cover. `tokens.css` holds the Dither tokens. |
 | `src/lab/` | The lab: one page per part, at `#/<part>`. |
-| `core/` | Rust crate `pipeline-app-core`: every command the app serves, with no Tauri types (settings, flow mapping and make-asset arguments, asset state, files, the runner, versions, the note agent, the make gate, sets, `pipeline show`, the model registry, licence accepts, model installs and the model gate of docs/generator.md). `src/bin/bridge.rs` is the dev bridge. |
+| `core/` | Rust crate `pipeline-app-core`: every command the app serves, with no Tauri types (settings, flow mapping and make-asset arguments, asset state, files, the runner, versions, the note agent, the make gate, sets, `pipeline show`, the model registry, licence accepts, model installs and the model gate of docs/generator.md, this Mac's hardware against what the steps need, D32). `src/bin/bridge.rs` is the dev bridge. |
 | `src-tauri/` | The Tauri 2 shell: one `#[tauri::command]` per core command, the `run-event`, `version-event`, `show`, `model-event` and `line-event` events, the folder picker, `open_files` (a version's game files in Finder; the dev bridge only says where they are). |
-| `scripts/` | `shot.ts` (one headless shot once the page is ready), `shots.sh` (every lab page), `a11y.ts` (keyboard pass), `prove-screens.ts` (the screens end to end on a copy of an asset), `prove-start.ts` (the first Make from new settings: it starts its own bridge and stand-in make-asset), `prove-set.ts` (the game files line and the set screen, also with thirty pieces), `prove-walk.ts` (the whole app once as a new person), `stand-in.ts` (the pretend Mac and make-asset of `prove-walk.ts` and `prove-making.ts`), `prove-making.ts` (the same way: the long wait, failures and Try again, makes in line, the app killed and opened again), `prove-heights.ts` (real heights: the asset screen, the game files by the real exporter, the Lineup; it starts its own bridge on a copy of a set), `prove-agreements.ts` (the agreements screen end to end on scratch settings and a scratch checkout copy). |
+| `scripts/` | `shot.ts` (one headless shot once the page is ready), `shots.sh` (every lab page), `a11y.ts` (keyboard pass), `prove-screens.ts` (the screens end to end on a copy of an asset), `prove-start.ts` (the first Make from new settings: it starts its own bridge and stand-in make-asset), `prove-set.ts` (the game files line and the set screen, also with thirty pieces), `prove-walk.ts` (the whole app once as a new person), `stand-in.ts` (the pretend Mac and make-asset of `prove-walk.ts` and `prove-making.ts`), `prove-making.ts` (the same way: the long wait, failures and Try again, makes in line, the app killed and opened again), `prove-heights.ts` (real heights: the asset screen, the game files by the real exporter, the Lineup; it starts its own bridge on a copy of a set), `prove-agreements.ts` (the agreements screen end to end on scratch settings and a scratch checkout copy), `prove-hardware.ts` (the hardware banner, Settings' This Mac and the lines over Download on this Mac and on made-up Macs, D32; it starts its own bridges). |
 
 ## Screens and routes
 
@@ -231,6 +231,8 @@ Stephen's own app: test it through the dev bridge (`POST /api/show`) and the uni
 | `licences_due` | none | `{models: [{id, name, for, licence: {name, url, sha256}}], again}`: the licences not validly accepted; while there is one the app shows only the agreements screen (D29). `again`: something was accepted before |
 | `accept_licences` | `licences` (`[{id, sha256}]`, exactly what the screen listed) | `[{model, licence_sha256, accepted_at}]`, all or nothing; starts no download, only a check of files already on this Mac; the dev bridge serves it only with `--allow-accept`, and refuses that flag on the real app settings |
 | `install_models` | `ids` | null; refused unless every id has a valid accept. Finds the files on this Mac by sha256 (`models_dir`, `model_search`, the Hugging Face cache), else downloads them; progress as `model-event` |
+| `read_hardware` | none | `{facts: {chip (apple_silicon, intel or unknown), chip_name, memory (bytes), macos, models_disk: {path, free}, sets_disk: {path, free}}, warnings: [{kind (chip, macos, memory, models_disk or sets_disk), say, fails}], rows: [{label, value, say, warn}], models: [{id, say: []}], models_need, key, dismissed, measured}`: this Mac read on the Mac (sysctl, statvfs) and judged against what was measured (`core/src/hardware.rs`, D32). `warnings` worst first, empty when the Mac should be fine; `rows` for Settings; `models` the lines over a model's Download. It never blocks anything |
+| `dismiss_hardware` | `key` (from `read_hardware`) | as `read_hardware`, with `dismissed` true while the facts behind `key` stay the same; kept in `hardware-dismissed.json` beside the settings |
 | `open_files` | `asset`, `n`, `engine` (optional: `sbox`, `unreal` or `roblox`; none: all of them) | `{folder, opened}`; the window opens that folder of the version's game files in Finder, the bridge opens nothing and says `opened: false` |
 | `open_licence_page` | `id` | null; opens the licence's source page in the browser (app window only, not served by the bridge) |
 | `open_claude_page` | none | null; opens the page Claude Code is got from in the browser (app window only) |
@@ -325,6 +327,10 @@ bun scripts/shot.ts "http://localhost:5287/#/asset?asset=%2Fpath%2Fto%2Fasset-fo
 
 On new scratch settings every route shows the agreements screen first, so the bridge needs `--allow-accept` and one Accept
 all (or a `licences-accepted.json` from an earlier scratch run) before `shot.ts` or `prove-screens.ts` can see the app.
+`--pretend-hardware MAC` makes `read_hardware` answer for a made-up Mac (`m1-16`, `m3-pro-36`, `m-64`, `m-128`, `intel`,
+`low-disk`, `old-macos`, `many`, or JSON such as `{"memory_gb": 24}`), for shots and tests; like `--allow-accept` it is refused
+on the real app settings, and the app window has no such switch. The made-up Mac's models count as found when they are in
+the Hugging Face cache, so give the bridge an empty `HF_HOME` to see what a Mac with nothing installed is told.
 `--allow-accept` serves `accept_licences` for tests and proofs on a scratch settings folder; the bridge refuses to start
 with it on the real app settings, so only Stephen's own click in the app ever writes a real accept record.
 
@@ -334,7 +340,7 @@ moves its `out/`. The bridge never opens a window: its `open_files` only says wh
 Lab pages: `#/dither`, `#/stage-picker`, `#/budget-slider`, `#/image-compare`, `#/map-chips`, `#/pixel-loader`,
 `#/viewport-toolbar`, `#/buttons`, `#/readouts`, `#/set-rail`, `#/run-log`, `#/light-rows`, `#/psx-viewport`, and the
 Light Table parts: `#/twin-view`, `#/view-controls`, `#/versions-column`, `#/decision-bar`, `#/start-make`, `#/top-bar`, `#/message-line`, `#/change-line`, `#/step-line`,
-`#/lineup`, `#/soft-scroll`, `#/light-table` (all of them together). The models on the twin view, lineup, versions column
+`#/lineup`, `#/soft-scroll`, `#/light-table` (all of them together), and `#/this-mac` (the hardware banner, This Mac and the lines over Download, D32). The models on the twin view, lineup, versions column
 and light table pages are built in code (`src/lab/sampleMeshes.ts`: a lamp, a crate, a barrel), so those pages look the
 same with or without a bridge. Only `#/psx-viewport` reads the bridge's open asset.
 
@@ -351,6 +357,7 @@ bun scripts/prove-start.ts ../target/debug/pipeline-bridge MODEL.glb NEW_SCRATCH
 bun scripts/prove-making.ts ../target/debug/pipeline-bridge COPY/of/asset/takes/N NEW_SCRATCH_DIR shots/making 5490   # no model runs
 bun scripts/prove-walk.ts ../target/debug/pipeline-bridge COPY/of/asset/takes/N NEW_SCRATCH_DIR shots/walk 5490   # no model runs
 bun scripts/prove-heights.ts ../target/debug/pipeline-bridge A/SET NEW_SCRATCH_DIR shots/heights 5490 --py PYTHON --heights 0.45,1.25,1.2,1.9,0.9   # only reads the set; no model runs; --ask asks the real Claude Code once
+bun scripts/prove-hardware.ts ../target/debug/pipeline-bridge NEW_SCRATCH_DIR shots/hardware 5490   # this Mac and made-up Macs; no model runs
 bun scripts/prove-set.ts http://localhost:5287 COPY/of/a/set shots/set --many COPY/of/a/set/of/thirty
 bun scripts/prove-screens.ts http://localhost:5287 /path/to/COPY/of/asset shots/screens open|make|judge|back|thumbs|compare|set|size|hold
                                                       # the screens end to end, headless; `make` runs the whole flow

@@ -1,0 +1,133 @@
+/* The hardware banner, Settings' This Mac and the download panel's lines (D32): the message line's look, a warn mark. */
+.hwl {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding: 3px 4px 3px 12px;
+  border-radius: var(--r-panel);
+  background: var(--panel);
+  box-shadow: inset 2px 0 0 var(--warn);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.hwl[data-fails] {
+  box-shadow: inset 2px 0 0 var(--bad);
+}
+/* a dithered square, the warn colour: the PSX technique, no gradient */
+.hwl-mark {
+  flex: none;
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  background: repeating-conic-gradient(var(--warn) 0 25%, transparent 0 50%) 0 0/2px 2px;
+}
+.hwl[data-fails] .hwl-mark {
+  background: repeating-conic-gradient(var(--bad) 0 25%, transparent 0 50%) 0 0/2px 2px;
+}
+.hwl-say {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.hwl-go {
+  margin-left: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--hairline-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.hwl-go:hover {
+  text-decoration-color: var(--ink);
+}
+.hwl-go:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+.btn.hwl-x {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+}
+
+.mac {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+  padding: 12px 8px 12px 16px;
+  border-radius: var(--r-panel);
+  background: var(--panel);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.mac-head {
+  flex: none;
+  margin: 0;
+}
+.mac-scroll {
+  flex: 0 1 auto;
+  margin-right: -8px;
+}
+.mac-scroll .sfs-content {
+  display: grid;
+  gap: 10px;
+  padding-right: 16px;
+}
+.mac-rows {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+.mac-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 8px;
+}
+.mac-label {
+  color: var(--ink-2);
+}
+.mac-value {
+  margin: 0;
+  text-align: right;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.mac-say {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--ink-2);
+}
+.mac-row[data-warn] .mac-say {
+  color: var(--warn);
+}
+.mac-measured {
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--hairline);
+  color: var(--ink-2);
+}
+
+.mfit {
+  display: grid;
+  gap: 4px;
+  flex-basis: 100%;
+}
+.mfit-say {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--warn);
+}

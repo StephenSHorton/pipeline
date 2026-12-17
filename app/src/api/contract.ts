@@ -273,6 +273,31 @@ export type DueLicence = { id: string; name: string; for: string; licence: { nam
 /** licences_due: what still needs accepting (none: the app opens). `again`: something was accepted before. */
 export type LicencesDue = { models: DueLicence[]; again: boolean };
 
+/** This Mac's hardware against what the steps need (read_hardware, core/src/hardware.rs, D32). It only warns. */
+export type HardwareReport = {
+  facts: {
+    chip: "apple_silicon" | "intel" | "unknown";
+    chip_name: string;
+    /** Bytes; 0 when unknown. */
+    memory: number;
+    macos: string;
+    models_disk: { path: string; free: number | null };
+    sets_disk: { path: string; free: number | null };
+  };
+  /** Worst first; empty when this Mac should be fine. `fails`: known not to work at all (a fact), not only slow. */
+  warnings: { kind: "chip" | "macos" | "memory" | "models_disk" | "sets_disk"; say: string; fails: boolean }[];
+  /** Settings, This Mac. */
+  rows: { label: string; value: string; say: string; warn: boolean }[];
+  /** Per model still to get: what its download panel says about this Mac. */
+  models: { id: string; say: string[] }[];
+  models_need: number;
+  /** The facts the warnings stand on; dismiss_hardware keeps the banner closed while this stays the same. */
+  key: string;
+  dismissed: boolean;
+  /** Where everything was measured, in one line. */
+  measured: string;
+};
+
 /** read_licence: the bundled text, word for word, and its hash. */
 export type LicenceText = { id: string; name: string; url: string; text: string; sha256: string };
 
@@ -368,6 +393,10 @@ export interface VersionsApi {
   list_models(): Promise<ModelView[]>;
   /** The bundled licence text; an error when its hash is wrong. */
   read_licence(id: string): Promise<LicenceText>;
+  /** This Mac's chip, memory, macOS and free space against what a make needs (D32). */
+  read_hardware(): Promise<HardwareReport>;
+  /** Close the banner while the facts behind `key` stay the same. */
+  dismiss_hardware(key: string): Promise<HardwareReport>;
   /** Every licence still to accept. While there is one the app shows only the agreements screen (D29). */
   licences_due(): Promise<LicencesDue>;
   /**
