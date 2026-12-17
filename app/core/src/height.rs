@@ -105,8 +105,10 @@ pub struct FilesSize {
     /// How tall the model in them stands, in metres. Null: the engines' files do not agree, or do not say.
     pub height: Option<f64>,
     pub state: FilesState,
-    /// Why they could not be written.
+    /// That they could not be written, in plain words.
     pub problem: Option<String>,
+    /// What the tool said then, word for word, for Details.
+    pub details: Option<String>,
 }
 
 fn sane(m: f64, most: f64) -> bool {
@@ -549,7 +551,7 @@ fn same(a: f64, b: f64) -> bool {
 
 enum Job {
     Writing,
-    Failed(String),
+    Failed { say: String, details: String },
 }
 
 #[derive(Default)]
@@ -586,16 +588,20 @@ impl Files {
         let job = jobs.all.get(&(asset.to_path_buf(), n));
         let height = files_height(export)?;
         let right = metres(asset).is_none_or(|want| height.is_some_and(|h| same(h, want)));
-        let (state, problem) = match job {
+        let (state, why) = match job {
             Some(Job::Writing) => (FilesState::Writing, None),
             _ if right => (FilesState::Right, None),
-            Some(Job::Failed(e)) => (FilesState::Failed, Some(e.clone())),
+            Some(Job::Failed { say, details }) => {
+                (FilesState::Failed, Some((say.clone(), details.clone())))
+            }
             None => (FilesState::Old, None),
         };
+        let (problem, details) = why.unzip();
         Some(FilesSize {
             height,
             state,
             problem,
+            details,
         })
     }
 
@@ -627,7 +633,7 @@ impl Files {
                     };
                     if last == Some(h) {
                         let e = "they did not come out at that size".into();
-                        jobs.all.insert(key.clone(), Job::Failed(sorry(h, e)));
+                        jobs.all.insert(key.clone(), failed(h, e));
                         break;
                     }
                     last = Some(h);
@@ -636,7 +642,7 @@ impl Files {
                 if let Err(e) = me.run(&w, h) {
                     let mut jobs = me.jobs.0.lock().unwrap();
                     if stale(&w) == Some(h) {
-                        jobs.all.insert(key.clone(), Job::Failed(sorry(h, e)));
+                        jobs.all.insert(key.clone(), failed(h, e));
                         break;
                     }
                 }
@@ -657,7 +663,7 @@ impl Files {
             })
             .unwrap();
         match jobs.all.get(&key) {
-            Some(Job::Failed(e)) => Err(e.clone()),
+            Some(Job::Failed { say, .. }) => Err(say.clone()),
             _ => Ok(()),
         }
     }
@@ -726,11 +732,14 @@ impl Files {
     }
 }
 
-fn sorry(height: f64, e: String) -> String {
-    format!(
-        "The game files could not be written at {height} m, so they keep the size they had. {}",
-        crate::trouble::in_words(e)
-    )
+fn failed(height: f64, details: String) -> Job {
+    let mut say = format!(
+        "The game files could not be written at {height} m, so they keep the size they had."
+    );
+    if crate::trouble::disk_full(&details) {
+        say = format!("{say} {}", crate::trouble::in_words(details.clone()));
+    }
+    Job::Failed { say, details }
 }
 
 /// The height these files should have and do not.

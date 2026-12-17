@@ -33,6 +33,12 @@ cp "$gives/model.glb" "$out/$name.glb"; echo "  ok    stand-in"
 exit 0
 `;
 
+/** Stands in for stages/export/rewrite.py, run by /bin/sh. */
+export const REWRITE = `v=$1; shift
+while [ $# -gt 0 ]; do case $1 in --stem) stem=$2; shift;; --height) h=$2; shift;; esac; shift; done
+for m in "$v/export/$stem"/*/manifest.json; do echo "{\\"height_m\\": $h}" > "$m"; done
+`;
+
 /** `scratch` must not exist yet. Three ports from `port` on: the bridge, Vite, the downloads. */
 export async function standIn(bridgeBin: string, version: string, scratch: string, port: number) {
   const repo = resolve(import.meta.dir, "../..");
@@ -51,6 +57,9 @@ export async function standIn(bridgeBin: string, version: string, scratch: strin
   for (const m of reg.models) m.files = m.files.slice(0, 1).map((f) => ({ ...f, size: f.path.length, sha256: sha(f.path) }));
   writeFileSync(regFile, JSON.stringify(reg, null, 2));
   writeFileSync(join(checkout, "bin/make-asset"), makeAsset(ctl, gives));
+  // game files written again at a real height (D31): here only their manifests say so
+  mkdirSync(join(checkout, "stages/export"), { recursive: true });
+  writeFileSync(join(checkout, "stages/export/rewrite.py"), REWRITE);
   for (const f of ["trellis-cli", "python"]) writeFileSync(at(f), "");
   const settings = join(cfg, "settings.json");
   writeFileSync(settings, JSON.stringify({ pipeline: checkout, py: "/bin/sh", trellis_cli: at("trellis-cli"), concept_py: at("python") }));

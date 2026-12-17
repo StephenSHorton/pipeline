@@ -245,11 +245,7 @@ fn set_brief(svc: State<'_, Service>, set: String, text: String) -> Result<SetJs
 }
 
 #[tauri::command]
-fn list_set(
-    app: AppHandle,
-    svc: State<'_, Service>,
-    set: String,
-) -> Result<Vec<Piece>, String> {
+fn list_set(app: AppHandle, svc: State<'_, Service>, set: String) -> Result<Vec<Piece>, String> {
     // in the background, and only for pieces with no height yet
     svc.guess_heights(&set, sink(&app));
     svc.list_set(&set)

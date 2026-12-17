@@ -87,6 +87,8 @@ export type FilesSize = {
   height: number | null;
   state: "right" | "old" | "writing" | "failed";
   problem: string | null;
+  /** The tool's own words then, for Details. */
+  details: string | null;
 };
 
 /** Sent on `height-event` when an asset's height, or the size of its game files, may have changed: read the versions again. */

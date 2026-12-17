@@ -489,6 +489,9 @@ fn a_failure_is_said_and_the_files_keep_their_size() {
         e.contains("keep the size they had") && e.contains("disk"),
         "{e}"
     );
+    let l = w.svc.list_versions(&s).unwrap();
+    let said = l[0].files.clone().unwrap().details.unwrap();
+    assert_eq!(said, "OSError: [Errno 28] No space left on device");
     assert_eq!(
         height::metres(&a),
         Some(1.9),
