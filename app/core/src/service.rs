@@ -760,18 +760,12 @@ impl Service {
                 });
             }
             Again::Shape => {
-                // the same seed, so the drawing (or the person's own picture) is reused; only the build starts anew
+                // the same seed, so the drawing is reused; only the build starts anew (trouble.rs gives this only to a
+                // version that draws)
                 let own = versions::settings_file(&a, &e);
-                let flow = self.get_settings().flow_json();
-                let merged = state::merged_settings_from(&own, flow.as_deref()).0;
-                let was = merged["shape_seed"].clone();
-                let what = if merged["concept"].as_u64() == Some(0) {
-                    "same picture"
-                } else {
-                    "same drawing"
-                };
+                let was = state::merged_settings_from(&own, None).0["shape_seed"].clone();
                 more.why = Some(format!(
-                    "Made again: {what}, new 3D shape. Version {n}: {}{}",
+                    "Made again: same drawing, new 3D shape. Version {n}: {}{}",
                     t.say,
                     note_of(&a, v)
                 ));
@@ -779,7 +773,7 @@ impl Service {
                     path: "shape_seed".into(),
                     from: was,
                     to: make::random_seed().into(),
-                    reason: format!("A new random start for the 3D shape; the {what} is kept"),
+                    reason: "A new random start for the 3D shape; the same drawing is kept".into(),
                 });
             }
             Again::Note => {

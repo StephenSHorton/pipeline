@@ -439,6 +439,17 @@ def test_a_new_shape_seed_keeps_the_drawing_and_builds_again(tmp_path, tools):
     assert "concept/run.py" in lines[0] and "--seed 5 " in lines[0] and "--seed 77 " in lines[1]
 
 
+def test_from_the_persons_own_picture_seed_alone_starts_the_build(tmp_path, tools):
+    """concept 0: no drawing to keep, so shape_seed is not read and a new seed is always a new build."""
+    a = gen_asset(tmp_path, concept=0)
+    version(a, tools, 1)
+    p, _ = version(a, tools, 2, base=1, shape_seed=77)
+    assert p.returncode == 0 and "generate: reused from Version 1" in p.stdout, p.stdout + p.stderr
+    p, lines = version(a, tools, 3, base=2, shape_seed=77, seed=5)
+    assert p.returncode == 0 and "generate: reused" not in p.stdout, p.stdout + p.stderr
+    assert "generate/run.py" in lines[-2] and "--seed 5 " in lines[-2]
+
+
 def test_no_shape_seed_keeps_every_older_key(tmp_path, tools):
     """shape_seed null (every version made before it existed): the build's key and --seed are what they always were."""
     m = load_make()

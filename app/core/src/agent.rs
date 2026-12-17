@@ -153,9 +153,9 @@ Rules:
 export_settings.roblox.name). Never change stem, never a key starting with _.
 - Keep each value's type (a number stays a number). Change as little as the note needs.
 - seed and shape_seed are random starts, not looks: a new seed makes a new drawing and a new 3D shape from it; a new \
-shape_seed with the same seed keeps the drawing and builds only the 3D shape again. Change one only when the note asks \
-for a new drawing or for the 3D shape to be made again. For anything else only a new drawing or a new dense model could \
-fix, say so in \"message\" and return no changes.
+shape_seed with the same seed keeps the drawing and builds only the 3D shape again (with concept 0 only seed counts). \
+Change one only when the note asks for a new drawing or for the 3D shape to be made again. For anything else only a new \
+drawing or a new dense model could fix, say so in \"message\" and return no changes.
 {size}- Answer with ONE JSON object and nothing else:
   {{\"settings_change\": [{{\"path\": \"faces\", \"to\": 1300, \"reason\": \"one line, plain words\"}}], \"message\": null}}
 

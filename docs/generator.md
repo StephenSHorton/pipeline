@@ -479,7 +479,7 @@ default stays `null`; `metallic` stays `"source"`.
 | `prompt` | `null` | the words the drawing is made from |
 | `reference` | `null` | the picture, relative to the asset folder; a reference, never a view |
 | `seed` | `null` | 1 to 2147483647; required when `generator` is set (the core writes one at creation). A new seed makes a new drawing, and so a new 3D shape from it |
-| `shape_seed` | `null` | the 3D build's own random start, 1 to 2147483647 when set. null: the build takes `seed` (every asset made before this setting). Set alone, the drawing is kept and only the 3D shape is built again; Try again does that after a missing end or a big hole (7.6). Changing `seed` still draws again, whatever this is |
+| `shape_seed` | `null` | the 3D build's own random start, 1 to 2147483647 when set. null: the build takes `seed` (every asset made before this setting). Set alone, the drawing is kept and only the 3D shape is built again; Try again does that after a missing end or a big hole (7.6). Changing `seed` still draws again, whatever this is. With `concept` 0 it is not read: there is no drawing to keep, and `seed` alone starts the build |
 | `views` | `["front", "right", "back", "left"]` | which panels of the sheet feed Generate |
 | `sheet_background` | `"#C8C8C8"` | light neutral grey; `"#8C8C8C"` (mid grey) for light subjects; never a colour, never dark |
 | `sheet_size` | `1152` | sheet width and height in pixels, a 2 x 2 grid |
@@ -512,7 +512,7 @@ $PY stages/generate/run.py --out OUT/generate --key KEY --seed N --faces 190000 
     (--concept OUT/concept/concept.json --views front,right,back,left | --picture PATH)
 ```
 
-`--seed` is `shape_seed` when that is set, else `seed`. The concept step always takes `seed`.
+`--seed` is `shape_seed` when that is set and `concept` is 1, else `seed`. The concept step always takes `seed`.
 
 Inside, in order:
 
@@ -652,7 +652,9 @@ Check lines (the run counts them, the app shows them):
   its drawing is reused, and gets a new `shape_seed`, so only the 3D shape is built again (7.7). Measured on the dog with no back
   end: from its same four drawings, 7 of 8 new random starts for the build came out with no big break. This holds also when the
   broken mesh was reused from a version that finished before these checks existed: its drawing is reused, its build is not.
-  With concept 0 the person's own picture is kept the same way. A flat card and a sheet through the middle still get a new seed,
+  With concept 0 there is no drawing to keep: a new seed is only a new 3D shape from the same picture, so Try again keeps
+  taking a new seed there, and `shape_seed` is not read (a leftover one could otherwise make every new seed build the same
+  mesh again). A flat card and a sheet through the middle still get a new seed,
   so a new drawing: section 2 has the same build failing from one sheet and working from another, and nobody has measured new
   random starts from one drawing for those two faults.
 - **Facing, generated sources** (`--views`, which `make-asset` passes with the asset's `front`): `stages/generate/facing.py`
@@ -699,7 +701,7 @@ has one. `make-asset` computes each key itself:
   "sheet_background", "concept_redraws", "model": "<registry id>", "files": {"<dest>": "<sha256>"}}`.
 - **generate key** = the same over `{"step": "generate", "v": 1, "input": <concept key, or the picture's sha256
   with concept off>, "views", "generator", "seed", "gen_faces", "gen_res", "files": {...},
-  "trellis_cli_sha256"}`. Its `"seed"` is the build's own: `shape_seed` when set, else `seed`. So with `shape_seed` null
+  "trellis_cli_sha256"}`. Its `"seed"` is the build's own: `shape_seed` when set (and `concept` is 1), else `seed`. So with `shape_seed` null
   every key is what it was before that setting existed, and a version made before it is still reused.
 
 If `DIR/concept/concept.json` has the same key and every file it lists exists, `make-asset` hard-links (copy if

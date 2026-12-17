@@ -135,8 +135,8 @@ thing, and a finished drawing and mesh are reused, so:
 
 | What happened | Try again |
 |---|---|
-| a missing end or a big hole, on a mesh this version built or one reused from a version that finished before these were looked for | a new version with the same `seed` and a new `shape_seed`: the same drawing (or picture), a new 3D shape. Its why says "Made again: same drawing, new 3D shape" |
 | a flat card, a sheet through the middle, an unusable drawing, a cut, unwrap, bake or check that failed, on a mesh this version built | a new version with a new seed: a new drawing and shape |
+| a missing end or a big hole, on a mesh this version built or one reused from a version that finished before these were looked for | a new version with the same `seed` and a new `shape_seed`: the same drawing, a new 3D shape. Its why says "Made again: same drawing, new 3D shape". From the person's own picture (`concept` 0) a new seed, which is only a new 3D shape there |
 | anything else in the first row, on a mesh reused from a version that finished, or on a dropped model | none: it would fail the same way; the hint says to change something |
 | no disk space, a missing tool or file, a process ended from outside, models not ready, anything unknown | a new version with the same settings |
 | the note's reader timed out or gave an unusable answer, or Stop came before it answered | a new version, the note read again |

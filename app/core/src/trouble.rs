@@ -386,17 +386,14 @@ fn failed(
                 None,
             );
         }
+        // from the person's own picture (concept 0) a new seed is only a new 3D shape, and shape_seed is not read there
         let (new, again) = match (broken, made.draws) {
             (true, true) => (
                 "Try again keeps the drawing and builds the 3D shape again.",
                 Again::Shape,
             ),
-            (true, false) => (
-                "Try again builds the 3D shape again from the same picture.",
-                Again::Shape,
-            ),
-            (false, true) => ("Try again makes a new drawing.", Again::Drawing),
-            (false, false) => ("Try again builds a new 3D shape.", Again::Drawing),
+            (_, true) => ("Try again makes a new drawing.", Again::Drawing),
+            (_, false) => ("Try again builds a new 3D shape.", Again::Drawing),
         };
         let or = if hole {
             "If it is meant to be open, say so below."
@@ -606,7 +603,7 @@ mod tests {
                 (Some(Again::Shape), Some(hint))
             );
         }
-        // from the person's own picture (concept 0) there is no drawing to keep: the picture is
+        // from the person's own picture (concept 0) there is no drawing to keep: a new seed builds a new 3D shape from it
         let picture = Made {
             draws: false,
             ..from
@@ -619,10 +616,8 @@ mod tests {
         assert_eq!(
             (t.again, t.hint.as_deref()),
             (
-                Some(Again::Shape),
-                Some(
-                    "Try again builds the 3D shape again from the same picture. Or say below what to change."
-                )
+                Some(Again::Drawing),
+                Some("Try again builds a new 3D shape. Or say below what to change.")
             )
         );
         // a flat card from a picture still builds a new one with a new seed

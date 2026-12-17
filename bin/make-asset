@@ -31,7 +31,8 @@ source/ too (docs/generator.md section 7).
 --reuse-from DIR (the base version's folder): when DIR/concept or DIR/generate was made with the same key (the
 settings, inputs, model files and tool that made it), it is hard-linked into --out instead of drawn or built again, and
 the ok and warn lines that step printed then are printed again, marked as reused. The build's key and --seed take the
-setting shape_seed when it is set, else seed; so a new shape_seed alone keeps the drawing and builds the 3D shape again. The delight step's light estimate
+setting shape_seed when it is set (and concept is on), else seed; so a new shape_seed alone keeps the drawing and builds the
+3D shape again. The delight step's light estimate
 (the two Marigold passes) is reused the same way, so a new triangle count, texture size or delight strength runs no model.
 
 --settings FILE reads the asset's settings from FILE instead of ASSET_DIR/settings.json (the app keeps one copy per
@@ -381,8 +382,11 @@ def main(argv=None) -> int:
             ginput = sha256_file(REF)
         cli = os.environ.get("TRELLIS_CLI")
         # the 3D build's own random start: shape_seed when set (Try again after a broken shape keeps the drawing and sets
-        # only this), else seed. It goes in the key's "seed", so a key made before shape_seed existed is the same key
-        shape_seed = S["seed"] if S.get("shape_seed") is None else S["shape_seed"]
+        # only this), else seed. It goes in the key's "seed", so a key made before shape_seed existed is the same key. With
+        # concept 0 there is no drawing to keep and seed is the build's alone: shape_seed is not read, so a new seed is
+        # always a new build
+        drawn_on = bool(int(S["concept"] or 0))
+        shape_seed = S["shape_seed"] if drawn_on and S.get("shape_seed") is not None else S["seed"]
         gkey = key_of({"step": "generate", "v": GENERATE_V, "input": ginput, "views": S["views"], "generator": gen, "seed": shape_seed,
                        "gen_faces": S["gen_faces"], "gen_res": S["gen_res"], "files": trellis_files(os.environ.get("TRELLIS_MODELS")),
                        "trellis_cli_sha256": sha256_file(cli) if cli else None})

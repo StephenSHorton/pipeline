@@ -360,7 +360,8 @@ These follow from the decisions above and the corrections below.
   a flat card and a sheet through the middle still draw again, because the same build failed on one sheet and not on another
   (generator.md section 2) and new random starts from one drawing were never measured for them; a note that changes `seed`
   still draws again, and a `shape_seed` left from an earlier Try again then stays (the build is new anyway, as its key holds
-  the drawing's); the note reader is told what the two seeds do (app/core/src/agent.rs), in place of the old line that
+  the drawing's); with `concept` 0 there is no drawing, so Try again still takes a new seed and `shape_seed` is not read
+  (a leftover one would make every new seed build the same mesh); the note reader is told what the two seeds do (app/core/src/agent.rs), in place of the old line that
   drawing and 3D generation were not in the flow.
 - **As built, changes 6 and 7.** The game files stand under the bar as soon as a version finishes, accepted or not; what
   changes with Accept is "Accept puts it in the farm set" to "In the farm set". An older version says which one the set holds. Each button
