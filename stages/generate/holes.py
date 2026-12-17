@@ -1,0 +1,173 @@
+"""A generated source with an end missing, or with a big hole into its hollow body (docs/generator.md section 7.6).
+
+The fault: a dog came out with no tail and its whole back end open, and every other check passed. trellis.cpp's dense
+meshes are thin double-walled shells, closed in the mesh sense (no open edges), so a hole into the hollow is no hole to
+a check of edges. Two measures, on the mesh exactly as it was built, before any turn or move:
+
+  length  trellis.cpp fills a 1 m box: the longest side of 64 sources was 0.994 to 1.004, but for a dog with no back end
+          (0.817), a pig with no tail (0.913) and a whole hen with loose specks around it (0.975). Under SHORT an end is
+          missing. World axes: it is the box that is 1 m, not the model.
+  hole    a ball is rolled over the model from outside. Where it touches a piece of skin on both faces it got into the
+          hollow, so the hole is wider than the ball. The share of the surface touched so is the measure.
+
+A sword, a sign or a table top is touched on both faces too and has no hole. So skin counts only where both hold:
+  thin   the opposite face is less than THIN behind it: the skin trellis.cpp puts round a hollow is 0.0039 m thick
+  shut   one side of it is inside something: at least SHUT of the directions from there meet the mesh
+
+Two balls. The large one (radius 0.050) is sure: the good sources stay at 0.011 or less (a cart of open barrels), the two
+with a big hole read 0.188 and 0.535, and half that ball still calls no good one bad. The small one (0.028) also finds a
+pig's torn cheek (0.765), but is too near a good hen's pocket under the tail (entered at 0.024) to stop a make: a warn.
+
+What it does not catch: a hole narrower than about 0.056 m; an end lost without shortening the longest side, or hidden by
+loose specks; anything extra, such as a second snout. What it gets wrong: a real thin open thing (a bowl or a bucket
+with a wall of the same 0.0039 m) is the same shape as the fault and fails. The limits come from three sources with holes,
+all seen before the limits were set, and the skin was only measured at --res 1024.
+"""
+from __future__ import annotations
+
+import numpy as np
+from scipy import ndimage
+from scipy.spatial import cKDTree
+
+SHORT = 0.95  # metres: a longest side under this has lost an end
+BOX = 1.05  # metres: longer than this is not a mesh as trellis.cpp builds it, and none of these sizes mean anything
+FAIL_BALL, WARN_BALL = 0.050, 0.028  # radius, metres. A dog with a big hole is lost at 0.060, the pig at 0.031
+KNOWN = 0.25  # of the surface must be the thin skin, or nothing was looked at. 1024 sources: 0.51 and up; coarse ones: to 0.087
+
+CELL = 1 / 256  # metres
+FRONT, BACK = 0.0105, 0.0165  # where a piece of skin is asked about: this far off its face, this far behind it
+SKIN, NEAR, THIN = 0.0044, 0.003, 0.0065  # the opposite face is looked for this deep, this near there, at most so deep
+SHUT, RAYS = 0.75, 64
+SAMPLES, POINTS = 6000, 500_000
+
+
+def longest(T: np.ndarray) -> float:
+    """The longest side of the box round the triangles (F, 3, 3), along the world's axes."""
+    return float(np.ptp(T.reshape(-1, 3), axis=0).max()) if len(T) else 0.0
+
+
+def solid_faces(T: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The triangles that have an area, their unit normals, their (doubled) areas."""
+    c = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
+    a = np.linalg.norm(c, axis=1)
+    return T[a > 0], c[a > 0] / a[a > 0, None], a[a > 0]
+
+
+def directions(n: int = RAYS) -> np.ndarray:
+    i = np.arange(n) + 0.5
+    y, f = 1 - 2 * i / n, np.pi * (1 + 5 ** 0.5) * i
+    r = np.sqrt(1 - y * y)
+    return np.stack([r * np.cos(f), y, r * np.sin(f)], 1)
+
+
+def filled(T: np.ndarray, lo: np.ndarray, shape: np.ndarray, pad: int) -> np.ndarray:
+    """The cells the surface passes through: points on every triangle at most half a cell apart."""
+    o = np.zeros(shape, bool)
+    k = np.ceil(np.linalg.norm(T - np.roll(T, 1, 1), axis=2).max(1) / (CELL / 2)).astype(int).clip(1)
+    for m in np.unique(k):
+        a, b = (x.ravel() for x in np.meshgrid(np.arange(m + 1), np.arange(m + 1)))
+        g = a + b <= m
+        a, b = a[g] / m, b[g] / m
+        W, t = np.stack([1 - a - b, a, b], 1), T[k == m]
+        step = max(1, 2_000_000 // len(W))
+        for s in range(0, len(t), step):
+            P = np.einsum("kc,tcx->tkx", W, t[s:s + step]).reshape(-1, 3)
+            o[tuple(np.floor((P - lo) / CELL).astype(int).T + pad)] = True
+    return o
+
+
+def cloud(T: np.ndarray, a: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(points spread evenly over the surface, the face each is on); the same ones every time."""
+    rng, C = np.random.default_rng(0), np.cumsum(a)
+    j = np.searchsorted(C, (np.arange(POINTS) + rng.random(POINTS)) / POINTS * C[-1]).clip(0, len(a) - 1)
+    u, v = np.sqrt(rng.random(POINTS))[:, None], rng.random(POINTS)[:, None]
+    return T[j, 0] * (1 - u) + T[j, 1] * u * (1 - v) + T[j, 2] * u * v, j
+
+
+def thin(p: np.ndarray, pn: np.ndarray, P: np.ndarray, Pn: np.ndarray) -> np.ndarray:
+    """Whether each point p (normal pn) has the opposite face of the same thin skin right behind it, among P (Pn)."""
+    d, h = cKDTree(P).query(p - pn * SKIN, k=12, distance_upper_bound=NEAR)
+    found = np.isfinite(d)
+    h[~found] = 0
+    deep = np.einsum("sc,skc->sk", pn, p[:, None] - P[h])
+    return (found & (np.einsum("sc,skc->sk", pn, Pn[h]) < -0.8) & (deep < THIN)).any(1)
+
+
+def skin_share(T: np.ndarray) -> float:
+    """The share of the surface that is the thin skin open_share knows."""
+    T, n, a = solid_faces(T)
+    if not len(T):
+        return 0.0
+    P, j = cloud(T, a)
+    i = np.arange(0, POINTS, POINTS // SAMPLES)[:SAMPLES]
+    return float(thin(P[i], n[j[i]], P, n[j]).mean())
+
+
+def open_share(T: np.ndarray, ball: float) -> float:
+    """The share of the surface that is thin skin with a ball of this radius, come from outside, on both its faces, one
+    of them inside a hollow."""
+    T, n, a = solid_faces(T)
+    if not len(T):
+        return 0.0
+    V = T.reshape(-1, 3)
+    lo, pad = V.min(0), int(np.ceil((ball + BACK) / CELL)) + 3
+    shape = (np.ptp(V, axis=0) / CELL).astype(int) + 2 * pad + 2
+    solid = filled(T, lo, shape, pad)
+    lab, _ = ndimage.label(ndimage.distance_transform_edt(~solid) > ball / CELL)  # where the ball's middle fits
+    air = ndimage.distance_transform_edt(lab != lab[0, 0, 0]) <= ball / CELL  # all it sweeps, coming from outside
+
+    def cell(q):
+        return tuple(np.floor((q - lo) / CELL).astype(int).T + pad)
+    p = T.mean(1)
+    sides = (p + n * FRONT, p - n * BACK)
+    both = np.nonzero(air[cell(sides[0])] & air[cell(sides[1])])[0]
+    if not len(both):
+        return 0.0
+    share, cum = float(a[both].sum() / a.sum()), np.cumsum(a[both])
+    i = both[np.searchsorted(cum, (np.arange(SAMPLES) + 0.5) / SAMPLES * cum[-1]).clip(0, len(both) - 1)]
+    P, j = cloud(T, a)
+    skin = thin(p[i], n[i], P, n[j])
+    shut = np.zeros((2, SAMPLES))
+    for s, q in enumerate(sides):
+        for way in directions():  # each step is one cell
+            live, r = np.arange(SAMPLES), (q[i] - lo) / CELL + pad
+            while len(live):
+                r = r + way
+                w = ((r >= 0) & (r < shape)).all(1)
+                r, live = r[w], live[w]
+                hit = solid[tuple(r.astype(int).T)]
+                shut[s, live[hit]] += 1
+                r, live = r[~hit], live[~hit]
+    return share * float((skin & (shut.max(0) / RAYS >= SHUT)).mean())
+
+
+def look(T: np.ndarray, limit: float) -> tuple[dict, list[tuple[str, str]]]:
+    """(the measures for the report, the check lines) of a generated source's triangles as built."""
+    size = longest(T)
+    m = {"longest": round(size, 4), "open_share": None, "open_share_big": None}
+    off = "setting hole_share, null turns it off"
+    if size > BOX:
+        return m, [("note", f"length and holes not checked: {size:.2f} m long, and a model as the generator builds it fits in 1 m")]
+    if size < SHORT:
+        rows = [("FAIL", f"an end is missing: {size:.2f} m long where a whole model fills 1 m. Make it again: a new random start "
+                         f"often comes out whole ({off})")]
+    else:
+        rows = [("ok", f"no end missing: {size:.2f} m long, a whole model fills 1 m ({off})")]
+    if limit >= 1:  # a share is never over 1. A number, as a note in the app may not turn a number setting into null
+        return m, rows + [("note", "holes not checked (setting hole_share is 1)")]
+    small = open_share(T, WARN_BALL)
+    m["open_share"] = round(small, 4)
+    big = open_share(T, FAIL_BALL) if small > limit else None  # it reaches no further than the small one
+    m["open_share_big"] = None if big is None else round(big, 4)
+    if big is not None and big > limit:
+        rows.append(("FAIL", f"a big hole into the hollow body: a ball {2 * FAIL_BALL:.2f} m wide gets in and reaches {big:.0%} of the skin from "
+                             f"inside (limit {limit:.0%}). Make it again: a new random start often comes out whole. If it is a thin "
+                             f"open thing, such as a bucket or a bowl, it may be right: set hole_share to 1 to let it through"))
+    elif small > limit:
+        rows.append(("warn", f"a hole into the hollow body: a ball {2 * WARN_BALL:.3f} m wide gets in and reaches {small:.0%} of the skin from "
+                             f"inside (limit {limit:.0%}). Look all round it before you use it ({off})"))
+    elif (known := skin_share(T)) < KNOWN:
+        rows.append(("note", f"holes not checked: its walls are not the thin skin this check knows (only {known:.0%} of them are)"))
+    else:
+        rows.append(("ok", f"no big hole in it: a ball {2 * WARN_BALL:.3f} m wide reaches {small:.1%} of the skin from inside (limit {limit:.0%}; {off})"))
+    return m, rows

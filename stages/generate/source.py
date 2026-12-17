@@ -2,8 +2,8 @@
 """Check a dense source before anything is painted, reduced or baked from it (docs/generator.md section 7.6).
 
     source.py --shape SHAPE --paint PAINT --out OUT/source --report OUT/maps/source.json
-              [--max-faces 200000] [--flat-ratio 0.02] [--sheet-share 0.03] [--generated] [--ground]
-              [--views OUT/generate/generate.json] [--front +z]
+              [--max-faces 200000] [--flat-ratio 0.02] [--sheet-share 0.03] [--hole-share 0.1]
+              [--generated] [--ground] [--views OUT/generate/generate.json] [--front +z]
 
 Every source runs this: a generated one (--generated) and a dropped one. Check lines:
 
@@ -17,6 +17,10 @@ Every source runs this: a generated one (--generated) and a dropped one. Check l
              FAIL only when it runs through the body, sticks out past it, and the drawn views have nothing there; or
              when it sticks out by more than the whole body and the drawn views plainly show the body without it. With
              no drawn views to ask it warns.
+  length     generated sources only (holes.py): the generator fills a 1 m box, so a mesh under 0.95 m long is missing an end.
+  holes      generated sources only (holes.py): a ball rolled over the model from outside gets into its hollow body and
+             reaches more than --hole-share of the skin from inside. FAIL for a ball 0.10 m wide, warn for 0.056 m.
+             Both are measured on the mesh as built, before any turn. A dropped model has no known size: nothing is said.
   facing     generated sources with --views: the mesh's outline and colours against the drawn views at the four
              quarter turns (facing.py). An answer that is not --front already turns the mesh (below). `warn facing unclear`
              when the front and back views and the side views disagree, when only the side views can tell (the mesh is
@@ -26,7 +30,8 @@ Every source runs this: a generated one (--generated) and a dropped one. Check l
 
 The flat and sheet checks FAIL only for a generated source; for a dropped model they warn (the user chose that model).
 A FAIL exits 1: nothing is reduced or baked from a broken source. Thresholds come from a few hen outputs and block shapes
-(docs/generator.md section 2); --flat-ratio and --sheet-share are settings, null turns each off.
+(docs/generator.md section 2); --flat-ratio, --sheet-share and --hole-share (length and holes) are settings, null turns each off
+(--hole-share 1: only the holes).
 
 With --ground both meshes are moved by the same -min y (the shape's lowest point, in world space). A turn and that move
 are written into the vertex data (POSITION, and NORMAL and TANGENT for a turn), never as a node transform, into
@@ -47,6 +52,7 @@ from glb import COMPONENTS, TYPES, GLB, GLBError, world_matrices  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import facing  # noqa: E402
+import holes  # noqa: E402
 import sheet  # noqa: E402
 
 
@@ -236,6 +242,7 @@ def main(argv=None) -> int:
     ap.add_argument("--max-faces", type=int, default=200000)
     ap.add_argument("--flat-ratio", type=lambda v: None if v == "null" else float(v), default=0.02)
     ap.add_argument("--sheet-share", type=lambda v: None if v == "null" else float(v), default=0.03)
+    ap.add_argument("--hole-share", type=lambda v: None if v == "null" else float(v), default=0.1)
     ap.add_argument("--generated", action="store_true")
     ap.add_argument("--ground", action="store_true")
     ap.add_argument("--views", type=Path, help="generate.json: turn the mesh to face --front, by the drawn views")
@@ -284,6 +291,13 @@ def main(argv=None) -> int:
         is_, words = sheet.verdict(found)
         line(hard if is_ == "FAIL" else is_, ("no sheet through the middle: " if is_ == "ok" else "a sheet through the middle: ") + words
              + ("" if is_ == "ok" else " (setting sheet_share, null turns this check off)"))
+    hollow = {"longest": None, "open_share": None, "open_share_big": None}
+    if a.generated and a.hole_share is None:
+        line("note", "missing ends and holes not checked (setting hole_share is null)")
+    elif a.generated:
+        hollow, said = holes.look(T, a.hole_share)
+        for s, words in said:
+            line(s, words)
     turn, seen = 0, None
     if a.views is None:
         line("note", f"facing not checked: longest axis {m['longest_axis']}")
@@ -313,7 +327,8 @@ def main(argv=None) -> int:
             line("note", "proportions not checked: which side is which is unclear")
 
     report = {"version": 1, "shape": str(a.shape), "paint": str(a.paint), "generated": a.generated, **m,
-              "paint_faces": paint_faces, "max_faces": a.max_faces, "flat_ratio": a.flat_ratio, "sheet_share": a.sheet_share, "sheet": found, "thin_side": thin and [round(v, 4) for v in thin],
+              "paint_faces": paint_faces, "max_faces": a.max_faces, "flat_ratio": a.flat_ratio, "sheet_share": a.sheet_share, "sheet": found,
+              "hole_share": a.hole_share, **hollow, "thin_side": thin and [round(v, 4) for v in thin],
               "facing": seen and {**seen, "front": a.front, "turned": turn}, "grounded": None, "rows": rows}
     failed = any(r["status"] == "FAIL" for r in rows)
     if (a.ground or a.views) and not failed:

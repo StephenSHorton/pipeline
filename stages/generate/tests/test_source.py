@@ -23,6 +23,9 @@ TRIALS = ASSETS / "gen" / "trellis-cpp-pwilkin-" / "out"
 
 
 def check(tmp_path, glb_bytes_or_path, *flags, name="m"):
+    """Most meshes here are not 1 m long, so the missing end and the holes are looked for only where a test says so."""
+    if "--hole-share" not in flags:
+        flags += ("--hole-share", "null")
     if isinstance(glb_bytes_or_path, (bytes, bytearray)):
         f = tmp_path / f"{name}.glb"
         f.write_bytes(glb_bytes_or_path)
@@ -33,6 +36,9 @@ def check(tmp_path, glb_bytes_or_path, *flags, name="m"):
                        capture_output=True, text=True)
     assert "Traceback" not in p.stderr, p.stderr
     return p, json.loads(rep.read_text()), out
+
+
+HOLES = ("--hole-share", "0.1")
 
 
 def status(rep, word):
@@ -197,6 +203,100 @@ def test_faces_over_the_limit_always_fail(tmp_path):
 def test_null_turns_the_checks_off(tmp_path):
     p, rep, _ = check(tmp_path, meshes.glb(*meshes.card()), "--generated", "--flat-ratio", "null", "--sheet-share", "null")
     assert p.returncode == 0 and "flat not checked" in p.stdout and "sheet through the middle not checked" in p.stdout
+
+
+# a missing end and holes (holes.py): hollow bodies with the generator's thin double skin, 1 m long ---------------------------------
+def mouth(r):
+    """No skin within r of the axis at the top of a round body 1 m across."""
+    return lambda D: (D[:, 1] > 0) & (np.hypot(D[:, 0], D[:, 2]) < r / 0.5)
+
+
+def levels(rep):
+    """What the two checks said: {status: text}, whatever the others said."""
+    return [(r["status"], r["text"]) for r in rep["rows"] if any(w in r["text"] for w in ("missing", "length", "hole"))]
+
+
+def test_a_whole_hollow_body_passes(tmp_path):
+    p, rep, _ = check(tmp_path, meshes.glb(*meshes.shell()), "--generated", *HOLES)
+    assert p.returncode == 0, p.stdout
+    assert status(rep, "no end missing") == "ok" and status(rep, "no big hole") == "ok", p.stdout
+    assert (rep["longest"], rep["open_share"], rep["open_share_big"], rep["hole_share"]) == (1.0, 0.0, None, 0.1)
+
+
+def test_a_cut_off_end_fails(tmp_path):
+    """A long body with its last tenth gone, closed over or left open."""
+    size, end = (0.5, 1.0, 0.5), lambda D: D[:, 1] > 0.8
+    p, rep, out = check(tmp_path, meshes.glb(*meshes.shell(end, size)), "--generated", "--ground", *HOLES)
+    assert p.returncode == 1 and status(rep, "an end is missing") == "FAIL" and rep["longest"] == pytest.approx(0.9, abs=0.01), p.stdout
+    assert status(rep, "a big hole") == "FAIL" and not out.exists(), "both are said, and nothing goes on from it"
+    p, rep, _ = check(tmp_path, meshes.glb(*meshes.shell(size=(0.5, 0.9, 0.5))), "--generated", *HOLES)
+    assert p.returncode == 1 and status(rep, "an end is missing") == "FAIL" and status(rep, "no big hole") == "ok", p.stdout
+    assert "Make it again" in p.stdout and "facing not checked" in p.stdout
+
+
+@pytest.mark.parametrize("turn", (0, 90, 37))
+def test_a_big_hole_fails_whichever_way_it_faces(tmp_path, turn):
+    V, F = meshes.shell(mouth(0.2))
+    c, w = np.cos(np.radians(turn)), np.sin(np.radians(turn))
+    V = V @ np.array([[1, 0, 0], [0, c, -w], [0, w, c]]).T  # the hole from the top towards the side
+    p, rep, _ = check(tmp_path, meshes.glb(V, F), "--generated", *HOLES)
+    assert p.returncode == 1 and status(rep, "a big hole into the hollow body") == "FAIL", p.stdout
+    assert rep["longest"] > 0.95 and rep["open_share"] > 0.8 and rep["open_share_big"] > 0.8
+    assert "Make it again" in p.stdout and "bucket" in p.stdout
+
+
+def test_a_middling_hole_is_a_warn(tmp_path):
+    p, rep, _ = check(tmp_path, meshes.glb(*meshes.shell(mouth(0.04))), "--generated", *HOLES)
+    assert p.returncode == 0 and status(rep, "a hole into the hollow body") == "warn", p.stdout
+    assert rep["open_share"] > 0.8 and rep["open_share_big"] < 0.1
+
+
+def test_small_slits_pass(tmp_path):
+    """Six slits up the sides, each about 0.02 m wide and 0.5 m long."""
+    slits = lambda D: (abs(D[:, 1]) < 0.5) & (np.degrees(np.arctan2(D[:, 2], D[:, 0])) % 60 < 2.5)
+    V, F = meshes.shell(slits)
+    assert source.holes.open_share(V[F], 0.006) > 0.5, "they go right through: a ball 0.012 m wide gets in"
+    p, rep, _ = check(tmp_path, meshes.glb(V, F), "--generated", *HOLES)
+    assert p.returncode == 0 and status(rep, "no big hole") == "ok" and rep["open_share"] < 0.01, p.stdout
+
+
+@pytest.mark.parametrize("name", ("tub", "sword", "plate", "flag", "sign", "shelf", "thin_table", "cart"))
+def test_open_and_thin_things_are_no_hole(tmp_path, name):
+    """The tub is open by design, with a wall 0.02 m thick. The others have sheets that can be touched on both faces."""
+    mesh = {"tub": lambda: meshes.shell(lambda D: D[:, 1] > 0, wall=0.02), "plate": lambda: meshes.box((1, 0.6, 0.01)),
+            "sword": lambda: meshes.join(meshes.box((0.05, 0.8, 0.008), (0, 0.6, 0)), meshes.box((0.2, 0.03, 0.03), (0, 0.2, 0)), meshes.box((0.03, 0.2, 0.03), (0, 0.1, 0)))}
+    made = meshes.one_metre(mesh.get(name, getattr(meshes, name, None))())
+    p, rep, _ = check(tmp_path, meshes.glb(*made), "--generated", "--flat-ratio", "null", "--sheet-share", "null", *HOLES)
+    assert p.returncode == 0 and rep["open_share"] < 0.01 and rep["longest"] == 1.0, p.stdout
+    # most are not walled as a generated model is, and the line says the holes were not looked for
+    assert [s for s, _ in levels(rep)] == ["ok", "ok" if name in ("flag", "sign") else "note"], p.stdout
+
+
+def test_a_real_bowl_as_thin_as_the_skin_fails(tmp_path):
+    """Known and wrong: nothing in the mesh tells it from the fault. The line says so and names the way out."""
+    bowl = meshes.glb(*meshes.shell(lambda D: D[:, 1] > 0))
+    p, rep, _ = check(tmp_path, bowl, "--generated", *HOLES)
+    assert p.returncode == 1 and status(rep, "a big hole") == "FAIL" and "such as a bucket or a bowl, it may be right: set hole_share to 1" in p.stdout
+    p, rep, _ = check(tmp_path, bowl, "--generated", "--hole-share", "1")
+    assert p.returncode == 0 and [s for s, _ in levels(rep)] == ["ok", "note"], "a missing end is still looked for"
+
+
+@pytest.mark.parametrize("size, said", ((0.9, ["FAIL", "FAIL"]), (1.04, ["ok", "FAIL"]), (2.9, ["note"])))
+def test_another_size(tmp_path, size, said):
+    """2.9 m is not a mesh as the generator builds it: nothing can be said of it."""
+    made = meshes.one_metre(meshes.shell(mouth(0.2)), size)
+    p, rep, _ = check(tmp_path, meshes.glb(*made), "--generated", *HOLES)
+    assert [s for s, _ in levels(rep)] == said and p.returncode == ("FAIL" in said) and rep["longest"] == pytest.approx(size, abs=1e-3), p.stdout
+
+
+def test_a_dropped_model_is_not_held_to_them_and_null_turns_them_off(tmp_path):
+    broken = meshes.glb(*meshes.one_metre(meshes.shell(mouth(0.2)), 0.8))
+    p, rep, _ = check(tmp_path, broken, "--generated", *HOLES)
+    assert p.returncode == 1 and [s for s, _ in levels(rep)] == ["FAIL", "FAIL"]
+    p, rep, _ = check(tmp_path, broken, *HOLES)
+    assert p.returncode == 0 and not levels(rep) and rep["longest"] is None, p.stdout
+    p, rep, _ = check(tmp_path, broken, "--generated", "--hole-share", "null")
+    assert p.returncode == 0 and levels(rep) == [("note", "missing ends and holes not checked (setting hole_share is null)")], p.stdout
 
 
 def test_ground_moves_the_vertices(tmp_path):
@@ -449,7 +549,7 @@ def proof(n):
 def test_the_proof_hens_face_front(tmp_path, n, turned):
     """Version 1 came out right, Version 3 sideways with its head at +X. Either way the comb ends up at +Z."""
     rec = proof(n)
-    p, rep, out = check(tmp_path, rec.parent / "source.glb", "--generated", "--ground", "--views", str(rec))
+    p, rep, out = check(tmp_path, rec.parent / "source.glb", "--generated", *HOLES, "--ground", "--views", str(rec))
     assert p.returncode == 0, p.stdout
     assert rep["facing"]["turned"] == turned and status(rep, "faces +z") == "ok", p.stdout
     # Version 3 is a third too long for its height; nothing else measures like it
@@ -468,7 +568,7 @@ def test_the_proof_hens_face_front(tmp_path, n, turned):
 def test_the_proof_hens_with_their_side_views_swapped(tmp_path, n, turned):
     rec = proof(n)
     drawn = lambda v: np.asarray(Image.open(rec.parent / "in" / f"{SWAP.get(v, v)}.png").convert("RGBA"))
-    p, rep, _ = check(tmp_path, rec.parent / "source.glb", "--generated", "--views", str(views(tmp_path, draw=drawn)))
+    p, rep, _ = check(tmp_path, rec.parent / "source.glb", "--generated", *HOLES, "--views", str(views(tmp_path, draw=drawn)))
     assert rep["facing"]["turned"] == turned and status(rep, "facing unclear") == "warn", p.stdout
 
 
@@ -481,12 +581,12 @@ def trial(name):
 
 
 def test_trial_flat_card_fails(tmp_path):
-    p, rep, _ = check(tmp_path, trial("hen_s42"), "--generated", "--max-faces", "400000")
+    p, rep, _ = check(tmp_path, trial("hen_s42"), "--generated", *HOLES, "--max-faces", "400000")
     assert p.returncode == 1 and status(rep, "flat card") == "FAIL" and rep["box_ratio"] == pytest.approx(0.004, abs=0.001)
 
 
 def test_trial_good_hen_passes_and_stands_up(tmp_path):
-    p, rep, out = check(tmp_path, trial("hen_hard_s42_190k"), "--generated", "--ground")
+    p, rep, out = check(tmp_path, trial("hen_hard_s42_190k"), "--generated", *HOLES, "--ground")
     assert p.returncode == 0, p.stdout
     assert rep["faces"] == 183510 and rep["box_ratio"] == pytest.approx(0.49, abs=0.01) and rep["slab"]["share"] < 0.01
     assert rep["grounded"]["moved_up"] == pytest.approx(0.408, abs=0.001) and rep["longest_axis"] == "Z"
@@ -495,10 +595,10 @@ def test_trial_good_hen_passes_and_stands_up(tmp_path):
 def test_trial_sheet_hen_is_caught(tmp_path):
     """The real fault (its preview shows the black sheet): a warn alone, as it was built from one picture, and a FAIL
     against the proof's drawn views of the same hen."""
-    p, rep, _ = check(tmp_path, trial("hen"), "--generated", "--max-faces", "400000", name="alone")
+    p, rep, _ = check(tmp_path, trial("hen"), "--generated", *HOLES, "--max-faces", "400000", name="alone")
     assert p.returncode == 0 and status(rep, "a sheet through the middle") == "warn", p.stdout
     assert rep["sheet"]["through"] == pytest.approx(0.47, abs=0.02) and rep["sheet"]["out"] == pytest.approx(0.73, abs=0.02)
-    p, rep, _ = check(tmp_path, trial("hen"), "--generated", "--max-faces", "400000", "--views", str(proof(1)), name="drawn")
+    p, rep, _ = check(tmp_path, trial("hen"), "--generated", *HOLES, "--max-faces", "400000", "--views", str(proof(1)), name="drawn")
     assert p.returncode == 1 and status(rep, "a sheet through the middle") == "FAIL", p.stdout
 
 

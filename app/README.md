@@ -135,7 +135,7 @@ thing, and a finished drawing and mesh are reused, so:
 
 | What happened | Try again |
 |---|---|
-| a flat card, a sheet through the middle, an unusable drawing, a cut, unwrap, bake or check that failed, on a mesh this version built | a new version with a new seed: a new drawing and shape |
+| a flat card, a sheet through the middle, a missing end, a big hole, an unusable drawing, a cut, unwrap, bake or check that failed, on a mesh this version built | a new version with a new seed: a new drawing and shape |
 | the same, on a mesh reused from a version that finished, or on a dropped model | none: it would fail the same way; the hint says to change something |
 | no disk space, a missing tool or file, a process ended from outside, models not ready, anything unknown | a new version with the same settings |
 | the note's reader timed out or gave an unusable answer, or Stop came before it answered | a new version, the note read again |

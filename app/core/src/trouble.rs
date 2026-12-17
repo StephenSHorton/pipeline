@@ -323,6 +323,10 @@ fn failed(
         Some("The 3D shape came out flat, like a card.")
     } else if has("[source] a sheet through the middle") {
         Some("The 3D shape came out with a flat sheet through its middle.")
+    } else if has("[source] an end is missing") {
+        Some("The 3D shape came out with an end missing.")
+    } else if has("[source] a big hole") {
+        Some("The 3D shape came out with a big hole in it.")
     } else if has("[source] faces: ") {
         Some(if made.generated {
             "The 3D shape came out with too many triangles."
@@ -458,6 +462,16 @@ mod tests {
                 "FAIL  [source] a sheet through the middle: it runs through the body",
                 source,
                 "The 3D shape came out with a flat sheet through its middle.",
+            ),
+            (
+                "FAIL  [source] an end is missing: 0.82 m long where a whole model fills 1 m. Make it again: a new random start often comes out whole (setting hole_share, null turns it off)",
+                source,
+                "The 3D shape came out with an end missing.",
+            ),
+            (
+                "FAIL  [source] a big hole into the hollow body: a ball 0.10 m wide gets in and reaches 54% of the skin from inside (limit 10%)",
+                source,
+                "The 3D shape came out with a big hole in it.",
             ),
             (
                 "FAIL  [concept] front view unusable: pieces:front",

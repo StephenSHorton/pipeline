@@ -31,7 +31,7 @@ Make field: picture or words
   -> bin/make-asset:
        concept   Qwen draws the sheet (front, right, back, left) on light grey          stages/concept/run.py
        generate  BiRefNet cuts each view, clean the edge, trellis-cli builds the mesh  stages/generate/run.py
-       source    fail fast: faces, flat card, sheet through the middle; face it, stand it on 0  stages/generate/source.py
+       source    fail fast: faces, flat card, sheet, missing end, big hole; face it, stand it on 0  stages/generate/source.py
        unspill, delight, match, parts, reduce, unwrap, bake, inspect, master, sbox, unreal, roblox, verify (as today)
 ```
 
@@ -488,6 +488,7 @@ default stays `null`; `metallic` stays `"source"`.
 | `ground` | `false` | true: move the source so its lowest point is at y = 0 |
 | `flat_ratio` | `0.02` | flag a source whose thinnest side is under this share of its longest (null: off). The card measured 0.004, good hens 0.37 to 0.49; 0.02 leaves room for a sword or a door |
 | `sheet_share` | `0.03` | how much of the surface one thin upright slab must hold before it is looked at as a sheet through the middle (null: off). Not a fault by itself; section 7.6 has the rest of the test |
+| `hole_share` | `0.1` | generated sources only: how much of its skin a ball from outside may reach from inside the hollow body before that is a big hole (1: holes not checked; null: off, and the check for a missing end with it). Bad ones measured 0.19 and 0.54, the best good one 0.01 |
 
 ### 7.4 Step `concept`
 
@@ -556,7 +557,7 @@ step of which pass the build is on, and which piece of the finishing runs (7.8).
 
 ```
 $PY stages/generate/source.py --shape SHAPE --paint PAINT --out OUT/source --report OUT/maps/source.json
-    --max-faces 200000 --flat-ratio 0.02 --sheet-share 0.03 [--generated] [--ground]
+    --max-faces 200000 --flat-ratio 0.02 --sheet-share 0.03 --hole-share 0.1 [--generated] [--ground]
     [--views OUT/generate/generate.json --front=+z]
 ```
 
@@ -594,6 +595,40 @@ Check lines (the run counts them, the app shows them):
 - The flat and sheet checks are `FAIL` only for a generated source (`--generated`, set when `generator` is set);
   for a dropped model they print `warn` (the user chose that model). The face limit is always `FAIL`. A FAIL stops the make here: nothing is reduced or baked from a broken
   source.
+- **A missing end, generated sources** (`stages/generate/holes.py`): `ok [source] no end missing: 1.00 m long, a whole model
+  fills 1 m` or `FAIL [source] an end is missing: 0.82 m long where a whole model fills 1 m. Make it again: ...` (setting
+  hole_share, null turns it off). trellis.cpp fills a 1 m box: the longest side of 64 sources, along the world's axes and before
+  any turn, was 0.994 to 1.004, except a dog with no back end (0.817), a pig with no tail (0.913) and a whole hen with loose
+  specks around it (0.975). The limit is 0.95. Over 1.05 is not a mesh as built: a `note`, and neither check runs.
+- **A big hole, generated sources** (`holes.py`, the same setting). The dense mesh is a thin double-walled shell, closed as a
+  mesh, so counting open edges finds nothing. A ball is rolled over the model from outside; where it touches a piece of skin on
+  both faces, it got into the hollow. Skin counts only when its opposite face is under 0.0065 m behind it (trellis.cpp's skin is
+  0.0039) and one side is shut in (75% of 64 directions from there meet the mesh): without those two a sword, a sign and a
+  table top read as holes. The measure is the share of the surface reached so, against `hole_share`.
+
+  | Source | Longest side | Ball 0.056 m wide | Ball 0.10 m wide | Answer |
+  |---|---|---|---|---|
+  | dog, no back end | 0.817 | 0.250 | 0.188 | FAIL, both checks |
+  | dog, a big hole in the back | 1.003 | 0.664 | 0.535 | FAIL |
+  | pig, a torn cheek | 1.003 | 0.765 | 0.000 | warn |
+  | pig, no tail | 0.913 | 0.000 | 0.000 | FAIL, length |
+  | cart of open barrels, good | 1.002 | 0.013 | 0.011 | ok |
+  | good hen, gate, horse, pig, two dogs | 1.002 to 1.004 | at most 0.005 | 0.000 | ok |
+
+  - Over the limit with the large ball: `FAIL [source] a big hole into the hollow body`. Only with the small one: `warn [source] a
+    hole into the hollow body ... Look all round it before you use it`. It is only a warn because it is close to the good
+    ones: a good hen's pocket under the tail lets in a ball 0.048 m wide, and the torn cheek stops one 0.062 m wide.
+  - Under a quarter of the surface is that thin skin: `note [source] holes not checked`. Solid-walled meshes, and the ones built at a
+    coarser `--res`, are like that (at most 0.087; the sources at 1024 measured 0.51 and up).
+  - **Not caught:** a hole narrower than about 0.056 m, such as small slits or a hole in a leg; an end lost without shortening the
+    longest side, or hidden by loose specks, which set the box; anything extra, such as a second snout.
+  - **Wrongly failed:** a real thin open thing. A made-up half bowl with a wall of 0.0039 m reads 0.91, at 0.006 m 0.89, at 0.008 m 0; a shelf with
+    4 mm boards 0.18. Nothing in the mesh tells them from the fault, so the line says a bucket or a bowl may be right:
+    `hole_share` 1 lets it through, and still looks for a missing end. A note in the app can set 1; it cannot set a number to null. No generated bucket or bowl was there to test.
+  - Only three sources with holes were known, and every limit was set after seeing them. The skin's thickness was measured only
+    at `gen_res` 1024: measure it again if that changes. With both checks the whole step took 3.7 to 7.6 s a model
+    on 13 sources, three at once (8.1 to 29.8 s on a second run, the Mac busy); the hole check alone needs 0.5 to 1.3 GB.
+- A dropped model gets neither check nor a line about them: it has no known size, and how thick its walls are is its maker's choice.
 - **Facing, generated sources** (`--views`, which `make-asset` passes with the asset's `front`): `stages/generate/facing.py`
   compares the mesh with the drawn views at the four quarter turns, with no model.
   1. Which line the front lies on, Z or X: outlines at one height, so proportions count, over every drawn view. It must

@@ -396,7 +396,8 @@ def main(argv=None) -> int:
             raise SystemExit(f"no source to check: {SHAPE}")
         cmd = [py, "-B", ST / "generate/source.py", "--shape", SHAPE, "--paint", PAINT, "--out", OUT / "source",
                "--report", maps / "source.json", "--max-faces", num(SCULTA_MAX_FACES),
-               "--flat-ratio", num(S["flat_ratio"]), "--sheet-share", num(S["sheet_share"])]
+               "--flat-ratio", num(S["flat_ratio"]), "--sheet-share", num(S["sheet_share"]),
+               "--hole-share", num(S["hole_share"])]
         cmd += (["--generated"] if gen else []) + (["--ground"] if S["ground"] else [])
         if gen:  # trellis.cpp does not keep the drawn front at +z: turn the mesh to the front this asset declares
             cmd += ["--views", OUT / "generate" / "generate.json", f"--front={S['front']}"]

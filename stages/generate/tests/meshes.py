@@ -227,6 +227,35 @@ def prop_view(mesh, az: int, size=160) -> np.ndarray:
     return px
 
 
+def one_metre(mesh, size=1.0):
+    """A mesh scaled so its longest side is `size`: trellis.cpp fills a 1 m box."""
+    V, F = mesh
+    return V * (size / np.ptp(V, axis=0).max()), F
+
+
+def shell(gone=None, size=(1.0, 1.0, 1.0), wall=0.0039, n=160) -> tuple[np.ndarray, np.ndarray]:
+    """A round body as trellis.cpp builds one: hollow, an outer skin and an inner one `wall` behind it, closed along the
+    edge of every hole. gone(D): which places have no skin, by their directions from the middle (M, 3), +Y up."""
+    u, v = np.linspace(0, 2 * np.pi, n + 1), np.linspace(0, np.pi, n // 2 + 1)
+
+    def way(v, u):
+        v, u = np.meshgrid(v, u, indexing="ij")
+        return np.stack([np.sin(v) * np.cos(u), np.cos(v), np.sin(v) * np.sin(u)], -1)
+    D, half = way(v, u), np.array(size) / 2
+    V = np.concatenate([(D * half).reshape(-1, 3), (D * (half - wall)).reshape(-1, 3)])
+    middle = way((v[1:] + v[:-1]) / 2, (u[1:] + u[:-1]) / 2)
+    there = np.ones(middle.shape[:2], bool) if gone is None else ~gone(middle.reshape(-1, 3)).reshape(middle.shape[:2])
+    inner, F = D[..., 0].size, []
+    for i, j in zip(*np.nonzero(there)):
+        a, b, c, d = i * (n + 1) + j, i * (n + 1) + j + 1, (i + 1) * (n + 1) + j + 1, (i + 1) * (n + 1) + j
+        F += [[a, b, c], [a, c, d], [inner + a, inner + c, inner + b], [inner + a, inner + d, inner + c]]
+        for p, q, open_ in ((b, a, i > 0 and not there[i - 1, j]), (c, b, not there[i, (j + 1) % n]),
+                            (d, c, i + 1 < len(there) and not there[i + 1, j]), (a, d, not there[i, j - 1])):
+            if open_:
+                F += [[p, q, inner + q], [p, inner + q, inner + p]]
+    return V[np.unique(F)], np.unique(F, return_inverse=True)[1].reshape(-1, 3)
+
+
 def png(px: np.ndarray) -> bytes:
     b = io.BytesIO()
     Image.fromarray(px).save(b, "PNG")

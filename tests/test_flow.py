@@ -204,7 +204,14 @@ def test_source_check_runs_on_every_source(tmp_path, tools):
     assert p.returncode == 0, p.stdout + p.stderr
     (l,) = lines
     assert f"source.py --shape {a}/shape.glb --paint {a}/paint.glb --out {a}/out/source --report {a}/out/maps/source.json" in l
-    assert "--max-faces 200000 --flat-ratio 0.02 --sheet-share 0.03" in l and "--generated" not in l and "--ground" not in l
+    assert "--max-faces 200000 --flat-ratio 0.02 --sheet-share 0.03 --hole-share 0.1" in l and "--generated" not in l and "--ground" not in l
+
+
+def test_the_hole_check_can_be_turned_off(tmp_path, tools):
+    for value, said in ((None, "null"), (1, "1")):
+        (tmp_path / said).mkdir()
+        p, lines = run(asset(tmp_path / said, hole_share=value), tools, "--stop-after", "source")
+        assert p.returncode == 0 and f"--hole-share {said}" in lines[-1], p.stdout + p.stderr
 
 
 def test_a_cut_before_the_paint_is_cleaned_reads_the_paint_as_it_came(tmp_path, tools):
