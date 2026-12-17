@@ -18,10 +18,13 @@ Two balls. The large one (radius 0.050) is sure: the good sources stay at 0.011 
 with a big hole read 0.188 and 0.535, and half that ball still calls no good one bad. The small one (0.028) also finds a
 pig's torn cheek (0.765), but is too near a good hen's pocket under the tail (entered at 0.024) to stop a make: a warn.
 
-What it does not catch: a hole narrower than about 0.056 m; an end lost without shortening the longest side, or hidden by
-loose specks; anything extra, such as a second snout. What it gets wrong: a real thin open thing (a bowl or a bucket
-with a wall of the same 0.0039 m) is the same shape as the fault and fails. The limits come from three sources with holes,
-all seen before the limits were set, and the skin was only measured at --res 1024.
+It only finds a way into a closed hollow body. A part that is open by design, or with no hollow as wide as the ball (the
+wall of a cart's barrel, the boards of a gate), is not judged: holes up to 0.30 m wide through one read as nothing, and "ok" says
+nothing about it. Also not caught: a hole narrower than about 0.056 m, however long; an end lost without shortening the
+longest side (all four legs of an animal) or hidden by loose specks; anything extra, such as a second snout. The share is of
+the whole model, so a broken body beside other parts reads lower. What it gets wrong: a real thin open thing (a bowl, a
+lampshade, a house with a doorway) is the same shape as the fault and fails. The limits come from three sources with holes, all
+seen before the limits were set, and the skin was only measured at --res 1024.
 """
 from __future__ import annotations
 
@@ -161,13 +164,15 @@ def look(T: np.ndarray, limit: float) -> tuple[dict, list[tuple[str, str]]]:
     m["open_share_big"] = None if big is None else round(big, 4)
     if big is not None and big > limit:
         rows.append(("FAIL", f"a big hole into the hollow body: a ball {2 * FAIL_BALL:.2f} m wide gets in and reaches {big:.0%} of the skin from "
-                             f"inside (limit {limit:.0%}). Make it again: a new random start often comes out whole. If it is a thin "
-                             f"open thing, such as a bucket or a bowl, it may be right: set hole_share to 1 to let it through"))
+                             f"inside (limit {limit:.0%}). Make it again: a new random start often comes out whole. If it is meant "
+                             f"to be open (a bucket, a lampshade, a skirt, a house or a car with openings), it may be right: set hole_share "
+                             f"to 1 to let it through"))
     elif small > limit:
         rows.append(("warn", f"a hole into the hollow body: a ball {2 * WARN_BALL:.3f} m wide gets in and reaches {small:.0%} of the skin from "
                              f"inside (limit {limit:.0%}). Look all round it before you use it ({off})"))
     elif (known := skin_share(T)) < KNOWN:
         rows.append(("note", f"holes not checked: its walls are not the thin skin this check knows (only {known:.0%} of them are)"))
     else:
-        rows.append(("ok", f"no big hole in it: a ball {2 * WARN_BALL:.3f} m wide reaches {small:.1%} of the skin from inside (limit {limit:.0%}; {off})"))
+        rows.append(("ok", f"no way into a closed hollow body: a ball {2 * WARN_BALL:.3f} m wide reaches {small:.1%} of the skin from inside "
+                           f"(limit {limit:.0%}; {off}). Open parts and thin ones are not judged"))
     return m, rows

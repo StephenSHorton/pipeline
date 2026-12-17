@@ -488,7 +488,7 @@ default stays `null`; `metallic` stays `"source"`.
 | `ground` | `false` | true: move the source so its lowest point is at y = 0 |
 | `flat_ratio` | `0.02` | flag a source whose thinnest side is under this share of its longest (null: off). The card measured 0.004, good hens 0.37 to 0.49; 0.02 leaves room for a sword or a door |
 | `sheet_share` | `0.03` | how much of the surface one thin upright slab must hold before it is looked at as a sheet through the middle (null: off). Not a fault by itself; section 7.6 has the rest of the test |
-| `hole_share` | `0.1` | generated sources only: how much of its skin a ball from outside may reach from inside the hollow body before that is a big hole (1: holes not checked; null: off, and the check for a missing end with it). Bad ones measured 0.19 and 0.54, the best good one 0.01 |
+| `hole_share` | `0.1` | generated sources only: how much of its skin a ball from outside may reach from inside the hollow body before that is a big hole (1: holes not checked; null: off, and the check for a missing end with it). Bad ones measured 0.19 and 0.54, the highest good one 0.01 |
 
 ### 7.4 Step `concept`
 
@@ -612,18 +612,34 @@ Check lines (the run counts them, the app shows them):
   | dog, a big hole in the back | 1.003 | 0.664 | 0.535 | FAIL |
   | pig, a torn cheek | 1.003 | 0.765 | 0.000 | warn |
   | pig, no tail | 0.913 | 0.000 | 0.000 | FAIL, length |
-  | cart of open barrels, good | 1.002 | 0.013 | 0.011 | ok |
-  | good hen, gate, horse, pig, two dogs | 1.002 to 1.004 | at most 0.005 | 0.000 | ok |
+  | cart of open barrels, good | 1.002 | 0.013 | 0.011 | ok, its open parts not judged |
+  | gate, good | 1.004 | 0.000 | 0.000 | ok, its boards not judged |
+  | good hen, horse, pig, two dogs | 1.002 to 1.003 | at most 0.005 | 0.000 | ok |
 
   - Over the limit with the large ball: `FAIL [source] a big hole into the hollow body`. Only with the small one: `warn [source] a
     hole into the hollow body ... Look all round it before you use it`. It is only a warn because it is close to the good
     ones: a good hen's pocket under the tail lets in a ball 0.048 m wide, and the torn cheek stops one 0.062 m wide.
   - Under a quarter of the surface is that thin skin: `note [source] holes not checked`. Solid-walled meshes, and the ones built at a
     coarser `--res`, are like that (at most 0.087; the sources at 1024 measured 0.51 and up).
-  - **Not caught:** a hole narrower than about 0.056 m, such as small slits or a hole in a leg; an end lost without shortening the
-    longest side, or hidden by loose specks, which set the box; anything extra, such as a second snout.
-  - **Wrongly failed:** a real thin open thing. A made-up half bowl with a wall of 0.0039 m reads 0.91, at 0.006 m 0.89, at 0.008 m 0; a shelf with
-    4 mm boards 0.18. Nothing in the mesh tells them from the fault, so the line says a bucket or a bowl may be right:
+  - Nothing found: `ok [source] no way into a closed hollow body: ...`. It says no more than that.
+  - **Not judged: parts open by design, and parts with no hollow as wide as the ball** (the wall of a cart's barrel, the boards of
+    a gate). Holes 0.08 to 0.30 m wide cut through the good cart and the good gate, 40 in each: none stopped, none warned.
+  - **Not caught in a closed body:**
+    - a hole narrower than about 0.056 m, however long: of 20 tears 0.05 m wide and up to 0.5 m long in the good animals, none
+      stopped and 4 warned;
+    - some wider ones, most of all by a tail or a muzzle. Cut into five good animals at 8 places each, by the width of the ball
+      cut away (the opening is often smaller): 0.30 m, 40 of 40 stopped (2 by length only); 0.20 m, 37; 0.16 m, 35; 0.12 m, 25;
+      0.08 m, none, and 34 of those warned;
+    - an end lost without shortening the longest side. That includes every leg of a four-legged animal: with the lowest 15% of
+      the height gone, two dogs, a horse and a pig all read ok; with 30% gone two of the four warned and none stopped;
+    - an end lost but hidden by loose specks, which set the box; anything extra, such as a second snout.
+  - **The share is of the whole model**, so other parts beside a broken body bring it down: the dog with no back end next to a whole
+    dog, scaled to 1 m, read 0.087 to 0.096 and only warned.
+  - **Wrongly failed:** a real thin open thing: bucket, mug, vase, lampshade, boot, pipe, skirt, open crate, a house or car with
+    openings. A made-up half bowl with one solid wall of 0.0039 m reads 0.91, at 0.006 m 0.89, at 0.008 m 0; a shelf with 4 mm boards
+    0.18. With the generator's skin on both faces of the wall (our guess at how it would build one) they fail up to a thicker
+    wall, about 0.016 m in all: a bucket fails at 0.014 and passes at 0.016, a car fails at 0.016 and passes at 0.017.
+    Nothing in the mesh tells them from the fault, so the line says a thing meant to be open may be right:
     `hole_share` 1 lets it through, and still looks for a missing end. A note in the app can set 1; it cannot set a number to null. No generated bucket or bowl was there to test.
   - Only three sources with holes were known, and every limit was set after seeing them. The skin's thickness was measured only
     at `gen_res` 1024: measure it again if that changes. With both checks the whole step took 3.7 to 7.6 s a model

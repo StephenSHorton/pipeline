@@ -5,7 +5,8 @@
 //! The same settings and the same seed draw and build the same thing, and make-asset reuses a finished drawing and mesh.
 //! So a make that failed on what it drew, built or cut fails the same way when simply made again: Try again then takes a
 //! new seed, which is a new drawing and a new 3D shape. Where nothing can change by itself (a dropped model, or a cut of
-//! a drawing an earlier version finished with) there is no Try again, and the hint says what can help.
+//! a drawing an earlier version finished with) there is no Try again, and the hint says what can help. A missing end or a
+//! big hole is in the mesh itself, so there a new seed helps even when a finished version had the same mesh.
 use crate::agent::AgentConfig;
 use crate::versions::{Version, VersionState};
 use serde::Serialize;
@@ -361,11 +362,15 @@ fn failed(
             };
             return t(say.into(), hint, None);
         }
+        let hole = has("[source] a big hole");
+        let broken = hole || has("[source] an end is missing");
         // the mesh came from a version that finished: what this version changed is what failed, and a new seed would throw
-        // away a drawing that was good
+        // away a drawing that was good. Not so when the mesh is the fault: that version was made before this was looked for
         if let Some(n) = made.from_finished.filter(|_| {
-            body.lines()
-                .any(|l| l.starts_with("generate: reused from "))
+            !broken
+                && body
+                    .lines()
+                    .any(|l| l.starts_with("generate: reused from "))
         }) {
             return t(
                 say.into(),
@@ -375,12 +380,17 @@ fn failed(
                 None,
             );
         }
-        let hint = if made.draws {
-            "Try again makes a new drawing. Or say below what to change."
+        let new = if made.draws {
+            "Try again makes a new drawing."
         } else {
-            "Try again builds a new 3D shape. Or say below what to change."
+            "Try again builds a new 3D shape."
         };
-        return t(say.into(), hint, Some(Again::Drawing));
+        let or = if hole {
+            "If it is meant to be open, say so below."
+        } else {
+            "Or say below what to change."
+        };
+        return t(say.into(), &format!("{new} {or}"), Some(Again::Drawing));
     }
     if !made.generated && step == Some("source") {
         return t(
@@ -547,6 +557,35 @@ mod tests {
             from,
         );
         assert_eq!(t.again, Some(Again::Drawing));
+    }
+
+    /// Versions finished before these were looked for: their mesh is the fault, and going on from them keeps it.
+    #[test]
+    fn a_broken_mesh_from_a_finished_version_gets_a_new_one() {
+        let from = Made {
+            from_finished: Some(1),
+            ..GEN
+        };
+        let log = "concept: reused from Version 1\ngenerate: reused from Version 1\n+ py /p/stages/generate/source.py x\n";
+        for (m, hint) in [
+            (
+                "FAIL  [source] an end is missing: 0.82 m long where a whole model fills 1 m",
+                "Try again makes a new drawing. Or say below what to change.",
+            ),
+            (
+                "FAIL  [source] a big hole into the hollow body: a ball 0.10 m wide gets in",
+                "Try again makes a new drawing. If it is meant to be open, say so below.",
+            ),
+        ] {
+            let t = fail(m, log, from);
+            assert_eq!(
+                (t.again, t.hint.as_deref()),
+                (Some(Again::Drawing), Some(hint))
+            );
+        }
+        // another fault in the same reused mesh still has no button
+        let t = fail("FAIL  [source] flat card: thinnest side 0.004", log, from);
+        assert!(t.again.is_none() && t.hint.unwrap().contains("Version 1"));
     }
 
     #[test]

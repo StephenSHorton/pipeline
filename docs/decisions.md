@@ -346,6 +346,10 @@ These follow from the decisions above and the corrections below.
   but **nothing in it starts until the person says so**, and what was being made reads "The app closed before this version
   was finished" with Start again. Quitting stops the running make, because it would otherwise go on unseen and a second one
   could start beside it. A failure counts in Needs you until something newer is made of that asset.
+- **Added to change 5, 2026-12-17.** One exception to "no button": a missing end or a big hole (generator.md section 7.6) gets
+  Try again with a new seed even when the mesh was reused from a version that finished. That version was made before these
+  were looked for, the mesh itself is the fault, and going on from it keeps it. For a big hole the hint also says what to do
+  when the thing is meant to be open. Our own pick, not Stephen's words.
 - **As built, changes 6 and 7.** The game files stand under the bar as soon as a version finishes, accepted or not; what
   changes with Accept is "Accept puts it in the farm set" to "In the farm set". An older version says which one the set holds. Each button
   opens the engine's own folder. In the set, "Ready to judge" also names its version, and failed and unread ones wait first too, by

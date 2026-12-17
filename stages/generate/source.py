@@ -20,6 +20,7 @@ Every source runs this: a generated one (--generated) and a dropped one. Check l
   length     generated sources only (holes.py): the generator fills a 1 m box, so a mesh under 0.95 m long is missing an end.
   holes      generated sources only (holes.py): a ball rolled over the model from outside gets into its hollow body and
              reaches more than --hole-share of the skin from inside. FAIL for a ball 0.10 m wide, warn for 0.056 m.
+             Parts open by design and thin boards are not judged: a hole in one is not seen.
              Both are measured on the mesh as built, before any turn. A dropped model has no known size: nothing is said.
   facing     generated sources with --views: the mesh's outline and colours against the drawn views at the four
              quarter turns (facing.py). An answer that is not --front already turns the mesh (below). `warn facing unclear`
