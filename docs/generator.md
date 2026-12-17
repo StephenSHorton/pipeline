@@ -524,8 +524,10 @@ Inside, in order:
    and `OUT/generate/trellis.log`. `seconds` is trellis-cli's own run (`/usr/bin/time`, which starts once the model lock
    is held) and `waited_seconds` the wait for that lock; the cut's record has both too, and `total_seconds` is everything.
    In records from before 2026-12-15 `seconds` holds both: the cart's says 4,049 s for a build of 2,980 s.
+   `part_seconds` is `{part: seconds}`, how long each part of the step took (the parts of 7.8).
 
-Progress: it forwards trellis.cpp's `[k/6]` lines as `@progress` lines (7.8).
+Progress: `stages/generate/trellis_progress.py` reads the tool's own lines and says which drawing is being cut, which
+step of which pass the build is on, and which piece of the finishing runs (7.8).
 
 ### 7.6 Step `source` (every source, generated or dropped, before any paint step)
 
@@ -643,13 +645,62 @@ Any step may print `@progress {"step": "generate", "done": 0.42, "what": "Buildi
 "image": "concept/sheet.png"}` (`done` 0 to 1; `image` optional, relative to the version folder, shown as soon as
 it exists). The core runner turns each into a `RunEvent::Detail` (7.9) and keeps the line in `run.log`.
 
+The generate step adds four optional fields, for a screen that must show the make is alive where the number cannot move.
+A reader that does not know them ignores them.
+
+| Field | What it is |
+|---|---|
+| `part` | the stretch of work this line belongs to: `wait`, `cut`, `clean`, `ready`, `study`, `rough`, `shape`, `fine`, `mesh`, `paint`, `finish`. The words change within a part ("Cutting out drawing 2 of 4"); the clock does not |
+| `started` | when that part began, in seconds since 1970. Now minus `started` is how long it has run |
+| `usual` | `[low, high]` whole seconds that part took in earlier makes; missing when there is nothing to compare with |
+| `note` | a sentence for the stretches where the tool reports nothing, so a still number is explained |
+
+```
+@progress {"step": "generate", "done": 0.02, "what": "Cutting out drawing 2 of 4", "part": "cut", "started": 1797457264.3,
+           "usual": [739, 1092], "note": "The bar stands still until this drawing is done."}
+```
+
+The number moves only when the tool prints something that means work is finished, and never goes back. Where each part
+gets its signal:
+
+| Part | Signal | Between signals |
+|---|---|---|
+| `wait` | another process holds the model lock when the call starts (only with `PIPELINE_MODEL_LOCK`; the app sets none unless `model_lock` is filled in, so most people never see it). A run that takes the lock in the instant after that look is not noticed: the words then stay "Getting ready" until the lock is free | nothing; `started` is when the wait began |
+| `cut` | a line as each drawing starts | one drawing |
+| `rough`, `shape`, `fine`, `paint` | the pass counts its own steps (12 each) | one step: 110 s at most on the cart, the longest make so far |
+| `study`, `mesh` | none | the whole part |
+| `finish` | a line per piece of work (holes, surface, loose bits, triangles, colours, saving) | one piece |
+
+How much of the bar each part takes is fixed (`WEIGHTS`) and comes from two builds timed on the M5 Max on 2026-12-16, with
+other work running on the Mac:
+
+| Build | `ready` to `rough` | `shape` + `fine` | `mesh` | `paint` | `finish` | Whole build |
+|---|---|---|---|---|---|---|
+| a pig | not split | 327 s | 23 s | 280 s | 157 s | 919 s |
+| a farm gate | 130 s | 333 s | 8 s | 250 s | 112 s (81 of them reducing the triangles) | 832 s |
+
+The cut keeps the first 8% whatever it takes, so each of four drawings moves this step by 2%, and the whole make by less. In
+the gate's run the cut was 711 s, 46% of the two together, and the bar was all but still for it: what shows life there is the
+words, the clock and the note (9.3).
+
+trellis-cli redraws a pass's counter in place and ends the line only with the next redraw, so `run.py` reads the
+unfinished line too; otherwise every step would be told one step late.
+
+`usual` is read from `generate.json` (`part_seconds`, the cut's `seconds`) and, for makes older than those, from what the
+tool timed itself in `trellis.log`, in the other versions of the same set. Only like for like counts: a cut by the same
+trellis-cli, the same way, for as many drawings; a build for as many drawings at the same settings. It takes three
+different runs, looks at the newest eight, and from five on leaves the fastest and the slowest out. A new cutting tool
+therefore starts with no range instead of the old one's.
+
 ### 7.9 Core side of the run (owner: core)
 
 - `flow.rs`: the 16 steps; `step_from_line` maps `+ ... stages/concept/run.py` to `concept`,
   `stages/generate/run.py` to `generate`, `stages/generate/source.py` to `source`; `stage_ranges("concept")` is
   `concept..concept`, `stage_ranges("generate")` is `generate..source`.
 - `make_version_command` adds `--reuse-from <dir>` when the base version folder exists.
-- `RunEvent::Detail {run, n, step, done, what, image}` with `"kind": "detail"` on the wire.
+- `RunEvent::Detail {run, n, step, done, what, image, overall, part, started, usual, note}` with `"kind": "detail"` on the
+  wire; the last four (7.8) are null when the line has none. `making` gives the running step's last one as `detail`, so a
+  screen opened in a silent stretch says the same as one that was open all along.
 - Before a run: when `generator` is set, refuse a `seed` that is not a whole number from 1 to 2147483647 ("seed must
   be a whole number from 1 to 2147483647").
 
@@ -845,8 +896,12 @@ files only. Nothing else goes in it without a design pass.
 
 ### 9.3 Generating state (ui)
 
-Until a version has a model its tile shows the pixel grid with the step in plain words ("Drawing four views", "Building it in
-3D"; `logic.ts`, `doingWords`), never `RunEvent::Detail.what`, which is for the log. When a `Detail` carries `image`, the
+Until a version has a model its tile shows the pixel grid with what is happening: the running step's own words
+(`RunEvent::Detail.what`, so every `what` must read well to someone who does not code), and before it has said any, fixed
+ones ("Drawing four views", "Building it in 3D"; `logic.ts`, `saying` and `doingWords`). Under them, when the step gives
+them: how long this part has run, counted each second, with what it took in earlier makes ("4 min 12 s so far, usually 12
+to 18 min"), and why the bar stands still. Words of another version or of the step before are dropped. A screen reader
+hears only the fixed words, since the others can change every few seconds. When a `Detail` carries `image`, the
 sheet shows (D17): on the left while there is one version, else in that tile. A step's `done` moves the one bar for the
 whole make (`app/core/src/progress.rs`; decisions.md D30), sent as `overall` on `Progress` and `Detail` events and as
 `done` in `making`. The step line's words are in `words.ts` (`stepWord`). When Concept was reused, the step line shows it

@@ -439,7 +439,7 @@ def test_a_turn_takes_the_normals_and_tangents_along():
 
 def proof(n):
     """Version n of the proof's generated hen (docs/generator.md section 12)."""
-    f = next((ASSETS / "app" / "farm-gen").glob(f"*/takes/{n}/generate/generate.json"), None)
+    f = next((ASSETS / "app" / "farm-gen").glob(f"*chicken*/takes/{n}/generate/generate.json"), None)
     if f is None:
         pytest.skip("the proof's generated hens are not here (set PIPELINE_ASSETS)")
     return f

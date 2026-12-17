@@ -1,0 +1,5 @@
+[trellis] generating model with seed 3267357466 (auto)
+[trellis] FlashAttention precision: auto (F16 fast on HTP; BF16/F32 otherwise)
+[1/6] preprocess /out/reference.png (BiRefNet bg removal, 1024 cascade)
+      bg-removal cutout -> /out/cut_cutout.png
+[bg-only] done (241.8s)

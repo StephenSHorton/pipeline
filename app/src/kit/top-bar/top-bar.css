@@ -62,9 +62,25 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  /* wide enough for the hint in full, also at the smallest window */
+  /* wide enough for the hint in full, also at the smallest window (but while something is made there, below) */
   flex: 1 0 612px;
   max-width: 660px;
+}
+/* the smallest windows while something is made: the size alone, and the running make keeps its place beside Make new */
+@container (width < 1180px) {
+  .tpb:has(.tpb-status) .szp-word {
+    display: none;
+  }
+  .tpb:has(.tpb-status) .tpb-make {
+    flex: 1 1 556px;
+    min-width: 0;
+  }
+  .tpb:has(.tpb-status) .tpb-mid {
+    flex-shrink: 0;
+  }
+  .tpb:has(.tpb-status) .tpb-status {
+    max-width: clamp(104px, 100cqw - 982px, 280px);
+  }
 }
 /* a small window with makes in line: the size alone, so what is being made can still be read */
 @container (width < 1300px) {
@@ -78,15 +94,16 @@
   .tpb:has(.mkl) .tpb-crumbs {
     min-width: 140px;
   }
-  /* what is being made and the line keep their own room, so they never slide under Make new */
+  /* both buttons of the make going on keep their place; the field's hint gives way, so Make new is never under them */
+  .tpb:has(.mkl) .tpb-make {
+    flex: 1 1 556px;
+    min-width: 0;
+  }
   .tpb:has(.mkl) .tpb-mid {
     flex-shrink: 0;
   }
   .tpb:has(.mkl) .tpb-status {
-    max-width: clamp(104px, 100cqi - 1076px, 280px);
-  }
-  .tpb:has(.mkl) .tpb-make {
-    flex-basis: 556px;
+    max-width: clamp(104px, 100cqw - 1071px, 280px);
   }
 }
 .tpb-drop {
@@ -127,6 +144,9 @@
   color: var(--ink);
   font: 400 13px/1 var(--font-ui);
   outline: none;
+}
+.tpb-words:placeholder-shown {
+  text-overflow: ellipsis;
 }
 .tpb-words::placeholder {
   color: var(--ink-2);

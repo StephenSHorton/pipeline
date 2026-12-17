@@ -119,6 +119,11 @@ pub struct MakingInfo {
     pub done: f64,
     /// It draws or builds in 3D, which can take over an hour.
     pub long: bool,
+    /// The last `detail` event of the step running now that said something, for a screen opened after it was sent: a
+    /// step can say nothing new for many minutes.
+    pub detail: Option<RunEvent>,
+    /// It was told to stop, and has not ended yet.
+    pub stopping: bool,
 }
 
 struct Making {
@@ -662,6 +667,8 @@ impl Maker {
                 note: ask_agent,
                 done: 0.0,
                 long: false,
+                detail: None,
+                stopping: false,
             },
             bar: Bar::new(&steps_of(&merged), ask_agent),
             asset: asset.clone(),
@@ -878,11 +885,17 @@ impl Maker {
         });
         match runner.start(vec![spec], settings.pipeline_root(), vs) {
             Ok(run) => {
+                let mut stopped = false;
                 if let Some(m) = self.making.lock().unwrap().as_mut()
                     && m.asset == asset
                     && m.info.n == n
                 {
                     m.info.run = Some(run);
+                    // Stop came before there was a run to stop
+                    stopped = m.stop.load(Ordering::SeqCst);
+                }
+                if stopped {
+                    let _ = runner.cancel(run);
                 }
                 Ok(run)
             }
@@ -900,12 +913,13 @@ impl Maker {
     /// Stop the make going on: the agent's process group, or the run's. `only`: this version's make and no other, so one
     /// that began meanwhile is left alone.
     pub fn stop(&self, runner: &Runner, only: Option<(&Path, u32)>) -> crate::Result<()> {
-        let g = self.making.lock().unwrap();
+        let mut g = self.making.lock().unwrap();
         let m = g
-            .as_ref()
+            .as_mut()
             .filter(|m| only.is_none_or(|(a, n)| m.asset == a && m.info.n == n))
             .ok_or("No make is running")?;
         m.stop.store(true, Ordering::SeqCst);
+        m.info.stopping = true;
         if let Some(run) = m.info.run {
             drop(g);
             return runner.cancel(run);
@@ -1000,6 +1014,10 @@ impl Sink for VersionSink {
                         what: None,
                         image: None,
                         overall: Some(overall),
+                        part: None,
+                        started: None,
+                        usual: None,
+                        note: None,
                     });
                 }
             }
@@ -1007,6 +1025,7 @@ impl Sink for VersionSink {
                 *overall = self
                     .bar(|m| {
                         m.info.step = Some(step.clone());
+                        m.info.detail = None;
                         m.bar.step(step);
                     })
                     .map(|b| b.0);
@@ -1016,7 +1035,11 @@ impl Sink for VersionSink {
                 done,
                 overall,
                 ..
-            } => *overall = self.bar(|m| m.bar.detail(step, *done)).map(|b| b.0),
+            } => {
+                *overall = self.bar(|m| m.bar.detail(step, *done)).map(|b| b.0);
+                let said = ev.clone();
+                self.bar(|m| m.info.detail = Some(said));
+            }
             RunEvent::Finished {
                 ok,
                 cancelled,
@@ -1702,6 +1725,47 @@ echo "done: x"
         }
         v.sort();
         v
+    }
+
+    /// Presses Stop as soon as a version is there, which is before its run has started.
+    #[derive(Default)]
+    struct StopsAtOnce {
+        maker: Maker,
+        runner: Runner,
+        pressed: AtomicBool,
+        seen: Mutex<Option<bool>>,
+    }
+    impl Sink for StopsAtOnce {
+        fn emit(&self, _: RunEvent) {}
+        fn version(&self, _: VersionEvent) {
+            if !self.pressed.swap(true, Ordering::SeqCst) {
+                self.maker.stop(&self.runner, None).unwrap();
+                *self.seen.lock().unwrap() = self.maker.making().map(|m| m.stopping);
+            }
+        }
+    }
+
+    #[test]
+    fn a_stop_before_the_run_has_started_still_stops_it() {
+        let d = tempfile::tempdir().unwrap();
+        let s = checkout(d.path());
+        let a = d.path().join("hen");
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::write(a.join("settings.json"), br#"{"sleep": 1}"#).unwrap();
+        let sink = Arc::new(StopsAtOnce {
+            runner: Runner::new(),
+            ..Default::default()
+        });
+        sink.maker
+            .make_version(&g(&s), &sink.runner, &req(&a, None), sink.clone())
+            .unwrap();
+        wait_for("the stop", || sink.maker.making().is_none());
+        assert_eq!(state(&a, 1), VersionState::Stopped);
+        assert_eq!(
+            *sink.seen.lock().unwrap(),
+            Some(true),
+            "a screen opened now says Stopping"
+        );
     }
 
     #[test]

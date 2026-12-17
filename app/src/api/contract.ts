@@ -141,6 +141,10 @@ export type Making = {
   done: number;
   /** It draws or builds in 3D, which can take over an hour. */
   long: boolean;
+  /** The last thing the running step said, for a screen opened after that: it can say nothing new for many minutes. */
+  detail: RunDetail | null;
+  /** Stop was pressed, and it has not ended yet. */
+  stopping: boolean;
 };
 
 /**
@@ -352,4 +356,21 @@ export type VersionRunEvent = { n?: number } & (
  * A step's own progress (`@progress` lines, docs/generator.md 7.8): `done` 0 to 1, what it is doing, and optionally a
  * picture relative to the version folder (`concept/sheet.png`), shown as soon as it exists (D17).
  */
-export type RunDetail = { kind: "detail"; run: number; n?: number; step: string; done: number | null; what: string | null; image: string | null; overall?: number | null };
+export type RunDetail = {
+  kind: "detail";
+  run: number;
+  n?: number;
+  step: string;
+  done: number | null;
+  what: string | null;
+  image: string | null;
+  overall?: number | null;
+  /** The stretch of work the words belong to ("cut"). */
+  part?: string | null;
+  /** When that stretch began, in seconds since 1970. */
+  started?: number | null;
+  /** The shortest and the longest whole seconds it took in earlier makes; null when there is nothing to compare with. */
+  usual?: [number, number] | null;
+  /** A sentence that explains a number standing still. */
+  note?: string | null;
+};

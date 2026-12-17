@@ -76,5 +76,5 @@ export type RunEvent =
   | { kind: "started"; run: number; commands: string[]; steps: string[] }
   | { kind: "log"; run: number; stream: "stdout" | "stderr"; line: string }
   | { kind: "progress"; run: number; step: string; index: number; total: number }
-  | { kind: "detail"; run: number; step: string; done: number | null; what: string | null; image: string | null }
+  | { kind: "detail"; run: number; step: string; done: number | null; what: string | null; image: string | null; part?: string | null; started?: number | null; usual?: [number, number] | null; note?: string | null }
   | { kind: "finished"; run: number; ok: boolean; code: number | null; cancelled: boolean; error: string | null };

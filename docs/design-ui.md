@@ -201,7 +201,9 @@ screen: an app that has opened something opens the last asset, or its set when t
   The Make field keeps the dropped file or typed words, so pressing Make again later just works.
 - **What is being made**, in one small button: "Making Old cart". Clicking it opens that asset; its tooltip and its name for
   assistive tech hold the version, the step and the time so far. Beside it stands "2 waiting", the makes in line (below). In a narrow window it and the breadcrumb shorten,
-  and with makes in line the small button is the name alone beside its yellow mark; the field's hint never shortens.
+  and with makes in line the small button is the name alone beside its yellow mark. The
+  field's hint shortens last: only while something is made, in a window under about 1200 px, or 1320 px with other makes in
+  line. There is no room for both there, and what is being made must never lie over Make new.
 - **"Needs you"** with a count, a menu of what waits on Stephen (a finished version to judge, an asset's newest
   version that failed or was cut off by the app closing, a note nobody could read, makes held in line, an agent asking to
   show him something). A failure counts until something newer is made of that asset. It is a menu, never a page; a long one
@@ -289,7 +291,8 @@ One asset. Layout at 1440 x 900, 10px padding and gaps.
 steps with ticks, only the steps that really run, in plain words (D30): "✓ Drawing · ✓ Building in 3D · ✓ Tidying ·
 Simplifying · Painting · Saving game files", with "Reading your note" first when there is one. Not boxes, not clickable.
 At its end "You can leave it running." ("Can take over an hour." before it only once it really draws or builds in 3D) and
-Stop. Never a time left.
+Stop. Never a time left. Stop reads "Stopping" at once, also on a screen opened after the press; a press just above or below it counts,
+and when the make is still there 15 seconds later the message line says so and Stop can be pressed again.
 
 - **One bar for the whole make**, the 8px dither bar under that line. It only moves forward, and starts again for no step.
   Each step counts for the share of the time it took in the makes kept so far; a step that is off, or whose result is
@@ -297,7 +300,10 @@ Stop. Never a time left.
 - **The first make** has nothing to stand beside, so while there is one version the left tile holds what it is made from:
   "The drawing it is made from" (under it "Front · right · back · left"), or "The model it is made from" for a dropped
   one. From Version 2 on the left is the earlier version.
-- **Before there is a model** the now tile holds the pixel grid with what is happening ("Drawing four views"). From Version
+- **Before there is a model** the now tile holds the pixel grid with what is happening, in the running step's own words
+  ("Drawing four views", "Cutting out drawing 2 of 4", "Painting it: step 5 of 12"). Under that, how long this part has run,
+  counted each second, and what it took before ("4 min 12 s so far, usually 12 to 18 min"): what it took, still never a time
+  left. Where the bar cannot move, a sentence says so ("The bar stands still until this drawing is done."). From Version
   2 on the drawn sheet shows there as soon as it exists (D17).
 - **"Redraw with this note"** stands beside the drawing while the drawing is the newest thing (it draws or builds), off
   until the note has words. It stops this make and makes the next version in its place, before anything that waits in line.

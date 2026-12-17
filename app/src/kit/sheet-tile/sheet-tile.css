@@ -21,9 +21,17 @@
 }
 .sht-foot {
   display: flex;
+  /* in a narrow tile Redraw goes under the words, instead of the words into a thin column */
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
+  gap: 12px 16px;
+}
+.sht-say {
+  display: flex;
+  align-items: center;
   gap: 16px;
+  min-width: 0;
 }
 .sht-words {
   display: grid;
@@ -34,6 +42,13 @@
 }
 .sht-doing {
   font-weight: 500;
+}
+.sht-time,
+.sht-why {
+  color: var(--ink-2);
+}
+.sht-time {
+  font-variant-numeric: tabular-nums;
 }
 .sht-note {
   display: -webkit-box;

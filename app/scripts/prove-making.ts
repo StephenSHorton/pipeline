@@ -61,6 +61,11 @@ try {
     }));
     must(!c.over && !c.cut.length && c.yellow.length <= 1, `shot ${path}: ${c.over ? "OVERFLOW" : "fits"}${c.cut.length ? `, cut off: ${c.cut.join(", ")}` : ""}, yellow: ${c.yellow.join(", ") || "none"}`);
   };
+  /** What is being made never lies over Make new. */
+  const apart = async () => {
+    const [end, start] = [await page.$eval(".tpb-go", (e) => e.getBoundingClientRect().right), await page.$eval(".tpb-status", (e) => e.getBoundingClientRect().left)];
+    must(end < start, `Make new ends at ${Math.round(end)}, what is being made starts at ${Math.round(start)}`);
+  };
   const bar = () => page.$eval(".stl [role=progressbar]", (e) => Number(e.getAttribute("aria-valuenow"))).catch(() => -1);
   const titles = () => page.$$eval(".twv-title", (els) => els.map((e) => e.textContent).join(" | "));
   const making = async () => (await call("making")) as { name: string; n: number } | null;
@@ -93,8 +98,26 @@ try {
   await says(".stl [data-step=now]", "Building in 3D");
   await wait(500);
   bars.push(await bar());
+  // the running step's own words, its clock and why the bar stands still
+  const tile = async () => await text(".sht-words");
+  const cutting = /^Cutting out drawing 2 of 4 (\d+) s so far, usually 12 to 18 min The bar stands still until this drawing is done\.$/;
+  await says(".sht-words", "Cutting out drawing 2 of 4");
+  const first = await tile();
+  await wait(2200);
+  const later = await tile();
+  must(cutting.test(first) && cutting.test(later) && Number(cutting.exec(later)![1]) > Number(cutting.exec(first)![1]), `the tile: "${first}", then "${later}"`);
   must((await text(".stl-say")) === `Can take over an hour.${width < 1320 ? "" : " You can leave it running."}`, `the line: "${await text(".stl")}"`);
   await shot("2-building");
+  await apart();
+  // nothing more is said while the step is held: a screen opened now still says it, by a link in the app and from nothing
+  await go(`#/set?set=${encodeURIComponent(sets)}`);
+  await page.waitForSelector(".ssc");
+  await go(`#/asset?asset=${encodeURIComponent(hen)}`);
+  await says(".sht-words", "Cutting out drawing 2 of 4");
+  await page.goto("about:blank");
+  await page.goto(`${base}/#/asset?asset=${encodeURIComponent(hen)}`, { waitUntil: "domcontentloaded" });
+  await says(".sht-words", "Cutting out drawing 2 of 4");
+  must(cutting.test(await tile()), `opened again in the middle of it: "${await tile()}"`);
   hold("unwrap");
   await says(".twv-title", "not painted yet");
   await ready();
@@ -219,6 +242,7 @@ try {
   await page.click(".mkl");
   await says(".mkl-pop", "garden gnome");
   await shot("13-in-line");
+  await apart();
   await page.click('.mkl-x[aria-label="Remove a garden gnome from the line"]');
   await says(".mkl", "2 waiting");
   await wait(200);
@@ -226,7 +250,9 @@ try {
   await page.keyboard.press("Escape");
   // Stop ends this one; the next starts
   hold("early");
-  await press("Stop");
+  // a press a little below the small button counts too
+  const stop = await page.$eval(".stl-stop", (e) => e.getBoundingClientRect().toJSON() as DOMRect);
+  await page.mouse.click(stop.x + stop.width / 2, stop.bottom + 5);
   await until("the churn", async () => (await making())?.name === "a-tin-milk-churn");
   must((await call("list_versions", { asset: hen }))[4].state === "stopped", "Stop stopped Version 5, and the next in line started");
   await says(".mkl", "1 waiting");

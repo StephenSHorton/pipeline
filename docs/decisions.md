@@ -318,6 +318,11 @@ These follow from the decisions above and the corrections below.
      your sets, New set, Open a folder.
   8. Several makes may wait in line. They still run strictly one at a time.
 - **Reason:** Stephen, 2026-12-16, shown the review and its mock-ups: "yes to all".
+- **Added to change 4, 2026-12-16.** A pig's cut stood at 0% for over 17 minutes and looked stuck. Stephen: "need some more
+  screen feedback". So the making tile says what the running step itself says, how long that part has run, what it took in
+  earlier makes, and why the bar stands still (design-ui.md). The fixed step words stay for the step line and the top bar.
+  Our picks, not Stephen's words: showing what a part usually took (beside "never a time left"), the message 15 seconds
+  after a Stop that did nothing, and a pressed button that goes darker instead of smaller.
 - **As built, change 1.** The first set is `Pipeline sets/My set` in the person's home folder, made only once the make can
   start: a refused make leaves no folder, and a folder already there is never written into (the next is "My set 2").
   Not in Documents: macOS asks before an app may write there, and iCloud may copy Documents off the Mac, where one set can

@@ -742,3 +742,24 @@ fn a_set_that_cannot_be_written_in_is_said_in_words() {
         format!("Pipeline is not allowed to write in {set}")
     );
 }
+
+/// A screen opened in the middle of a silent stretch still gets the words said before it opened; the next step's start
+/// takes them away.
+#[test]
+fn the_last_words_of_the_running_step_are_kept_for_a_screen_opened_later() {
+    let w = World::new("off");
+    let a = w.asset("a", "{}");
+    w.make(&a, None, None);
+    wait("the words", || {
+        w.svc.making().is_some_and(|m| m.detail.is_some())
+    });
+    let m = serde_json::to_value(w.svc.making().unwrap()).unwrap();
+    assert_eq!(m["detail"]["what"], "Drawing four views");
+    assert_eq!(
+        (&m["detail"]["n"], &m["detail"]["step"]),
+        (&1.into(), &m["step"])
+    );
+    assert_eq!(m["detail"]["overall"], m["done"]);
+    w.go("all");
+    w.idle();
+}

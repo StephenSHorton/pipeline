@@ -1,6 +1,6 @@
 // The app screens' rules (docs/design-ui.md, "Screens"), kept free of React so bun tests cover them: the routes, the
 // step line's words, which two versions are shown, the "Needs you" menu and the check lines of a run log.
-import type { Making, PendingShow, SetPiece, Version, VersionEntry, Waiting } from "../api/contract";
+import type { Making, PendingShow, RunDetail, SetPiece, Version, VersionEntry, Waiting } from "../api/contract";
 import type { CheckItem } from "../kit/checks/Checks";
 import { assetWords, READING, stepWord } from "../kit/words";
 
@@ -134,6 +134,20 @@ const DOING: Record<string, string> = {
 export function doingWords(m: Pick<Making, "phase" | "step">): string {
   if (m.phase === "agent") return READING;
   return m.step ? (DOING[stepWord(m.step)] ?? stepWord(m.step)) : "Starting";
+}
+
+/** What a step said last, with a new word from it. A line that only moves the bar leaves the words as they are. */
+export function heard(was: RunDetail | null, ev: RunDetail): RunDetail {
+  return ev.what == null && was?.what != null && was.n === ev.n && was.step === ev.step ? { ...was, done: ev.done, overall: ev.overall } : ev;
+}
+
+/** What the making tile says: the running step's own words when it has said any, else the step's fixed ones. */
+export type Saying = { doing: string; started: number | null; usual: [number, number] | null; why: string | null };
+
+export function saying(m: Pick<Making, "phase" | "step" | "n">, d: RunDetail | null): Saying {
+  // words of another version, or of the step before, are not true any more
+  if (m.phase === "agent" || !d?.what || d.n !== m.n || d.step !== m.step) return { doing: doingWords(m), started: null, usual: null, why: null };
+  return { doing: d.what, started: d.started ?? null, usual: d.usual ?? null, why: d.note ?? null };
 }
 
 /** While it draws or builds, the drawing is the newest thing: that is when Redraw makes sense. */

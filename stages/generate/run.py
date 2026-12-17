@@ -43,6 +43,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import clean as cleaning  # noqa: E402
 from models import sha256_file, trellis_files  # noqa: E402
+from trellis_progress import FRAME, Build, Cut, Progress, busy, past  # noqa: E402
 
 AZIMUTH = {"front": 0, "left": 90, "back": 180, "right": 270}
 ORDER = ["front", "left", "back", "right"]
@@ -55,13 +56,6 @@ ROWS: list[dict] = []  # every check line printed, kept in generate.json: make-a
 def check(status: str, tag: str, text: str) -> None:
     ROWS.append({"status": status, "tag": tag, "text": text})
     print(f"  {status:<5} [{tag}] {text}", flush=True)
-
-
-def progress(done: float, what: str, image: str | None = None) -> None:
-    d = {"step": "generate", "done": round(max(0.0, min(1.0, done)), 3), "what": what}
-    if image:
-        d["image"] = image
-    print("@progress " + json.dumps(d), flush=True)
 
 
 def has_alpha(path: Path) -> bool:
@@ -80,7 +74,9 @@ def wrapped(cmd: list[str]) -> list[str]:
 
 
 def pty_lines(fd: int):
-    """Lines read from a pseudo-terminal until the child closes it (\\r and \\n both end a line)."""
+    """(line, whole) read from a pseudo-terminal until the child closes it (\\r and \\n both end a line). trellis-cli
+    redraws a pass's counter as "\\r... 3/12 ..." and ends it only with the next redraw, up to 110 s later, so what stands
+    unended is given too, with whole False."""
     buf = b""
     while True:
         try:
@@ -93,20 +89,26 @@ def pty_lines(fd: int):
         *done, buf = re.split(rb"\r\n|\r|\n", buf)
         for l in done:
             if l.strip():
-                yield l.decode("utf-8", "replace")
+                yield l.decode("utf-8", "replace"), True
+        if buf.strip():
+            yield buf.decode("utf-8", "replace"), False
     os.close(fd)
     if buf.strip():
-        yield buf.decode("utf-8", "replace")
+        yield buf.decode("utf-8", "replace"), True
 
 
-def run_tool(cmd: list[str], log, lo: float, hi: float, what: str) -> dict:
-    """Run one trellis-cli call, every line into the log, its [k/n] stage lines forwarded as @progress. "seconds" is the
-    tool's own run; "waited_seconds" is what passed before it got the model lock (another make, or another app's). The
-    cart's record said 4,049 s for a build of 2,980 s, the rest spent waiting."""
+def run_tool(cmd: list[str], log, said: Progress, reader) -> dict:
+    """Run one trellis-cli call, every line into the log and to `reader` (trellis_progress.py), which says how far it is.
+    "seconds" is the tool's own run; "waited_seconds" is what passed before it got the model lock (another make, or
+    another app's). The cart's record said 4,049 s for a build of 2,980 s, the rest spent waiting."""
     full = wrapped(cmd)
     print("+ " + " ".join(full), flush=True)
     log.write("+ " + " ".join(full) + "\n")
     log.flush()  # so the log says what it waits for while another run holds the lock
+    if busy(os.environ.get("PIPELINE_MODEL_LOCK")):
+        said.say(0.0, "Waiting for another model run to finish", "wait", "This starts by itself as soon as the other one is done.")
+    else:
+        reader.start()
     t0 = time.monotonic()
     # trellis-cli's printf output is block-buffered into a pipe (measured: nothing arrived until it exited), so it
     # writes to a pseudo-terminal and its stage lines arrive as they happen.
@@ -114,12 +116,14 @@ def run_tool(cmd: list[str], log, lo: float, hi: float, what: str) -> dict:
     p = subprocess.Popen(full, stdin=subprocess.DEVNULL, stdout=slave, stderr=slave, close_fds=True)
     os.close(slave)
     peak = rss = real = None
-    for line in pty_lines(master):
+    for line, whole in pty_lines(master):
+        if not whole:
+            if FRAME.search(line):
+                reader.feed(line)
+            continue
         log.write(line + "\n")
-        m = re.match(r"^\[(\d+)/(\d+)\]\s*(.*)", line)
-        if m:
-            k, n = int(m.group(1)), int(m.group(2))
-            progress(lo + (hi - lo) * (k - 1) / max(n, 1), what)
+        log.flush()  # the log is what there is to look at while it runs
+        reader.feed(line)
         m = re.match(r"^\s*(\d+)\s+peak memory footprint", line)
         if m:
             peak = int(m.group(1))
@@ -131,14 +135,14 @@ def run_tool(cmd: list[str], log, lo: float, hi: float, what: str) -> dict:
             real = float(m.group(1))
     code = p.wait()
     log.flush()
-    whole = time.monotonic() - t0
+    took = time.monotonic() - t0
     if not os.environ.get("PIPELINE_MODEL_LOCK"):
         waited = 0.0
     elif real is None:  # no /usr/bin/time, or it was killed: wait and work cannot be told apart
         waited = None
     else:
-        waited = round(max(0.0, whole - real), 1)
-    return {"code": code, "seconds": round(whole if real is None else real, 1), "waited_seconds": waited, "peak_bytes": peak if peak is not None else rss, "command": full}
+        waited = round(max(0.0, took - real), 1)
+    return {"code": code, "seconds": round(took if real is None else real, 1), "waited_seconds": waited, "peak_bytes": peak if peak is not None else rss, "command": full}
 
 
 def tail(log_path: Path, n: int = 6) -> str:
@@ -233,8 +237,14 @@ def main(argv=None) -> int:
         v["premultiplied"] = v in need
         v["cut"] = v["src"]
     cut_run = None
+    cli_sha = sha256_file(cli)
+    cut_cmd = [cli, "--models", models, "--bg-only", "--bg-removal", "birefnet"]
+    for v in need:
+        cut_cmd += ["--view", str(v["src"])]
+    cut_cmd += ["-o", str(cut_dir / "cut.glb")]
+    said = Progress(past(out, cli_sha, cut_cmd if need else None, len(need), len(views), a.res, a.faces))
     if need:
-        want = {"views": [[v["id"], sha256_file(v["src"])] for v in need], "cli": sha256_file(cli)}
+        want = {"views": [[v["id"], sha256_file(v["src"])] for v in need], "cli": cli_sha}
         rec = cut_dir / "cut.json"
         files = [cut_dir / ("cut_cutout.png" if i == 0 else f"cut_cutout_v{i}.png") for i in range(len(need))]
         if rec.is_file() and json.loads(rec.read_text()).get("inputs") == want and all(f.is_file() for f in files):
@@ -243,12 +253,7 @@ def main(argv=None) -> int:
         else:
             shutil.rmtree(cut_dir, ignore_errors=True)
             cut_dir.mkdir(parents=True)
-            progress(0.0, "Cutting the views out (BiRefNet)")
-            cmd = [cli, "--models", models, "--bg-only", "--bg-removal", "birefnet"]
-            for v in need:
-                cmd += ["--view", str(v["src"])]
-            cmd += ["-o", str(cut_dir / "cut.glb")]
-            cut_run = run_tool(cmd, log, 0.0, 0.08, "Cutting the views out (BiRefNet)")
+            cut_run = run_tool(cut_cmd, log, said, Cut(said, 0.0, 0.08, len(need)))
             if cut_run["code"] or not all(f.is_file() for f in files):
                 log.close()
                 raise SystemExit(f"generate: the BiRefNet cut failed ({cut_run['code']}): {tail(log_path)}")
@@ -257,7 +262,7 @@ def main(argv=None) -> int:
             v["cut"] = f
 
     # 2. clean -------------------------------------------------------------------------------------------------------
-    progress(0.08, "Cleaning the cut edges")
+    said.say(0.08, "Cleaning the cut edges", "clean")
     (out / "in").mkdir(exist_ok=True)
     cleaned = []
     for v in views:
@@ -282,12 +287,12 @@ def main(argv=None) -> int:
     for c in cleaned:
         cmd += ["--view", f"{out / c['file']}:{c['azimuth']}"]
     cmd += ["-o", str(glb)]
-    progress(0.1, "Building the source mesh")
-    build = run_tool(cmd, log, 0.1, 1.0, "Building the source mesh")
+    build = run_tool(cmd, log, said, Build(said, 0.1, 1.0, len(cleaned)))
     log.close()
     if build["code"] or not glb.is_file():
         raise SystemExit(f"generate: trellis-cli failed ({build['code']}): {tail(log_path)}")
 
+    said.end("Built the 3D shape")
     n = triangles(glb)
     check("ok", "generate", (f"built {n:,} triangles from {len(cleaned)} view(s)" if n is not None else "built source.glb") + f" in {build['seconds']:.0f} s"
           + (f", after waiting {build['waited_seconds']:.0f} s for another model run" if (build["waited_seconds"] or 0) >= 1 else ""))
@@ -296,11 +301,10 @@ def main(argv=None) -> int:
            "ground": cleaning.hex_colour(ground) if ground else None, "ground_from": ground_from,
            "input": str(a.concept) if a.concept else str(a.picture),
            "command": build["command"], "seconds": build["seconds"], "waited_seconds": build["waited_seconds"], "peak_bytes": build["peak_bytes"],
-           "cut": cut_run, "total_seconds": round(time.monotonic() - t_all, 1), "triangles": n,
-           "trellis_cli_sha256": sha256_file(cli), "models": trellis_files(models),
+           "cut": cut_run, "part_seconds": said.seconds, "total_seconds": round(time.monotonic() - t_all, 1), "triangles": n,
+           "trellis_cli_sha256": cli_sha, "models": trellis_files(models),
            "files": ["source.glb"] + [c["file"] for c in cleaned], "rows": ROWS}
     (out / "generate.json").write_text(json.dumps(doc, indent=2) + "\n")
-    progress(1.0, "Built the source mesh")
     return 0
 
 

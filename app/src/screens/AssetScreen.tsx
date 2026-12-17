@@ -24,7 +24,7 @@ import { ViewControls } from "../kit/view-controls/ViewControls";
 import { assetWords, checksToRead, makePin, waitingName, waitingWords } from "../kit/words";
 import { useShell } from "./App";
 import { notes, useNote } from "./notes";
-import { assetHash, attempt, besideRetry, canRedraw, checkItems, doingWords, goBackTo, nextNumber, pickPair, putOn, robloxNote, samePath, stepLine, stepsDone, tileState } from "./logic";
+import { assetHash, attempt, besideRetry, canRedraw, checkItems, doingWords, goBackTo, heard, nextNumber, pickPair, putOn, robloxNote, samePath, saying, stepLine, stepsDone, tileState } from "./logic";
 
 /** The bytes of the model a version shows, read once per file. */
 function useModel(asset: string, m: VersionModel | null | undefined): ArrayBuffer | null {
@@ -47,6 +47,8 @@ function useModel(asset: string, m: VersionModel | null | undefined): ArrayBuffe
 }
 
 const NONE: VersionEntry[] = [];
+/** How long a press on Stop is believed. */
+const STOP_WAIT = 15_000;
 
 /** A picture in the asset's folder as a URL the page can show; read again when `tick` changes. The old one stays up until
  *  the new one is here. */
@@ -122,7 +124,8 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
         const ev = e.event;
         // a step's own progress: the generating tile's percentage and words, and the sheet once it exists
         if (ev.kind === "detail") {
-          if (ev.n == null || ev.n === shell.making.n) setDetail({ ...ev, n: ev.n ?? shell.making.n });
+          const n = ev.n ?? shell.making.n;
+          if (n === shell.making.n) setDetail((d) => heard(d, { ...ev, n }));
           return;
         }
         if (ev.kind !== "log" && ev.n != null) setRev((r) => r + 1);
@@ -194,8 +197,43 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
   useEffect(() => {
     if (mk?.n == null) setStopping(false);
     setDetail((d) => (d && d.n === mk?.n ? d : null));
-    return () => setStopping(false);
-  }, [mk?.n]);
+    // what was said before this screen opened: the running step may say nothing new for many minutes
+    let gone = false;
+    if (mk)
+      a.making()
+        .then((m) => {
+          if (gone || !m || m.n !== mk.n || !samePath(m.asset, asset)) return;
+          setDetail((d) => d ?? m.detail);
+          if (m.stopping) setStopping(true);
+        })
+        .catch(() => undefined);
+    return () => {
+      gone = true;
+      setStopping(false);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [a, asset, mk?.n]);
+  // a make is gone seconds after Stop (the core ends it by force after three): when it is not, say so and give Stop back
+  const stoppingN = stopping && mk ? mk.n : null;
+  const say = shell.say;
+  const notStopped = useRef(false);
+  // it is over after all: the message that it is not goes
+  useEffect(
+    () => () => {
+      if (notStopped.current) say(null);
+      notStopped.current = false;
+    },
+    [mk?.n, say],
+  );
+  useEffect(() => {
+    if (stoppingN == null) return;
+    const t = setTimeout(() => {
+      setStopping(false);
+      notStopped.current = true;
+      say({ kind: "refused", text: `Version ${stoppingN} has not stopped yet. Press Stop again.` });
+    }, STOP_WAIT);
+    return () => clearTimeout(t);
+  }, [stoppingN, say]);
   const far = mk ? Math.max(mk.done, (detail?.n === mk.n && detail.overall) || 0) : 0;
 
   // the drawing (D17): shown as soon as there is one. A progress line names it before the list is read again, and may name
@@ -305,7 +343,7 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
     if (v.model) return { ...base, under: troubleOf(v, true) };
     if (mk?.n === v.n) {
       const shown = lone ? null : sheet;
-      return { ...base, caption: shown && SHEET_VIEWS, content: <MakingTile doing={doingWords(mk)} note={mk.phase === "agent" ? v.note : null} sheet={shown} redraw={lone ? undefined : redraw} /> };
+      return { ...base, caption: shown && SHEET_VIEWS, content: <MakingTile {...saying(mk, detail)} label={doingWords(mk)} note={mk.phase === "agent" ? v.note : null} sheet={shown} redraw={lone ? undefined : redraw} /> };
     }
     // a stopped one's drawing is worth a look beside the next one's; a failed one says what to do in the middle
     if (v.state === "stopped" && sheet && !lone) return { ...base, content: <Drawing src={sheet} />, caption: SHEET_VIEWS, under: troubleOf(v, true) };
@@ -377,7 +415,11 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
           {mk && line && (
             <StepLine n={mk.n} steps={line.labels} done={stepsDone(line.groupOf, mk)} value={far} long={mk.long} waiting={shell.waiting.some((w) => !w.held)} state={stopping ? "stopping" : "running"} onStop={() => {
               setStopping(true);
-              a.stop_make().catch((e) => shell.say({ kind: "refused", text: String(e?.message ?? e) }));
+              shell.say(null);
+              a.stop_make().catch((e) => {
+                setStopping(false);
+                shell.say({ kind: "refused", text: String(e?.message ?? e) });
+              });
             }} />
           )}
           <TwinView
