@@ -225,10 +225,10 @@ One asset. Layout at 1440 x 900, 10px padding and gaps.
   - "About 1.9 m tall" with "The app's guess" under it, or "1.9 m tall" with "You set this". Under a metre in centimetres. Not
     known: "Say how tall it is". A pencil at its right says it can be changed.
   - Pressing it makes it a field in the same place, all of it selected: Enter or leaving it saves, Escape puts it back. It
-    takes "190 cm", "1.9 m", "6 ft 2", and says what it reads when that is not what was typed ("That is 1.88 m"). A number
+    takes "190 cm", "1.9 m", "6 ft 2", and says what it reads when that is not what was typed ("That is 1.88 m"). An agent's show waits meanwhile, as for a note. A number
     alone that could be two things is asked about: "190 cm or 190 m? Add the unit".
   - One line says what that means for the shown version's game files, as they are now: "Writing Version 5's game files at
-    1.9 m", "Version 5's game files are this tall", "... are still 1 m tall. They change when you open them", "... get this
+    1.9 m", "Version 5's game files are this tall", "... are still 1 m tall until you open them", "... get this
     height when it is finished". If they could not be written: why, Try again and Details.
 - **Versions column** (left, about 240px, panel), a `nav` labelled "Versions":
   - at the top, the reference picture (if any) small;
@@ -365,7 +365,7 @@ what-changed line.
   - Nothing of the other two tabs is read until they are opened.
 - **Lineup**: the accepted versions stand together on one floor, each at its real height (D31), under the set's one key
   light, with one light slider for all of them. The camera has no perspective, so a metre is the same everywhere in the row.
-  Under each piece: its name, its height ("1.9 m", "About 45 cm" for a guess, "Height not known") and the version that stands
+  Under each piece: its name, its height ("1.9 m", "About 45 cm" for a guess, "No height yet") and the version that stands
   there (what waits is said in Pieces and Needs you). A press on the name opens the piece, where its height can be changed.
   - Pieces with no known height stand at the size they were made, and a line under the floor names them and says so.
   - A small piece gets at least 124px of floor for its name. A name takes two lines at most and is cut to the room under its

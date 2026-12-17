@@ -163,10 +163,11 @@ export class PsxStage {
     // as close as fills the view with the smallest piece
     const small = Math.min(...this.row.map((r) => (r.outline.up + r.outline.down) * r.scale));
     this.limits = { min: Math.min(dist, distFor(small * 1.5)), max: dist * 4 };
-    // nearer than centred, so its front edge stays out of sight and its back edge low behind the pieces
-    const size = (w / at.perMetre) * 1.8;
-    s.floor.scale.setScalar(size);
-    s.floor.position.z = size * 0.15;
+    // its back edge low behind the pieces, its front edge out of sight below the view
+    const [wide, high] = [w / at.perMetre, h / at.perMetre];
+    const [behind, before] = [wide * 0.63, Math.max(wide * 1.2, high * 5)];
+    s.floor.scale.set(wide * 1.8, 1, behind + before);
+    s.floor.position.z = (before - behind) / 2;
     this.applyLight();
     this.requestRender();
   }
@@ -289,7 +290,7 @@ export class PsxStage {
       const h = seenHeight(cam.dist) / 2;
       [c.left, c.right, c.top, c.bottom] = [-h * aspect, h * aspect, h, -h];
       // how far it stands changes nothing that is seen: behind everything, also when zoomed in and turned to look along the row
-      const s = this.slots[0]!.floor.scale.x;
+      const s = this.slots[0]!.floor.scale.length();
       c.position.set(...cameraPosition({ ...cam, dist: s * 2 }));
       [c.near, c.far] = [0.001, s * 4];
     } else {

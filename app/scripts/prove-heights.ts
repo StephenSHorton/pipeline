@@ -233,9 +233,11 @@ try {
   // as a guess would come in: the height alone, with the files as they were
   writeFileSync(join(assets[0]!, "height.json"), JSON.stringify({ metres: want[0], by: "guess", said_by: "Claude Code", at: "" }));
   await open(0);
-  must((await text(page, ".hgt-files")).includes("They change when you open them"), `"${await text(page, ".hgt-files")}"`);
+  must((await text(page, ".hgt-files")).includes("until you open them"), `"${await text(page, ".hgt-files")}"`);
   const old = await files(0);
   await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".gmf-btn")].find((b) => b.innerText.trim() === "Unreal")!.click());
+  await says(page, ".hgt-files", "Writing Version");
+  must((await page.$(".gmf-told")) === null, `while it is written it says so: "${await text(page, ".hgt-files")}"`);
   await says(page, ".gmf-told", "Unreal files are here");
   const fresh = await files(0);
   must(old.state === "old" && fresh.state === "right" && Math.abs(fresh.height - want[0]!) < 1e-6, `pressing Unreal wrote them first: ${old.height} m before, ${fresh.height} m when the folder opened`);
@@ -267,12 +269,34 @@ try {
   must(apart(l), `names apart: ${l.map((x) => `${x.name} ${x.tall}`).join(" | ")}`);
   must((await page.$(".lnp-unsized")) === null, "nothing is said about sizes when all are known");
   await shot(page, "lineup-real");
-  const b64 = await page.screenshot({ encoding: "base64" });
-  const px = await drawn(page, `data:image/png;base64,${b64}`, l.map((x) => x.mid));
+  const tallNow = async () => drawn(page, `data:image/png;base64,${await page.screenshot({ encoding: "base64" })}`, (await labels(page)).map((x) => x.mid));
+  const px = await tallNow();
   // seen a little from above, a deep piece takes a little more than its height: one scale to within a sixth
   const each = px.map((x, i) => x / byLabel[i]!);
   must(Math.max(...each) / Math.min(...each) < 1.17, `one scale for all: ${l.map((x, i) => `${x.name} ${px[i]} px (${Math.round(each[i]!)} a metre)`).join(", ")}`);
   must(Math.min(...px) >= 48, `the smallest is ${Math.min(...px)} px tall`);
+
+  // ---- a set opened for the first time: the guesses come in while the Lineup is open (a stand-in for the agent) ----
+  const heard = JSON.stringify({ heights: want.map((m, i) => ({ n: i + 1, height_m: m })) });
+  await call("save_settings", { settings: { ...s0, note_agent: `cat > /dev/null; sleep 12; echo '${heard}'`, note_agent_name: "Claude Code" } });
+  const fresh2 = copySet(join(scratch, "new/farm"));
+  await lineup(page, base, fresh2);
+  must((await text(page, ".lnp-unsized")).startsWith("The app is guessing how tall"), `while it guesses: "${await text(page, ".lnp-unsized")}"`);
+  await shot(page, "lineup-guessing");
+  const made = await tallNow();
+  await page.waitForFunction(() => !document.querySelector(".lnp-unsized"), { timeout: 60_000 });
+  await wait(500);
+  const l2 = await labels(page);
+  const grown = await tallNow();
+  must(l2.every((x) => x.tall.startsWith("About")) && apart(l2), `they come in by themselves: ${l2.map((x) => x.tall).join(", ")}`);
+  must(grown.every((x, i) => Math.abs(x - px[i]!) <= 4), `and the pieces take their sizes: ${made.join(", ")} px, then ${grown.join(", ")} px`);
+  await call("set_height", { asset: join(fresh2, basename(assets[0]!)), metres: tall });
+  await says(page, ".lnp-labels li:first-child .lnp-tall", heightWords(tall));
+  await wait(500);
+  const l3 = await labels(page);
+  const big = await tallNow();
+  must(apart(l3) && big[0]! / big[tallest]! > 0.85, `the first one at ${heightWords(tall)}: ${big.join(", ")} px, names apart`);
+  await call("save_settings", { settings: s0 });
 
   // ---- what the agent itself says ----
   if (process.argv.includes("--ask")) {

@@ -85,5 +85,5 @@ export function filesSay(n: number, files: FilesSize | null, metres: number | nu
   if (files.state === "writing") return { text: metres == null ? `Writing Version ${n}'s game files again` : `Writing Version ${n}'s game files at ${heightWords(metres)}` };
   if (metres == null) return now ? { text: `Version ${n}'s game files are ${now} tall, the size it was made at` } : null;
   if (files.state === "right") return { text: `Version ${n}'s game files are this tall` };
-  return { text: `Version ${n}'s game files are ${now ? `still ${now} tall` : "still another size"}. They change when you open them` };
+  return { text: `Version ${n}'s game files are ${now ? `still ${now} tall` : "still another size"} until you open them` };
 }

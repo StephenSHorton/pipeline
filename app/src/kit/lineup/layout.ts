@@ -18,7 +18,7 @@ export function labelRooms(xs: number[], width: number): number[] {
 /** A piece's height under its name. */
 export function pieceHeight(h: Height | null | undefined): string {
   if (h?.metres != null) return `${h.by === "you" ? "" : "About "}${heightWords(h.metres)}`;
-  return h?.asking ? "Guessing its height" : "Height not known";
+  return h?.asking ? "Guessing" : "No height yet";
 }
 
 const list = (l: string[]) => (l.length > 3 ? `${l.slice(0, 2).join(", ")} and ${l.length - 2} more` : l.length < 2 ? l[0]! : `${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}`);

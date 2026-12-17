@@ -406,6 +406,9 @@ These follow from the decisions above and the corrections below.
     small piece gets more floor than it needs, so its name fits. Names may take two lines, with the height under them.
   - **A piece with no known height** stands at the size it was made, and a line under the floor says which and that it is not
     the real size.
+  - **Smaller things.** A new height shows the whole row again, also when the person had turned or zoomed the view. The names say
+    "Version 1", no longer "Version 1 · accepted": only accepted ones stand there. An agent's show waits while a height is
+    typed, as for a note.
   - **No changing a height in the Lineup.** The name there opens the piece, where the height is; a second control under each
     name would crowd a full floor.
 - **Not proven:** the sizes are read from the written files. None of the three was imported into its engine at a real height.

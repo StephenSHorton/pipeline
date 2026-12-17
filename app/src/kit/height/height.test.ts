@@ -37,8 +37,8 @@ test("what is no height is refused in words", () => {
 test("the game files as they are, not as they should be", () => {
   const say = (...a: Parameters<typeof filesSay>) => filesSay(...a)?.text ?? null;
   expect(say(4, SAMPLE_FILES.right, 0.9, false)).toBe("Version 4's game files are this tall");
-  expect(say(4, SAMPLE_FILES.old, 0.9, false)).toBe("Version 4's game files are still 1 m tall. They change when you open them");
-  expect(say(4, { ...SAMPLE_FILES.old, height: null }, 0.9, false)).toBe("Version 4's game files are still another size. They change when you open them");
+  expect(say(4, SAMPLE_FILES.old, 0.9, false)).toBe("Version 4's game files are still 1 m tall until you open them");
+  expect(say(4, { ...SAMPLE_FILES.old, height: null }, 0.9, false)).toBe("Version 4's game files are still another size until you open them");
   expect(say(4, SAMPLE_FILES.writing, 0.9, false)).toBe("Writing Version 4's game files at 90 cm");
   expect(filesSay(4, SAMPLE_FILES.failed, 0.9, false)).toEqual({ text: SAMPLE_FILES.failed.problem, bad: true });
   expect(say(4, { ...SAMPLE_FILES.right, height: 1.003 }, null, false)).toBe("Version 4's game files are 1 m tall, the size it was made at");
@@ -46,7 +46,7 @@ test("the game files as they are, not as they should be", () => {
 });
 
 test("the lineup says whose height is a guess, and what has none", () => {
-  expect(Object.values(SAMPLE_HEIGHTS).map(pieceHeight)).toEqual(["About 90 cm", "1.1 m", "Guessing its height", "Height not known"]);
+  expect(Object.values(SAMPLE_HEIGHTS).map(pieceHeight)).toEqual(["About 90 cm", "1.1 m", "Guessing", "No height yet"]);
   const p = (name: string, height = SAMPLE_HEIGHTS.unknown as (typeof SAMPLE_HEIGHTS)[keyof typeof SAMPLE_HEIGHTS]) => ({ name, height });
   expect(notSized([p("Hen", SAMPLE_HEIGHTS.guessed)])).toBeNull();
   expect(notSized([p("Hen"), p("Pig", SAMPLE_HEIGHTS.yours)])).toBe("Hen has no height yet, so it stands at the size it was made, not the real one. Open it to say how tall it is.");
