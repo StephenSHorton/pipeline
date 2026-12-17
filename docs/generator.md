@@ -627,9 +627,9 @@ Check lines (the run counts them, the app shows them):
   - **Not caught in a closed body:**
     - a hole narrower than about 0.056 m, however long: of 20 tears 0.05 m wide and up to 0.5 m long in the good animals, none
       stopped and 4 warned;
-    - some wider ones, most of all by a tail or a muzzle. Cut into five good animals at 8 places each, by the width of the ball
+    - some wider ones: from 0.16 m on, only at the front or back end of an animal. Cut into five good animals at 8 places each, by the width of the ball
       cut away (the opening is often smaller): 0.30 m, 40 of 40 stopped (2 by length only); 0.20 m, 37; 0.16 m, 35; 0.12 m, 25;
-      0.08 m, none, and 34 of those warned;
+      0.08 m, none stopped, 34 of 40 warned;
     - an end lost without shortening the longest side. That includes every leg of a four-legged animal: with the lowest 15% of
       the height gone, two dogs, a horse and a pig all read ok; with 30% gone two of the four warned and none stopped;
     - an end lost but hidden by loose specks, which set the box; anything extra, such as a second snout.
