@@ -588,3 +588,21 @@ def test_an_older_drawing_is_kept_and_an_old_side_rule_is_named(tmp_path, tools,
     log.unlink()
     p, lines = version(a, tools, 4, base=3, seed=99)  # a new seed draws and builds again
     assert p.returncode == 0 and steps(lines) == ["run.py", "run.py", "source.py"], p.stdout + p.stderr
+
+
+def test_the_real_height_reaches_only_the_exporters(tmp_path, tools):
+    """D31: ASSET_DIR/height.json is read at the export steps, never by a step that makes the model."""
+    a = asset(tmp_path, verify=True)
+    _, plain = run(a, tools)
+    (tmp_path / "log.txt").unlink()
+    (a / "height.json").write_text('{"metres": 1.9, "by": "guess"}')
+    p, lines = run(a, tools)
+    assert p.returncode == 0, p.stdout + p.stderr
+    told = [l for l in lines if l.endswith(" --height 1.9")]
+    assert steps(told) == ["export_sbox.py", "export_unreal.py", "export_roblox.py", "verify.py"]
+    assert [l.removesuffix(" --height 1.9") for l in lines] == plain
+    # a height that cannot be read never fails a make
+    (tmp_path / "log.txt").unlink()
+    (a / "height.json").write_text('{"metres": "tall"}')
+    p, lines = run(a, tools)
+    assert p.returncode == 0 and lines == plain and "is not a height" in p.stdout

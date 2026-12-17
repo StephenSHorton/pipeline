@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """s&box exporter (roadmap M10): one master GLB + asset.json in, a folder an s&box project can drop into Assets/ out.
 
-    python -B export_sbox.py EXPORT_DIR [--settings settings.json] [--set key=value ...] [--out DIR]
+    python -B export_sbox.py EXPORT_DIR [--settings settings.json] [--set key=value ...] [--out DIR] [--height METRES]
 
 EXPORT_DIR is an asset's export folder (asset.json + master.glb, as master.py writes it). The exporter reads only
 those two files and writes EXPORT_DIR/sbox/ (or --out):
@@ -10,6 +10,9 @@ those two files and writes EXPORT_DIR/sbox/ (or --out):
     materials/<folder>/<stem>/<stem>.vmat                          complex.shader material
     textures/<folder>/<stem>/<stem>_color|_normal|_rough|_ao[|_metal].png
     manifest.json                                                  what each file is, how it was converted, hashes
+
+--height: how tall the asset stands in the real world, lowest point to highest. The mesh is written at that size (the
+master is not changed); without it, at the size the master has.
 
 It prints the list of files it wrote (JSON) and never edits asset.json. Output is a pure function of the two input
 files and the settings: no timestamps, no absolute paths, fixed number formats and PNG settings, so a re-run is
@@ -41,7 +44,8 @@ import numpy as np
 from PIL import Image
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "master"))
+sys.path[:0] = [str(HERE.parent / "master"), str(HERE.parent)]
+from engines import factor, height_arg  # noqa: E402
 from glb import GLB, material_maps, world_matrices  # noqa: E402  (a3's own GLB reader)
 
 EXPORTER = "pipeline s&box exporter"
@@ -383,7 +387,7 @@ ENGINE_CHECKS = [
 
 
 # the export ---------------------------------------------------------------------------------------------------------
-def build(export_dir: Path, s: dict) -> tuple[dict[str, bytes], dict]:
+def build(export_dir: Path, s: dict, height: float | None = None) -> tuple[dict[str, bytes], dict]:
     asset, g, data = read_master(export_dir)
     check_supported(asset, g)
     sha = hashlib.sha256(data).hexdigest()
@@ -393,7 +397,8 @@ def build(export_dir: Path, s: dict) -> tuple[dict[str, bytes], dict]:
     P, N, UV, F = mesh_arrays(g)
     front = (asset.get("axes") or {}).get("front", "+z")
     R, turned = turn_matrix(front, s["turn"])
-    P = P @ R.T * s["units_per_metre"]
+    grow = factor(height, P)
+    P = P @ R.T * (s["units_per_metre"] * grow)
     N = N @ R.T
 
     maps, notes, vm = build_maps(g, s)
@@ -412,6 +417,8 @@ def build(export_dir: Path, s: dict) -> tuple[dict[str, bytes], dict]:
         files[tex_paths[m]] = png(nearest_up(a, k))
     head = [f"{name}: {EXPORTER} v{VERSION} from master.glb sha256 {sha}",
             f"units: inches ({s['units_per_metre']} per metre); axes: Y up, glTF frame; turned {turned} degrees about Y"]
+    if height is not None:
+        head.append(f"real height: {height} m (the master times {grow:.6f})")
     files[obj_path] = write_obj(name, P, N, UV, F, head)
     depth = "../" * rel["models"].count("/") + "../"
     files[f"{rel['models']}/{name}.mtl"] = (f"# {EXPORTER}: for other tools; the .vmdl names the .vmat\nnewmtl {name}\n"
@@ -423,6 +430,7 @@ def build(export_dir: Path, s: dict) -> tuple[dict[str, bytes], dict]:
     manifest = {
         "format": "pipeline-engine-export", "version": 1, "engine": "s&box", "exporter": f"{EXPORTER} v{VERSION}",
         "stem": stem,
+        **({} if height is None else {"height_m": height, "scale": grow}),
         "drop_in": "copy models/, materials/ and textures/ into an s&box project's Assets/ folder; open the .vmdl in ModelDoc or use it on a ModelRenderer",
         "read": {"master.glb": sha, "asset.json": ["stem", "axes.front", "rig", "master.sha256"]},
         "settings": s,
@@ -477,10 +485,11 @@ def main(argv=None) -> int:
     ap.add_argument("--settings", type=Path, default=HERE / "settings.json")
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
     ap.add_argument("--out", type=Path, help="default: EXPORT_DIR/sbox")
+    ap.add_argument("--height", type=height_arg, help="the asset's real height in metres")
     a = ap.parse_args(argv)
     try:
         s = load_settings(a.settings, a.set)
-        files, _ = build(a.export_dir, s)
+        files, _ = build(a.export_dir, s, a.height)
     except (ExportError, OSError) as e:
         print(f"export_sbox: {e}", file=sys.stderr)
         return 1

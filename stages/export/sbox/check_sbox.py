@@ -140,13 +140,19 @@ def check(export_dir: Path, out: Path, rerun: bool = False) -> Report:
     scale = s["units_per_metre"]
     r.add("units", abs(scale - M_TO_IN) < 1e-9, f"{scale} units per metre (inches: {M_TO_IN})")
     # corner by corner: the OBJ's corner -> master corner, through the faces
+    tall = P[:, 1].max() - P[:, 1].min()
+    grow = man["height_m"] / tall if "height_m" in man else 1.0  # the real height over the master's own, worked out here
+    scale *= grow
+    if "height_m" in man:
+        got = (V[:, 1].max() - V[:, 1].min()) / M_TO_IN
+        r.add("height", abs(got - man["height_m"]) < 1e-6, f"stands {got:.5f} m ({got * M_TO_IN:.3f} in); real height {man['height_m']} m")
     pos = V[FC[..., 0]] @ Rm / scale   # undo: p_obj = R p * s  ->  p = R^T p_obj / s  (row vectors: p_obj @ R)
     nrm = VN[FC[..., 2]] @ Rm
     uv = VT[FC[..., 1]].copy()
     uv[..., 1] = 1 - uv[..., 1]
     mp, mn, mu = P[F], N[F], UV[F]
     dp, dn, du = np.abs(pos - mp).max(), np.abs(nrm - mn).max(), np.abs(uv - mu).max()
-    r.add("obj_positions", dp < 1e-6, f"max error {dp * 1000:.5f} mm after inches -> metres and the turn undone")
+    r.add("obj_positions", dp * min(grow, 1) < 1e-6, f"max error {dp * 1000:.5f} mm after inches -> metres and the turn undone")
     r.add("obj_normals", dn < 2e-6, f"max error {dn:.2e}")
     r.add("obj_uvs", du < 2e-7, f"max error {du:.2e} (vt = u, 1 - v)")
     fo = np.cross(V[FC[:, 1, 0]] - V[FC[:, 0, 0]], V[FC[:, 2, 0]] - V[FC[:, 0, 0]])
@@ -156,7 +162,7 @@ def check(export_dir: Path, out: Path, rerun: bool = False) -> Report:
     agree = (np.einsum("ij,ij->i", fo / np.linalg.norm(fo, axis=1, keepdims=True), VN[FC[:, 0, 2]]) > 0).mean()
     r.add("obj_normals_outward", agree > 0.99, f"{agree:.2%} of corner normals on the front side of their face")
     ext = V.max(0) - V.min(0)
-    r.add("obj_up_y", abs(ext[1] - (P[:, 1].max() - P[:, 1].min()) * scale) < 1e-3 and abs(V[:, 1].min()) < 0.5,
+    r.add("obj_up_y", abs(ext[1] - tall * scale) < 1e-3 and abs(V[:, 1].min()) < 0.5 * max(grow, 1),
           f"Y extent {ext[1]:.2f} in = master height; lowest point y = {V[:, 1].min():.3f} in (feet on the floor)")
 
     # textures --------------------------------------------------------------------------------------------------

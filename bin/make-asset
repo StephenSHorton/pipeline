@@ -20,6 +20,7 @@ examples/hen/ is a worked example). Paths in settings.json are relative to ASSET
   inspect   the three GLBs checked from the file alone                 stages/judge/inspect.py
   master    master.glb + asset.json, checked against the M9 contract   stages/export/master/
   sbox, unreal, roblox   one folder per engine, from the master only   stages/export/<engine>/
+            at the asset's real height when ASSET_DIR/height.json has one (docs/decisions.md D31), else at the master's size
   verify    the independent checker (setting verify)                   stages/export/verify/verify.py
 
 Writes into --out (default ASSET_DIR/out): paint_clean.glb, paint_unlit.glb, paint_matched.glb, paint_parts.glb, cut.glb, cut_uv.glb,
@@ -65,6 +66,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 ST = ROOT / "stages"
 sys.path.insert(0, str(ST / "generate"))
+sys.path.insert(0, str(ST / "export"))
+from engines import EXPORTERS, asset_height, command, stands  # noqa: E402
 from models import key_of, registry_files, sha256_file, trellis_files  # noqa: E402
 
 SCULTA_MAX_FACES = 200000  # sculta's import limit; the source check holds every source to it
@@ -473,13 +476,16 @@ def main(argv=None) -> int:
                 cmd += [f"--{k}", S[k]]
         run(cmd)
         run([py, "-B", ST / "export/master/check_master.py", folder / "master.glb", "--max-tris", num(S["faces"]), "--size", num(S["size"])])
-    for eng, tool in (("sbox", "export_sbox.py"), ("unreal", "export_unreal.py"), ("roblox", "export_roblox.py")):
+    # read once, here at the end: a guess may come while the asset is being made, and the three must agree
+    height = asset_height(asset) if any(on(e) for e in (*EXPORTERS, "verify")) else None
+    for eng in EXPORTERS:
         if on(eng) and eng in S["exporters"]:
-            sets = [x for k, v in S["export_settings"].get(eng, {}).items() for x in ("--set", f"{k}={json.dumps(v) if eng == 'unreal' else num(v)}")]
-            run([py, "-B", ST / f"export/{eng}/{tool}", folder, *sets], stdout=subprocess.DEVNULL)
+            run(command(py, eng, folder, S, height), stdout=subprocess.DEVNULL)
             print(f"{eng}: {folder / eng}")
+            if height is not None and not stands(eng, folder / eng, height):
+                print(f"  warn  [height] the {eng} files do not stand {height} m tall", flush=True)
     if on("verify") and S["verify"]:
-        run([py, "-B", ST / "export/verify/verify.py", folder, OUT / f"{stem}.glb"])
+        run([py, "-B", ST / "export/verify/verify.py", folder, OUT / f"{stem}.glb", *([] if height is None else ["--height", json.dumps(height)])])
     print(f"done: {folder}")
     return 0
 

@@ -81,11 +81,13 @@ class Rows:
         return [r for r in self.rows if r["status"] == "FAIL"]
 
 
-def build_roundtrip(mesh: GLB, colour, normal_gl, occ, mr, metal_any: bool, untrn=None) -> bytes:
-    """A glTF master rebuilt from the export: same mesh (optionally turned back by `untrn`), four PNGs, nearest."""
+def build_roundtrip(mesh: GLB, colour, normal_gl, occ, mr, metal_any: bool, untrn=None, grow=1.0) -> bytes:
+    """A glTF master rebuilt from the export: same mesh (optionally turned back by `untrn` and at the master's size again,
+    1 / `grow`), four PNGs, nearest."""
     pr = mesh.J["meshes"][0]["primitives"][0]
     a = pr["attributes"]
     P, N, T = (mesh.accessor(a[k]).astype("<f4") for k in ("POSITION", "NORMAL", "TANGENT"))
+    P = (P.astype(float) / grow).astype("<f4")
     UV = mesh.accessor(a["TEXCOORD_0"]).astype("<f4")
     I = mesh.accessor(pr["indices"]).ravel().astype("<u4")
     if untrn is not None:
@@ -211,8 +213,10 @@ def check(folder: Path, master: Path, roundtrip_out: Path | None = None) -> Rows
     pa, pb = g.J["meshes"][0]["primitives"][0], sm.J["meshes"][0]["primitives"][0]
     A = {k: g.accessor(pa["attributes"][k]) for k in ("POSITION", "NORMAL", "TANGENT", "TEXCOORD_0")}
     B = {k: sm.accessor(pb["attributes"][k]) for k in ("POSITION", "NORMAL", "TANGENT", "TEXCOORD_0")}
+    ys = A["POSITION"][:, 1].astype(float)
+    grow = man["height_m"] / (ys.max() - ys.min()) if "height_m" in man else 1.0  # worked out here, not read
     same = {
-        "positions": np.array_equal(B["POSITION"], (A["POSITION"].astype(float) @ R.T).astype("<f4")),
+        "positions": np.array_equal(B["POSITION"], (A["POSITION"].astype(float) @ R.T * grow).astype("<f4")),
         "normals": np.array_equal(B["NORMAL"], (A["NORMAL"].astype(float) @ R.T).astype("<f4")),
         "tangent xyz": np.array_equal(B["TANGENT"][:, :3], (A["TANGENT"][:, :3].astype(float) @ R.T).astype("<f4")),
         "tangent w": np.array_equal(B["TANGENT"][:, 3], A["TANGENT"][:, 3]),
@@ -226,6 +230,10 @@ def check(folder: Path, master: Path, roundtrip_out: Path | None = None) -> Rows
     r.add("mesh_data", all(same.values()), ", ".join(f"{k} {'equal' if v else 'DIFFER'}" for k, v in same.items()))
     tris = len(sm.accessor(pb["indices"])) // 3
     r.add("mesh_data", tris == man["mesh"]["triangles"], f"{tris} triangles")
+
+    if "height_m" in man:
+        got = float(B["POSITION"][:, 1].max()) - float(B["POSITION"][:, 1].min())
+        r.add("height", abs(got - man["height_m"]) < 1e-5 * max(1, got), f"stands {got:.5f} m; real height {man['height_m']} m")
 
     # turn
     Ri = R.astype(int)
@@ -252,13 +260,13 @@ def check(folder: Path, master: Path, roundtrip_out: Path | None = None) -> Rows
     e = man["mesh"]["expected_ue_bounds_cm"]
     okb = np.allclose(e["min"], ue.min(0), atol=0.006) and np.allclose(e["max"], ue.max(0), atol=0.006)
     r.add("ue_bounds", okb, f"expected UE size {np.round(ue.max(0) - ue.min(0), 2).tolist()} cm; "
-          f"master size_m x 100 = {[round(v * 100, 2) for v in (man['size_m'] or {}).values()]}")
+          f"size_m x 100 = {[round(v * 100, 2) for v in (man['size_m'] or {}).values()]}")
 
     # DirectX check: the exported normal map on the exported mesh, read with the master's own curl test
     k_n = tex["normal"]["upscale"]
     dx = build_roundtrip(sm, out["colour"], out["normal"], np.repeat(out["orm"][..., :1], 3, -1),
                          np.stack([np.zeros_like(out["orm"][..., 0]), out["orm"][..., 1], out["orm"][..., 2]], -1),
-                         bool(out["orm"][..., 2].any()))
+                         bool(out["orm"][..., 2].any()), grow=grow)
     verdict = green_convention(GLB.read(dx))
     r.add("directx", verdict.get("verdict") == "DirectX",
           f"exported normal map reads as {verdict.get('verdict')} (curl as OpenGL {verdict.get('curl_as_opengl')}, "
@@ -269,7 +277,7 @@ def check(folder: Path, master: Path, roundtrip_out: Path | None = None) -> Rows
     gl[..., 1] = 255 - gl[..., 1]
     rt = build_roundtrip(sm, out["colour"], gl, np.repeat(out["orm"][..., :1], 3, -1),
                          np.stack([np.zeros_like(out["orm"][..., 0]), out["orm"][..., 1], out["orm"][..., 2]], -1),
-                         bool(out["orm"][..., 2].any()), untrn=R.T)
+                         bool(out["orm"][..., 2].any()), untrn=R.T, grow=grow)
     tmp = roundtrip_out or (HERE / "tests" / ".tmp_roundtrip.glb")
     tmp.parent.mkdir(parents=True, exist_ok=True)
     tmp.write_bytes(rt)

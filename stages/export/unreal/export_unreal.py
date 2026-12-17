@@ -14,7 +14,10 @@
 Nothing asset-specific: names come from asset.json's stem, the facing from asset.json's axes.front, every look choice from
 settings.json. Re-running gives the same bytes (no timestamps; fixed PNG encoder settings; sorted JSON).
 
-    python -B export_unreal.py ASSET_DIR [--settings FILE] [--set key=JSON ...] [--out DIR]
+    python -B export_unreal.py ASSET_DIR [--settings FILE] [--set key=JSON ...] [--out DIR] [--height METRES]
+
+--height: how tall the asset stands in the real world, lowest point to highest. The mesh is written at that size (the
+master is not changed); without it, at the size the master has.
 
 Prints the list of files it wrote as JSON on stdout.
 """
@@ -32,7 +35,8 @@ import numpy as np
 from PIL import Image
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "master"))
+sys.path[:0] = [str(HERE.parent / "master"), str(HERE.parent)]
+from engines import factor, height_arg  # noqa: E402
 from glb import GLB, NEAREST, material_maps  # noqa: E402
 
 FORMAT = "pipeline-unreal"
@@ -182,7 +186,7 @@ def png_bytes(px: np.ndarray) -> bytes:
 
 # ---------------------------------------------------------------------------------------------------------------------
 # mesh
-def mesh_glb(g: GLB, R: np.ndarray, name: str, material_name: str, factors: dict) -> bytes:
+def mesh_glb(g: GLB, R: np.ndarray, name: str, material_name: str, factors: dict, grow: float = 1.0) -> bytes:
     """A one-mesh GLB with no images: the master primitive's data, turned by R (positions, normals, tangent xyz;
     tangent w kept because R is a proper rotation). Metres and glTF axes, as glTF requires."""
     prim = g.J["meshes"][0]["primitives"][0]
@@ -193,7 +197,8 @@ def mesh_glb(g: GLB, R: np.ndarray, name: str, material_name: str, factors: dict
     UV = g.accessor(a["TEXCOORD_0"]).astype("<f4")
     I = g.accessor(prim["indices"]).ravel()
     Rf = R.astype("<f4")
-    P2, N2 = P @ Rf.T, N @ Rf.T  # entries are 0/+-1: exact in float
+    N2 = N @ Rf.T  # entries are 0/+-1: exact in float
+    P2 = (P.astype(float) @ R.T * grow).astype("<f4")
     T2 = T.copy()
     T2[:, :3] = T[:, :3] @ Rf.T
     idx_type = 5125 if I.max() > 65535 else 5123
@@ -254,7 +259,7 @@ def read_master(asset_dir: Path) -> tuple[GLB, dict, bytes]:
     return g, meta, raw
 
 
-def export(asset_dir: Path, settings: dict, out: Path | None = None) -> list[str]:
+def export(asset_dir: Path, settings: dict, out: Path | None = None, height: float | None = None) -> list[str]:
     asset_dir = asset_dir.resolve()
     out = (out or asset_dir / "unreal").resolve()
     g, meta, raw = read_master(asset_dir)
@@ -319,8 +324,10 @@ def export(asset_dir: Path, settings: dict, out: Path | None = None) -> list[str
     factors = {"metallicFactor": metal_f, "roughnessFactor": rough_f}
     if not np.allclose(bc_factor, 1):
         factors["baseColorFactor"] = [float(x) for x in bc_factor]
-    mesh_bytes = mesh_glb(g, R, mesh_name, mat_name, factors)
-    P = g.accessor(g.J["meshes"][0]["primitives"][0]["attributes"]["POSITION"]).astype(float) @ R.T
+    P = g.accessor(g.J["meshes"][0]["primitives"][0]["attributes"]["POSITION"]).astype(float)
+    grow = factor(height, P)
+    mesh_bytes = mesh_glb(g, R, mesh_name, mat_name, factors, grow)
+    P = P @ R.T * grow
     ue = P @ M.T * float(settings["metres_to_ue"])
     tris = len(g.accessor(g.J["meshes"][0]["primitives"][0]["indices"])) // 3
 
@@ -358,6 +365,7 @@ def export(asset_dir: Path, settings: dict, out: Path | None = None) -> list[str
 
     manifest = {
         "format": FORMAT, "version": VERSION, "stem": stem, "engine": "Unreal Engine 5",
+        **({} if height is None else {"height_m": height, "scale": grow}),
         "from": {"master": meta["master"]["file"], "master_sha256": sha256(raw),
                  "asset_json_fields": ["stem", "axes.front", "master.file", "master.sha256", "rig", "size_m"]},
         "content_dir": f"{settings['content_root'].rstrip('/')}/{stem}",
@@ -404,7 +412,7 @@ def export(asset_dir: Path, settings: dict, out: Path | None = None) -> list[str
                                         "metallicFactor": metal_f, "occlusion_strength": occ_s,
                                         "normal_scale": n_scale},
         },
-        "size_m": meta.get("size_m"),
+        "size_m": meta.get("size_m") if height is None else {k: round(v * grow, 4) for k, v in (meta.get("size_m") or {}).items()},
         "sources": SOURCES,
         "engine_only": [
             "glTF to Unreal axis mapping and the x100 scale (assumed; import_unreal.py checks bounds against expected_ue_bounds_cm and logs the long axis)",
@@ -439,9 +447,10 @@ def main(argv=None) -> int:
     ap.add_argument("--settings", type=Path)
     ap.add_argument("--set", action="append", default=[], metavar="KEY=JSON")
     ap.add_argument("--out", type=Path)
+    ap.add_argument("--height", type=height_arg, help="the asset's real height in metres")
     a = ap.parse_args(argv)
     try:
-        files = export(a.asset_dir, load_settings(a.settings, a.set), a.out)
+        files = export(a.asset_dir, load_settings(a.settings, a.set), a.out, a.height)
     except ExportError as e:
         print(f"export_unreal: {e}", file=sys.stderr)
         return 1

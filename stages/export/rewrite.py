@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Write a finished version's game files again at a real height (docs/decisions.md D31): the three exporters and nothing else,
+from the master that is there. No model runs, nothing is baked.
+
+    python -B rewrite.py VERSION_DIR --stem STEM --height METRES --settings FILE
+
+All or nothing. The export folder is copied beside itself, the exporters write into the copy, each engine's mesh is read back
+and measured, and only then do the two folders change places in one step. Whatever goes wrong before that, the old files are
+untouched. The version's folder is locked while this runs, so two of these never write at once; the app takes the same
+lock while it copies a version. What a stopped one left behind is cleared by the next.
+
+Exit codes: 0 written, 1 failed (the reason is the last line of stderr)."""
+from __future__ import annotations
+
+import argparse
+import ctypes
+import errno
+import fcntl
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from engines import EXPORTERS, command, height_arg, measured, stands  # noqa: E402
+
+RENAME_SWAP = 2  # <sys/stdio.h>
+KEPT = ("master.glb", "asset.json")
+
+
+def swap(a: Path, b: Path) -> None:
+    """Let two folders change places in one step; where the disk cannot, two renames, undone if the second fails."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.renamex_np(os.fsencode(a), os.fsencode(b), RENAME_SWAP) == 0:
+        return
+    e = ctypes.get_errno()
+    if e not in (errno.ENOTSUP, errno.EINVAL):
+        raise OSError(e, os.strerror(e), str(b))
+    aside = b.with_name(f".{b.name}.old")
+    os.rename(b, aside)
+    try:
+        os.rename(a, b)
+    except OSError:
+        os.rename(aside, b)
+        raise
+    os.rename(aside, a)
+
+
+def clear(export: Path, stem: str) -> None:
+    """Put right what a run that was killed left: a folder it had moved aside comes back, its copy goes."""
+    aside = export / f".{stem}.old"
+    if aside.is_dir() and not (export / stem).exists():
+        os.rename(aside, export / stem)
+    for p in (aside, export / f".{stem}.new"):
+        shutil.rmtree(p, ignore_errors=True)
+
+
+def settings_of(file: Path) -> dict:
+    s = json.loads((HERE.parent / "flow.json").read_text())
+    s.update(json.loads(file.read_text()) if file.is_file() else {})
+    return s
+
+
+def kept(folder: Path) -> list[str]:
+    return [hashlib.sha256((folder / f).read_bytes()).hexdigest() for f in KEPT]
+
+
+def rewrite(version: Path, stem: str, height: float, settings: dict) -> dict:
+    export = version / "export"
+    here, new = export / stem, export / f".{stem}.new"
+    door = os.open(version, os.O_RDONLY)
+    try:
+        fcntl.flock(door, fcntl.LOCK_EX)
+        clear(export, stem)
+        if not all((here / f).is_file() for f in KEPT):
+            raise SystemExit("this version's game files are not on this Mac any more")
+        before = kept(here)
+        engines = [e for e in EXPORTERS if e in settings["exporters"] and (here / e).is_dir()]
+        if not engines:
+            raise SystemExit("this version has no game files")
+        try:
+            # cp -c: clones on APFS, so the copy takes no room and no time; -p and -R as ever
+            subprocess.run(["/bin/cp", "-cpR", here, new], check=True, capture_output=True, text=True)
+            runs = [(e, subprocess.Popen([str(c) for c in command(sys.executable, e, new, settings, height)],
+                                         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)) for e in engines]
+            failed = []
+            for e, p in runs:
+                said = p.communicate()[1].strip().splitlines()
+                if p.returncode:
+                    failed.append(f"{e}: {said[-1] if said else f'stopped with {p.returncode}'}")
+            if failed:
+                raise SystemExit("; ".join(failed))
+            tall = {e: measured(e, new / e) for e in engines}
+            wrong = [f"{e} stands {tall[e]:.4f} m" for e in engines if not stands(e, new / e, height)]
+            if wrong:
+                raise SystemExit(f"not {height} m: {', '.join(wrong)}")
+            if kept(new) != before or kept(here) != before:
+                raise SystemExit("the master changed while its game files were written")
+            swap(new, here)
+        finally:
+            shutil.rmtree(new, ignore_errors=True)
+        return {"height": height, "measured_m": tall}
+    finally:
+        os.close(door)
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("version", type=Path)
+    ap.add_argument("--stem", required=True)
+    ap.add_argument("--height", type=height_arg, required=True)
+    ap.add_argument("--settings", type=Path, required=True)
+    a = ap.parse_args(argv)
+    try:
+        print(json.dumps(rewrite(a.version.resolve(), a.stem, a.height, settings_of(a.settings))))
+    except subprocess.CalledProcessError as e:
+        raise SystemExit(f"could not copy the game files: {(e.stderr or '').strip()}")
+    except (OSError, ValueError, KeyError, StopIteration) as e:
+        raise SystemExit(f"{type(e).__name__}: {e}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

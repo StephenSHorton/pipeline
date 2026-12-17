@@ -1,6 +1,6 @@
 """Roblox exporter (roadmap M10). Reads ONLY an asset folder's master.glb and asset.json; writes <folder>/roblox/.
 
-    python -B export_roblox.py EXPORT_DIR [--set key=value ...] [--out DIR]
+    python -B export_roblox.py EXPORT_DIR [--set key=value ...] [--out DIR] [--height METRES]
 
 EXPORT_DIR is one asset's export folder (master.glb + asset.json, as written by ../master/master.py).
 Output, all named after the asset's stem:
@@ -14,6 +14,9 @@ Output, all named after the asset's stem:
   <stem>_surface_appearance.luau   Studio command-bar snippet: SurfaceAppearance from uploaded asset ids
   manifest.json               what each file is, its sha256, the settings, the conversions, the facts and what
                               only Studio can confirm
+
+--height: how tall the asset stands in the real world, lowest point to highest. The mesh is written at that size (the
+master is not changed); without it, at the size the master has.
 
 Re-running gives the same bytes: no timestamps, sorted JSON, fixed PNG settings. Nothing here is asset-specific;
 look choices are in settings.json. Writes nothing outside the output folder. Uploads nothing.
@@ -33,7 +36,8 @@ import numpy as np
 from PIL import Image
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "master"))
+sys.path[:0] = [str(HERE.parent / "master"), str(HERE.parent)]
+from engines import factor, height_arg  # noqa: E402
 from glb import GLB, NEAREST, material_maps  # noqa: E402  (our own M9 reader)
 
 FORMAT = "pipeline-engine-export"
@@ -219,7 +223,7 @@ def build_maps(g: GLB, mat: dict, s: dict) -> tuple[dict, list]:
 
 
 # mesh ----------------------------------------------------------------------------------------------------------------
-def build_mesh(g: GLB, s: dict, front: str) -> tuple[dict, dict]:
+def build_mesh(g: GLB, s: dict, front: str, height: float | None = None) -> tuple[dict, dict]:
     nodes = [n for n in g.J.get("nodes", []) if "mesh" in n]
     if len(nodes) != 1 or len(g.J["meshes"]) != 1 or len(g.J["meshes"][0]["primitives"]) != 1:
         raise SystemExit("expected one mesh node with one primitive (a static prop); rigs are not handled here")
@@ -243,6 +247,7 @@ def build_mesh(g: GLB, s: dict, front: str) -> tuple[dict, dict]:
         raise SystemExit(f"{tris} triangles, over Roblox's {s['max_triangles']} per mesh")
     R, deg = turn_about_y(front, s["target_front"])
     k = 1.0 / float(s["metres_per_stud"]) if s["mesh_units"] == "studs" else 1.0
+    k *= factor(height, P)
     out = {
         "POSITION": ((P @ R.T) * k).astype(np.float32),
         "NORMAL": (N @ R.T).astype(np.float32),
@@ -394,7 +399,7 @@ def sha(b: bytes) -> str:
     return hashlib.sha256(b).hexdigest()
 
 
-def export(export_dir: Path, s: dict, out: Path | None = None) -> list[Path]:
+def export(export_dir: Path, s: dict, out: Path | None = None, height: float | None = None) -> list[Path]:
     """Write the Roblox folder; return the files written (manifest last)."""
     export_dir = Path(export_dir)
     asset = json.loads((export_dir / "asset.json").read_text())
@@ -413,7 +418,7 @@ def export(export_dir: Path, s: dict, out: Path | None = None) -> list[Path]:
     if (asset.get("axes") or {}).get("up", "+y") != "+y":
         raise SystemExit("asset.json says up is not +y; the master contract is glTF Y-up")
 
-    mesh, mesh_info = build_mesh(g, s, front)
+    mesh, mesh_info = build_mesh(g, s, front, height)
     maps, map_log = build_maps(g, mat, s)
     occl = None
     if s["keep_occlusion_in_glb"] and "occlusion" in material_maps(mat):
@@ -451,6 +456,7 @@ def export(export_dir: Path, s: dict, out: Path | None = None) -> list[Path]:
     h, w = maps["color"].shape[:2]
     manifest = {
         "format": FORMAT, "version": VERSION, "engine": "roblox", "stem": stem,
+        **({} if height is None else {"height_m": height}),
         "master": {"file": f"../{asset['master']['file']}", "sha256": asset["master"]["sha256"]},
         "settings": s,
         "files": files,
@@ -486,8 +492,9 @@ def main() -> None:
     ap.add_argument("export_dir")
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
     ap.add_argument("--out")
+    ap.add_argument("--height", type=height_arg, help="the asset's real height in metres")
     a = ap.parse_args()
-    for p in export(Path(a.export_dir), load_settings(a.set), a.out):
+    for p in export(Path(a.export_dir), load_settings(a.set), a.out, a.height):
         print(p)
 
 

@@ -3,7 +3,7 @@
 Shares no code with stages/export/master, sbox, unreal or roblox: its own GLB reader,
 OBJ reader, texture rules and landmark finder. Read-only on every input.
 
-usage: python -B verify.py EXPORT_DIR [A1_GLB]
+usage: python -B verify.py EXPORT_DIR [A1_GLB] [--height METRES]   (the real height the engine files were written at)
 """
 import io, json, struct, sys
 from pathlib import Path
@@ -109,12 +109,13 @@ def winding_agree(P, N, idx):
 
 
 # ---------------------------------------------------------------- master
-def main(export_dir, a1_glb):
+def main(export_dir, a1_glb, height=None):
     ed = Path(export_dir)
     m = GLB(ed / "master.glb")
     asset = json.loads((ed / "asset.json").read_text())
     mp = m.prim()
     P, N, T, UV, idx = mp["POSITION"], mp["NORMAL"], mp["TANGENT"], mp["TEXCOORD_0"], mp["idx"]
+    grow = height / (P[:, 1].max() - P[:, 1].min()) if height else 1.0  # engine files only; the master keeps its size
     mat = m.j["materials"][0]
     pbr = mat["pbrMetallicRoughness"]
     base, s0 = m.image(pbr["baseColorTexture"]["index"])
@@ -220,7 +221,7 @@ def main(export_dir, a1_glb):
     Pc, Nc, UVc = P[mc], N[mc], UV[mc]
     Qc, NQc = v[corner_v], vn[corner_n]
     UVQc = np.column_stack([vt[corner_t, 0], 1 - vt[corner_t, 1]])
-    s = 39.37007874015748
+    s = 39.37007874015748 * grow
     seq = np.arange(len(mc)).reshape(-1, 3)
     # mesh_report works on vertex arrays; use corner arrays with sequential indices
     P_save, N_save, T_save, UV_save, idx_save = P, N, T, UV, idx
@@ -257,7 +258,7 @@ def main(export_dir, a1_glb):
     rec("images" not in u.j and "textures" not in u.j, "unreal.bare", "SM_hen.glb carries no images/textures")
     # the declared turn: -z front -> +x (rotation about +y by -90): (x,y,z) -> (-z, y, x)
     turnM = np.array([[0, 0, -1], [0, 1, 0], [1, 0, 0]], float)
-    Mu = mesh_report("unreal", up["POSITION"], up["NORMAL"], up["TANGENT"], up["TEXCOORD_0"], up["idx"], turnM, 1, "glTF frame after turn, metres")
+    Mu = mesh_report("unreal", up["POSITION"], up["NORMAL"], up["TANGENT"], up["TEXCOORD_0"], up["idx"], turnM * grow, grow, "glTF frame after turn, metres")
     # into Unreal under the (unconfirmed) Interchange map (x, z, y) * 100
     G2U = np.array([[1, 0, 0], [0, 0, 1], [0, 1, 0]], float) * 100
     Qu = up["POSITION"] @ G2U.T
@@ -286,7 +287,7 @@ def main(export_dir, a1_glb):
     rb = ed / "roblox"
     rg = GLB(rb / "hen.glb")
     rp = rg.prim()
-    Mr = mesh_report("roblox", rp["POSITION"], rp["NORMAL"], rp["TANGENT"], rp["TEXCOORD_0"], rp["idx"], np.diag([-1, 1, -1]) / 0.28, 1 / 0.28, "glTF frame, studs, turned to +z (Studio turns glTF +Z to LookVector, seen 12-13)")
+    Mr = mesh_report("roblox", rp["POSITION"], rp["NORMAL"], rp["TANGENT"], rp["TEXCOORD_0"], rp["idx"], np.diag([-1, 1, -1]) * grow / 0.28, grow / 0.28, "glTF frame, studs, turned to +z (Studio turns glTF +Z to LookVector, seen 12-13)")
     Qr = rp["POSITION"]
     bvec = Qr[beak] - Qr.mean(0)
     rec(bvec[2] > abs(bvec[0]), "roblox.faces_+z", f"beak direction {np.round(bvec/np.linalg.norm(bvec),2).tolist()} (file +Z; Studio imports it as LookVector, checked in Studio 12-13)")
@@ -308,4 +309,7 @@ def main(export_dir, a1_glb):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None))
+    args = sys.argv[1:]
+    tall = float(args.pop(args.index("--height") + 1)) if "--height" in args else None
+    args = [a for a in args if a != "--height"]
+    sys.exit(main(args[0], args[1] if len(args) > 1 else None, tall))
