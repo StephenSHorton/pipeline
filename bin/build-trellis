@@ -4,7 +4,7 @@
 # trellis_cli holds that path; the core passes it to bin/make-asset as TRELLIS_CLI. docs/generator.md section 6.
 #   bin/build-trellis [DIR]
 # It also applies our patches, tools/trellis-cpp/patches/*.patch (today one: the BiRefNet cut on the processor in
-# a fraction of the time, same result up to rounding). A folder built or patched before is fine: a patch already in
+# a fraction of the time, same result to the last bit). A folder built or patched before is fine: a patch already in
 # is left alone. If one does not fit, nothing is built and the script stops with a message. The same goes for changes of
 # someone else's that stand in the way of another pinned commit. Run again with nothing new, it builds nothing and the
 # program stays the same file: its fingerprint (sha256) is what the Generate step knows the tool by.

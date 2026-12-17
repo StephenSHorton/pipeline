@@ -1,8 +1,8 @@
 // Compares two builds of trellis.cpp's deformable convolution on made-up numbers: the pinned commit's own file
 // (namespace renamed to trellis_old) and the patched one. tests/test_trellis_patch.py builds and runs it.
 //   deform_conv_check small|real
-// One line per case: shape, largest difference, largest output value, both times. Exit 1 if any case differs by
-// more than 1e-5 of the largest output value.
+// One line per case: shape, how many values differ, the largest difference, the largest output value, both times.
+// Exit 1 if any value differs in any bit.
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -51,15 +51,16 @@ static bool run(const Case& c, unsigned seed) {
     const double t1 = now();
     trellis::deform_conv2d_cpu(x.data(), c.Cin, c.H, c.W, off.data(), mask.data(), w.data(), bp, c.Cout, c.K, b.data(), 0);
     const double t2 = now();
-    double diff = 0, top = 0; bool finite = true;
+    double diff = 0, top = 0; bool finite = true; size_t unlike = 0;
     for (size_t i = 0; i < a.size(); ++i) {
         finite = finite && std::isfinite(a[i]) && std::isfinite(b[i]);
+        unlike += std::memcmp(&a[i], &b[i], sizeof(float)) != 0;
         diff = std::max(diff, std::fabs((double)a[i] - b[i]));
         top = std::max(top, std::fabs((double)a[i]));
     }
-    const bool ok = finite && diff <= 1e-5 * top;
-    printf("%s Cin=%d Cout=%d H=%d W=%d K=%d bias=%d max_diff=%.3g max_value=%.3g old_ms=%.1f new_ms=%.1f\n",
-           ok ? "ok" : "DIFFERS", c.Cin, c.Cout, c.H, c.W, c.K, (int)c.bias, diff, top, 1e3 * (t1 - t0), 1e3 * (t2 - t1));
+    const bool ok = finite && unlike == 0;
+    printf("%s Cin=%d Cout=%d H=%d W=%d K=%d bias=%d unlike=%zu max_diff=%.3g max_value=%.3g old_ms=%.1f new_ms=%.1f\n",
+           ok ? "ok" : "DIFFERS", c.Cin, c.Cout, c.H, c.W, c.K, (int)c.bias, unlike, diff, top, 1e3 * (t1 - t0), 1e3 * (t2 - t1));
     fflush(stdout);
     return ok;
 }
