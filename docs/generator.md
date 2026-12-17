@@ -433,15 +433,13 @@ cut usually takes is counted from the start.
 
 - `fast-deform-conv.patch`: the BiRefNet cut. trellis.cpp has no Metal version of one BiRefNet step (the deformable
   convolution), so on the Mac it runs on the processor, in a loop that takes the same picture sample again for each of
-  256 output channels. The patch takes each sample once and does the sums as a matrix product in Apple's Accelerate.
-  Same maths, equal up to float rounding.
-  Measured 2026-12-16 on the M5 Max, with other work running: the cut of the milk-churn cart's four drawn views took
-  757 s with the old program and 28 to 33 s with the patched one (the convolution itself 733 s against 0.5 s), peak
-  memory 5.7 and 5.9 GB. Old and recorded cuts are identical; the patched one differs from them by one level out of
-  255 in 46 to 88 pixels a picture, never more, which puts 2 pixels of the four pictures on the other side of the
-  hard alpha edge (128). It does reach the 3D build, barely: after the clean step the four pictures differ in 11, 3, 10 and
-  12 pixels out of 96,000 to 130,000 solid ones each, and one pixel of the front view and one of the right view changes
-  between solid and clear. So the same seed may give a slightly different mesh; no old mesh was compared with a new one.
+  256 output channels. The patch takes each sample once and adds up many pixels at a time, every sum in the same order as
+  before, so the cut is the same to the last bit. An earlier form of it, a matrix product in Apple's Accelerate, differed by
+  float rounding: at most one level out of 255, one pixel of the pig's cleaned views between solid and clear. From the
+  same seed that pig came out without its tail, while a second build from the old cut gave the first pig's mesh again,
+  byte for byte. So a faster step before the 3D build must give the same bits, not nearly the same.
+  Measured 2026-12-16 on the M5 Max with other work running: the cut of the pig's four drawn views took 1,392 s with the
+  old program and 32 s with the patched one, peak memory 5.8 GB, the four files identical.
   `tests/test_trellis_patch.py` checks small sizes against the pinned commit's own code; `DEFORM_CHECK=real` runs
   BiRefNet's own sizes instead (minutes, because of the old code).
 

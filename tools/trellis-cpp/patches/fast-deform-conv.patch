@@ -2,140 +2,119 @@ Pipeline's patch to trellis.cpp (https://github.com/pwilkin/trellis.cpp, MIT, no
 commit 7c600c64b547fddb989c66df0b1cb045add788ed. bin/build-trellis applies it.
 
 BiRefNet, the background cutter, ran its deformable convolution in a plain loop on the processor, taking the same
-picture sample again for each of 256 output channels. On Apple this takes each sample once and does the rest as a
-matrix product in Accelerate (cblas_sgemm), in blocks of about 8 MB per thread. Same maths; only float rounding
-differs. Builds for other systems keep upstream's loop.
+picture sample again for each of 256 output channels. This takes each sample once and adds up many pixels at a time.
+Every sum keeps upstream's products in upstream's order, so the output is the same to the last bit.
 
-diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 9233fd666d8034fe499c0fb865ee194a8b3a550c..fa046c0aa7a5fd150709cc3cf3658c7dee163309 100644
---- a/CMakeLists.txt
-+++ b/CMakeLists.txt
-@@ -244,6 +244,11 @@ else()
-   # the CPU source there so deform_conv2d_run has a single definition.
-   if(NOT TARGET ggml-hip)
-     target_sources(trellis_core PRIVATE src/deform_conv_cpu.cpp)
-+    if(APPLE)  # Pipeline: the deformable conv as a matrix product, through Accelerate
-+      set_property(SOURCE src/deform_conv_cpu.cpp APPEND PROPERTY COMPILE_DEFINITIONS
-+        TRELLIS_DEFORM_BLAS ACCELERATE_NEW_LAPACK)
-+      target_link_libraries(trellis_core PUBLIC "-framework Accelerate")
-+    endif()
-   endif()
-   if(TARGET ggml-vulkan)
-     set(TRELLIS_BUILD_BACKEND "vulkan")
 diff --git a/src/deform_conv_cpu.cpp b/src/deform_conv_cpu.cpp
-index f5bc7ece156030cb237ab736d1f6a520e219929f..48545208d01088479ffb60fbd8e737e5d70e2a8a 100644
+index f5bc7ece156030cb237ab736d1f6a520e219929f..c8551ec57e70670c9d8bb42adf84307538d6db1d 100644
 --- a/src/deform_conv_cpu.cpp
 +++ b/src/deform_conv_cpu.cpp
-@@ -4,6 +4,10 @@
- // NCHW C-order layout as the CUDA path; parallelized over output channels.
+@@ -1,10 +1,11 @@
+ // CPU fallback for modulated deformable conv2d (matches deform_conv.cu and
+ // torchvision.ops.deform_conv2d v2/modulated). Used by BiRefNet's ASPPDeformable
+ // on builds without the CUDA kernel (Vulkan / CPU-only). Host arrays in/out, same
+-// NCHW C-order layout as the CUDA path; parallelized over output channels.
++// NCHW C-order layout as the CUDA path; parallelized over blocks of pixels.
  #include "deform_conv.h"
  
-+#ifdef TRELLIS_DEFORM_BLAS   // Pipeline: matrix-product path (Apple's Accelerate)
-+#include <Accelerate/Accelerate.h>
-+#include <atomic>
-+#endif
  #include <algorithm>
++#include <atomic>
  #include <chrono>
  #include <cmath>
-@@ -26,6 +30,82 @@ static inline float bilinear_cpu(const float* im, int H, int W, float h, float w
-     return hh * hw * v1 + hh * lw * v2 + lh * hw * v3 + lh * lw * v4;
- }
+ #include <cstdio>
+@@ -36,51 +37,59 @@ void deform_conv2d_cpu(const float* x, int Cin, int H, int W,
+     const bool log_timing = std::getenv("TRELLIS_DBG_DEFORM") != nullptr;
+     auto t0 = std::chrono::steady_clock::now();
  
-+#ifdef TRELLIS_DEFORM_BLAS
-+// Pipeline: the sample that output channel oc reads at (ic, t, pixel) does not depend on oc, so it is taken once
-+// and the sum over (ic, t) becomes a matrix product:
-+//   out[Cout, B] = weight[Cout, Cin*K2] x samples[Cin*K2, B]
-+// Same maths as the loop in deform_conv2d_cpu; only the order of the additions (float rounding) differs.
-+// Pixels go through in blocks of B, so each thread holds about DEFORM_BLOCK_BYTES of samples whatever H and W are.
-+static const size_t DEFORM_BLOCK_BYTES = (size_t)8 << 20;
-+
-+static void deform_conv2d_blas(const float* x, int Cin, int H, int W,
-+                               const float* offset, const float* mask,
-+                               const float* weight, const float* bias, int Cout, int K,
-+                               float* out) {
-+    const long HW   = (long)H * W;
-+    const int  K2   = K * K, pad = K / 2;
-+    const long rows = (long)Cin * K2;
-+    const long B    = std::max(1L, std::min(HW, (long)(DEFORM_BLOCK_BYTES / sizeof(float)) / rows));
+-    // Output channels are independent, so this is embarrassingly parallel.
+-    // Partitioned across std::thread workers instead of OpenMP: no runtime
+-    // dependency on libomp (which TheRock's Windows ROCm dist doesn't ship),
+-    // and no compiler-specific pragma to keep in sync across backends.
+-    auto compute_range = [&](int oc_begin, int oc_end) {
+-        for (int oc = oc_begin; oc < oc_end; ++oc) {
+-            for (long rem = 0; rem < HW; ++rem) {
+-                const int oy = (int)(rem / W), ox = (int)(rem % W);
+-                float acc = bias ? bias[oc] : 0.f;
++    // Pipeline: the sample an output channel reads at (ic, t, pixel) is the same for all of them, so it is taken once.
++    // Every sum below still adds the same products in the same order as upstream's loop (ic, then t), so the output is
++    // the same to the last bit. That matters: the 3D model built from a cut can change with a single pixel of it.
++    // Pixels go through in blocks, which many can be added up at a time and which bound the memory of a thread.
++    const long B = 512;
 +    const long nblocks = (HW + B - 1) / B;
-+
-+    // Where one (kernel point, pixel) reads: the corner cells and weights of bilinear_cpu, the same for every ic.
-+    // A corner outside the picture counts as 0 there: here it reads cell 0 and is multiplied by a 0 flag.
-+    struct Pick { long i1, i2, i3, i4; float w1, w2, w3, w4, in1, in2, in3, in4, m; };
-+
 +    std::atomic<long> next{0};
 +    auto work = [&]() {
-+        std::vector<float> samples((size_t)rows * B);
-+        std::vector<Pick>  picks((size_t)B);
++        std::vector<float> samples((size_t)Cin * K2 * B);
++        std::vector<float> ph((size_t)K2 * B), pw((size_t)K2 * B);
++        float acc[B];
 +        for (long b = next++; b < nblocks; b = next++) {
-+            const long p0 = b * B, n = std::min(B, HW - p0);
-+            for (int t = 0; t < K2; ++t) {
-+                const float* offh = offset + (long)(2*t)   * HW + p0;
-+                const float* offw = offset + (long)(2*t+1) * HW + p0;
-+                const float* msk  = mask + (long)t * HW + p0;
-+                for (long i = 0; i < n; ++i) {
++            const long p0 = b * B;
++            const int  n  = (int)std::min(B, HW - p0);
++            for (int kh = 0; kh < K; ++kh) for (int kw = 0; kw < K; ++kw) {
++                const int t = kh * K + kw;
++                for (int i = 0; i < n; ++i) {
 +                    const long rem = p0 + i;
-+                    const float h = (float)((int)(rem / W) - pad + t / K) + offh[i];
-+                    const float w = (float)((int)(rem % W) - pad + t % K) + offw[i];
-+                    Pick& p = picks[i];
-+                    p = Pick{};
-+                    if (h <= -1.f || (float)H <= h || w <= -1.f || (float)W <= w) continue;   // reads nothing: 0
-+                    const int h0 = (int)std::floor(h), w0 = (int)std::floor(w), h1 = h0 + 1, w1 = w0 + 1;
-+                    const float lh = h - h0, lw = w - w0, hh = 1.f - lh, hw = 1.f - lw;
-+                    const bool t0 = h0 >= 0, t1 = h1 <= H - 1, l0 = w0 >= 0, l1 = w1 <= W - 1;
-+                    if (t0 && l0) { p.i1 = (long)h0 * W + w0; p.in1 = 1.f; }
-+                    if (t0 && l1) { p.i2 = (long)h0 * W + w1; p.in2 = 1.f; }
-+                    if (t1 && l0) { p.i3 = (long)h1 * W + w0; p.in3 = 1.f; }
-+                    if (t1 && l1) { p.i4 = (long)h1 * W + w1; p.in4 = 1.f; }
-+                    p.w1 = hh * hw; p.w2 = hh * lw; p.w3 = lh * hw; p.w4 = lh * lw;
-+                    p.m = msk[i];
-+                }
-+                for (int ic = 0; ic < Cin; ++ic) {
-+                    const float* im = x + (long)ic * HW;
-+                    float* row = samples.data() + ((long)ic * K2 + t) * B;
-+                    for (long i = 0; i < n; ++i) {
-+                        const Pick& p = picks[i];
-+                        row[i] = p.m * (p.w1 * (p.in1 * im[p.i1]) + p.w2 * (p.in2 * im[p.i2])
-+                                      + p.w3 * (p.in3 * im[p.i3]) + p.w4 * (p.in4 * im[p.i4]));
-+                    }
++                    const int oy = (int)(rem / W), ox = (int)(rem % W);
++                    ph[(size_t)t * B + i] = (float)(oy - pad + kh) + offset[((long)(2*t)   * HW) + rem];
++                    pw[(size_t)t * B + i] = (float)(ox - pad + kw) + offset[((long)(2*t+1) * HW) + rem];
 +                }
 +            }
-+            if (bias)
-+                for (int oc = 0; oc < Cout; ++oc)
-+                    std::fill_n(out + (long)oc * HW + p0, n, bias[oc]);
-+            cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, Cout, (int)n, (int)rows,
-+                        1.f, weight, (int)rows, samples.data(), (int)B, bias ? 1.f : 0.f, out + p0, (int)HW);
-+        }
-+    };
-+
-+    const unsigned hw_threads = std::thread::hardware_concurrency();
++            for (int ic = 0; ic < Cin; ++ic) {
++                const float* xim = x + (long)ic * HW;
++                for (int t = 0; t < K2; ++t) {
++                    float* s = samples.data() + ((size_t)ic * K2 + t) * B;
++                    for (int i = 0; i < n; ++i)
++                        s[i] = bilinear_cpu(xim, H, W, ph[(size_t)t * B + i], pw[(size_t)t * B + i]);
++                }
++            }
++            for (int oc = 0; oc < Cout; ++oc) {
++                std::fill_n(acc, n, bias ? bias[oc] : 0.f);
+                 for (int ic = 0; ic < Cin; ++ic) {
+-                    const float* xim  = x + (long)ic * HW;
+                     const float* wrow = weight + ((long)oc * Cin + ic) * K2;   // weight[oc,ic,:,:]
+-                    for (int kh = 0; kh < K; ++kh) {
+-                        for (int kw = 0; kw < K; ++kw) {
+-                            const int t = kh * K + kw;
+-                            const float oh = offset[((long)(2*t)   * HW) + rem];
+-                            const float ow = offset[((long)(2*t+1) * HW) + rem];
+-                            const float m  = mask[((long)t * HW) + rem];
+-                            const float ph = (float)(oy - pad + kh) + oh;
+-                            const float pw = (float)(ox - pad + kw) + ow;
+-                            acc += wrow[t] * m * bilinear_cpu(xim, H, W, ph, pw);
+-                        }
++                    for (int t = 0; t < K2; ++t) {
++                        const float  w = wrow[t];
++                        const float* m = mask + (long)t * HW + p0;
++                        const float* s = samples.data() + ((size_t)ic * K2 + t) * B;
++                        for (int i = 0; i < n; ++i) acc[i] += w * m[i] * s[i];
+                     }
+                 }
+-                out[(long)oc * HW + rem] = acc;
++                std::copy_n(acc, n, out + (long)oc * HW + p0);
+             }
+         }
+     };
+ 
+     const unsigned hw_threads = std::thread::hardware_concurrency();
+-    const int nthreads = std::max(1, std::min<int>(Cout, hw_threads ? (int)hw_threads : 4));
+-    if (nthreads <= 1) {
+-        compute_range(0, Cout);
+-    } else {
+-        std::vector<std::thread> pool;
+-        pool.reserve(nthreads);
+-        const int chunk = (Cout + nthreads - 1) / nthreads;
+-        for (int t = 0; t < nthreads; ++t) {
+-            const int begin = t * chunk;
+-            const int end = std::min(Cout, begin + chunk);
+-            if (begin >= end) break;
+-            pool.emplace_back(compute_range, begin, end);
+-        }
+-        for (auto& th : pool) th.join();
+-    }
 +    const int nthreads = (int)std::min<long>(nblocks, hw_threads ? (long)hw_threads : 4);
 +    std::vector<std::thread> pool;
 +    for (int t = 1; t < nthreads; ++t) pool.emplace_back(work);
 +    work();
 +    for (auto& th : pool) th.join();
-+}
-+#endif
-+
- void deform_conv2d_cpu(const float* x, int Cin, int H, int W,
-                        const float* offset, const float* mask,
-                        const float* weight, const float* bias, int Cout, int K,
-@@ -36,6 +116,10 @@ void deform_conv2d_cpu(const float* x, int Cin, int H, int W,
-     const bool log_timing = std::getenv("TRELLIS_DBG_DEFORM") != nullptr;
-     auto t0 = std::chrono::steady_clock::now();
- 
-+#ifdef TRELLIS_DEFORM_BLAS
-+    deform_conv2d_blas(x, Cin, H, W, offset, mask, weight, bias, Cout, K, out);
-+    (void)HW; (void)K2; (void)pad; (void)bilinear_cpu;   // only the loop below uses these
-+#else
-     // Output channels are independent, so this is embarrassingly parallel.
-     // Partitioned across std::thread workers instead of OpenMP: no runtime
-     // dependency on libomp (which TheRock's Windows ROCm dist doesn't ship),
-@@ -81,6 +165,7 @@ void deform_conv2d_cpu(const float* x, int Cin, int H, int W,
-         }
-         for (auto& th : pool) th.join();
-     }
-+#endif
  
      if (log_timing) {
          double ms = std::chrono::duration<double, std::milli>(
