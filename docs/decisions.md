@@ -365,6 +365,37 @@ These follow from the decisions above and the corrections below.
   before, and the Lineup names only the version on the floor.
 - **Replaces** the refusal of a second make that came with D16's "one at a time". That stands: two never run at once.
 
+### D31. Every asset has a real height
+
+- **Decision:** the app guesses how tall the real thing stands from what was typed ("horse, about 1.9 m"). The person can
+  change it any time. The group scene and the game files both use that height. No model is made again for it.
+- **Reason:** Stephen, 2026-12-16, on the Lineup: "The models are disproportionate in the scene where they're all together."
+  Every generated model is about a metre on its longest side, so a hen stood as big as a horse. He said yes to this plan.
+- **As built, the core and the exporters.** The rest of this entry is our picks, not Stephen's words.
+  - **What the height is:** metres from the model's lowest point to its highest, so a horse's ears count. The whole model is
+    scaled by that over its own height.
+  - **Where it is kept:** `height.json` in the asset's folder, with who set it. Not a setting, because each version keeps a copy
+    of its settings and a note's agent may change any; not in version.json, because an older app's Accept drops what it does
+    not know there. Older apps ignore the file, and no version carries the height, so going back cannot change it.
+  - **The guess** comes from the note agent, in the background. A make never waits for it and never fails by it. It is asked
+    once for all the pieces that lack one, and checked: a plain number from 1 cm to 150 m. With no agent, or no usable answer, 27
+    common things with a steady height are built in, used only when the words are exactly that thing ("a toy horse" is not a
+    horse). Else the height is unknown, the app says so, and the model keeps the size it was made at. A guess is written only
+    where there is none, so it can never replace the person's value. The person may give 1 cm to 1,000 m.
+  - **Scaled at export only.** The master GLB, the maps and all the bake reads keep their size: the bake looks out a set
+    distance in metres, so another size there could change the paint. Each exporter takes the height and writes its own unit:
+    inches for s&box, metres for Unreal (whose importer makes them centimetres), studs of 28 cm for Roblox. With no height the
+    files are the same bytes as before.
+  - **Game files already written** keep the size they have until something asks for them. Opening a set guesses heights and writes
+    nothing else. Setting a height writes the files of the version that stands in the set and of the newest finished one;
+    accepting a version or going back to one writes that one's; so does a guess, for an asset begun since the app was opened. Any
+    other version's are written when the person presses for them. Each engine's manifest.json says the height its files have
+    (none: the master's own), and the app reads it there, so it says what the files are and not what they should be.
+  - **Written all or not at all:** into a copy, measured in each engine's unit, then swapped with the old folder in one step. A
+    failure, a full disk or a closed app leaves the old files. The version being made gets its height when it is finished;
+    another version's files are written also during a make, because a make writes only in its own folder and no model runs.
+- **Not proven:** the sizes are read from the written files. None of the three was imported into its engine at a real height.
+
 ## Open (not decided)
 
 - **FBX for rigs.** sculta has no FBX export and BoneDry has none either. Keep a user-installed Blender for the

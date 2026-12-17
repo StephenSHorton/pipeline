@@ -66,6 +66,7 @@ Every make writes a new version inside the asset's own folder; nothing overwrite
 ```
 <set>/set.json                 {"name", "brief"}: the set's style brief, plain text (D18)
 <set>/<asset>/settings.json    the asset's own settings (what a first make starts from)
+<set>/<asset>/height.json      the asset's real height, shared by all its versions (D31): {metres, by, said_by, words, at}
 <set>/<asset>/takes/<n>/       Version n
     version.json               see below
     settings.json              the settings copy this version ran with (the agent's changes are only here)
@@ -165,6 +166,27 @@ PATH or in `~/.local/bin`, `~/.claude/local`, `~/.bun/bin`, `/opt/homebrew/bin`,
 `claude -p --output-format text --no-session-persistence --tools ''` (no tools: everything is in the prompt) in the
 version's folder. The tests use stub agent scripts and never call it.
 
+**Real heights** (D31; `core/src/height.rs`). A generated model is about a metre long whatever it is of, so each asset has a
+real height: metres from its lowest point to its highest. It is in `height.json`, apart from the settings and the versions, so
+going back, a note's agent and an older app never touch it.
+
+- *The guess.* `list_set` (for every piece with no height) and a new asset's first make ask the note agent in the background,
+  one question for all that wait, at most two minutes. Each answer must be a plain number from 0.01 to 150, or null for "cannot
+  tell", which is written down too. With no agent, or no usable answer, a short built-in list is used when the words are
+  exactly a thing in it; else the height stays unknown and is asked again after the next start or with another agent. A guess is
+  written only where there is no file, so it never replaces the person's value.
+- *The game files.* make-asset reads `height.json` at its export steps. A height set or guessed later is written by
+  `stages/export/rewrite.py` (no model runs): into a copy of the export folder, measured, then swapped in one step, under a lock
+  on the version's folder. The version being made waits for its make; the others do not, because a make writes only in its own
+  folder. `list_versions` says in `files` how tall each version's files stand, read from their manifests; files with no height
+  in theirs stand as tall as the master.
+- *Which versions.* `set_height` writes the accepted version's files and the newest finished one's. Accept and Go back write
+  theirs. A guess for an asset begun since the app started does the same; for an older one it writes `height.json` and nothing
+  else. Any other version keeps its size and says so until `write_files` is asked.
+
+`list_set` over the bridge asks the settings' `note_agent` too, and an unset one is the real Claude Code: give scratch settings
+`"note_agent": "off"` or a stub, and never point them at somebody's own sets.
+
 **`pipeline show`** (D19): `pipeline show <asset folder> [--before N] [--now M] [--by NAME]` (the app binary's
 `show` subcommand). `--now` defaults to the newest version, `--before` to the one before it, `--by` to "An agent".
 The Tauri single-instance plugin hands a second launch's arguments to the running app (a Unix socket in /tmp named
@@ -180,7 +202,7 @@ Stephen's own app: test it through the dev bridge (`POST /api/show`) and the uni
 
 | Command | Arguments | Returns |
 |---|---|---|
-| `list_versions` | `asset` | `Version[]`, oldest first: version.json + `dir` (`takes/<n>` or `out`) + `legacy` + `model` (`{rel, bytes, modified, outline}`: the model it shows, the finished one or else the reduced cut, and its outermost points to frame it by; null when it has none) + `drawing` (its sheet) and `source` (a dropped model), relative to the asset folder, + `trouble` (`{say, hint, again, get_claude, details}`, null when nothing is wrong). A version left `running` by an app that closed mid-make reads as `stopped`. |
+| `list_versions` | `asset` | `Version[]`, oldest first: version.json + `dir` (`takes/<n>` or `out`) + `legacy` + `model` (`{rel, bytes, modified, outline}`: the model it shows, the finished one or else the reduced cut, and its outermost points to frame it by; null when it has none) + `drawing` (its sheet) and `source` (a dropped model), relative to the asset folder, + `trouble` (`{say, hint, again, get_claude, details}`, null when nothing is wrong) + `files` (`{height, state, problem}`: how tall its game files stand in metres, and `right`, `old`, `writing` or `failed` against the asset's height; null when it has none or is not finished). A version left `running` by an app that closed mid-make reads as `stopped`. |
 | `read_version` | `asset`, `n` | the same + `outputs`: an AssetState read from the version's folder with its own settings (model, reports, maps, steps, export) |
 | `make_version` | `asset`, `note` (string or null), `pins` (array, may be omitted), `from` (number or null, optional), `by` (who asks; default "you", written to `why.by`), `changes` (`[{path, to, reason}]`, optional: an agent's own settings changes; the note agent is skipped and each `from` is the merged value the base version ran with), `size` (optional: the texture size the person picked, one of `texture-size.json`'s; recorded in `settings_change`, and it wins over `changes` and the note agent, D28), `instead` (optional, true: in place of this asset's version being made now, which is stopped; it goes to the front of the line) | `{n, asset, waits}`: the new version's number at once, or its id in the line; then events. Refused before any folder when the settings need a model that is not ready ("Accept the model licences in Settings first: DINOv3, BiRefNet") or the size is not in the list |
 | `stop_make` | none | null; error "No make is running". The next in line starts |
@@ -193,7 +215,10 @@ Stephen's own app: test it through the dev bridge (`POST /api/show`) and the uni
 | `unaccept_version` | `asset`, `n` | the version, no longer accepted; `list_set` falls back to the version accepted before it, or none. Refused when it is not accepted |
 | `go_back_to_version` | `asset`, `n` | the new version, a copy of Version n (only a `done` one; refused while this asset is being made or a stage run is going) |
 | `set_brief` | `set` (folder), `text` | `{name, brief}` |
-| `list_set` | `set` (folder) | the pieces: `[{asset, name, stem, accepted, accepted_model, latest, state, making, making_step, waiting, to_judge, failed, picture}]`; `picture` is the version its card shows and that model (`{n, rel, bytes, modified, outline}`), or null; `state` is the newest version's, `accepted_model` is relative to the piece's folder; `waiting` lists every version waiting for an agent, `to_judge` the newest finished version newer than the accepted one and than any version made by going back, which Stephen chose himself (Needs you lists both, not only the newest version); `failed` is `{n, say, closed}` for a newest version that failed or that the app closed on |
+| `list_set` | `set` (folder) | the pieces: `[{asset, name, stem, accepted, accepted_model, latest, state, making, making_step, waiting, to_judge, failed, height, picture}]`; `height` is `read_height`'s answer (pieces with none are guessed in the background, each with a `height-event`); `picture` is the version its card shows and that model (`{n, rel, bytes, modified, outline}`), or null; `state` is the newest version's, `accepted_model` is relative to the piece's folder; `waiting` lists every version waiting for an agent, `to_judge` the newest finished version newer than the accepted one and than any version made by going back, which Stephen chose himself (Needs you lists both, not only the newest version); `failed` is `{n, say, closed}` for a newest version that failed or that the app closed on |
+| `read_height` | `asset` | `{metres, by, said_by, asking}`: the asset's real height (null: not known), `you`, `guess` or null, who guessed, and whether a guess is on its way |
+| `set_height` | `asset`, `metres` (a number, 0.01 to 1000) | as `read_height`: the person's own value, saved at once, whatever runs. The used versions' game files follow in the background (watch `files` in `list_versions`) |
+| `write_files` | `asset`, `n` (a finished version) | `{height, state, problem}` once that version's game files stand at the asset's height; a few seconds, or at once when they do. An error says why, and the old files are still there |
 | `read_set` | `set` (folder) | `{name, path, brief}` |
 | `create_set` | `name` (optional; default "My set") | `{name, path, brief}`: a new, empty set in the sets folder (below). Never writes into a folder that is there: the next free name is taken ("My set 2") |
 | `list_sets` | none | `[{name, path}]`: the sets this app knows that are still there, the one opened last first |
@@ -216,7 +241,8 @@ Stephen's own app: test it through the dev bridge (`POST /api/show`) and the uni
 
 Events: `run-event` (as before, each now with `n`: the version its run makes, null for a stage run),
 `version-event` (`{asset, name, n, state, message}` whenever a version.json changes), `show` (a ShowRequest),
-`line-event` (the line as `waiting_makes` gives it, on every change) and
+`line-event` (the line as `waiting_makes` gives it, on every change),
+`height-event` (`{asset, name, height}` when a height, or the size of an asset's game files, may have changed) and
 `model-event` (`{model, state, file, done_bytes, total_bytes, message}`, at most every 250 ms per model and on every
 state change). A run event with `kind: "detail"` (`{run, n, step, done, what, image, overall, part, started, usual, note}`) carries a step's own
 `@progress` line (docs/generator.md 7.8). The
