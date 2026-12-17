@@ -445,6 +445,36 @@ try {
   check(await tabTo(page, ".stl-stop"), "step line: Tab reaches Stop");
   check((await page.$$(".stl-steps li button, .stl-steps li a, .stl-steps li[tabindex]")).length === 0, "step line: steps are not clickable");
 
+  // Real height: a button that becomes a field in the same place
+  await open("height");
+  check(await tabTo(page, ".hgt-btn"), "height: Tab reaches it");
+  check(ringOk(await ringOn(page, ".hgt-btn")), "height: real focus ring");
+  const said = () => page.evaluate(() => document.activeElement!.textContent);
+  check((await said()) === "About 90 cm tall, change the height", `height: it says the height and that it can be changed ("${await said()}")`);
+  check((await page.evaluate(() => document.getElementById(document.activeElement!.getAttribute("aria-describedby")!)?.textContent)) === "The app's guess", "height: described as the app's guess");
+  await page.keyboard.press("Enter");
+  await wait(100);
+  check((await page.evaluate(() => (document.activeElement as HTMLInputElement).labels?.[0]?.textContent)) === "How tall is the real thing?", "height: Enter opens a field with a label");
+  check((await text("[data-testid=hgt-readout]")).endsWith("typing: yes"), "height: typing is reported");
+  await page.keyboard.type("1.9");
+  await page.keyboard.press("Enter");
+  await wait(100);
+  const hint = await page.evaluate(() => {
+    const p = document.getElementById(document.activeElement!.getAttribute("aria-describedby")!)!;
+    return `${p.getAttribute("role")}: ${p.textContent}`;
+  });
+  check((await focused(page, "aria-invalid")) === "true" && hint === "status: 1.9 cm or 1.9 m? Add the unit", `height: a number that could mean two things is asked about ("${hint}")`);
+  await page.keyboard.type(" m");
+  await page.keyboard.press("Enter");
+  await wait(100);
+  check((await text("[data-testid=hgt-readout]")) === "1.9 m, you · typing: no" && (await said()) === "1.9 m tall, change the height", `height: Enter saves it, and the keyboard is back on it ("${await said()}")`);
+  await page.keyboard.press("Enter");
+  await wait(100);
+  await page.keyboard.type("5 m");
+  await page.keyboard.press("Escape");
+  await wait(100);
+  check((await said()) === "1.9 m tall, change the height", "height: Escape puts it back");
+
   // Set screen: Pieces, then the lineup
   await open("lineup");
   await page.waitForSelector(".pcs-list[data-ready]", { timeout: 60_000 });

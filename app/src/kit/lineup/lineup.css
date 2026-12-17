@@ -105,7 +105,7 @@
 .lnp-floor {
   position: relative;
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto auto;
+  grid-template-rows: minmax(0, 1fr) auto auto auto;
   min-height: 0;
 }
 .lnp-view {
@@ -136,7 +136,7 @@
 }
 .lnp-labels {
   position: relative;
-  height: 52px;
+  height: 80px;
   margin: 6px 0 0;
   padding: 0;
   list-style: none;
@@ -167,14 +167,26 @@
   text-align: center;
 }
 .lnp-labels .lnp-name,
+.lnp-labels .lnp-tall,
 .lnp-labels .lnp-words {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* a long name takes two lines */
+.lnp-labels .lnp-name {
+  display: -webkit-box;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
 .lnp-name {
   font-size: 13px;
   font-weight: 500;
+}
+.lnp-tall {
+  font-size: 12px;
 }
 .lnp-words {
   font-size: 11px;
@@ -237,6 +249,6 @@
 .lnp-sheets { overflow: auto; }
 /* as high as the names it stands in for, so the floor keeps its size */
 .lnp-many {
-  height: 52px;
+  height: 80px;
   margin: 6px 2px 0;
 }

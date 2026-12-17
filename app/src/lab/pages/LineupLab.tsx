@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { SAMPLE_PIECES, sampleSheet } from "../../api/samples";
+import { SAMPLE_HEIGHTS, SAMPLE_PIECES, sampleSheet } from "../../api/samples";
 import { Lineup, type LineupPiece, type LineupSheet, type SetTab } from "../../kit/lineup/Lineup";
 import type { PieceCard } from "../../kit/pieces/Pieces";
 import { PIECE_THUMB } from "../../kit/version-thumbs/thumbs";
@@ -10,7 +10,8 @@ import { SAMPLE_GLB } from "../sampleMeshes";
 
 // The pieces' models are built in code (sampleMeshes.ts); nothing is read from an asset.
 const MODELS = [SAMPLE_GLB.barrel, SAMPLE_GLB.crate, SAMPLE_GLB.lamp];
-const PIECES: LineupPiece[] = SAMPLE_PIECES.map((p, i) => ({ key: p.asset, name: assetWords(p.name), glb: MODELS[i]!, words: pieceStand(p).words }));
+const REAL = [0.9, 0.6, 3.2];
+const PIECES: LineupPiece[] = SAMPLE_PIECES.map((p, i) => ({ key: p.asset, name: assetWords(p.name), glb: MODELS[i]!, words: `Version ${p.accepted ?? p.latest}`, height: { ...p.height!, metres: REAL[i]!, by: i ? "you" : "guess" } }));
 const FAILED = { ...SAMPLE_PIECES[0]!, asset: "sample/gate", name: "gate", accepted: null, latest: 1, failed: { n: 1, say: "x", closed: false } };
 // Sample drawings (synthetic shapes) with sample checks, for the Sheets tab.
 const SHEETS: LineupSheet[] = [
@@ -37,6 +38,11 @@ export function LineupLab() {
       <State name="Lineup" note={`last: ${last}`} wide>
         <div className="lab-lineup">
           <Lineup {...off} pieces={PIECES} tab={tab} onTabChange={setTab} brief={brief} onBriefCommit={(t) => { setBrief(t); setLast("brief saved"); }} />
+        </div>
+      </State>
+      <State name="Lineup, one with no height yet" note="It stands at the size it was made, and the line under the floor says so." wide>
+        <div className="lab-lineup-short">
+          <Lineup {...off} pieces={PIECES.map((p, i) => (i ? p : { ...p, height: SAMPLE_HEIGHTS.unknown }))} tab="lineup" />
         </div>
       </State>
       <State name="Pieces" note="Ready to judge and failed first, then what is being made, then by name." wide>

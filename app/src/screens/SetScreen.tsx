@@ -46,7 +46,7 @@ export function SetScreen({ set }: { set: string }) {
 
   // a step's own progress (detail) comes many times a second and changes nothing here
   useEffect(
-    () => shell.listen((e) => (e.channel === "version-event" || (e.channel === "run-event" && e.event.kind !== "log" && e.event.kind !== "detail")) && setRev((r) => r + 1)),
+    () => shell.listen((e) => (e.channel === "version-event" || e.channel === "height-event" || (e.channel === "run-event" && e.event.kind !== "log" && e.event.kind !== "detail")) && setRev((r) => r + 1)),
     [shell],
   );
 
@@ -146,7 +146,8 @@ export function SetScreen({ set }: { set: string }) {
     key,
     name,
     glb: p.accepted_model ? models[`${key}\n${p.accepted_model}`] : null,
-    words: `Version ${p.accepted} · accepted`,
+    words: `Version ${p.accepted}`,
+    height: p.height,
   }));
   return (
     <main className="ssc" aria-label={`Set ${name}`}>

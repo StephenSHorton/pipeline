@@ -1,7 +1,7 @@
 // The set screen's parts (docs/design-ui.md, "Set screen"): the style line on top (text, D18), editable in place, and three
 // tabs. Pieces (kit/pieces) shows every piece as a picture. Lineup stands the accepted versions together on one floor under
-// the set's one key light, with one light slider for all of them; under each, its state in words, which opens its light
-// table. Sheets holds the drawings.
+// the set's one key light, each at its real height (D31), with one light slider for all of them; under each, its name,
+// height and version, which opens its light table. Sheets holds the drawings.
 // Look: bencho has no lineup (searched "gallery lineup of items on a floor with labels": cited-answer,
 // vinyl-player, nearby, card-fan, photo-flow; none stands models on a floor). The 3D is the twin view's stage (one
 // renderer, one camera, one light); drag orbits, the wheel zooms. Behaviour: UI SDK Tabs, Textarea, Button per piece,
@@ -10,17 +10,18 @@ import { Button } from "@ui-sdk/react/button";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { useEffect, useId, useRef, useState } from "react";
+import type { Height } from "../../api/contract";
 import { parseGlb, type Prepared, prepareModel } from "../psx-viewport/prepare";
 import { PsxStage } from "../twin-view/stage";
 import { DegreeSlider } from "../view-controls/ViewControls";
 import { type PieceCard, Pieces } from "../pieces/Pieces";
-import { labelsChanged, labelSlot } from "./layout";
+import { labelRooms, labelsChanged, notSized, pieceHeight } from "./layout";
 import "../twin-view/twin-view.css";
 import "./lineup.css";
 
 /** `glb` null: nothing of it is accepted, so it does not stand on the floor. Undefined: its model is being read. `words`:
  *  which version stands there. */
-export type LineupPiece = { key: string; name: string; glb: ArrayBuffer | null | undefined; words: string };
+export type LineupPiece = { key: string; name: string; glb: ArrayBuffer | null | undefined; words: string; height?: Height };
 
 /** A piece's newest drawing for the Sheets tab: the sheet (a URL the page can show) and its checks in words. */
 export type LineupSheet = { key: string; name: string; version: number; src: string; lines: string[] };
@@ -122,6 +123,8 @@ export function Lineup(p: Props) {
   );
 }
 
+/** Each piece turns this far on its own spot: three-quarter, as in the twin view, with the camera square to the row. */
+const TURN = -50;
 /** Less room than this under a piece, in px, and a name would be no more than its first letters. */
 const LABEL_MIN = 96;
 
@@ -130,30 +133,36 @@ function Floor({ pieces, light, onOpen }: { pieces: LineupPiece[]; light: number
   const view = useRef<HTMLDivElement>(null);
   const stage = useRef<PsxStage | null>(null);
   const [xs, setXs] = useState<number[]>([]);
+  const [width, setWidth] = useState(0);
   const [ready, setReady] = useState(false);
   const onFloor = pieces.filter((x) => x.glb);
   const loading = pieces.some((x) => x.glb === undefined);
   const off = pieces.filter((x) => x.glb === null).length;
   // the room under each piece: a long name is cut to it, and a full floor shows no names at all
-  const slot = labelSlot(xs);
+  const rooms = labelRooms(xs, width);
   // where they stand is known once the first frame is drawn: no names in the wrong places before it
   const laid = xs.length === onFloor.length;
   const placed = useRef<string[]>([]);
+  const sizes = useRef<(number | null)[]>([]);
+  sizes.current = onFloor.map((x) => x.height?.metres ?? null);
+  const unsized = notSized(onFloor);
 
   useEffect(() => {
     // a grid aliases into stripes when seen this low and wide: the pieces stand on one solid floor instead
     const st = new PsxStage(host.current!, 1, "plane");
-    // the camera stays square to the row (turning it makes the row recede and crowd one end); each piece turns on
-    // its spot instead, so it shows three-quarter as in the twin view, not end-on
-    st.startView = { az: 0, el: 16 };
-    st.rowTurn = -30;
+    // low, so heights can be read off each other
+    st.startView = { az: 0, el: 8 };
     st.setSlotElement(0, view.current);
     stage.current = st;
     st.onFrame = () => {
-      const ys = st.pieceXs(0).map((x) => st.project(0, [x, 0, 0])?.x ?? 0);
+      const ys = st.pieceXs().map((x) => st.project(0, [x, 0, 0])?.x ?? 0);
       setXs((prev) => (labelsChanged(prev, ys) ? ys : prev));
+      setWidth(view.current!.clientWidth);
     };
-    const ro = new ResizeObserver(() => st.resize());
+    const ro = new ResizeObserver(() => {
+      st.resize();
+      st.frameRow();
+    });
     ro.observe(host.current!);
     // a line under the floor came or went: the view is another height
     ro.observe(view.current!);
@@ -173,8 +182,7 @@ function Floor({ pieces, light, onOpen }: { pieces: LineupPiece[]; light: number
     Promise.all(onFloor.map((x) => parseGlb(x.glb!).then(prepareModel))).then((ms: Prepared[]) => {
       if (gone || !stage.current) return;
       placed.current = onFloor.map((x) => x.key);
-      stage.current.setModels(0, ms, "row");
-      stage.current.frameAll();
+      stage.current.setRow(ms, sizes.current, TURN);
       setReady(true);
     });
     return () => {
@@ -182,6 +190,8 @@ function Floor({ pieces, light, onOpen }: { pieces: LineupPiece[]; light: number
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, loading]);
+  // another height: the same models, at their new size
+  useEffect(() => stage.current?.sizeRow(sizes.current), [sizes.current.join()]);
   useEffect(() => stage.current?.setLight(light), [light]);
 
   const drag = useRef<{ x: number; y: number } | null>(null);
@@ -191,7 +201,7 @@ function Floor({ pieces, light, onOpen }: { pieces: LineupPiece[]; light: number
         ref={view}
         className="lnp-view"
         role="img"
-        aria-label={`The set on one floor: ${onFloor.map((x) => x.name).join(", ") || "nothing yet"}`}
+        aria-label={`The set on one floor: ${onFloor.map((x) => `${x.name} (${pieceHeight(x.height).toLowerCase()})`).join(", ") || "nothing yet"}`}
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
           drag.current = { x: e.clientX, y: e.clientY };
@@ -210,12 +220,13 @@ function Floor({ pieces, light, onOpen }: { pieces: LineupPiece[]; light: number
         {!ready && (loading || onFloor.length > 0) && <span className="lnp-empty">loading</span>}
         {!loading && !onFloor.length && <span className="lnp-empty">A piece stands here once you accept one of its versions</span>}
       </div>
-      {!onFloor.length || loading ? null : !laid || slot >= LABEL_MIN ? (
+      {!onFloor.length || loading ? null : !laid || Math.min(...rooms) >= LABEL_MIN ? (
         <ul className="lnp-labels" data-laid={laid || undefined}>
           {onFloor.map((x, i) => (
-            <li key={x.key} style={{ maxWidth: Number.isFinite(slot) ? slot : undefined, left: xs[i] != null && placed.current[i] === x.key ? `${xs[i]}px` : `${((i + 0.5) / onFloor.length) * 100}%` }}>
+            <li key={x.key} style={{ maxWidth: laid ? rooms[i] : undefined, left: xs[i] != null && placed.current[i] === x.key ? `${xs[i]}px` : `${((i + 0.5) / onFloor.length) * 100}%` }}>
               <Button className="lnp-piece" title={x.name} onClick={() => onOpen(x.key)}>
                 <span className="lnp-name">{x.name}</span>
+                <span className="lnp-tall mono">{pieceHeight(x.height)}</span>
                 <span className="lnp-words mono">{x.words}</span>
               </Button>
             </li>
@@ -223,6 +234,11 @@ function Floor({ pieces, light, onOpen }: { pieces: LineupPiece[]; light: number
         </ul>
       ) : (
         <p className="lnp-off lnp-many">{onFloor.length} pieces stand here, too many for a name under each. The Pieces tab has their names.</p>
+      )}
+      {!loading && unsized && (
+        <p className="lnp-off lnp-unsized" role="status">
+          {unsized}
+        </p>
       )}
       {!loading && onFloor.length > 0 && off > 0 && (
         <p className="lnp-off">

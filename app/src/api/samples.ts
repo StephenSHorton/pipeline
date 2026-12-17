@@ -116,7 +116,7 @@ export const SAMPLE_FILES = {
   right: { height: 0.9, state: "right", problem: null, details: null },
   old: { height: 1.003, state: "old", problem: null, details: null },
   writing: { height: 1.003, state: "writing", problem: null, details: null },
-  failed: { height: 1.003, state: "failed", problem: "The game files could not be written at 0.9 m, so they keep the size they had. This Mac is out of disk space. Free some up, then try again.", details: "OSError: [Errno 28] No space left on device" },
+  failed: { height: 1.003, state: "failed", problem: "The game files could not be written at 90 cm, so they keep the size they had. This Mac is out of disk space. Free some up, then try again.", details: "OSError: [Errno 28] No space left on device" },
 } satisfies Record<string, FilesSize>;
 
 export const SAMPLE_PIECES: SetPiece[] = [

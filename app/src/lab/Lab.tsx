@@ -23,6 +23,7 @@ import { ChangeLineLab } from "./pages/ChangeLineLab";
 import { MessageLineLab } from "./pages/MessageLineLab";
 import { TopBarLab } from "./pages/TopBarLab";
 import { StepLineLab } from "./pages/StepLineLab";
+import { HeightLab } from "./pages/HeightLab";
 import { LineupLab } from "./pages/LineupLab";
 import { LightTableLab } from "./pages/LightTableLab";
 import { ModelListLab } from "./pages/ModelListLab";
@@ -62,6 +63,7 @@ export const PAGES: { id: string; name: string; block: string; Page: ComponentTy
   { id: "step-line", name: "Step line", block: "hand-rolled", Page: StepLineLab },
   { id: "make-line", name: "Makes in line", block: "hand-rolled", Page: MakeLineLab },
   { id: "trouble", name: "What went wrong", block: "hand-rolled", Page: TroubleLab },
+  { id: "height", name: "Real height", block: "hand-rolled", Page: HeightLab },
   { id: "lineup", name: "Lineup", block: "hand-rolled (three.js)", Page: LineupLab },
   { id: "light-table", name: "Light table, together", block: "all of the above", Page: LightTableLab },
   { id: "sheet-tile", name: "Generating, with the drawing", block: "image-gen (ref)", Page: SheetTileLab },

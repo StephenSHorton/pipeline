@@ -394,6 +394,20 @@ These follow from the decisions above and the corrections below.
   - **Written all or not at all:** into a copy, measured in each engine's unit, then swapped with the old folder in one step. A
     failure, a full disk or a closed app leaves the old files. The version being made gets its height when it is finished;
     another version's files are written also during a make, because a make writes only in its own folder and no model runs.
+- **As built, the screens.** What is past "the height shows, can be changed, and the group scene uses it" is our picks.
+  - **On the asset screen** the height stands over the versions: "About 1.9 m tall" with "The app's guess", or "1.9 m tall" with
+    "You set this", or "Say how tall it is". A press makes it a field in the same place. It takes "190 cm", "1.9 m", "6 ft 2"; a
+    number alone only when it can mean one thing, else the unit is asked for. Under a metre is said in centimetres.
+  - **The game files:** a line under the height says how tall the shown version's files are now, not how tall they should be.
+    Pressing a game file button writes files of another size first, then opens them. If that fails it says so, and offers the
+    old ones at the size they have.
+  - **The Lineup** has no perspective any more: a metre is as many pixels everywhere on the floor. Before, pieces at the ends
+    looked smaller and turned away. The camera stands lower, and each piece is turned a little further, as in the mock-up. A
+    small piece gets more floor than it needs, so its name fits. Names may take two lines, with the height under them.
+  - **A piece with no known height** stands at the size it was made, and a line under the floor says which and that it is not
+    the real size.
+  - **No changing a height in the Lineup.** The name there opens the piece, where the height is; a second control under each
+    name would crowd a full floor.
 - **Not proven:** the sizes are read from the written files. None of the three was imported into its engine at a real height.
 
 ## Open (not decided)

@@ -17,6 +17,8 @@ export type Prepared = {
   sphere: THREE.Sphere;
   /** The lowest point of the model, for standing it on a floor. */
   minY: number;
+  /** From its lowest point to its highest, in the file's own units: what a real height scales (D31). */
+  height: number;
 };
 
 const TEX_KEYS = ["map", "normalMap", "roughnessMap", "metalnessMap", "aoMap", "emissiveMap"] as const;
@@ -73,7 +75,7 @@ export function prepareModel(gltf: GLTF, opts: { wires?: boolean } = {}): Prepar
   const box = new THREE.Box3().setFromObject(model);
   const sphere = new THREE.Sphere();
   box.getBoundingSphere(sphere);
-  return { model, held, wires, triangles: Math.round(triangles), textureSize: size, sphere, minY: box.min.y };
+  return { model, held, wires, triangles: Math.round(triangles), textureSize: size, sphere, minY: box.min.y, height: box.max.y - box.min.y };
 }
 
 export function parseGlb(glb: ArrayBuffer): Promise<GLTF> {

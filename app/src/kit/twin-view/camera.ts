@@ -41,6 +41,10 @@ export function fitPoints(points: Vec3[], view: { az: number; el: number }, aspe
   return { ...view, dist: Math.max(x.dist, y.dist), target: [0, 1, 2].map((k) => right[k]! * x.mid + up[k]! * y.mid) as Vec3 };
 }
 
+/** How much of the world's height a tile shows at the target, from `dist` away; and the other way round. */
+export const seenHeight = (dist: number): number => 2 * dist * Math.tan((FOV * Math.PI) / 360);
+export const distFor = (height: number): number => height / seenHeight(1);
+
 /** The camera's position for a state. */
 export function cameraPosition(c: CameraState): Vec3 {
   const [x, y, z] = dirVector({ az: c.az, el: c.el });
@@ -60,7 +64,7 @@ export function orbitBy(c: CameraState, dx: number, dy: number, h: number): Came
 export function panBy(c: CameraState, dx: number, dy: number, h: number): CameraState {
   const a = (c.az * Math.PI) / 180;
   const e = (c.el * Math.PI) / 180;
-  const perPx = (2 * c.dist * Math.tan((FOV * Math.PI) / 360)) / Math.max(1, h);
+  const perPx = seenHeight(c.dist) / Math.max(1, h);
   const right: Vec3 = [Math.cos(a), 0, -Math.sin(a)];
   // up = right x forward, forward = -dirVector
   const up: Vec3 = [-Math.sin(e) * Math.sin(a), Math.cos(e), -Math.sin(e) * Math.cos(a)];

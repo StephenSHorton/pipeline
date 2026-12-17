@@ -221,6 +221,15 @@ the folder, the files and the game files keep their names, and the breadcrumb's 
 
 One asset. Layout at 1440 x 900, 10px padding and gaps.
 
+- **Real height** (D31), a small panel over the versions column, because it is the asset's and not one version's:
+  - "About 1.9 m tall" with "The app's guess" under it, or "1.9 m tall" with "You set this". Under a metre in centimetres. Not
+    known: "Say how tall it is". A pencil at its right says it can be changed.
+  - Pressing it makes it a field in the same place, all of it selected: Enter or leaving it saves, Escape puts it back. It
+    takes "190 cm", "1.9 m", "6 ft 2", and says what it reads when that is not what was typed ("That is 1.88 m"). A number
+    alone that could be two things is asked about: "190 cm or 190 m? Add the unit".
+  - One line says what that means for the shown version's game files, as they are now: "Writing Version 5's game files at
+    1.9 m", "Version 5's game files are this tall", "... are still 1 m tall. They change when you open them", "... get this
+    height when it is finished". If they could not be written: why, Try again and Details.
 - **Versions column** (left, about 240px, panel), a `nav` labelled "Versions":
   - at the top, the reference picture (if any) small;
   - then one row per version, newest first: a 116px picture of that version's model, "Version 5", the day and time (today's
@@ -280,7 +289,8 @@ One asset. Layout at 1440 x 900, 10px padding and gaps.
   - "Accept puts it in the farm set", and once accepted "✓ In the farm set". The set holds one version of each piece, the
     newest accepted one, so an older version says "Version 8 is in the farm set". A set named "My set" reads "In My set".
   - "Game files for" **s&box**, **Unreal**, **Roblox**: a plain button for each engine that has files, which opens that
-    engine's folder in Finder. "All files" opens the folder they are all in; its tooltip has the time they were written.
+    engine's folder in Finder. Files that do not have the asset's height are written at it first, a few seconds, and then
+    opened (D31). "All files" opens the folder they are all in; its tooltip has the time they were written.
   - Only Roblox has something left to do by hand, so only pressing Roblox says it, in a small note over the button:
     "Roblox files opened in Finder. After import, set ResampleMode to Pixelated." It stays while he is in Finder.
   - A version with no game files says why instead: "Game files are written when the version finishes", "No game files: this
@@ -353,10 +363,14 @@ what-changed line.
     on its own; how big they are beside each other is for the Lineup. No model yet: the pixel grid while it is made, else
     "No model yet".
   - Nothing of the other two tabs is read until they are opened.
-- **Lineup**: the accepted versions stand together on one floor under the set's one key light, with one light slider for all
-  of them, each piece's name and the version that stands there under it ("Version 1 · accepted"; what waits is said in Pieces
-  and Needs you). A name is cut to the room under its piece; on a full floor (under 96px a
-  piece) there are none, and a line says the Pieces tab has them. Another line counts the pieces not accepted yet.
+- **Lineup**: the accepted versions stand together on one floor, each at its real height (D31), under the set's one key
+  light, with one light slider for all of them. The camera has no perspective, so a metre is the same everywhere in the row.
+  Under each piece: its name, its height ("1.9 m", "About 45 cm" for a guess, "Height not known") and the version that stands
+  there (what waits is said in Pieces and Needs you). A press on the name opens the piece, where its height can be changed.
+  - Pieces with no known height stand at the size they were made, and a line under the floor names them and says so.
+  - A small piece gets at least 124px of floor for its name. A name takes two lines at most and is cut to the room under its
+    piece; on a full floor (under 96px a piece) there are none, and a line says the Pieces tab has them. Another line counts
+    the pieces not accepted yet.
 - **Sheets**: each piece's newest drawing (`concept/sheet.png`) side by side with its flaws in
   words. Under D17 the make does not wait for this review.
 

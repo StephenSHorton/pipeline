@@ -48,6 +48,14 @@ body,
   gap: 10px;
   min-height: 0;
 }
+/* the asset's height, then its versions */
+.asc-left {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 10px;
+  min-height: 0;
+}
 .asc-main {
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto auto;

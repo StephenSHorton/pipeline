@@ -136,7 +136,7 @@ export function App({ route }: { route: Route }) {
       } else {
         // a step's own progress (detail) comes many times a second: it changes nothing the shell shows
         const kind = e.channel === "run-event" ? e.event.kind : null;
-        if (e.channel === "version-event" || (kind !== "log" && kind !== "detail")) void refreshMaking();
+        if (e.channel === "version-event" || (kind && kind !== "log" && kind !== "detail")) void refreshMaking();
         if (e.channel === "version-event" || kind === "finished") refreshSet();
       }
       for (const s of subs.current) s(e);

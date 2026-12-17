@@ -81,6 +81,7 @@ Re-checked on 2026-12-13 against the installed 0.1.0-beta.25 (its bundled docs i
 | Makes in line ("2 waiting", D30) | none close: searched "queue list popover with running item and waiting items to remove" (`toast-stack`, `todo-tower`, `day-agenda`) | `Popover` (not `Menu`: its rows hold buttons), kit `Button` | built: `app/src/kit/make-line/` | `#/make-line` |
 | Set menu (top bar, D30) | none close: searched "workspace switcher menu in a header" (`liq-create`, `paste-menu`, `radial`) | `Menu` with a `MenuRadioGroup` for the sets | built: `app/src/kit/set-menu/` | `#/top-bar` |
 | Pieces (set screen, D30) | none close: searched "grid of thumbnail cards with a name and status, click to open" (`load-cards`, `image-gen`, `file-wheel`) | a UI SDK `Button` per card in a list, the kit soft scroll; the pictures are the versions list's (`version-thumbs`) | built: `app/src/kit/pieces/` | `#/lineup` |
+| Real height (asset screen, D31) | none close: searched "edit a value in place: click text, type a number with units, save on enter" (`ease-editor`, `ai-chat-input`, `slot-text`) | `Button` that becomes an `Input` in the same place; the kit `Button` and the what-changed line's `Popover` for Try again and Details | built: `app/src/kit/height/` | `#/height` |
 | Lineup (set screen) | none: searched "gallery lineup of items on a floor with labels" (card-fan, photo-flow, orbit-cards, nearby; none stands models on a floor) | the twin view's stage for the 3D; `Tabs` (Pieces / Lineup / Sheets), `Textarea` for the style line, a `Button` per piece | built: `app/src/kit/lineup/` | `#/lineup` |
 | All Light Table parts together | (composition only) | as above | lab only | `#/light-table` |
 | Generating state with the drawing (the now tile while a make draws or builds its source, D17) | `image-gen` read (searched "image generating preview with progress"; Bencho Pro, its grid, grain and upscale are another product's gestures: not used, only its "the picture is the whole reply" idea) | the kit pixel grid (display-only, no percentage: the step line has the one bar, D30), what the step says with a clock that counts up (text only, not focusable), and the kit `Button` for "Redraw with this note"; the sheet alone for the left tile of a first make; the twin view's tile takes it as `content` instead of a model (then not `role="img"`, no orbit) | built: `app/src/kit/sheet-tile/` | `#/sheet-tile` |
@@ -159,6 +160,7 @@ still takes its behaviour from the UI SDK and still gets a lab page.
 | What went wrong (`app/src/kit/trouble/`) | Nothing close (search above). | `Button`, `Popover` |
 | Makes in line (`app/src/kit/make-line/`) | Nothing close (search above). | `Popover`, `Button` |
 | Game files (`app/src/kit/game-files/`), set menu (`app/src/kit/set-menu/`), pieces (`app/src/kit/pieces/`) | Nothing close (searches above). | `Button`, `Popover`, `Menu` |
+| Real height (`app/src/kit/height/`) | Nothing close (search above). | `Button`, `Input`, `Popover` |
 | Lineup (`app/src/kit/lineup/`) | Nothing in bencho stands models on a floor. | `Tabs`, `Textarea`, `Button` |
 | Generating with the drawing (`app/src/kit/sheet-tile/`) | `image-gen` is the match but Bencho Pro and a different gesture; the tile is the kit pixel grid plus the sheet. | `Button` |
 | Models list (`app/src/kit/model-list/`) | Nothing close (searches above). It scrolls its own list so the shown model's row stays in sight (a `ResizeObserver`; `scrollIntoView` would move the page too). | `Listbox` |
@@ -197,7 +199,8 @@ Small pieces of behaviour that the UI SDK does not provide, added on top of a UI
 - **One yellow button.** Colour / Grey, the Accepted tag and the Wire / Normals ticks use the ink selected style; only
   Accept is accent. `bun test` and `bun run a11y` (`#/light-table`) check it.
 - **Lineup floor.** The pieces stand on one solid disc (a 3D grid seen low and wide aliased into stripes). The twin
-  view keeps a faint 3D grid under the models.
+  view keeps a faint 3D grid under the models. The lineup's camera is orthographic (D31), the twin view's is not; zoom and
+  pan count the same for both (`seenHeight` in `twin-view/camera.ts`). Where the pieces stand is `twin-view/row.ts`.
 - **Camera kept.** The twin view frames once both models are in, and again only when asked (`frameKey`). Picking
   another before, or a make step swapping the now model, keeps the angle and zoom; only the zoom limits follow.
 - **Typing (D19).** The decision bar reports typing while focus is anywhere in the bar and the note holds words, and

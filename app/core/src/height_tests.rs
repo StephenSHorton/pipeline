@@ -613,3 +613,16 @@ fn an_asset_made_before_versions() {
         a.join("takes/1/export/barrel/sbox/manifest.json").is_file() && !a.join("out").exists()
     );
 }
+
+#[test]
+fn heights_in_words() {
+    let said: Vec<String> = [0.01, 0.055, 0.45, 0.9, 0.994, 1.0, 1.8796, 12.0]
+        .map(height::in_words)
+        .into();
+    assert_eq!(
+        said,
+        [
+            "1 cm", "5.5 cm", "45 cm", "90 cm", "99 cm", "1 m", "1.88 m", "12 m"
+        ]
+    );
+}

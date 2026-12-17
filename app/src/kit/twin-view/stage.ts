@@ -5,7 +5,8 @@ import * as THREE from "three";
 import { tokens } from "../dither";
 import type { Prepared } from "../psx-viewport/prepare";
 import { RIGS } from "../psx-viewport/view";
-import { type CameraState, cameraPosition, FOV, framed, type Gesture, applyGesture, keyDirection, scissorFor, type Vec3, type ZoomLimits } from "./camera";
+import { type CameraState, cameraPosition, distFor, FOV, framed, type Gesture, applyGesture, keyDirection, scissorFor, seenHeight, type Vec3, type ZoomLimits } from "./camera";
+import { layRow, type Outline, turnedOutline } from "./row";
 
 export type Look = "colour" | "grey";
 export type Shade = { look: Look; wire: boolean; normals: boolean };
@@ -17,12 +18,14 @@ type Slot = {
   /** Turns with the turn slider. */
   pivot: THREE.Group;
   floor: THREE.Object3D;
-  items: { p: Prepared; holder: THREE.Group; x: number }[];
-  layout: "single" | "row";
+  items: { p: Prepared; holder: THREE.Group }[];
   el: HTMLElement | null;
 };
 
 const GREY = 0xb3afa6;
+
+/** A piece of the row: the turned model's outline at the size it was made, its size on the floor, and where its middle is. */
+type RowPiece = { outline: Outline; scale: number; x: number };
 
 /** The noon light every model is shown under, its key at `deg` on the light slider and `dist` away. */
 export function lightNoon(key: THREE.DirectionalLight, hemi: THREE.HemisphereLight, deg: number, dist: number) {
@@ -40,19 +43,23 @@ export function lightNoon(key: THREE.DirectionalLight, hemi: THREE.HemisphereLig
 
 export class PsxStage {
   readonly renderer: THREE.WebGLRenderer;
-  readonly camera = new THREE.PerspectiveCamera(FOV, 1, 0.01, 100);
+  /** The row's camera has no perspective: a piece at the end of it looks as big, and turned as far, as one in the middle. */
+  readonly camera: THREE.PerspectiveCamera | THREE.OrthographicCamera;
   private slots: Slot[] = [];
   private cam: CameraState = { az: 30, el: 15, dist: 3, target: [0, 0, 0] };
   private limits: ZoomLimits = { min: 0.1, max: 100 };
+  /** The distance everything was framed from: near and far follow it. */
+  private framedAt = 3;
   private shade: Shade = { look: "colour", wire: false, normals: false };
   private light = 35;
 
   private pixel = 2;
   /** Where framing puts the camera: azimuth and elevation in degrees. */
   startView = { az: 30, el: 15 };
-  /** "row" layout: each piece turns this many degrees on its own spot, so a row seen square-on shows each piece
-   * three-quarter instead of end-on (the camera stays square to the row, so the row does not recede). */
-  rowTurn = 0;
+  /** The lineup's row, in the order its pieces stand (slot 0). */
+  private row: RowPiece[] = [];
+  /** The person moved the camera: the row is not framed again by itself. */
+  private moved = false;
   private raf = 0;
   private grey = new THREE.MeshStandardMaterial({ color: GREY, roughness: 0.9, metalness: 0 });
   private greyFlat = new THREE.MeshStandardMaterial({ color: GREY, roughness: 0.9, metalness: 0, flatShading: true });
@@ -67,6 +74,7 @@ export class PsxStage {
     /** "grid": a faint 3D grid (twin view). "plane": a solid floor that reads at a low, wide angle (lineup). */
     private floorKind: "grid" | "plane" | "none" = "grid",
   ) {
+    this.camera = floorKind === "plane" ? new THREE.OrthographicCamera() : new THREE.PerspectiveCamera(FOV, 1, 0.01, 100);
     this.renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.NoToneMapping;
@@ -89,7 +97,7 @@ export class PsxStage {
         : new THREE.GridHelper(1, 16, 0x37383d, 0x2b2c30);
     floor.visible = false;
     scene.add(key, key.target, hemi, pivot, floor);
-    return { scene, key, hemi, pivot, floor, items: [], layout: "single", el: null };
+    return { scene, key, hemi, pivot, floor, items: [], el: null };
   }
 
   setSlotElement(i: number, el: HTMLElement | null) {
@@ -97,63 +105,88 @@ export class PsxStage {
     this.requestRender();
   }
 
-  /**
-   * Put models in a slot. "single": each stands on the floor at the shared centre (versions of one asset keep
-   * their own offsets relative to each other). "row": each piece stands on the floor side by side.
-   */
-  setModels(i: number, models: Prepared[], layout: "single" | "row" = "single") {
+  /** Put models in a slot: each stands on the floor at the shared centre (versions of one asset keep their own offsets). */
+  setModels(i: number, models: Prepared[]) {
     const s = this.slots[i]!;
     for (const it of s.items) s.pivot.remove(it.holder);
-    s.items = [];
-    s.layout = layout;
-    let x = 0;
-    const gap = Math.max(0, ...models.map((m) => m.sphere.radius)) * 0.5;
-    models.forEach((p, k) => {
+    s.items = models.map((p) => {
       const holder = new THREE.Group();
       holder.add(p.model);
-      if (layout === "row") {
-        const c = p.sphere.center;
-        const w = p.sphere.radius;
-        if (k > 0) x += w;
-        p.model.position.set(-c.x, -p.minY, -c.z);
-        holder.position.set(x, 0, 0);
-        holder.rotation.y = (this.rowTurn * Math.PI) / 180;
-        s.items.push({ p, holder, x });
-        x += w + gap;
-      } else {
-        s.items.push({ p, holder, x: 0 });
-      }
       s.pivot.add(holder);
+      return { p, holder };
     });
-    if (layout === "row" && s.items.length) {
-      // centre the row on the origin
-      const mid = (s.items[0]!.x + s.items[s.items.length - 1]!.x) / 2;
-      for (const it of s.items) {
-        it.x -= mid;
-        it.holder.position.x = it.x;
-      }
-    }
     this.applyShade();
     this.requestRender();
   }
 
   /**
-   * Frame everything in every slot. "single" slots share one offset: the union of all their models is centred on
+   * Stand pieces side by side on one floor, each turned `turn` degrees on its own spot. The camera stays square to the row.
+   * `metres`: how tall each stands; null: the size it was made at.
+   */
+  setRow(models: Prepared[], metres: (number | null)[], turn: number) {
+    this.setModels(0, models);
+    this.row = this.slots[0]!.items.map(({ p, holder }) => {
+      p.model.position.set(-p.sphere.center.x, -p.minY, -p.sphere.center.z);
+      holder.rotation.y = (turn * Math.PI) / 180;
+      holder.updateMatrixWorld(true);
+      return { outline: turnedOutline(pointsOf(p.model), this.startView.el), scale: 1, x: 0 };
+    });
+    this.sizeRow(metres);
+  }
+
+  /** Other heights for the pieces that stand there. */
+  sizeRow(metres: (number | null)[]) {
+    this.row.forEach((r, i) => {
+      const own = this.slots[0]!.items[i]!.p.height;
+      r.scale = metres[i] != null && own > 0 ? metres[i]! / own : 1;
+    });
+    this.moved = false;
+    this.frameRow();
+  }
+
+  /** Place the row for the view it has now, all of it in sight. Once the person has moved the camera it stays as it is. */
+  frameRow() {
+    const s = this.slots[0]!;
+    s.floor.visible = this.row.length > 0;
+    if (!this.row.length || !s.el || this.moved) return this.requestRender();
+    const [w, h] = [Math.max(1, s.el.clientWidth), Math.max(1, s.el.clientHeight)];
+    const at = layRow(this.row.map((r) => ({ width: (r.outline.right - r.outline.left) * r.scale, up: r.outline.up * r.scale, down: r.outline.down * r.scale })), w, h);
+    this.row.forEach((r, i) => {
+      const { holder } = s.items[i]!;
+      r.x = at.xs[i]!;
+      holder.scale.setScalar(r.scale);
+      holder.position.x = r.x - ((r.outline.left + r.outline.right) / 2) * r.scale;
+    });
+    const dist = distFor(h / at.perMetre);
+    const tilt = Math.cos((this.startView.el * Math.PI) / 180);
+    this.cam = { ...this.startView, dist, target: [0, at.middle / tilt, 0] };
+    // as close as fills the view with the smallest piece
+    const small = Math.min(...this.row.map((r) => (r.outline.up + r.outline.down) * r.scale));
+    this.limits = { min: Math.min(dist, distFor(small * 1.5)), max: dist * 4 };
+    // nearer than centred, so its front edge stays out of sight and its back edge low behind the pieces
+    const size = (w / at.perMetre) * 1.8;
+    s.floor.scale.setScalar(size);
+    s.floor.position.z = size * 0.15;
+    this.applyLight();
+    this.requestRender();
+  }
+
+  /**
+   * Frame everything in every slot. The slots share one offset: the union of all their models is centred on
    * the origin and stood on the floor, so two versions of one asset line up exactly.
    */
   frameAll(opts: { keep?: boolean } = {}) {
-    // every "single" model is measured where its file puts it, then all are moved by one shared offset
+    // every model is measured where its file puts it, then all are moved by one shared offset
     const box = new THREE.Box3();
     for (const s of this.slots)
-      if (s.layout === "single")
-        for (const it of s.items) {
-          it.p.model.position.set(0, 0, 0);
-          it.holder.updateMatrixWorld(true);
-          box.expandByObject(it.p.model);
-        }
+      for (const it of s.items) {
+        it.p.model.position.set(0, 0, 0);
+        it.holder.updateMatrixWorld(true);
+        box.expandByObject(it.p.model);
+      }
     if (!box.isEmpty()) {
       const c = box.getCenter(new THREE.Vector3());
-      for (const s of this.slots) if (s.layout === "single") for (const it of s.items) it.p.model.position.set(-c.x, -box.min.y, -c.z);
+      for (const s of this.slots) for (const it of s.items) it.p.model.position.set(-c.x, -box.min.y, -c.z);
     }
     for (const s of this.slots) s.pivot.updateMatrixWorld(true);
     const box2 = new THREE.Box3();
@@ -164,13 +197,7 @@ export class PsxStage {
     const sphere = box2.getBoundingSphere(new THREE.Sphere());
     const aspect = this.tileAspect();
     const f = framed([sphere.center.x, sphere.center.y, sphere.center.z], sphere.radius, aspect, this.startView);
-    if (this.slots.some((s) => s.layout === "row")) {
-      // a row is wide and low: fit its box, not its bounding sphere, so the pieces are not lost in a wide floor
-      const size = box2.getSize(new THREE.Vector3());
-      f.cam.dist = fitBox(size.x / 2, size.y / 2, size.z / 2, aspect);
-      f.cam.target = [sphere.center.x, sphere.center.y, sphere.center.z];
-      f.limits = { min: Math.max(size.y, size.z) * 0.6, max: f.cam.dist * 4 };
-    }
+    this.framedAt = f.cam.dist;
     if (opts.keep) {
       // keep where Stephen was looking; only the zoom limits follow the new models
       this.limits = f.limits;
@@ -179,9 +206,7 @@ export class PsxStage {
       this.cam = f.cam;
       this.limits = f.limits;
     }
-    this.camera.near = f.cam.dist / 100;
-    this.camera.far = f.cam.dist * 10;
-    const size = Math.max(box2.max.x - box2.min.x, box2.max.z - box2.min.z) * 1.4 + sphere.radius * (this.slots.some((x) => x.layout === "row") ? 0.6 : 3);
+    const size = Math.max(box2.max.x - box2.min.x, box2.max.z - box2.min.z) * 1.4 + sphere.radius * 3;
     for (const s of this.slots) {
       s.floor.scale.setScalar(size);
       s.floor.position.y = 0;
@@ -204,6 +229,7 @@ export class PsxStage {
   }
 
   gesture(g: Gesture, tileHeight: number) {
+    this.moved = true;
     this.cam = applyGesture(this.cam, g, tileHeight, this.limits);
     this.requestRender();
   }
@@ -255,6 +281,27 @@ export class PsxStage {
     this.requestRender();
   }
 
+  /** Put the camera where its state says, for a tile this wide for its height. */
+  private aim(aspect: number) {
+    const c = this.camera;
+    const { cam } = this;
+    if (c instanceof THREE.OrthographicCamera) {
+      const h = seenHeight(cam.dist) / 2;
+      [c.left, c.right, c.top, c.bottom] = [-h * aspect, h * aspect, h, -h];
+      // how far it stands changes nothing that is seen: behind everything, also when zoomed in and turned to look along the row
+      const s = this.slots[0]!.floor.scale.x;
+      c.position.set(...cameraPosition({ ...cam, dist: s * 2 }));
+      [c.near, c.far] = [0.001, s * 4];
+    } else {
+      c.aspect = aspect;
+      c.position.set(...cameraPosition(cam));
+      [c.near, c.far] = [this.framedAt / 100, this.framedAt * 10];
+    }
+    c.lookAt(...(cam.target as Vec3));
+    c.updateProjectionMatrix();
+    c.updateMatrixWorld();
+  }
+
   requestRender() {
     if (this.raf) return;
     this.raf = requestAnimationFrame(() => {
@@ -270,15 +317,11 @@ export class PsxStage {
     this.renderer.setScissor(0, 0, canvas.width, canvas.height);
     this.renderer.setViewport(0, 0, canvas.width, canvas.height);
     this.renderer.clear();
-    const [px, py, pz] = cameraPosition(this.cam);
-    this.camera.position.set(px, py, pz);
-    this.camera.lookAt(...(this.cam.target as Vec3));
     for (const s of this.slots) {
       if (!s.el) continue;
       const r = scissorFor(s.el.getBoundingClientRect(), canvas);
       if (r.w <= 0 || r.h <= 0) continue;
-      this.camera.aspect = r.w / r.h;
-      this.camera.updateProjectionMatrix();
+      this.aim(r.w / r.h);
       this.renderer.setViewport(r.x, r.y, r.w, r.h);
       this.renderer.setScissor(r.x, r.y, r.w, r.h);
       this.renderer.render(s.scene, this.camera);
@@ -292,15 +335,14 @@ export class PsxStage {
     if (!s?.el) return null;
     const r = s.el.getBoundingClientRect();
     const host = this.host.getBoundingClientRect();
-    this.camera.aspect = r.width / Math.max(1, r.height);
-    this.camera.updateProjectionMatrix();
+    this.aim(r.width / Math.max(1, r.height));
     const v = new THREE.Vector3(...p).applyMatrix4(s.pivot.matrixWorld).project(this.camera);
     return { x: r.left - host.left + ((v.x + 1) / 2) * r.width, y: r.top - host.top + ((1 - v.y) / 2) * r.height };
   }
 
-  /** The x of each piece in a row slot, for projecting labels. */
-  pieceXs(i: number): number[] {
-    return this.slots[i]?.items.map((it) => it.x) ?? [];
+  /** The middle of each piece of the row on the floor, for the names under them. */
+  pieceXs(): number[] {
+    return this.row.map((r) => r.x);
   }
 
   dispose() {
@@ -314,9 +356,13 @@ export class PsxStage {
 
 export const WIRE_COLOUR = tokens.accent;
 
-/** Camera distance that fits a box of half-extents hx, hy, hz seen from the front, with a little margin. */
-export function fitBox(hx: number, hy: number, hz: number, aspect: number, fovDeg = FOV, margin = 1.12): number {
-  const v = (fovDeg * Math.PI) / 360;
-  const h = Math.atan(Math.tan(v) * Math.max(0.1, aspect));
-  return Math.max((hx * margin) / Math.tan(h), (hy * margin) / Math.tan(v)) + hz;
+/** Every corner of a model, where its parents put it. */
+function pointsOf(o: THREE.Object3D): Vec3[] {
+  const out: Vec3[] = [];
+  const v = new THREE.Vector3();
+  o.traverse((m) => {
+    const at = (m as THREE.Mesh).isMesh && (m as THREE.Mesh).geometry.attributes.position;
+    if (at) for (let i = 0; i < at.count; i++) out.push(v.fromBufferAttribute(at, i).applyMatrix4(m.matrixWorld).toArray() as Vec3);
+  });
+  return out;
 }

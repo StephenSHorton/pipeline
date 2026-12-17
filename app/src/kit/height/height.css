@@ -1,0 +1,99 @@
+/* the asset's height, over its versions: a press on it makes it a field of the same height, so nothing under it moves */
+.hgt {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 4px;
+  min-height: 98px;
+  padding: 10px 12px;
+  border-radius: var(--r-panel);
+  background: var(--panel);
+}
+.hgt-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 28px;
+  margin: 0 -7px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: var(--r);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.hgt-btn:hover {
+  border-color: var(--hairline-strong);
+  background: var(--raised);
+}
+.hgt-btn:focus-visible {
+  outline-offset: 0;
+}
+.hgt-btn:active {
+  background: var(--body);
+}
+.hgt-btn svg {
+  flex: none;
+  color: var(--ink-2);
+}
+.hgt-btn:hover svg {
+  color: var(--ink);
+}
+.hgt-val {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hgt-field {
+  width: calc(100% + 14px);
+  height: 28px;
+  margin: 0 -7px;
+  padding: 0 6px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r);
+  background: var(--body);
+  color: var(--ink);
+  font-size: 14px;
+}
+.hgt-field:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.hgt-field[aria-invalid="true"] {
+  border-color: var(--bad);
+}
+.hgt-field::placeholder {
+  color: var(--ink-2);
+}
+.hgt-who,
+.hgt-say {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--ink-2);
+}
+.hgt-say[data-bad] {
+  color: var(--bad);
+}
+.hgt-say[hidden] {
+  display: none;
+}
+.hgt-do {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.hgt-do .btn {
+  height: 26px;
+  padding: 0 10px;
+}
+.hgt-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

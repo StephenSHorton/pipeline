@@ -732,9 +732,20 @@ impl Files {
     }
 }
 
+/// "45 cm", "1.9 m", as the screens say it (app/src/kit/height/height.ts).
+pub(crate) fn in_words(m: f64) -> String {
+    let (n, places, unit) = match m {
+        m if m < 0.1 => (m * 100.0, 10.0, "cm"),
+        m if m < 0.995 => (m * 100.0, 1.0, "cm"),
+        m => (m, 100.0, "m"),
+    };
+    format!("{} {unit}", (n * places).round() / places)
+}
+
 fn failed(height: f64, details: String) -> Job {
     let mut say = format!(
-        "The game files could not be written at {height} m, so they keep the size they had."
+        "The game files could not be written at {}, so they keep the size they had.",
+        in_words(height)
     );
     if crate::trouble::disk_full(&details) {
         say = format!("{say} {}", crate::trouble::in_words(details.clone()));

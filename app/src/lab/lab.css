@@ -261,3 +261,6 @@
 .lab-scroll .sfs {
   --sfs-ground: var(--body);
 }
+.lab-height {
+  width: 240px;
+}

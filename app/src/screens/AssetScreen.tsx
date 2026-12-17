@@ -3,12 +3,14 @@
 // model comes from the core (list_versions, read_version, read_file); nothing here is a sample.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
-import type { Asked, Engine, RunDetail, VersionEntry, VersionModel, VersionView } from "../api/contract";
+import type { Asked, Engine, Height, RunDetail, VersionEntry, VersionModel, VersionView } from "../api/contract";
 import { Button } from "../kit/button/Button";
 import { ChangeLine } from "../kit/change-line/ChangeLine";
 import { changeBetween } from "../kit/change-line/change";
 import { type CheckItem, Checks } from "../kit/checks/Checks";
 import { DecisionBar } from "../kit/decision-bar/DecisionBar";
+import { heightWords } from "../kit/height/height";
+import { HeightLine } from "../kit/height/HeightLine";
 import { ignoreHeld } from "../kit/held";
 import { Drawing, MakingTile, Redraw, SHEET_VIEWS } from "../kit/sheet-tile/SheetTile";
 import { madeSize, pickedSize } from "../kit/size-picker/sizes";
@@ -132,6 +134,22 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
       }),
     [shell, asset],
   );
+
+  // its real height (D31): the same for every version. An event brings the newest, and the files' sizes are read again
+  const [height, setHeight] = useState<Height | null>(null);
+  useEffect(() => {
+    let heardIt = false;
+    const stop = shell.listen((e) => {
+      if (e.channel !== "height-event" || !samePath(e.event.asset, asset)) return;
+      heardIt = true;
+      setHeight(e.event.height);
+      setRev((r) => r + 1);
+    });
+    a.read_height(asset)
+      .then((h) => !heardIt && setHeight(h))
+      .catch(() => undefined);
+    return stop;
+  }, [a, shell.listen, asset]);
 
   const { before, now } = pickPair(versions ?? [], rBefore, rNow);
   if (pick && pick.n !== now) setPick(null);
@@ -399,6 +417,28 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
   return (
     <main className="asc" aria-label="Light table">
       <div className="asc-body">
+        <div className="asc-left">
+        <HeightLine
+          height={height}
+          n={now}
+          files={nowV?.files ?? null}
+          making={!!mk && mk.n === now}
+          onSet={(m) =>
+            a.set_height(asset, m).then(
+              (h) => {
+                setHeight(h);
+                setRev((r) => r + 1);
+                return true;
+              },
+              (e) => {
+                shell.say({ kind: "refused", text: String(e?.message ?? e) });
+                return false;
+              },
+            )
+          }
+          onWrite={() => now != null && a.write_files(asset, now).catch(() => undefined).then(() => setRev((r) => r + 1))}
+          onTypingChange={shell.setTyping}
+        />
         <VersionsColumn
           versions={versions}
           thumbs={thumbs}
@@ -411,6 +451,7 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
           }}
           reference={photo ? { src: photo, alt: "Reference picture" } : null}
         />
+        </div>
         <div className="asc-main" data-running={(mk && line) ? true : undefined}>
           {mk && line && (
             <StepLine n={mk.n} steps={line.labels} done={stepsDone(line.groupOf, mk)} value={far} long={mk.long} waiting={shell.waiting.some((w) => !w.held)} state={stopping ? "stopping" : "running"} onStop={() => {
@@ -483,10 +524,31 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
                   after: { roblox },
                   onOpen: async (e) => {
                     shell.say(null);
-                    return a.open_files(asset, now, e).catch((x) => {
-                      shell.say({ kind: "refused", text: String(x?.message ?? x) });
-                      return null;
-                    });
+                    const open = () =>
+                      a.open_files(asset, now, e).catch((x) => {
+                        shell.say({ kind: "refused", text: String(x?.message ?? x) });
+                        return null;
+                      });
+                    // what opens has the asset's height: files with another size are written first (D31)
+                    if (nowV?.files && nowV.files.state !== "right") {
+                      try {
+                        await a.write_files(asset, now);
+                      } catch (x) {
+                        const still = nowV.files.height;
+                        shell.say({ kind: "refused", text: String((x as Error)?.message ?? x), action: { label: still ? `Open them at ${heightWords(still)}` : "Open them as they are", onClick: () => {
+                          shell.say(null);
+                          // said here: the row of buttons answers its own presses only
+                          void open().then((r) => {
+                            const text = [r && !r.opened && `The files are in ${r.folder}.`, r && e === "roblox" && roblox].filter(Boolean).join(" ");
+                            if (text) shell.say({ kind: "info", text });
+                          });
+                        } } });
+                        return null;
+                      } finally {
+                        setRev((r) => r + 1);
+                      }
+                    }
+                    return open();
                   },
                 }
               : null
