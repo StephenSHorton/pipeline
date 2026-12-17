@@ -1013,7 +1013,9 @@ exists in design-ui.md; until now it said drawing is not in the flow).
    cannot be read, the change is refused ("flow.json is missing"), never recorded as null.
    A `seed` or `shape_seed` in them (or in the note agent's answer) is then held to 1 to 2147483647 by the gate, before
    any folder exists. The note agent is told what the two do: a new `seed` is a new drawing and a new 3D shape, a new
-   `shape_seed` alone keeps the drawing and builds only the 3D shape again; it changes one only when the note asks for that.
+   `shape_seed` alone keeps the drawing and builds only the 3D shape again. It is told never to change either (Try again
+   picks new ones), as before it was told to change nothing a new drawing or 3D shape would fix: a note such as "the tail
+   is missing" must not start a 3D build on its own. A change sent by the app or an agent may still set them.
 
 3. **The picked texture size** (decisions.md D28): `MakeRequest` gains `size`, checked against `app/texture-size.json`
    before any folder exists. When it differs from the base version's it is recorded in `settings_change` with the reason

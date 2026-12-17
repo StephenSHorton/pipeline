@@ -362,7 +362,8 @@ These follow from the decisions above and the corrections below.
   still draws again, and a `shape_seed` left from an earlier Try again then stays (the build is new anyway, as its key holds
   the drawing's); with `concept` 0 there is no drawing, so Try again still takes a new seed and `shape_seed` is not read
   (a leftover one would make every new seed build the same mesh); the note reader is told what the two seeds do (app/core/src/agent.rs), in place of the old line that
-  drawing and 3D generation were not in the flow.
+  drawing and 3D generation were not in the flow, and still never to change either: a note never starts a new drawing or
+  3D build by itself, as before. Try again is the one place that picks new ones.
 - **As built, changes 6 and 7.** The game files stand under the bar as soon as a version finishes, accepted or not; what
   changes with Accept is "Accept puts it in the farm set" to "In the farm set". An older version says which one the set holds. Each button
   opens the engine's own folder. In the set, "Ready to judge" also names its version, and failed and unread ones wait first too, by

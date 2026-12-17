@@ -367,8 +367,10 @@ fn failed(
             };
             return t(say.into(), hint, None);
         }
-        let hole = has("[source] a big hole");
-        let broken = hole || has("[source] an end is missing");
+        // from the flaw picked above, never from the log: source.py writes every check, so one run can have a flat card
+        // or a sheet and a missing end; the message is the first FAIL, and that flaw is the one the drawing may be behind
+        let hole = say == "The 3D shape came out with a big hole in it.";
+        let broken = hole || say == "The 3D shape came out with an end missing.";
         // the mesh came from a version that finished: what this version changed is what failed, and a new seed would throw
         // away a drawing that was good. Not so when the mesh is the fault: that version was made before this was looked for,
         // and a new 3D shape from the same drawing is what helps
@@ -632,6 +634,45 @@ mod tests {
         assert_eq!(t.again, Some(Again::Drawing));
         // another fault in the same reused mesh still has no button
         let t = fail("FAIL  [source] flat card: thinnest side 0.004", log, from);
+        assert!(t.again.is_none() && t.hint.unwrap().contains("Version 1"));
+    }
+
+    /// source.py writes every check, so a sheet (or a flat card) and a missing end can fail in one run. The message is
+    /// the first FAIL, and the sheet is the fault said: Try again makes a new drawing, as it does for a sheet alone.
+    #[test]
+    fn a_sheet_with_a_missing_end_still_gets_a_new_drawing() {
+        let log = "+ py /p/stages/generate/source.py x\n\
+FAIL  [source] a sheet through the middle: it runs through the body\n\
+FAIL  [source] an end is missing: 0.82 m long where a whole model fills 1 m\n\
+FAIL  [source] a big hole into the hollow body: a ball 0.10 m wide gets in\n";
+        for (m, say) in [
+            (
+                "FAIL  [source] a sheet through the middle: it runs through the body",
+                "The 3D shape came out with a flat sheet through its middle.",
+            ),
+            (
+                "FAIL  [source] flat card: thinnest side 0.004",
+                "The 3D shape came out flat, like a card.",
+            ),
+        ] {
+            let t = fail(m, log, GEN);
+            assert_eq!(t.say, say);
+            assert_eq!(t.again, Some(Again::Drawing), "{m}");
+            assert_eq!(
+                t.hint.as_deref(),
+                Some("Try again makes a new drawing. Or say below what to change.")
+            );
+        }
+        // and from a finished version's mesh it is that version's sheet: no button, as before
+        let from = Made {
+            from_finished: Some(1),
+            ..GEN
+        };
+        let t = fail(
+            "FAIL  [source] a sheet through the middle: it runs through the body",
+            &format!("generate: reused from Version 1\n{log}"),
+            from,
+        );
         assert!(t.again.is_none() && t.hint.unwrap().contains("Version 1"));
     }
 
