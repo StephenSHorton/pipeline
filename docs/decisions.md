@@ -458,13 +458,15 @@ These follow from the decisions above and the corrections below.
     (dropping in a finished 3D model; freeing space). Building in 3D on Intel is "never tried", not "will fail". A macOS
     newer than 27 is "newer than the only version tested", never "tested".
   - **Red is a fact.** What is known not to work at all (Intel, macOS below 14, a drawer on either) is red wherever it is
-    said: the banner, its row in Settings and its line over Download. "May be slow or fail" and disk are the warn colour.
+    said: the banner, its row in Settings, its line over Download and the agreements screen's line. "May be slow or fail" and disk are the warn colour.
   - **Closed** is kept in `hardware-dismissed.json` beside the settings file, as the facts in tiers (chip kind, memory,
     macOS major version, each disk over or under its line, the step's need and the models a make loads). Free space moving
     within its line or a model being installed keeps it closed.
   - **Where:** the banner under the top bar on every screen, the start screen too; This Mac under the models list in Settings;
-    the lines over Download in the licence panel. The agreements screen gets nothing: Accept all downloads nothing (D29),
-    and that screen must fit without scrolling.
+    the lines over Download in the licence panel; and on the agreements screen (D29), one line over Accept all with the
+    banner's first warning word for word, in its colour, so someone on an Intel or 16 GB Mac learns it before accepting.
+    No line when there is nothing to warn about; it never blocks Accept all, and the screen still fits 1200x760 without
+    scrolling. A banner closed in the app does not hide that line: the screen comes before anything is set up.
   - **Testing:** the dev bridge's `--pretend-hardware` (refused on the real settings) lays made-up Macs over what was read;
     the app window has no such switch.
 - **Not known, so not said:** any time on any other Mac; what happens between 36 and 64 GB; each Mac's Metal working-set

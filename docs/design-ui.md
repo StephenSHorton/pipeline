@@ -392,6 +392,11 @@ licences that limit use, and the only yellow button, **"Accept all"**. No checkb
 link opens that licence word for word in the same place, with Back. Focus starts on the heading, goes to Back in a
 licence, and returns to the link that opened it. It fits the smallest window without scrolling.
 
+- **When this Mac has something to warn about** (D32), one line over Accept all: the banner's first warning word for word,
+  with its dithered mark, red when it will not work at all (an Intel chip, macOS below 14) and the warn colour when it may
+  be slow or fail (memory, disk), so someone on an Intel or 16 GB Mac learns it before accepting. It may wrap to two rows
+  and the screen still fits 1200x760. No line when there is nothing to warn about, or when this Mac cannot be read.
+  It only says it: no link, no close, Accept all as it is. A banner closed in the app does not hide it here.
 - **While the licences are being read** the window is the bare ground: no panel, no hairline.
 - **After Accept all** the keyboard goes back to where it was in the app, or on a first start to the start screen's field.
 - **When the accept could not be saved:** plain words first ("Pipeline could not save your answer, so nothing was
@@ -410,7 +415,7 @@ sent anywhere; `read_hardware`) and judges them against what was measured. It wa
 - **Otherwise one line under the top bar**, the message line's look with a dithered warn mark: the worst warning, then one
   link, "See this Mac in Settings" or "2 more in Settings" (the other rows Settings marks), and a close button. Red mark
   and edge when it is known not to work at all (an Intel chip, macOS below 14); the warn colour when it may be slow or
-  fail (memory, disk). The same fact is red in its Settings row and in its line over Download too. It stands on the
+  fail (memory, disk). The same fact is red in its Settings row, in its line over Download and on the agreements screen too. It stands on the
   start screen too, where a new person lands, and on Settings without its link. Never over the 3D view, no yellow button.
 - **Closed stays closed** until one of the facts it stood on changes: the chip, the memory, the macOS major version, either
   disk crossing its line, or the models a make needs. Free space moving within its line, or a model being installed, keeps

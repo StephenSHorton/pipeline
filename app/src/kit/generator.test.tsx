@@ -3,8 +3,8 @@
 // yellow button on Settings, the sheet tile, and the versions column's "said by" fix.
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { LicenceText, ModelView } from "../api/contract";
-import { SAMPLE_DUE, SAMPLE_MODELS, SAMPLE_MODELS_DIR, SAMPLE_PICTURE_NEEDS, sampleSheet } from "../api/samples";
+import type { HardwareReport, LicenceText, ModelView } from "../api/contract";
+import { SAMPLE_DUE, SAMPLE_HARDWARE, SAMPLE_MODELS, SAMPLE_MODELS_DIR, SAMPLE_PICTURE_NEEDS, sampleSheet } from "../api/samples";
 import { Agreements, AgreementsProblem } from "./agreements/Agreements";
 import { DecisionBar } from "./decision-bar/DecisionBar";
 import { isWrapped, LicenceBody, licenceLines } from "./licence-panel/LicenceBody";
@@ -12,6 +12,7 @@ import { LicencePanel } from "./licence-panel/LicencePanel";
 import { ModelList } from "./model-list/ModelList";
 import { acceptRefusal, agreementRows, applyModelEvent, bytes, dueSays, filesText, firstSelected, foundOnMac, isReady, licenceLead, limitsLine, modelName, modelWhat, panelAction, percent, progressBytes, rowFiles, settingsIntro, shortPath, stateText, stillWaiting, waitsBehind } from "./models/models";
 import { MakingTile } from "./sheet-tile/SheetTile";
+import { agreementsLine } from "./this-mac/mac";
 import { TopBar } from "./top-bar/TopBar";
 import { TwinView } from "./twin-view/TwinView";
 import { dropKind, flawWords, sheetLines } from "./words";
@@ -224,6 +225,42 @@ describe("the agreements screen (D29)", () => {
     for (const now of [SAMPLE_DUE, changed]) expect(acceptRefusal(one, now, tool)).toEqual({ text: expect.stringMatching(/new list: press Accept all again\.$/), detail: null });
     const h = renderToStaticMarkup(<Agreements due={one} readLicence={read} onAccept={async () => null} error={save} />);
     expect(h.indexOf(save.text)).toBeLessThan(h.indexOf("Details"));
+  });
+  describe("this Mac, one line over Accept all (D32)", () => {
+    const H = SAMPLE_HARDWARE as Record<keyof typeof SAMPLE_HARDWARE, HardwareReport>;
+    const on = (r: HardwareReport | null) => renderToStaticMarkup(<Agreements due={SAMPLE_DUE} readLicence={read} onAccept={async () => null} mac={agreementsLine(r)} />);
+    const accept = (h: string) => {
+      // warns only: still the one yellow Accept all, and it can be pressed
+      expect(primaries(h)).toHaveLength(1);
+      expect(primaries(h)[0]).toEndWith(">Accept all");
+      expect(primaries(h)[0]).not.toContain("disabled");
+    };
+    const lines = (h: string) => [...h.matchAll(/<p class="mfit-say"( data-fails="true")?>.*?<\/span>(.*?)<\/p>/g)].map((m) => ({ fails: !!m[1], say: m[2] }));
+    test("16 GB: the banner's first warning word for word, the warn colour, before Accept all", () => {
+      const h = on(H.M1_16);
+      expect(lines(h)).toEqual([{ fails: false, say: H.M1_16.warnings[0]!.say }]);
+      expect(h.indexOf("mfit-say")).toBeLessThan(h.indexOf("Accept all"));
+      accept(h);
+    });
+    test("Intel: red, it will not work at all", () => {
+      const h = on(H.INTEL);
+      expect(lines(h)).toEqual([{ fails: true, say: H.INTEL.warnings[0]!.say }]);
+      accept(h);
+    });
+    test("only the first of several, as the banner", () => {
+      expect(H.MANY.warnings.length).toBeGreaterThan(1);
+      expect(lines(on(H.MANY))).toEqual([{ fails: H.MANY.warnings[0]!.fails, say: H.MANY.warnings[0]!.say }]);
+    });
+    test("nothing to warn about, or this Mac not read: no line", () => {
+      for (const r of [H.MAC_64, H.MAC_128, null]) {
+        const h = on(r);
+        expect(h).not.toContain("mfit");
+        accept(h);
+      }
+    });
+    test("a banner closed in the app does not hide it here", () => {
+      expect(agreementsLine({ ...H.M1_16, dismissed: true })).toEqual({ say: H.M1_16.warnings[0]!.say, fails: false });
+    });
   });
   test("a registry that cannot be read: the reason and Try again", () => {
     const h = renderToStaticMarkup(<AgreementsProblem why="stages/models.json: broken" onRetry={noop} />);

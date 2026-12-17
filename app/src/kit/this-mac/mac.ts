@@ -23,3 +23,11 @@ export function modelFit(r: HardwareReport | null, id: string): FitLine[] {
 export function warnCount(r: HardwareReport): number {
   return r.rows.filter((x) => x.warn).length;
 }
+
+/** The one line the agreements screen says about this Mac before Accept all: the banner's first warning, word for word
+ * and red when it `fails`. Nothing when there is nothing to warn about. A closed banner does not hide it: the screen
+ * comes before anything is set up, and only says it. */
+export function agreementsLine(r: HardwareReport | null): FitLine | null {
+  const w = r?.warnings[0];
+  return w ? { say: w.say, fails: w.fails } : null;
+}

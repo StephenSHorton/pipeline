@@ -1,6 +1,8 @@
 // Proves the hardware banner (docs/decisions.md D32) in headless Chrome against the dev bridge, on new SCRATCH settings:
 // this Mac as it is, then made-up Macs (the bridge's --pretend-hardware): the banner on the start screen, its close
 // kept across a reload and dropped when the facts change, Settings' This Mac, and the lines over a model's Download.
+// First the agreements screen, before anything is accepted: its one line about this Mac over Accept all, at the window
+// given and at the smallest, 1200x760, saved in OUT_DIR/agreements.
 //
 //   bun scripts/prove-hardware.ts BRIDGE NEW_SCRATCH_DIR OUT_DIR PORT [--window 1440x900]
 //
@@ -31,7 +33,7 @@ mkdirSync(out, { recursive: true });
 mkdirSync(join(scratch, "empty-hf"), { recursive: true });
 
 let bridge: Subprocess | null = null;
-const startBridge = async (name: string, pretend: string | null) => {
+const startBridge = async (name: string, pretend: string | null, accept = true) => {
   if (bridge) {
     bridge.kill();
     await bridge.exited;
@@ -49,6 +51,7 @@ const startBridge = async (name: string, pretend: string | null) => {
     stderr: Bun.file(join(scratch, `bridge-${name}.log`)),
   });
   for (let i = 0; i < 100 && !(await call("making").then(() => true, () => false)); i++) await wait(100);
+  if (!accept) return;
   // the scratch settings only: Accept all as a person would press it, so the app opens
   const due = (await call("licences_due")) as { models: { id: string; licence: { sha256: string } }[] };
   if (due.models.length) await call("accept_licences", { licences: due.models.map((m) => ({ id: m.id, sha256: m.licence.sha256 })) });
@@ -96,6 +99,51 @@ try {
     await page.waitForSelector(".stm-words");
     await wait(400);
   };
+
+  // ---- the agreements screen, before Accept all: one line about this Mac, or none ----
+  const agr = join(out, "agreements");
+  mkdirSync(agr, { recursive: true });
+  const sizes: [number, number][] = [[width, height], ...(width === 1200 && height === 760 ? [] : [[1200, 760] as [number, number]])];
+  const RED = "rgb(255, 107, 90)";
+  const WARN = "rgb(242, 165, 65)";
+  for (const [pretend, name] of [[null, "this-mac"], ["m1-16", "m1-16"], ["intel", "intel"]] as [string | null, string][]) {
+    await startBridge(`agr-${name}`, pretend, false);
+    const r = (await call("read_hardware")) as { warnings: { say: string; fails: boolean }[] };
+    const first = r.warnings[0] ?? null;
+    for (const [w, h] of sizes) {
+      await page.setViewport({ width: w, height: h, deviceScaleFactor: 1 });
+      await page.goto(`${base}/?load=${++loads}#/`, { waitUntil: "networkidle2" });
+      await page.waitForSelector(".agr-card .agr-list");
+      // the line comes from read_hardware, beside the licences: give it the time it takes
+      if (first) await page.waitForSelector(".agr .mfit-say", { timeout: 5000 }).catch(() => undefined);
+      await wait(400);
+      const seen = await page.evaluate(() => {
+        const agr = document.querySelector(".agr")!;
+        const card = document.querySelector(".agr-card")!.getBoundingClientRect();
+        const line = document.querySelector<HTMLElement>(".agr .mfit-say");
+        const accept = [...document.querySelectorAll<HTMLButtonElement>(".agr-foot button")].find((b) => b.textContent?.trim() === "Accept all");
+        return {
+          scrolls: agr.scrollHeight > agr.clientHeight,
+          spare: Math.round(Math.min(card.top, window.innerHeight - card.bottom)),
+          line: line ? { say: line.innerText.trim(), fails: line.hasAttribute("data-fails"), color: getComputedStyle(line).color, tall: Math.round(line.getBoundingClientRect().height) } : null,
+          before: !!line && !!accept && !!(line.compareDocumentPosition(accept) & Node.DOCUMENT_POSITION_FOLLOWING),
+          accept: !!accept && !accept.disabled && accept.getAttribute("aria-disabled") !== "true",
+        };
+      });
+      const tag = `agreements, ${name}, ${w}x${h}`;
+      if (first) {
+        must(seen.line?.say === first.say, `${tag}: the banner's first warning word for word: ${seen.line?.say ?? "no line"}`);
+        must(seen.line?.fails === first.fails && seen.line?.color === (first.fails ? RED : WARN), `${tag}: ${first.fails ? "red, will not work" : "the warn colour, may be slow or fail"} (${seen.line?.color})`);
+        must(seen.before, `${tag}: the line stands before Accept all`);
+      } else must(seen.line === null, `${tag}: nothing to warn about, no line`);
+      must(seen.accept, `${tag}: Accept all can be pressed (warns, never blocks)`);
+      must(!seen.scrolls && seen.spare >= 0, `${tag}: fits without scrolling, ${seen.spare} px to spare${seen.line ? `, the line ${seen.line.tall} px tall` : ""}`);
+      const path = join(agr, `${name}-${w}x${h}.png`);
+      await page.screenshot({ path: path as `${string}.png` });
+      console.log(`     shot ${path}`);
+    }
+  }
+  await page.setViewport({ width, height, deviceScaleFactor: 1 });
 
   // ---- this Mac, as it is ----
   await startBridge("this-mac", null);

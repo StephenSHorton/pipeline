@@ -123,3 +123,7 @@
   margin: 0;
   font-size: 15px;
 }
+/* this Mac's one line over Accept all (D32): the look of the lines over Download */
+.agr .mfit {
+  margin-top: 14px;
+}
