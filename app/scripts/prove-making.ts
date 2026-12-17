@@ -210,6 +210,9 @@ try {
   await page.click(".mkl");
   await says(".mkl-pop", "garden gnome");
   await shot("13-in-line");
+  const go2 = await page.$eval(".tpb-go", (e) => e.getBoundingClientRect().right);
+  const running = await page.$eval(".tpb-status", (e) => e.getBoundingClientRect().left);
+  must(go2 < running, `Make new ends at ${Math.round(go2)}, what is being made starts at ${Math.round(running)}`);
   await page.click('.mkl-x[aria-label="Remove a garden gnome from the line"]');
   await says(".mkl", "2 waiting");
   await wait(200);

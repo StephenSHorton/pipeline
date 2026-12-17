@@ -71,13 +71,15 @@ export function MakingTile({ doing, label = doing, started, usual, why, note, sh
     <div className="sht" data-sheet={sheet ? true : undefined}>
       {sheet && <Drawing src={sheet} />}
       <div className="sht-foot">
-        <PixelGrid label={label} paused={paused} />
-        <span className="sht-words">
-          <span className="sht-doing">{doing}</span>
-          {started != null && <Clock started={started} usual={usual ?? null} />}
-          {why && <span className="sht-why">{why}</span>}
-          {note && <span className="sht-note">“{note}”</span>}
-        </span>
+        <div className="sht-say">
+          <PixelGrid label={label} paused={paused} />
+          <span className="sht-words">
+            <span className="sht-doing">{doing}</span>
+            {started != null && <Clock started={started} usual={usual ?? null} />}
+            {why && <span className="sht-why">{why}</span>}
+            {note && <span className="sht-note">“{note}”</span>}
+          </span>
+        </div>
         {redraw && <Redraw {...redraw} />}
       </div>
     </div>

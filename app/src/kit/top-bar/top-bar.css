@@ -74,8 +74,16 @@
   .tpb:has(.mkl) .tpb-crumbs {
     min-width: 152px;
   }
+  /* both buttons of the make going on keep their place; the field's hint gives way, so Make new is never under them */
   .tpb:has(.mkl) .tpb-make {
-    flex-basis: 556px;
+    flex: 1 1 556px;
+    min-width: 0;
+  }
+  .tpb:has(.mkl) .tpb-mid {
+    flex-shrink: 0;
+  }
+  .tpb:has(.mkl) .tpb-status {
+    max-width: clamp(104px, 100cqw - 1071px, 280px);
   }
 }
 .tpb-drop {
@@ -116,6 +124,9 @@
   color: var(--ink);
   font: 400 13px/1 var(--font-ui);
   outline: none;
+}
+.tpb-words:placeholder-shown {
+  text-overflow: ellipsis;
 }
 .tpb-words::placeholder {
   color: var(--ink-2);
