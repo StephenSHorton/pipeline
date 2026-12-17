@@ -7,12 +7,23 @@ export function labelsChanged(prev: number[], next: number[]): boolean {
   return next.some((x, i) => Math.abs(x - prev[i]!) >= 0.5);
 }
 
+/** Where a piece's name stands, and the most room it may take, in px. */
+export type Place = { at: number; room: number };
+
 /**
- * The room for the name under each piece, in px. Every name is centred under its piece and no wider than the way to the
- * nearest next one, or than fits beside the view's edge, so two never touch.
+ * Where the name under each piece goes. A name is centred under its piece and no wider than the way to the nearest next one, so
+ * two never touch. Close to the view's edge it moves in, as far as it stays clear of the next; a piece past the edge (the
+ * person zoomed or moved the view) has none. Null: the pieces are nearer to each other than `min`, so no names at all.
  */
-export function labelRooms(xs: number[], width: number): number[] {
-  return xs.map((x, i) => Math.max(0, Math.min(2 * x, 2 * (width - x), ...[xs[i - 1], xs[i + 1]].flatMap((o) => (o == null ? [] : [Math.abs(o - x) - 8])))));
+export function labelPlaces(xs: number[], width: number, min: number): (Place | null)[] | null {
+  const gaps = xs.map((x, i) => Math.min(...[xs[i - 1], xs[i + 1]].flatMap((o) => (o == null ? [] : [Math.abs(o - x) - 8]))));
+  if (gaps.some((g) => g < min)) return null;
+  return xs.map((x, i) => {
+    if (x < 0 || x > width) return null;
+    const at = Math.max(min / 2, Math.min(width - min / 2, x));
+    const room = 2 * Math.min(at, width - at, gaps[i]! / 2 - Math.abs(at - x));
+    return room < min ? null : { at, room };
+  });
 }
 
 /** A piece's height under its name. */

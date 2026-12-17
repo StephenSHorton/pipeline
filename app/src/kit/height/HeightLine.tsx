@@ -1,6 +1,6 @@
 // How tall the real thing is (docs/decisions.md D31), at the top of the light table's left column: "About 1.9 m tall", whose
 // word it is, and what that means for the shown version's game files. A press turns it into a field in the same place: Enter
-// or leaving it saves, Escape puts it back. Not known: it asks.
+// or leaving it saves, Escape puts it back. Left with something that is no height, it stays open and says so. Not known: it asks.
 // Look: bencho has nothing close (searched "edit a value in place: click text, type a number with units, save on enter":
 // ease-editor, ai-chat-input, slot-text). Behaviour: UI SDK Button and Input.
 import { Button as SdkButton } from "@ui-sdk/react/button";
@@ -25,6 +25,7 @@ type Props = {
   onSet: (metres: number) => Promise<boolean>;
   /** Write the shown version's game files again, after that went wrong. */
   onWrite: () => unknown;
+  /** The keyboard is in the field, or not any more. */
   onTypingChange?: (typing: boolean) => void;
   /** Lab only. */
   editing?: string;
@@ -33,9 +34,11 @@ type Props = {
 export function HeightLine({ height: h, n, files, making, onSet, onWrite, onTypingChange, editing }: Props) {
   const [text, setText] = useState<string | null>(editing ?? null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [inField, setInField] = useState(false);
   const id = useId();
   const shown = h?.metres ?? null;
   const open = text != null;
+  const typing = open && inField;
   const first = useRef("");
   const btn = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLInputElement>(null);
@@ -47,8 +50,10 @@ export function HeightLine({ height: h, n, files, making, onSet, onWrite, onTypi
   report.current = onTypingChange;
   const was = useRef(false);
   useEffect(() => {
-    if (was.current !== open) report.current?.(open);
-    was.current = open;
+    if (was.current !== typing) report.current?.(typing);
+    was.current = typing;
+  }, [typing]);
+  useEffect(() => {
     if (open && editing == null) field.current?.select();
     if (!open && back.current) btn.current?.focus();
     back.current = false;
@@ -63,23 +68,24 @@ export function HeightLine({ height: h, n, files, making, onSet, onWrite, onTypi
   const close = (toButton: boolean) => {
     back.current = toButton;
     setProblem(null);
+    setInField(false);
     setText(null);
   };
   const save = async (toButton: boolean) => {
     if (text == null || saving.current) return;
-    // nothing was changed: a guess stays a guess
-    if (text.trim() === first.current) return close(toButton);
+    // nothing was changed, or it was emptied and left: a guess stays a guess
+    if (text.trim() === first.current || (!toButton && !text.trim())) return close(toButton);
     const r = readHeight(text, shown);
-    // left with something that is no height: what stood there stands again
-    if ("problem" in r) return toButton ? setProblem(r.problem) : close(false);
+    // left with something that is no height: it stays, and says that it was not saved
+    if ("problem" in r) return setProblem(toButton ? r.problem : `Not saved yet. ${r.problem}`);
     saving.current = true;
     const ok = await onSet(r.metres).finally(() => (saving.current = false));
     if (ok) close(toButton);
   };
 
   const typed = text != null && text.trim() !== first.current ? readHeight(text, shown) : null;
-  // what it is read as, when that is not what stands in the field already
-  const reads = text != null && typed && "metres" in typed && heightWords(typed.metres) !== text.trim() ? `That is ${heightWords(typed.metres)}` : null;
+  // what it is read as, when that is not what stands in the field already; a lone number is asked about at once
+  const reads = !typed ? null : "problem" in typed ? (typed.ask ? typed.problem : null) : heightWords(typed.metres) !== text!.trim() ? `That is ${heightWords(typed.metres)}` : null;
   const says = n != null && h ? filesSay(n, files, shown, making) : null;
   const who = h?.by === "you" ? "You set this" : "The app's guess";
   return (
@@ -114,13 +120,16 @@ export function HeightLine({ height: h, n, files, making, onSet, onWrite, onTypi
                 if (!e.repeat) void save(true);
               }
             }}
+            onFocus={() => setInField(true)}
             onBlur={() => {
               // the window lost the keyboard, not the field
-              if (editing == null && document.hasFocus()) void save(false);
+              if (editing != null || !document.hasFocus()) return;
+              setInField(false);
+              void save(false);
             }}
           />
           <p className="hgt-say" id={`${id}-hint`} role="status" data-bad={problem ? true : undefined}>
-            {problem ?? reads ?? "To its highest point, ears and all. Enter saves it"}
+            {problem ?? reads ?? "To its highest point, ears and all. Enter or a click elsewhere saves it"}
           </p>
         </>
       ) : (

@@ -392,18 +392,21 @@ These follow from the decisions above and the corrections below.
     other version's are written when the person presses for them. Each engine's manifest.json says the height its files have
     (none: the master's own), and the app reads it there, so it says what the files are and not what they should be.
   - **Written all or not at all:** into a copy, measured in each engine's unit, then swapped with the old folder in one step. A
-    failure, a full disk or a closed app leaves the old files. The version being made gets its height when it is finished;
+    failure, a full disk or a closed app leaves the old files. Every engine folder that is there is written. The version being made gets its height when it is finished;
     another version's files are written also during a make, because a make writes only in its own folder and no model runs.
 - **As built, the screens.** What is past "the height shows, can be changed, and the group scene uses it" is our picks.
   - **On the asset screen** the height stands over the versions: "About 1.9 m tall" with "The app's guess", or "1.9 m tall" with
     "You set this", or "Say how tall it is". A press makes it a field in the same place. It takes "190 cm", "1.9 m", "6 ft 2"; a
-    number alone only when it can mean one thing, else the unit is asked for. Under a metre is said in centimetres.
+    number alone only when it can mean one thing, else the unit is asked for, already while it is typed. Under a metre is said
+    in centimetres. Left with something that is no height, the field stays open and says "Not saved yet".
   - **The game files:** a line under the height says how tall the shown version's files are now, not how tall they should be.
-    Pressing a game file button writes files of another size first, then opens them. If that fails it says so, and offers the
+    Pressing a game file button writes files of another size first, then opens them; a height typed just before
+    the press is saved first, and if it cannot be, nothing opens. If that fails it says so, and offers the
     old ones at the size they have.
   - **The Lineup** has no perspective any more: a metre is as many pixels everywhere on the floor. Before, pieces at the ends
     looked smaller and turned away. The camera stands lower, and each piece is turned a little further, as in the mock-up. A
     small piece gets more floor than it needs, so its name fits. Names may take two lines, with the height under them.
+    Zoomed in, only a name past the view's edge goes; when the pieces are too close together on screen there are no names.
   - **A piece with no known height** stands at the size it was made, and a line under the floor says which and that it is not
     the real size.
   - **Smaller things.** A new height shows the whole row again, also when the person had turned or zoomed the view. The names say
@@ -411,6 +414,9 @@ These follow from the decisions above and the corrections below.
     typed, as for a note.
   - **No changing a height in the Lineup.** The name there opens the piece, where the height is; a second control under each
     name would crowd a full floor.
+- **Known and left:** a small thing beside a very tall one is only a dot, as it would be. A horse set to 1,000 m is 3,571 studs
+  tall in Roblox and nothing warns. On a disk that cannot swap two folders in one step (not APFS), an app killed between the two
+  renames leaves the files in `export/.<stem>.old`, and the app says they are gone.
 - **Not proven:** the sizes are read from the written files. None of the three was imported into its engine at a real height.
 
 ## Open (not decided)

@@ -456,13 +456,22 @@ try {
   await wait(100);
   check((await page.evaluate(() => (document.activeElement as HTMLInputElement).labels?.[0]?.textContent)) === "How tall is the real thing?", "height: Enter opens a field with a label");
   check((await text("[data-testid=hgt-readout]")).endsWith("typing: yes"), "height: typing is reported");
+  const hintNow = () =>
+    page.evaluate(() => {
+      const p = document.getElementById(document.querySelector(".hgt-field")!.getAttribute("aria-describedby")!)!;
+      return `${p.getAttribute("role")}: ${p.textContent}`;
+    });
   await page.keyboard.type("1.9");
+  await wait(100);
+  check((await hintNow()) === "status: 1.9 cm or 1.9 m? Add the unit" && (await focused(page, "aria-invalid")) !== "true", `height: a lone number is asked about while it is typed ("${await hintNow()}")`);
+  await page.keyboard.press("Tab");
+  await wait(100);
+  check((await hintNow()) === "status: Not saved yet. 1.9 cm or 1.9 m? Add the unit" && (await text("[data-testid=hgt-readout]")) === "0.9 m, guess · typing: no", `height: left like that, it stays and says so ("${await hintNow()}")`);
+  await page.focus(".hgt-field");
+  await page.keyboard.press("End");
   await page.keyboard.press("Enter");
   await wait(100);
-  const hint = await page.evaluate(() => {
-    const p = document.getElementById(document.activeElement!.getAttribute("aria-describedby")!)!;
-    return `${p.getAttribute("role")}: ${p.textContent}`;
-  });
+  const hint = await hintNow();
   check((await focused(page, "aria-invalid")) === "true" && hint === "status: 1.9 cm or 1.9 m? Add the unit", `height: a number that could mean two things is asked about ("${hint}")`);
   await page.keyboard.type(" m");
   await page.keyboard.press("Enter");

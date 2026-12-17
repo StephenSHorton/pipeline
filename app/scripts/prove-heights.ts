@@ -128,7 +128,7 @@ const drawn = (page: Page, picture: string, mids: number[]) =>
 
 type Label = { name: string; tall: string; left: number; right: number; mid: number };
 const labels = (page: Page): Promise<Label[]> =>
-  page.$$eval(".lnp-labels li", (ls) => ls.map((l) => {
+  page.$$eval(".lnp-labels li:not([hidden])", (ls) => ls.map((l) => {
     const r = l.querySelector(".lnp-piece")!.getBoundingClientRect();
     return { name: l.querySelector(".lnp-name")!.textContent!, tall: l.querySelector(".lnp-tall")!.textContent!, left: r.left, right: r.right, mid: (r.left + r.right) / 2 };
   }));
@@ -220,6 +220,46 @@ try {
   await page.click(".vcol-head");
   await says(page, ".hgt-val", "1.88 m tall");
   must(true, "a press elsewhere saves it");
+
+  // a number that could be either, and a press elsewhere: it stays, and says it was not saved
+  await page.click(".hgt-btn");
+  await page.waitForSelector(".hgt-field");
+  await page.keyboard.type("170");
+  await wait(100);
+  must((await text(page, ".hgt-say")) === "170 cm or 170 m? Add the unit", `asked while it is typed: "${await text(page, ".hgt-say")}"`);
+  await page.click(".vcol-head");
+  await wait(300);
+  must((await text(page, ".hgt-say")) === "Not saved yet. 170 cm or 170 m? Add the unit" && (await page.$eval(".hgt-field", (e) => (e as HTMLInputElement).value)) === "170", `left like that: "${await text(page, ".hgt-say")}"`);
+  await shot(page, "asset-not-saved-yet");
+  await page.focus(".hgt-field");
+  await page.keyboard.press("Escape");
+  await wait(200);
+  must((await text(page, ".hgt-val")) === "1.88 m tall", "Escape puts the height back");
+  await says(page, ".hgt-files", "game files are this tall");
+
+  // a height, and at once a game file button: the files get it before they open
+  const asks: string[] = [];
+  const note = (q: { url(): string }) => void (/\/api\/(set_height|write_files|open_files)$/.test(q.url()) && asks.push(q.url().split("/").at(-1)!));
+  const unreal = () => page.evaluate(() => {
+    const b = [...document.querySelectorAll<HTMLElement>(".gmf-btn")].find((x) => x.innerText.trim() === "Unreal")!.getBoundingClientRect();
+    return [b.x + b.width / 2, b.y + b.height / 2] as const;
+  });
+  page.on("request", note);
+  await page.click(".hgt-btn");
+  await page.waitForSelector(".hgt-field");
+  await page.keyboard.type("1.5 m");
+  await page.mouse.click(...(await unreal()));
+  await page.waitForSelector(".gmf-told", { timeout: 60_000 });
+  const typed = await files(tallest);
+  must(asks.join(" ") === "set_height write_files open_files" && typed.state === "right" && typed.height === 1.5, `1.5 m typed, then Unreal pressed: ${asks.join(", ")}; the files were ${typed.height} m, ${typed.state}, when the folder opened`);
+  await shot(page, "asset-typed-then-unreal");
+  asks.length = 0;
+  await page.keyboard.press("Escape");
+  await page.mouse.click(...(await unreal()));
+  await page.waitForSelector(".gmf-told", { timeout: 60_000 });
+  must(asks.join(" ") === "open_files", `files that are right are only opened: ${asks.join(", ")}`);
+  page.off("request", note);
+  await page.keyboard.press("Escape");
   await page.click(".hgt-btn");
   await page.waitForSelector(".hgt-field");
   await type(heightWords(tall));
@@ -275,6 +315,31 @@ try {
   const each = px.map((x, i) => x / byLabel[i]!);
   must(Math.max(...each) / Math.min(...each) < 1.17, `one scale for all: ${l.map((x, i) => `${x.name} ${px[i]} px (${Math.round(each[i]!)} a metre)`).join(", ")}`);
   must(Math.min(...px) >= 48, `the smallest is ${Math.min(...px)} px tall`);
+
+  // ---- closer, a notch at a time: only a name at or past the edge goes; turned, the line says what is so ----
+  const box = (await (await page.$(".lnp-view"))!.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const notches: number[] = [];
+  for (let i = 1; i <= 6; i++) {
+    await page.mouse.wheel({ deltaY: -100 });
+    await wait(250);
+    const near = await labels(page);
+    notches.push(near.length);
+    if (i === 1) await shot(page, "lineup-one-notch");
+    const cut = await page.$$eval(".lnp-labels li:not([hidden]) .lnp-words", (ws) => ws.filter((w) => w.scrollWidth > w.clientWidth).length);
+    if (cut) must(false, `notch ${i}: ${cut} "Version" cut off`);
+    if ((await page.$(".lnp-many")) || (near.length > 0 && !apart(near))) must(false, `notch ${i}: names touch, leave the view or are all gone`);
+  }
+  must(notches[0]! >= l.length - 1 && notches.at(-1)! > 0, `names after each notch of zoom: ${notches.join(", ")} of ${l.length}`);
+  for (let i = 0; i < 6; i++) await page.mouse.wheel({ deltaY: 100 });
+  await wait(300);
+  must((await labels(page)).length === l.length, "all of them again, zoomed back out");
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 250, box.y + box.height / 2 + 40, { steps: 5 });
+  await page.mouse.up();
+  await wait(300);
+  must((await labels(page)).length > 0 || (await text(page, ".lnp-many")).startsWith("The pieces are too close together in this view"), `turned: ${(await labels(page)).length} names, "${await text(page, ".lnp-many")}"`);
+  await shot(page, "lineup-turned");
 
   // ---- a set opened for the first time: the guesses come in while the Lineup is open (a stand-in for the agent) ----
   const heard = JSON.stringify({ heights: want.map((m, i) => ({ n: i + 1, height_m: m })) });

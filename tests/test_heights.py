@@ -119,6 +119,7 @@ def test_each_engine_gets_the_real_height_in_its_own_unit(tmp_path, height, fron
         assert sorted(x[e] / x[e][1]) == pytest.approx(sorted([0.5 / TALL, 1, 1 / TALL]), rel=3e-3)
     ue = json.loads((d / "unreal/manifest.json").read_text())["mesh"]["expected_ue_bounds_cm"]
     assert ue["max"][2] - ue["min"][2] == pytest.approx(height * 100, abs=0.02)
+    assert json.loads((d / "unreal/manifest.json").read_text())["size_m"]["y"] == pytest.approx(height, abs=1e-4)
     for e in engines.EXPORTERS:
         assert json.loads((d / e / "manifest.json").read_text())["height_m"] == height
     # the master and every map are the very same bytes
@@ -177,6 +178,52 @@ def test_what_a_killed_run_left_is_cleared(tmp_path):
     assert extents(v / "export/box")["unreal"][1] == pytest.approx(1.3, rel=1e-5)
 
 
+@pytest.mark.parametrize("lock", [("/bin/chmod", "a-w"), ("/usr/bin/chflags", "uchg")])
+def test_a_read_only_folder_can_be_put_right(tmp_path, lock):
+    """The copy is as read-only as the folder: it must still go, or no later run could ever write."""
+    v = version(tmp_path)
+    d = v / "export" / "box"
+    before = tree(d)
+    subprocess.run([lock[0], "-R", *lock[1:], str(d / "unreal")], check=True)
+    try:
+        for _ in range(2):
+            p = again(v, 1.9)
+            assert p.returncode == 1 and str(d / "unreal") in p.stderr and ".box.new" not in p.stderr, p.stderr
+            assert tree(d) == before and os.listdir(v / "export") == ["box"]
+        assert not os.access(d / "unreal" / "manifest.json", os.W_OK)  # nothing of the person's is unlocked
+    finally:
+        subprocess.run(["/usr/bin/chflags", "-R", "nouchg", str(d)])
+        subprocess.run(["/bin/chmod", "-R", "u+w", str(d)])
+    # one that was left by the app as it was before this, half made and read-only
+    shutil.copytree(d / "unreal", v / "export/.box.new/unreal")
+    (v / "export/.box.new/unreal").chmod(0o555)
+    assert again(v, 1.9).returncode == 0
+    assert extents(d)["unreal"][1] == pytest.approx(1.9, rel=1e-5) and os.listdir(v / "export") == ["box"]
+
+
+def test_a_folder_whose_files_may_not_be_deleted(tmp_path):
+    """The files in it can be written, so it gets its size; the old folder, swapped out, must still go."""
+    v = version(tmp_path)
+    d = v / "export" / "box"
+    subprocess.run(["/bin/chmod", "+a", "everyone deny delete_child", str(d / "unreal")], check=True)
+    subprocess.run(["/bin/chmod", "+a", "everyone deny delete", str(d / "unreal/SM_box.glb")], check=True)
+    try:
+        assert again(v, 1.9).returncode == 0
+        assert os.listdir(v / "export") == ["box"] and extents(d)["unreal"][1] == pytest.approx(1.9, rel=1e-5)
+    finally:
+        subprocess.run(["/bin/chmod", "-RN", str(v)])
+
+
+def test_a_copy_in_the_way_that_cannot_go_is_said(tmp_path, monkeypatch):
+    v = version(tmp_path)
+    (v / "export/.box.new/sbox").mkdir(parents=True)
+    before = tree(v / "export/box")
+    monkeypatch.setattr(rewrite, "drop", lambda p: None)
+    with pytest.raises(SystemExit, match="in the way and cannot be deleted"):
+        rewrite.rewrite(v, "box", 1.7, rewrite.settings_of(v / "settings.json"))
+    assert tree(v / "export/box") == before
+
+
 def test_killed_at_any_moment_there_is_one_whole_size(tmp_path):
     v = version(tmp_path)
     heights = [1.0]
@@ -228,6 +275,13 @@ def test_only_the_engines_this_version_has(tmp_path):
     assert sorted(os.listdir(v / "export/box")) == ["asset.json", "master.glb", "my notes.txt", "roblox", "sbox"]
 
 
+def test_an_engine_the_settings_no_longer_name_gets_the_size_too(tmp_path):
+    v = version(tmp_path)
+    (v / "settings.json").write_text('{"exporters": ["sbox", "roblox"]}')
+    assert again(v, 1.9).returncode == 0
+    assert extents(v / "export/box")["unreal"][1] == pytest.approx(1.9, rel=1e-5)
+
+
 def test_the_assets_height_file(tmp_path, capsys):
     f = tmp_path / "height.json"
     assert engines.asset_height(tmp_path) is None and capsys.readouterr().out == ""
@@ -235,7 +289,7 @@ def test_the_assets_height_file(tmp_path, capsys):
     assert engines.asset_height(tmp_path) == 1.9
     f.write_text('{"metres": null, "by": "guess"}')  # nobody could tell
     assert engines.asset_height(tmp_path) is None and capsys.readouterr().out == ""
-    for bad in ("{", "[]", '{"metres": "1.9"}', '{"metres": true}', '{"metres": 0}', '{"metres": NaN}', '{"metres": 1e9}'):
+    for bad in ("{", "[]", '{"metres": 1.9}', '{"metres": 1.9, "by": "me"}', *(f'{{"metres": {m}, "by": "you"}}' for m in ('"1.9"', "true", "0", "NaN", "1e9"))):
         f.write_text(bad)
         assert engines.asset_height(tmp_path) is None, bad
         assert "keep the model's own size" in capsys.readouterr().out

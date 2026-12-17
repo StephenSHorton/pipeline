@@ -151,6 +151,9 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
     return stop;
   }, [a, shell.listen, asset]);
 
+  // a height on its way to the core: a game file button pressed meanwhile waits for it
+  const saving = useRef<Promise<boolean> | null>(null);
+
   const { before, now } = pickPair(versions ?? [], rBefore, rNow);
   if (pick && pick.n !== now) setPick(null);
   const byN = useMemo(() => new Map((versions ?? []).map((v) => [v.n, v])), [versions]);
@@ -423,19 +426,25 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
           n={now}
           files={nowV?.files ?? null}
           making={!!mk && mk.n === now}
-          onSet={(m) =>
-            a.set_height(asset, m).then(
-              (h) => {
-                setHeight(h);
-                setRev((r) => r + 1);
-                return true;
-              },
-              (e) => {
-                shell.say({ kind: "refused", text: String(e?.message ?? e) });
-                return false;
-              },
-            )
-          }
+          onSet={(m) => {
+            const p = a
+              .set_height(asset, m)
+              .then(
+                (h) => {
+                  setHeight(h);
+                  setRev((r) => r + 1);
+                  return true;
+                },
+                (e) => {
+                  shell.say({ kind: "refused", text: String(e?.message ?? e) });
+                  return false;
+                },
+              )
+              .finally(() => {
+                if (saving.current === p) saving.current = null;
+              });
+            return (saving.current = p);
+          }}
           onWrite={() => now != null && a.write_files(asset, now).catch(() => undefined).then(() => setRev((r) => r + 1))}
           onTypingChange={shell.setTyping}
         />
@@ -529,12 +538,17 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
                         shell.say({ kind: "refused", text: String(x?.message ?? x) });
                         return null;
                       });
-                    // what opens has the asset's height: files with another size are written first (D31)
-                    if (nowV?.files && nowV.files.state !== "right") {
+                    // a height was typed and left by this very press; when it cannot be saved, that is said, and nothing opens
+                    if (saving.current && !(await saving.current)) return null;
+                    // what opens has the asset's height: files with another size are written first (D31). Read now: what is
+                    // drawn may be from before that height
+                    const l = await a.list_versions(asset).catch(() => null);
+                    const files = (l?.find((v) => v.n === now) ?? nowV)?.files;
+                    if (files && files.state !== "right") {
                       try {
                         await a.write_files(asset, now);
                       } catch (x) {
-                        const still = nowV.files.height;
+                        const still = files.height;
                         shell.say({ kind: "refused", text: String((x as Error)?.message ?? x), action: { label: still ? `Open them at ${heightWords(still)}` : "Open them as they are", onClick: () => {
                           shell.say(null);
                           // said here: the row of buttons answers its own presses only

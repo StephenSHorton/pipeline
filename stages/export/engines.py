@@ -33,11 +33,15 @@ def asset_height(asset: Path) -> float | None:
     size the model was made at."""
     f = asset / "height.json"
     try:
-        h = json.loads(f.read_text()).get("metres")
+        said = json.loads(f.read_text())
+        h = said.get("metres")
     except FileNotFoundError:
         return None
     except (OSError, ValueError, AttributeError):
         print(f"  note  [height] {f.name} cannot be read: the game files keep the model's own size", flush=True)
+        return None
+    if said.get("by") not in ("you", "guess"):  # the app does not take it either
+        print(f"  note  [height] {f.name} does not say who set it: the game files keep the model's own size", flush=True)
         return None
     if h is not None and not good_height(h):
         print(f"  note  [height] {h!r} is not a height: the game files keep the model's own size", flush=True)

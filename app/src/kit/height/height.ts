@@ -24,7 +24,8 @@ const NUM = "(\\d+(?:[.,]\\d+)?|[.,]\\d+)";
 const WORD = "([a-z]+|''|[\"'”″’′])";
 const num = (s: string) => Number(s.replace(",", "."));
 
-export type Typed = { metres: number } | { problem: string };
+/** `ask`: it is a number that only lacks its unit. */
+export type Typed = { metres: number } | { problem: string; ask?: true };
 const SAY = "Type a height like 190 cm, 1.9 m or 6 ft 2";
 
 /**
@@ -48,7 +49,7 @@ export function readHeight(text: string, shown: number | null): Typed {
     const cm = shown != null && inCm(shown);
     if (cm && n >= 10) metres = n / 100;
     else if (!cm && n < 10) metres = n;
-    else return { problem: `${m[1]} cm or ${m[1]} m? Add the unit` };
+    else return { problem: `${m[1]} cm or ${m[1]} m? Add the unit`, ask: true };
   }
   m = said.match(new RegExp(`^${NUM}\\s*${WORD}$`));
   if (m) {

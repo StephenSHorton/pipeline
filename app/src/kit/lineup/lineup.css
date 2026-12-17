@@ -144,6 +144,8 @@
 .lnp-labels li {
   position: absolute;
   top: 0;
+  /* as wide as its words, up to its room: near the right edge it would else be squeezed into what is left there */
+  width: max-content;
   translate: -50% 0;
 }
 .lnp-piece {

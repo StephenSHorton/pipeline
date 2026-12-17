@@ -7,7 +7,7 @@ from the master that is there. No model runs, nothing is baked.
 All or nothing. The export folder is copied beside itself, the exporters write into the copy, each engine's mesh is read back
 and measured, and only then do the two folders change places in one step. Whatever goes wrong before that, the old files are
 untouched. The version's folder is locked while this runs, so two of these never write at once; the app takes the same
-lock while it copies a version. What a stopped one left behind is cleared by the next.
+lock while it copies a version. What a stopped one left behind is cleared by the next, also when it was copied read-only.
 
 Exit codes: 0 written, 1 failed (the reason is the last line of stderr)."""
 from __future__ import annotations
@@ -50,13 +50,25 @@ def swap(a: Path, b: Path) -> None:
     os.rename(aside, a)
 
 
+def drop(folder: Path) -> None:
+    """Delete one of our own copies. cp -p copies what is read-only or locked too, and such a folder cannot be emptied."""
+    if not folder.is_dir():
+        return
+    for c in (["/usr/bin/chflags", "-R", "nouchg"], ["/bin/chmod", "-RN"], ["/bin/chmod", "-R", "u+rwx"]):
+        subprocess.run([*c, folder], capture_output=True)
+    shutil.rmtree(folder, ignore_errors=True)
+
+
 def clear(export: Path, stem: str) -> None:
     """Put right what a run that was killed left: a folder it had moved aside comes back, its copy goes."""
     aside = export / f".{stem}.old"
     if aside.is_dir() and not (export / stem).exists():
         os.rename(aside, export / stem)
     for p in (aside, export / f".{stem}.new"):
-        shutil.rmtree(p, ignore_errors=True)
+        drop(p)
+        if p.exists():
+            # cp would put the new copy inside it
+            raise SystemExit(f"a copy left by an earlier try is in the way and cannot be deleted: {p}")
 
 
 def settings_of(file: Path) -> dict:
@@ -79,7 +91,8 @@ def rewrite(version: Path, stem: str, height: float, settings: dict) -> dict:
         if not all((here / f).is_file() for f in KEPT):
             raise SystemExit("this version's game files are not on this Mac any more")
         before = kept(here)
-        engines = [e for e in EXPORTERS if e in settings["exporters"] and (here / e).is_dir()]
+        # every one that is there, also one the settings no longer name: none keeps another size than the rest
+        engines = [e for e in EXPORTERS if (here / e).is_dir()]
         if not engines:
             raise SystemExit("this version has no game files")
         try:
@@ -91,7 +104,8 @@ def rewrite(version: Path, stem: str, height: float, settings: dict) -> dict:
             for e, p in runs:
                 said = p.communicate()[1].strip().splitlines()
                 if p.returncode:
-                    failed.append(f"{e}: {said[-1] if said else f'stopped with {p.returncode}'}")
+                    # the copy is gone by the time this is read: the folder it was made from is the one to look at
+                    failed.append(f"{e}: {said[-1].replace(str(new), str(here)) if said else f'stopped with {p.returncode}'}")
             if failed:
                 raise SystemExit("; ".join(failed))
             tall = {e: measured(e, new / e) for e in engines}
@@ -102,7 +116,7 @@ def rewrite(version: Path, stem: str, height: float, settings: dict) -> dict:
                 raise SystemExit("the master changed while its game files were written")
             swap(new, here)
         finally:
-            shutil.rmtree(new, ignore_errors=True)
+            drop(new)
         return {"height": height, "measured_m": tall}
     finally:
         os.close(door)

@@ -613,8 +613,12 @@ impl Files {
             let mut jobs = self.jobs.0.lock().unwrap();
             if self.stop.load(Ordering::SeqCst)
                 || matches!(jobs.all.get(&key), Some(Job::Writing))
-                || stale(&w).is_none()
             {
+                return;
+            }
+            if stale(&w).is_none() {
+                // nothing to write: what went wrong at another height is over
+                jobs.all.remove(&key);
                 return;
             }
             jobs.all.insert(key.clone(), Job::Writing);

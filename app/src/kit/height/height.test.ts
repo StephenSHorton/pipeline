@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { SAMPLE_FILES, SAMPLE_HEIGHTS } from "../../api/samples";
-import { labelRooms, notSized, pieceHeight } from "../lineup/layout";
+import { labelPlaces, notSized, pieceHeight } from "../lineup/layout";
 import { layRow, ROOM, turnedOutline } from "../twin-view/row";
 import { filesSay, heightWords, readHeight } from "./height";
 
@@ -8,6 +8,7 @@ const m = (t: string, shown: number | null = null) => {
   const r = readHeight(t, shown);
   return "metres" in r ? r.metres : r.problem;
 };
+const asks = (t: string, shown: number | null = null) => "ask" in readHeight(t, shown);
 const SAY = "Type a height like 190 cm, 1.9 m or 6 ft 2";
 const RANGE = "A height can be from 1 cm to 1,000 m";
 
@@ -27,6 +28,8 @@ test("a number alone is taken only when it can mean one thing", () => {
   expect([m("1.9"), m("2", 1.9), m("9.5", 1.9)]).toEqual([1.9, 2, 9.5]);
   expect(m("50", 0.45)).toBe(0.5);
   expect([m("190"), m("190", 1.9), m("1.9", 0.45)]).toEqual(["190 cm or 190 m? Add the unit", "190 cm or 190 m? Add the unit", "1.9 cm or 1.9 m? Add the unit"]);
+  // asked while it is typed; what is only half typed, or no height, is not
+  expect(["170", "17", "170 c", "two", "170 cm", "1.7", "2000 m"].map((t) => asks(t, 2.1))).toEqual([true, true, false, false, false, false, false]);
 });
 
 test("what is no height is refused in words", () => {
@@ -54,11 +57,39 @@ test("the lineup says whose height is a guess, and what has none", () => {
   expect(notSized([p("Hen", SAMPLE_HEIGHTS.asking)])).toBe("The app is guessing how tall Hen is. Until then it stands at the size it was made, not the real one.");
 });
 
+const MIN = 96;
+const apart = (xs: number[], width: number) => {
+  const l = labelPlaces(xs, width, MIN)!;
+  const on = l.filter((p) => p != null).sort((a, b) => a.at - b.at);
+  on.forEach((p, i) => {
+    expect(p.room).toBeGreaterThanOrEqual(MIN);
+    expect(p.at - p.room / 2).toBeGreaterThanOrEqual(0);
+    expect(p.at + p.room / 2).toBeLessThanOrEqual(width);
+    if (i) expect(p.at - p.room / 2).toBeGreaterThan(on[i - 1]!.at + on[i - 1]!.room / 2);
+  });
+  return l;
+};
+
 test("two names never touch, and none leaves the view", () => {
-  const xs = [40, 300, 420, 1000];
-  const rooms = labelRooms(xs, 1060);
-  expect(rooms).toEqual([80, 112, 112, 120]);
-  for (let i = 1; i < xs.length; i++) expect(xs[i]! - rooms[i]! / 2).toBeGreaterThan(xs[i - 1]! + rooms[i - 1]! / 2);
+  expect(apart([60, 300, 420, 1000], 1060)).toEqual([{ at: 60, room: 120 }, { at: 300, room: 112 }, { at: 420, room: 112 }, { at: 1000, room: 120 }]);
+  expect(apart([700], 1400)).toEqual([{ at: 700, room: 1400 }]);
+  // any zoom and any middle of the farm's row
+  for (let k = 0.5; k < 12; k *= 1.07) for (let by = -600; by <= 600; by += 37) {
+    const xs = [150, 400, 720, 1050, 1300].map((x) => (x - 720) * k + 720 + by);
+    if (labelPlaces(xs, 1440, MIN)) apart(xs, 1440);
+  }
+});
+
+test("a piece at or past the edge loses its own name at most", () => {
+  // one notch in: the first is past the edge, the last close to it
+  const l = apart([-30, 280, 720, 1060, 1410], 1440);
+  expect(l.map((p) => !!p)).toEqual([false, true, true, true, true]);
+  expect(l[4]!.at).toBe(1440 - MIN / 2);
+  // moved in, it would touch the next one's
+  expect(apart([5, 110, 400], 1440)[0]).toBeNull();
+  // too close together is something else, wherever the view's edge is
+  expect(labelPlaces([300, 380, 700], 1440, MIN)).toBeNull();
+  expect(labelPlaces([700, 620, 300], 1440, MIN)).toBeNull();
 });
 
 // the farm, roughly: hen, gate, cart, horse, pig

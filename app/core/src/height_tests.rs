@@ -497,6 +497,12 @@ fn a_failure_is_said_and_the_files_keep_their_size() {
         Some(1.9),
         "the height is the person's all the same"
     );
+    // back to the height the files have: that is no failure any more
+    w.set_height(&a, 0.98).unwrap();
+    assert_eq!(w.files(&a, 1), (Some(0.98), FilesState::Right));
+    w.svc.write_files(&s, 1, w.ev.clone()).unwrap();
+    w.set_height(&a, 1.9).unwrap();
+    until("failed", || w.files(&a, 1).1 == FilesState::Failed);
     std::fs::remove_file(w.script("fail")).unwrap();
     w.svc.write_files(&s, 1, w.ev.clone()).unwrap();
     assert_eq!(w.files(&a, 1), (Some(1.9), FilesState::Right));

@@ -15,7 +15,7 @@ import { parseGlb, type Prepared, prepareModel } from "../psx-viewport/prepare";
 import { PsxStage } from "../twin-view/stage";
 import { DegreeSlider } from "../view-controls/ViewControls";
 import { type PieceCard, Pieces } from "../pieces/Pieces";
-import { labelRooms, labelsChanged, notSized, pieceHeight } from "./layout";
+import { labelPlaces, labelsChanged, notSized, pieceHeight } from "./layout";
 import "../twin-view/twin-view.css";
 import "./lineup.css";
 
@@ -139,7 +139,7 @@ function Floor({ pieces, light, onOpen }: { pieces: LineupPiece[]; light: number
   const loading = pieces.some((x) => x.glb === undefined);
   const off = pieces.filter((x) => x.glb === null).length;
   // the room under each piece: a long name is cut to it, and a full floor shows no names at all
-  const rooms = labelRooms(xs, width);
+  const places = labelPlaces(xs, width, LABEL_MIN);
   // where they stand is known once the first frame is drawn: no names in the wrong places before it
   const laid = xs.length === onFloor.length;
   const placed = useRef<string[]>([]);
@@ -223,10 +223,10 @@ function Floor({ pieces, light, onOpen }: { pieces: LineupPiece[]; light: number
         {!ready && (loading || onFloor.length > 0) && <span className="lnp-empty">loading</span>}
         {!loading && !onFloor.length && <span className="lnp-empty">A piece stands here once you accept one of its versions</span>}
       </div>
-      {!onFloor.length || loading ? null : !laid || Math.min(...rooms) >= LABEL_MIN ? (
+      {!onFloor.length || loading ? null : !laid || places ? (
         <ul className="lnp-labels" data-laid={laid || undefined}>
           {onFloor.map((x, i) => (
-            <li key={x.key} style={{ maxWidth: laid ? rooms[i] : undefined, left: xs[i] != null && placed.current[i] === x.key ? `${xs[i]}px` : `${((i + 0.5) / onFloor.length) * 100}%` }}>
+            <li key={x.key} hidden={laid && !places![i]} style={laid && places![i] && placed.current[i] === x.key ? { maxWidth: places![i]!.room, left: places![i]!.at } : { left: `${((i + 0.5) / onFloor.length) * 100}%` }}>
               <Button className="lnp-piece" title={x.name} onClick={() => onOpen(x.key)}>
                 <span className="lnp-name">{x.name}</span>
                 <span className="lnp-tall mono">{pieceHeight(x.height)}</span>
@@ -236,7 +236,7 @@ function Floor({ pieces, light, onOpen }: { pieces: LineupPiece[]; light: number
           ))}
         </ul>
       ) : (
-        <p className="lnp-off lnp-many">{onFloor.length} pieces stand here, too many for a name under each. The Pieces tab has their names.</p>
+        <p className="lnp-off lnp-many">The pieces are too close together in this view for a name under each. The Pieces tab has their names.</p>
       )}
       {!loading && unsized && (
         <p className="lnp-off lnp-unsized" role="status">

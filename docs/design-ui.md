@@ -225,8 +225,10 @@ One asset. Layout at 1440 x 900, 10px padding and gaps.
   - "About 1.9 m tall" with "The app's guess" under it, or "1.9 m tall" with "You set this". Under a metre in centimetres. Not
     known: "Say how tall it is". A pencil at its right says it can be changed.
   - Pressing it makes it a field in the same place, all of it selected: Enter or leaving it saves, Escape puts it back. It
-    takes "190 cm", "1.9 m", "6 ft 2", and says what it reads when that is not what was typed ("That is 1.88 m"). An agent's show waits meanwhile, as for a note. A number
-    alone that could be two things is asked about: "190 cm or 190 m? Add the unit".
+    takes "190 cm", "1.9 m", "6 ft 2", and says what it reads when that is not what was typed ("That is 1.88 m"). An agent's
+    show waits while the keyboard is in it, as for a note. A number alone that could be two things is asked about as it is
+    typed: "190 cm or 190 m? Add the unit". Left with something that is no height, the field stays open with "Not saved yet."
+    and the reason; emptied and left, the old height is back.
   - One line says what that means for the shown version's game files, as they are now: "Writing Version 5's game files at
     1.9 m", "Version 5's game files are this tall", "... are still 1 m tall until you open them", "... get this
     height when it is finished". If they could not be written: why, Try again and Details.
@@ -290,7 +292,7 @@ One asset. Layout at 1440 x 900, 10px padding and gaps.
     newest accepted one, so an older version says "Version 8 is in the farm set". A set named "My set" reads "In My set".
   - "Game files for" **s&box**, **Unreal**, **Roblox**: a plain button for each engine that has files, which opens that
     engine's folder in Finder. Files that do not have the asset's height are written at it first, a few seconds, and then
-    opened (D31). "All files" opens the folder they are all in; its tooltip has the time they were written.
+    opened (D31), also when a height was typed and the button was the next press. "All files" opens the folder they are all in; its tooltip has the time they were written.
   - Only Roblox has something left to do by hand, so only pressing Roblox says it, in a small note over the button:
     "Roblox files opened in Finder. After import, set ResampleMode to Pixelated." It stays while he is in Finder.
   - A version with no game files says why instead: "Game files are written when the version finishes", "No game files: this
@@ -369,7 +371,8 @@ what-changed line.
   there (what waits is said in Pieces and Needs you). A press on the name opens the piece, where its height can be changed.
   - Pieces with no known height stand at the size they were made, and a line under the floor names them and says so.
   - A small piece gets at least 124px of floor for its name. A name takes two lines at most and is cut to the room under its
-    piece; on a full floor (under 96px a piece) there are none, and a line says the Pieces tab has them. Another line counts
+    piece. Zoomed in, a name near the edge moves in and one past it goes; the others stay. With under 96px from piece to
+    piece there are none, and a line says they are too close together in this view and that the Pieces tab has the names. Another line counts
     the pieces not accepted yet.
 - **Sheets**: each piece's newest drawing (`concept/sheet.png`) side by side with its flaws in
   words. Under D17 the make does not wait for this review.

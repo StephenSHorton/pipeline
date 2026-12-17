@@ -603,6 +603,6 @@ def test_the_real_height_reaches_only_the_exporters(tmp_path, tools):
     assert [l.removesuffix(" --height 1.9") for l in lines] == plain
     # a height that cannot be read never fails a make
     (tmp_path / "log.txt").unlink()
-    (a / "height.json").write_text('{"metres": "tall"}')
+    (a / "height.json").write_text('{"metres": "tall", "by": "you"}')
     p, lines = run(a, tools)
     assert p.returncode == 0 and lines == plain and "is not a height" in p.stdout
