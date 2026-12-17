@@ -16,7 +16,7 @@ use crate::show::{self, ShowArgs, ShowBoard, ShowRequest};
 use crate::state::{self, AssetState};
 use crate::texture;
 use crate::trouble::{self, Again, Made, Trouble};
-use crate::versions::{self, SettingChange, VersionEntry, VersionState};
+use crate::versions::{self, SettingChange, Version, VersionEntry, VersionState, WhyKind};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -127,6 +127,31 @@ pub struct Asked {
     pub n: Option<u32>,
     pub asset: Option<String>,
     pub waits: Option<String>,
+}
+
+/// The note an unfinished version was made from, for the why of the one tried in its place: that one starts from its
+/// settings, so the note is in them, and it would show nowhere else. One tried again itself has it from further back.
+fn note_of(asset: &Path, v: &Version) -> String {
+    let mut v = v.clone();
+    loop {
+        if let Some(note) = v.note.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+            let whose = match v.why.by.as_str() {
+                "you" => "Your note".to_string(),
+                by => format!("{by}'s note"),
+            };
+            return format!(" {whose} for Version {}: “{note}”", v.n);
+        }
+        let earlier = v
+            .from
+            .filter(|f| v.why.kind == WhyKind::Redo && *f < v.n)
+            .and_then(|f| versions::read(asset, f).ok())
+            .map(|e| e.version)
+            .filter(|e| e.state != VersionState::Done);
+        match earlier {
+            Some(e) => v = e,
+            None => return String::new(),
+        }
+    }
 }
 
 /// Passes a stage run's events on, and gives the line its turn when it ends.
@@ -531,18 +556,43 @@ impl Service {
 
     /// A version left `running` (or waiting on an agent that is no longer asked) by an app that closed mid-make
     /// reads as stopped. Only the answer changes, not the file.
+    /// One whose ending could not be written (a full disk) reads as it ended.
     fn fix_stale(&self, asset: &Path, mut e: VersionEntry) -> VersionEntry {
-        let v = &mut e.version;
-        let stale = match v.state {
+        let open = |v: &Version| match v.state {
             VersionState::Running => true,
             VersionState::WaitingForAgent => v.message.is_none(),
             _ => false,
         };
-        if stale && !self.maker.is_making(asset, v.n) {
-            v.state = VersionState::Stopped;
-            v.message = Some(trouble::CLOSED.into());
+        let kept = |e: &mut VersionEntry| {
+            let v = self.maker.unsaved(asset, e.version.n);
+            v.map(|v| e.version = v).is_some()
+        };
+        kept(&mut e);
+        if !open(&e.version) || self.maker.is_making(asset, e.version.n) {
+            return e;
+        }
+        // its make may have ended between the read and now: look again before saying the app closed
+        if !kept(&mut e)
+            && let Ok(now) = versions::read(asset, e.version.n)
+        {
+            e = now;
+        }
+        if open(&e.version) {
+            e.version.state = VersionState::Stopped;
+            e.version.message = Some(trouble::CLOSED.into());
         }
         e
+    }
+
+    /// Refuse while version `n`'s own file does not say yet how it ended.
+    fn saved(&self, asset: &Path, n: u32) -> crate::Result<()> {
+        self.maker.save_left();
+        match self.maker.unsaved(asset, n) {
+            None => Ok(()),
+            Some(_) => Err(format!(
+                "Version {n} could not be saved yet. Make room on the disk, then try again"
+            )),
+        }
     }
 
     /// What went wrong with a version and what can be done about it, from what its folder holds.
@@ -572,6 +622,7 @@ impl Service {
 
     /// Every version of an asset, oldest first.
     pub fn list_versions(&self, asset: &str) -> crate::Result<Vec<ListedVersion>> {
+        self.maker.save_left();
         let a = Self::asset_dir(asset)?;
         let flow = self.get_settings().flow_json();
         Ok(versions::list(&a)
@@ -601,6 +652,7 @@ impl Service {
 
     /// One version, with its outputs read like an asset's state.
     pub fn read_version(&self, asset: &str, n: u32) -> crate::Result<VersionView> {
+        self.maker.save_left();
         let a = Self::asset_dir(asset)?;
         let entry = self.fix_stale(&a, versions::read(&a, n)?);
         let outputs = state::read_state_in(
@@ -615,27 +667,30 @@ impl Service {
     /// Make a version: now, or in line when a make runs or waits already (line.rs). Returns its number, or its place in
     /// the line. Refused, in words, when it could not start even if nothing else ran.
     pub fn make_version(&self, req: &MakeRequest, sink: Arc<dyn Sink>) -> crate::Result<Asked> {
+        self.maker.save_left();
         // in place of the version of this asset being made now
-        let instead = req.instead
-            && self.making().is_some_and(|m| {
-                Path::new(&m.asset) == Self::asset_dir(&req.asset).unwrap_or_default()
-            });
+        let here = Self::asset_dir(&req.asset).unwrap_or_default();
+        let instead = self
+            .making()
+            .filter(|m| req.instead && Path::new(&m.asset) == here)
+            .map(|m| m.n);
         let request = MakeRequest {
             instead: false,
             more: More::default(),
             ..req.clone()
         };
         let more = req.more.clone();
-        let asked = self.submit(Want::Version { request, more }, instead, sink)?;
-        if instead && asked.waits.is_some() {
-            // it may have just ended by itself: then the next in line, this one, is starting already
-            let _ = self.stop_make();
+        let asked = self.submit(Want::Version { request, more }, instead.is_some(), sink)?;
+        if let Some(n) = instead.filter(|_| asked.waits.is_some()) {
+            // it may have just ended by itself: then the next in line, this one, is starting already and is not stopped
+            let _ = self.maker.stop(&self.runner, Some((&here, n)));
         }
         Ok(asked)
     }
 
     /// Put a version that failed, stopped or never had its note read right, in the way trouble.rs says can work.
     pub fn try_again(&self, asset: &str, n: u32, sink: Arc<dyn Sink>) -> crate::Result<Asked> {
+        self.maker.save_left();
         let a = Self::asset_dir(asset)?;
         let e = self.fix_stale(&a, versions::read(&a, n)?);
         let v = &e.version;
@@ -647,7 +702,7 @@ impl Service {
             .ok_or("Making it again as it is would fail the same way: say what to change")?;
         let mut more = More {
             again: Some(n),
-            why: Some(format!("Version {n} did not finish")),
+            why: Some(format!("Version {n} did not finish.{}", note_of(&a, v))),
             ..Default::default()
         };
         let mut request = MakeRequest {
@@ -661,8 +716,9 @@ impl Service {
                 let own = versions::settings_file(&a, &e);
                 let was = state::merged_settings_from(&own, None).0["seed"].clone();
                 more.why = Some(format!(
-                    "Tried again with a new drawing. Version {n}: {}",
-                    t.say
+                    "Tried again with a new drawing. Version {n}: {}{}",
+                    t.say,
+                    note_of(&a, v)
                 ));
                 more.change = Some(SettingChange {
                     path: "seed".into(),
@@ -695,6 +751,11 @@ impl Service {
     // ---- the line (D30, change 8) ----
 
     fn submit(&self, want: Want, first: bool, sink: Arc<dyn Sink>) -> crate::Result<Asked> {
+        self.submit_raw(want, first, sink)
+            .map_err(trouble::in_words)
+    }
+
+    fn submit_raw(&self, want: Want, first: bool, sink: Arc<dyn Sink>) -> crate::Result<Asked> {
         let mut l = self.line.lock().unwrap();
         let free = self.maker.check_free(&self.runner).is_ok();
         if free && (first || l.turn().is_none()) {
@@ -705,6 +766,13 @@ impl Service {
                 more: more.clone(),
                 ..request.clone()
             };
+            // Enter pressed twice: the second finds the first being made already
+            if let Some(n) = self.maker.making_this(&req).filter(|_| !first) {
+                return Ok(Asked {
+                    n: Some(n),
+                    ..Default::default()
+                });
+            }
             self.maker.check(&self.gate_rechecking(&sink), &req)?;
         }
         let id = l.add(want, first, sink.clone())?;
@@ -773,7 +841,7 @@ impl Service {
                     Err(e) => {
                         // it keeps its place and its words, says why, and the next one gets its turn
                         l.items[i].held = true;
-                        l.items[i].problem = Some(e);
+                        l.items[i].problem = Some(trouble::in_words(e));
                     }
                 }
                 l.save();
@@ -827,7 +895,7 @@ impl Service {
 
     /// Stop the make going on. Only that one: the next in line starts.
     pub fn stop_make(&self) -> crate::Result<()> {
-        self.maker.stop(&self.runner)
+        self.maker.stop(&self.runner, None)
     }
 
     /// The make going on now, for the status line.
@@ -843,6 +911,7 @@ impl Service {
         sink: Arc<dyn Sink>,
     ) -> crate::Result<VersionEntry> {
         let a = Self::asset_dir(asset)?;
+        self.saved(&a, n)?;
         let e = self.fix_stale(&a, versions::read(&a, n)?);
         if e.version.state != VersionState::Done {
             return Err(format!(
@@ -867,6 +936,7 @@ impl Service {
         sink: Arc<dyn Sink>,
     ) -> crate::Result<VersionEntry> {
         let a = Self::asset_dir(asset)?;
+        self.saved(&a, n)?;
         let mut e = versions::read(&a, n)?;
         if !e.version.accepted {
             return Err(format!("Version {n} is not accepted"));
@@ -914,6 +984,7 @@ impl Service {
         sink: Arc<dyn Sink>,
     ) -> crate::Result<VersionEntry> {
         let a = Self::asset_dir(asset)?;
+        self.saved(&a, n)?;
         self.maker.go_back(&self.runner, &a, n, sink.as_ref())
     }
 
@@ -1031,6 +1102,7 @@ impl Service {
     }
 
     pub fn list_set(&self, set: &str) -> crate::Result<Vec<Piece>> {
+        self.maker.save_left();
         let making = self.maker.making();
         let m = making
             .as_ref()
@@ -1108,6 +1180,7 @@ impl Service {
                 });
             }
             self.start_new(path, set.as_deref(), size, sink)
+                .map_err(trouble::in_words)
         }
     }
 
@@ -1248,21 +1321,18 @@ impl Service {
         let gate = self.gate_rechecking(&sink);
         // D21 with the Marigold accept: delight only when marigold-iid is accepted and installed
         let delight = gate.settings.delight_dropped() && gate.ready("marigold-iid");
-        let (a, why) = match &route {
-            Route::Glb(p) => (make::new_asset_from_file(&set, p, delight, size)?, None),
+        let a = match &route {
+            Route::Glb(p) => make::new_asset_from_file(&set, p, delight, size)?,
             _ => {
                 let first = make::first_settings(&route, delight, make::random_seed(), size)
                     .ok_or("not a picture or words")?;
-                (
-                    make::new_asset_generated(&set, &route, &first)?,
-                    make::first_why(&route),
-                )
+                make::new_asset_generated(&set, &route, &first)?
             }
         };
         let req = MakeRequest {
             asset: a.display().to_string(),
             more: More {
-                why,
+                why: make::first_why(&route),
                 ..Default::default()
             },
             ..Default::default()

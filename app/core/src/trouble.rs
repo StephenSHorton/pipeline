@@ -9,6 +9,7 @@
 use crate::agent::AgentConfig;
 use crate::versions::{Version, VersionState};
 use serde::Serialize;
+use std::path::Path;
 
 /// What Try again does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -71,11 +72,41 @@ fn step_words(step: Option<&str>) -> &'static str {
         Some("concept") => "drawing it",
         Some("generate") => "building it in 3D",
         Some("source" | "unspill" | "delight" | "match" | "parts") => "tidying the 3D shape",
-        Some("reduce" | "unwrap") => "simplifying the 3D shape",
+        Some("reduce") => "simplifying the 3D shape",
+        Some("unwrap") => "getting the 3D shape ready for painting",
         Some("bake" | "inspect") => "painting the model",
         Some("master" | "sbox" | "unreal" | "roblox" | "verify") => "saving the game files",
         _ => "starting this version",
     }
+}
+
+/// A tool, or the Mac itself, said there is no room left.
+pub fn disk_full(said: &str) -> bool {
+    ["No space left on device", "os error 28"]
+        .iter()
+        .any(|s| said.contains(s))
+}
+
+/// A press that could not start because of the disk, in plain words; anything else as it is.
+pub fn in_words(e: String) -> String {
+    if disk_full(&e) {
+        return "This Mac is out of disk space. Free some up, then try again.".into();
+    }
+    if !["(os error 13)", "(os error 30)", "(os error 1)"]
+        .iter()
+        .any(|s| e.ends_with(s))
+    {
+        return e;
+    }
+    let p = Path::new(e.split(": ").next().unwrap_or_default());
+    if !p.is_absolute() {
+        return e;
+    }
+    if p.exists() {
+        return format!("Pipeline is not allowed to open {}", p.display());
+    }
+    let there = p.ancestors().find(|a| a.is_dir()).unwrap_or(p);
+    format!("Pipeline is not allowed to write in {}", there.display())
 }
 
 /// The message without the checker's mark, then the last lines of the log that say something.
@@ -192,6 +223,13 @@ fn failed(
             Some(retry),
         );
     }
+    if disk_full(msg) || disk_full(body) {
+        return t(
+            "This Mac ran out of disk space.".into(),
+            "Free some up, then try again.",
+            Some(retry),
+        );
+    }
     if unread {
         let who = v.agent.as_deref().unwrap_or("The note reader");
         let again = "Your note is kept. Try again has it read again.";
@@ -233,16 +271,6 @@ fn failed(
     }
 
     // ---- what was around it: worth the same make again ----
-    if ["No space left on device", "os error 28"]
-        .iter()
-        .any(|s| has(s) || body.contains(s))
-    {
-        return t(
-            "This Mac ran out of disk space.".into(),
-            "Free some up, then try again.",
-            Some(Again::Same),
-        );
-    }
     if [
         "no shape: ",
         "no paint: ",
@@ -278,9 +306,13 @@ fn failed(
     let killed = ["(-9)", "(-15)", "(137)", "(143)", "signal: 9", "signal: 15"]
         .iter()
         .any(|s| has(s));
+    // who ended it is not known: a person, another program, or macOS for want of memory. Stop and quitting never come here
     if killed {
         return t(
-            format!("Pipeline was shut down while {}.", step_words(step)),
+            format!(
+                "This make was ended from outside while {}.",
+                step_words(step)
+            ),
             "Try again uses the same settings.",
             Some(Again::Same),
         );
@@ -307,8 +339,10 @@ fn failed(
         } else {
             "The finished model did not pass Pipeline's checks."
         })
-    } else if msg.starts_with("step failed (1)") && matches!(step, Some("reduce" | "unwrap")) {
+    } else if msg.starts_with("step failed (1)") && step == Some("reduce") {
         Some("The 3D shape could not be simplified.")
+    } else if msg.starts_with("step failed (1)") && step == Some("unwrap") {
+        Some("The simplified 3D shape could not be made ready for painting.")
     } else if msg.starts_with("step failed (1)") && step == Some("bake") {
         Some("The 3D shape could not be painted.")
     } else {
@@ -433,6 +467,11 @@ mod tests {
             (
                 "step failed (1): /p/target/release/sculta unwrap",
                 "+ /p/sculta reduce --in x\n+ /p/sculta unwrap --in y\nERR: unwrap: the layout failed its own check: 31 charts are mirrored\n",
+                "The simplified 3D shape could not be made ready for painting.",
+            ),
+            (
+                "step failed (1): /p/target/release/sculta reduce",
+                "+ /p/sculta reduce --in x\nERR: reduce: stopped at 5,179\n",
                 "The 3D shape could not be simplified.",
             ),
             (
@@ -517,7 +556,12 @@ mod tests {
             (
                 "step failed (-9): /usr/bin/lockf -k",
                 "+ py /p/stages/generate/run.py x\n",
-                "Pipeline was shut down while building it in 3D.",
+                "This make was ended from outside while building it in 3D.",
+            ),
+            (
+                "step failed (1): x (No space left on device (os error 28))",
+                "",
+                "This Mac ran out of disk space.",
             ),
             (
                 "step failed (1): /usr/bin/lockf -k",

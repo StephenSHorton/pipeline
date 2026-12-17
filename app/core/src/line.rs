@@ -74,6 +74,8 @@ pub struct Waiting {
     pub from: Option<u32>,
     /// The version it tries again.
     pub again: Option<u32>,
+    /// `again` has its note read into itself: no new version comes of it.
+    pub reads: bool,
     pub size: Option<Value>,
     pub by: String,
     pub since: String,
@@ -97,6 +99,7 @@ impl Item {
             note: None,
             from: None,
             again: None,
+            reads: false,
             size: None,
             by: "you".into(),
             since: self.since.clone(),
@@ -119,6 +122,7 @@ impl Item {
                 note: r.note.clone().filter(|n| !n.trim().is_empty()),
                 from: r.from,
                 again: more.again.or(more.resume),
+                reads: more.resume.is_some(),
                 size: r.size.clone(),
                 by: r.by.clone().unwrap_or(w.by.clone()),
                 ..w
@@ -215,7 +219,13 @@ impl Line {
                             request: b,
                             more: n,
                         },
-                    ) => a == b && m.again == n.again && m.resume == n.resume,
+                    ) => {
+                        let whole = |r: &MakeRequest, more: &More| MakeRequest {
+                            more: more.clone(),
+                            ..r.clone()
+                        };
+                        whole(a, m).same(&whole(b, n))
+                    }
                     _ => false,
                 }
         });

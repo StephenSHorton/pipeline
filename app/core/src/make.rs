@@ -24,6 +24,7 @@ use crate::versions::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
@@ -54,6 +55,19 @@ pub struct MakeRequest {
     /// What the app itself adds; a caller cannot.
     #[serde(skip)]
     pub more: More,
+}
+
+impl MakeRequest {
+    /// The very same thing asked for again. Try again draws a new seed at each press, so that is not compared.
+    pub fn same(&self, o: &MakeRequest) -> bool {
+        let bare = |r: &MakeRequest| MakeRequest {
+            more: More::default(),
+            ..r.clone()
+        };
+        bare(self) == bare(o)
+            && self.more.again == o.more.again
+            && self.more.resume == o.more.resume
+    }
 }
 
 /// What the Make field and Try again add to a make. Kept beside the request in the line's own file.
@@ -113,6 +127,8 @@ struct Making {
     asset: PathBuf,
     agent_pid: Arc<AtomicI32>,
     stop: Arc<AtomicBool>,
+    /// What was asked for, so the very same press twice is one make.
+    asked: MakeRequest,
 }
 
 /// What `start_make_from_file` answers: a make started, or it waits in line, or a plain no.
@@ -153,6 +169,9 @@ pub struct Maker {
     free: Arc<OnceLock<Box<dyn Fn() + Send + Sync>>>,
     /// The app is closing: what stops now was stopped by that.
     closing: Arc<AtomicBool>,
+    /// How versions stand whose version.json could not be written (a full disk). Read in place of the file, and written
+    /// again each time one is looked at, so nothing is lost while the app is open.
+    unsaved: Arc<Mutex<HashMap<(PathBuf, u32), Version>>>,
 }
 
 /// A version worked out from a request, before anything is written.
@@ -209,18 +228,6 @@ fn read_obj(p: &Path) -> crate::Result<Value> {
     }
 }
 
-/// Change a version's version.json and tell the sink. A version that cannot be read is left alone.
-fn update(asset: &Path, n: u32, sink: &dyn Sink, f: impl FnOnce(&mut Version)) {
-    let Ok(mut e) = versions::read(asset, n) else {
-        return;
-    };
-    f(&mut e.version);
-    if let Err(err) = versions::write(asset, &e.version) {
-        eprintln!("version.json: {err}");
-    }
-    tell(asset, &e.version, sink);
-}
-
 /// Tell the sink how a version stands now.
 pub(crate) fn tell(asset: &Path, v: &Version, sink: &dyn Sink) {
     sink.version(VersionEvent {
@@ -233,6 +240,53 @@ pub(crate) fn tell(asset: &Path, v: &Version, sink: &dyn Sink) {
 }
 
 impl Maker {
+    /// Change a version's version.json and tell the sink. One that cannot be read is left alone; one that cannot be
+    /// written is kept in memory (`unsaved`).
+    fn update(&self, asset: &Path, n: u32, sink: &dyn Sink, f: impl FnOnce(&mut Version)) {
+        let v = {
+            let mut left = self.unsaved.lock().unwrap();
+            let key = (asset.to_path_buf(), n);
+            let mut v = match left.remove(&key) {
+                Some(v) => v,
+                None => match versions::read(asset, n) {
+                    Ok(e) => e.version,
+                    Err(_) => return,
+                },
+            };
+            f(&mut v);
+            if let Err(err) = versions::write(asset, &v) {
+                eprintln!("version.json: {err}");
+                left.insert(key, v.clone());
+            }
+            v
+        };
+        tell(asset, &v, sink);
+    }
+
+    /// Write what could not be written before. What still cannot stays in memory.
+    pub fn save_left(&self) {
+        self.unsaved
+            .lock()
+            .unwrap()
+            .retain(|(a, _), v| versions::write(a, v).is_err());
+    }
+
+    /// How version `n` stands, when its version.json could not be written.
+    pub fn unsaved(&self, asset: &Path, n: u32) -> Option<Version> {
+        let key = (asset.to_path_buf(), n);
+        self.unsaved.lock().unwrap().get(&key).cloned()
+    }
+
+    /// The version being made from this very request, if there is one. Only for a request that names the version it starts
+    /// from: one that does not means the newest, which is the one being made now.
+    pub fn making_this(&self, req: &MakeRequest) -> Option<u32> {
+        let g = self.making.lock().unwrap();
+        let named = req.from.is_some() || req.more.resume.is_some();
+        g.as_ref()
+            .filter(|m| named && m.asked.same(req))
+            .map(|m| m.info.n)
+    }
+
     /// The make going on now.
     pub fn making(&self) -> Option<MakingInfo> {
         self.making.lock().unwrap().as_ref().map(|m| m.info.clone())
@@ -268,12 +322,13 @@ impl Maker {
     /// Stop the make going on and wait until its version says so: the app is closing. Nothing may start after this.
     pub fn close(&self, runner: &Runner) {
         self.closing.store(true, Ordering::SeqCst);
-        let _ = self.stop(runner);
+        let _ = self.stop(runner, None);
         runner.close();
         let t = std::time::Instant::now();
         while self.making().is_some() && t.elapsed() < std::time::Duration::from_secs(2) {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
+        self.save_left();
     }
 
     fn stopped_message(&self, otherwise: &str) -> String {
@@ -516,6 +571,8 @@ impl Maker {
                 .map_err(|e| format!("{}: {e}", asset.display()))?;
             // create_dir, not create_dir_all: an existing folder is never written into
             std::fs::create_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+            // a version of this number that was deleted by hand has no say any more
+            self.unsaved.lock().unwrap().remove(&(asset.clone(), n));
             fresh(versions::write_json(&dir.join("settings.json"), &own))?;
         }
         let (merged, _, _) = merged_settings_from(&dir.join("settings.json"), flow_json.as_deref());
@@ -610,16 +667,17 @@ impl Maker {
             asset: asset.clone(),
             agent_pid: agent_pid.clone(),
             stop: stop.clone(),
+            asked: req.clone(),
         });
         drop(g);
-        update(&asset, n, sink.as_ref(), |_| {});
+        self.update(&asset, n, sink.as_ref(), |_| {});
 
         let Some(note) = note.filter(|_| ask_agent) else {
             self.start_run(gate, runner, &asset, n, reuse_from.as_deref(), sink)?;
             return Ok(n);
         };
         let Some(cfg) = agent::resolve(settings) else {
-            update(&asset, n, sink.as_ref(), |v| {
+            self.update(&asset, n, sink.as_ref(), |v| {
                 v.message = Some(NO_AGENT.into())
             });
             self.release(&asset, n);
@@ -683,7 +741,7 @@ impl Maker {
         let outcome = agent::call(cfg, prompt, &dir, pid, stop);
         let answered = matches!(outcome, Outcome::Answer(_));
         let fail = |state: VersionState, msg: String| {
-            update(asset, n, sink.as_ref(), |v| {
+            self.update(asset, n, sink.as_ref(), |v| {
                 v.state = state;
                 v.message = Some(msg);
                 if answered {
@@ -765,7 +823,7 @@ impl Maker {
                 self.stopped_message("Stopped before the run started"),
             );
         }
-        update(asset, n, sink.as_ref(), |v| {
+        self.update(asset, n, sink.as_ref(), |v| {
             v.settings_change = set.iter().chain(&asked).cloned().collect();
             v.agent = Some(cfg.name.clone());
             // message is only why a version waits, failed or stopped; with changes, their reasons say why, and the
@@ -816,6 +874,7 @@ impl Maker {
             checks: Mutex::new(Checks::default()),
             first_fail: Mutex::new(None),
             last_err: Mutex::new(None),
+            full: Mutex::new(None),
         });
         match runner.start(vec![spec], settings.pipeline_root(), vs) {
             Ok(run) => {
@@ -828,7 +887,7 @@ impl Maker {
                 Ok(run)
             }
             Err(e) => {
-                update(asset, n, sink.as_ref(), |v| {
+                self.update(asset, n, sink.as_ref(), |v| {
                     v.state = VersionState::Failed;
                     v.message = Some(e.clone());
                 });
@@ -838,10 +897,14 @@ impl Maker {
         }
     }
 
-    /// Stop the make going on: the agent's process group, or the run's.
-    pub fn stop(&self, runner: &Runner) -> crate::Result<()> {
+    /// Stop the make going on: the agent's process group, or the run's. `only`: this version's make and no other, so one
+    /// that began meanwhile is left alone.
+    pub fn stop(&self, runner: &Runner, only: Option<(&Path, u32)>) -> crate::Result<()> {
         let g = self.making.lock().unwrap();
-        let m = g.as_ref().ok_or("No make is running")?;
+        let m = g
+            .as_ref()
+            .filter(|m| only.is_none_or(|(a, n)| m.asset == a && m.info.n == n))
+            .ok_or("No make is running")?;
         m.stop.store(true, Ordering::SeqCst);
         if let Some(run) = m.info.run {
             drop(g);
@@ -870,9 +933,20 @@ struct VersionSink {
     /// The first failed check, else the last line on stderr: the plain reason a run failed.
     first_fail: Mutex<Option<String>>,
     last_err: Mutex<Option<String>>,
+    /// The disk ran out: a tool said so, or this make's log could not be written for it.
+    full: Mutex<Option<String>>,
 }
 
 impl VersionSink {
+    fn note_full(&self, said: &str) {
+        if trouble::disk_full(said) {
+            self.full
+                .lock()
+                .unwrap()
+                .get_or_insert_with(|| said.trim().to_string());
+        }
+    }
+
     /// Move this make's bar, and say where it is now and whether that is further than before.
     fn bar(&self, f: impl FnOnce(&mut Making)) -> Option<(f64, bool)> {
         let mut g = self.maker.making.lock().unwrap();
@@ -894,9 +968,12 @@ impl Sink for VersionSink {
             RunEvent::Log {
                 run, line, stream, ..
             } => {
-                if let Some(f) = self.log.lock().unwrap().as_mut() {
-                    let _ = writeln!(f, "{line}");
+                if let Some(f) = self.log.lock().unwrap().as_mut()
+                    && let Err(e) = writeln!(f, "{line}")
+                {
+                    self.note_full(&e.to_string());
                 }
+                self.note_full(line);
                 self.checks.lock().unwrap().count(line);
                 let t = line.trim();
                 if t.split_whitespace().next() == Some("FAIL") {
@@ -959,25 +1036,34 @@ impl Sink for VersionSink {
                     .unwrap()
                     .clone()
                     .or_else(|| self.last_err.lock().unwrap().clone());
-                update(&self.asset, self.n, self.inner.as_ref(), |v| {
-                    v.state = if *ok {
-                        VersionState::Done
-                    } else if *cancelled {
-                        VersionState::Stopped
-                    } else {
-                        VersionState::Failed
-                    };
-                    v.made = ok.then(versions::now);
-                    v.checks = Some(checks);
-                    v.engine_files_at = (*ok && engine.is_dir()).then(versions::now);
-                    v.message = if *cancelled {
-                        Some(self.maker.stopped_message(trouble::STOPPED))
-                    } else if *ok {
-                        None
-                    } else {
-                        why.or_else(|| error.clone())
-                    };
-                });
+                let full = self.full.lock().unwrap().clone();
+                self.maker
+                    .update(&self.asset, self.n, self.inner.as_ref(), |v| {
+                        v.state = if *ok {
+                            VersionState::Done
+                        } else if *cancelled {
+                            VersionState::Stopped
+                        } else {
+                            VersionState::Failed
+                        };
+                        v.made = ok.then(versions::now);
+                        v.checks = Some(checks);
+                        v.engine_files_at = (*ok && engine.is_dir()).then(versions::now);
+                        v.message = if *cancelled {
+                            Some(self.maker.stopped_message(trouble::STOPPED))
+                        } else if *ok {
+                            None
+                        } else {
+                            let why = why.or_else(|| error.clone());
+                            // run.log may have lost the line that says it, so the message does
+                            match (why, full) {
+                                (Some(w), Some(f)) if !trouble::disk_full(&w) => {
+                                    Some(format!("{w} ({f})"))
+                                }
+                                (w, f) => w.or(f),
+                            }
+                        };
+                    });
                 self.maker.release(&self.asset, self.n);
             }
             RunEvent::Started { .. } => {}
@@ -1059,12 +1145,22 @@ pub fn route(input: &str) -> Route {
         .extension()
         .map(|e| e.to_string_lossy().to_lowercase())
         .unwrap_or_default();
+    if p.is_absolute() && p.is_dir() {
+        return Route::No(format!(
+            "That is a folder: {t}. Drop a picture or a .glb model"
+        ));
+    }
     if !p.is_file() {
-        // text that looks like a path but names no file is a mistake, not words
-        let pathy = (t.starts_with('/') || t.starts_with('~'))
+        // text that looks like a path but names no file is a mistake, not words: a file that was moved or renamed since
+        // it was picked, also with spaces in its path. Every path on this Mac begins in a folder that is there.
+        let on_this_mac = p.is_absolute()
+            && p.components()
+                .nth(1)
+                .is_some_and(|c| Path::new("/").join(c).is_dir());
+        let typed = (t.starts_with('/') || t.starts_with('~'))
             && !ext.is_empty()
-            && !t.contains(char::is_whitespace);
-        return if pathy {
+            && ext.chars().all(char::is_alphanumeric);
+        return if on_this_mac || typed {
             Route::No(format!("No such file: {t}"))
         } else {
             Route::Words(t.split_whitespace().collect::<Vec<_>>().join(" "))
@@ -1151,15 +1247,15 @@ pub fn first_settings(route: &Route, delight: bool, seed: u64, size: u64) -> Opt
     }))
 }
 
-/// Version 1's why for a picture or words.
+/// Version 1's why: the words, or the file as it was named when it was dropped (its copy has another name).
 pub fn first_why(route: &Route) -> Option<String> {
     match route {
-        Route::Picture(p) => Some(format!(
+        Route::Picture(p) | Route::Glb(p) => Some(format!(
             "First make, from {}",
             p.file_name().unwrap_or_default().to_string_lossy()
         )),
         Route::Words(w) => Some(format!("First make, from words: {w}")),
-        _ => None,
+        Route::No(_) => None,
     }
 }
 
@@ -1174,6 +1270,24 @@ fn free_name(set: &Path, base: &str) -> PathBuf {
     set.join(name)
 }
 
+/// The first six words, for a folder's name; a cut that ends on a small word ("a tin milk churn with a") goes back to
+/// the word before it.
+fn short_words(w: &str) -> String {
+    const SMALL: [&str; 17] = [
+        "a", "an", "the", "with", "of", "and", "or", "in", "on", "at", "to", "for", "by", "from",
+        "its", "that", "very",
+    ];
+    let all: Vec<&str> = w.split_whitespace().collect();
+    let mut l = all[..all.len().min(6)].to_vec();
+    while l.len() > 1
+        && l.len() < all.len()
+        && SMALL.contains(&l[l.len() - 1].to_lowercase().as_str())
+    {
+        l.pop();
+    }
+    l.join(" ")
+}
+
 /// Make a new asset folder in `set` for a picture or words: the picture copied in byte for byte as
 /// `reference.<ext>`, and `settings` (from [`first_settings`]) as its settings.json.
 pub fn new_asset_generated(set: &Path, route: &Route, settings: &Value) -> crate::Result<PathBuf> {
@@ -1182,7 +1296,7 @@ pub fn new_asset_generated(set: &Path, route: &Route, settings: &Value) -> crate
     }
     let base = match route {
         Route::Picture(p) => asset_name(&p.file_stem().unwrap_or_default().to_string_lossy()),
-        Route::Words(w) => asset_name(&w.split_whitespace().take(6).collect::<Vec<_>>().join(" ")),
+        Route::Words(w) => asset_name(&short_words(w)),
         _ => return Err("not a picture or words".into()),
     };
     let a = free_name(set, &base);
@@ -1376,7 +1490,7 @@ echo "done: x"
         }
         // Version 1 was asked for in a note, is accepted, and has reports, links and its own work files
         let one = a.join("takes/1");
-        update(&a, 1, sink.as_ref(), |v| {
+        m.update(&a, 1, sink.as_ref(), |v| {
             v.note = Some("comb too flat".into());
             v.why = Why {
                 kind: WhyKind::Note,
@@ -1549,7 +1663,7 @@ echo "done: x"
         std::fs::create_dir_all(b.join("out")).unwrap();
         let b = b.canonicalize().unwrap();
         assert_eq!(m.go_back(&r, &b, 1, sink.as_ref()).unwrap().version.n, 2);
-        m.stop(&r).unwrap();
+        m.stop(&r, None).unwrap();
         wait_for("the stop", || m.making().is_none());
         assert!(back(3).unwrap_err().contains("Version 3 is not finished"));
         assert_eq!(names(&a.join("takes")), ["1", "2", "3"]);
@@ -1684,7 +1798,7 @@ echo "done: x"
             Arc::new(Collect::default()),
         );
         r.grace = Duration::from_millis(200);
-        assert!(m.stop(&r).unwrap_err().contains("No make"));
+        assert!(m.stop(&r, None).unwrap_err().contains("No make"));
         assert_eq!(
             m.make_version(&g(&s), &r, &req(&a, None), sink.clone())
                 .unwrap(),
@@ -1706,7 +1820,7 @@ echo "done: x"
         wait_for("the run to start", || {
             m.making().and_then(|i| i.run).is_some()
         });
-        m.stop(&r).unwrap();
+        m.stop(&r, None).unwrap();
         wait_for("the stop", || m.making().is_none());
         assert_eq!(state(&a, 1), VersionState::Stopped);
         m.check_free(&r).unwrap();
@@ -1924,7 +2038,7 @@ echo 'Sure. {"settings_change":[{"path":"faces","to":1300,"reason":"room for the
                 .count()
                 >= 3
         });
-        m.stop(&r).unwrap();
+        m.stop(&r, None).unwrap();
         wait_for("the stop", || m.making().is_none());
         assert_eq!(state(&a, n), VersionState::Stopped);
 
@@ -2127,6 +2241,21 @@ echo '{"settings_change":[{"path":"size","to":512,"reason":"sharper"},{"path":"f
         );
         assert!(no("  ").starts_with("Type what to make"));
         // a sentence with a slash in it is still words
+        for w in [
+            "/ a slash",
+            "/nowhere near a barn",
+            "~ish rope",
+            "/very old cart",
+        ] {
+            assert!(matches!(route(w), Route::Words(_)), "{w}");
+        }
+        for (w, name) in [
+            ("a tin milk churn with a dented lid", "a tin milk churn"),
+            ("a gate with a", "a gate with a"),
+            ("a", "a"),
+        ] {
+            assert_eq!(short_words(w), name);
+        }
         assert!(matches!(route("a red/blue barrel"), Route::Words(_)));
         assert_eq!(asset_name("Old Lantern (dense)"), "old-lantern-dense");
         let set = d.path().join("harbour");

@@ -57,7 +57,7 @@ mkdir -p "$out/concept"; echo '{}' > "$out/concept/concept.json"; echo png > "$o
 while [ ! -e "$here/go/$name" ] && [ ! -e "$here/go/all" ]; do sleep 0.02; done
 echo '+ py stages/generate/run.py x'
 echo '+ py stages/generate/source.py x'
-grep -q '"seed": 7' "$set" && { echo '  FAIL  [source] flat card: thinnest side 0.004'; exit 1; }
+grep -Eq '"seed": 7(,|$)' "$set" && { echo '  FAIL  [source] flat card: thinnest side 0.004'; exit 1; }
 echo '+ sculta reduce --in x'
 grep -q '"fail"' "$set" && { echo 'ERR: no' >&2; exit 1; }
 echo glb > "$out/$name.glb"
@@ -553,4 +553,192 @@ fn the_next_make_waits_for_all_of_the_one_before() {
     w.idle();
     assert_eq!(version(&b, 1).state, VersionState::Done);
     assert!(w.svc.waiting_makes().is_empty());
+}
+
+/// A picked or dropped file that is gone by the time Make is pressed is never taken for words, also with spaces in its path.
+#[test]
+fn a_file_that_is_gone_starts_nothing() {
+    let w = World::new("off");
+    let dir = w.w.dir.path().join("my files");
+    std::fs::create_dir_all(dir.join("a barn")).unwrap();
+    let set = w.set().display().to_string();
+    let press = |p: PathBuf| {
+        w.svc
+            .start_make_from_file(&p.display().to_string(), Some(&set), None, w.ev.clone())
+            .unwrap()
+    };
+    let refused = || {
+        for f in ["gone picture.png", "gone model.glb", "no ending at all"] {
+            let r = press(dir.join(f));
+            assert!(!r.ok && r.asset.is_none() && r.waits.is_none(), "{f}");
+            let m = r.message.unwrap();
+            assert!(m.starts_with("No such file: ") && m.ends_with(f), "{m}");
+        }
+        let m = press(dir.join("a barn")).message.unwrap();
+        assert!(m.starts_with("That is a folder: "), "{m}");
+    };
+    refused();
+    assert_eq!(std::fs::read_dir(w.set()).unwrap().count(), 0);
+    // nor does one go in line
+    let a = w.asset("a", "{}");
+    w.make(&a, None, None);
+    refused();
+    assert!(w.svc.waiting_makes().is_empty());
+    // one in line has its own copy; if that goes too, the make is held with the reason, not made from its path
+    let pic = dir.join("a tin churn.png");
+    std::fs::write(&pic, b"png").unwrap();
+    let id = press(pic).waits.unwrap();
+    let cfg = w.w.settings_path.parent().unwrap();
+    std::fs::remove_dir_all(cfg.join("line").join(id)).unwrap();
+    w.go("all");
+    w.idle();
+    let l = w.svc.waiting_makes();
+    assert!(l[0].problem.as_deref().unwrap().starts_with("No such file"));
+    assert_eq!(std::fs::read_dir(w.set()).unwrap().count(), 1);
+}
+
+/// A version folder nothing can be written in while the make ends, as on a full disk.
+#[test]
+fn an_ending_that_could_not_be_written_is_told_and_written_later() {
+    use std::os::unix::fs::PermissionsExt;
+    let w = World::new("off");
+    let lock = |a: &str, mode: u32| {
+        let d = Path::new(a).join("takes/1");
+        std::fs::set_permissions(d, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let script = w.w.repo().join("bin/make-asset");
+    std::fs::write(
+        &script,
+        FAKE.replace(
+            "echo '+ sculta reduce --in x'",
+            "echo '+ sculta reduce --in x'\n[ \"$name\" = full ] && { echo 'OSError: [Errno 28] No space left on device' >&2; echo 'step failed (1): sculta reduce' >&2; exit 1; }\n[ \"$name\" = good ] && exit 0",
+        ),
+    )
+    .unwrap();
+    for (name, state) in [("full", VersionState::Failed), ("good", VersionState::Done)] {
+        let a = w.asset(name, "{}");
+        w.make(&a, None, None);
+        wait("the drawing", || {
+            Path::new(&a).join("takes/1/concept/sheet.png").is_file()
+        });
+        lock(&a, 0o555);
+        w.go(name);
+        w.idle();
+        assert_eq!(version(&a, 1).state, VersionState::Running, "the file");
+        let v = w.svc.list_versions(&a).unwrap().remove(0);
+        assert_eq!(v.entry.version.state, state);
+        assert_eq!(
+            w.svc.read_version(&a, 1).unwrap().entry.version.state,
+            state
+        );
+        if state == VersionState::Failed {
+            let t = v.trouble.unwrap();
+            assert_eq!(t.say, "This Mac ran out of disk space.");
+            assert!(t.details.unwrap().contains("No space left on device"));
+            let set = w.svc.list_set(&w.set().display().to_string()).unwrap();
+            assert!(!set[0].failed.as_ref().unwrap().closed);
+        } else {
+            assert!(w.svc.accept_version(&a, 1, w.ev.clone()).is_err());
+        }
+        // there is room again: the next look writes it, and a new start of the app reads it
+        lock(&a, 0o755);
+        w.svc.list_versions(&a).unwrap();
+        assert_eq!(version(&a, 1).state, state);
+        assert!(version(&a, 1).message.as_deref() != Some(CLOSED));
+        let again = Service::new(w.w.settings_path.clone()).unwrap();
+        assert_eq!(
+            again.list_versions(&a).unwrap()[0].entry.version.state,
+            state
+        );
+    }
+}
+
+#[test]
+fn the_same_press_twice_is_one_make() {
+    let w = World::new(
+        "cat > /dev/null; echo '{\"settings_change\": [{\"path\": \"faces\", \"to\": 900, \"reason\": \"fewer\"}]}'",
+    );
+    let a = w.asset("a", "{}");
+    w.go("all");
+    w.make(&a, None, None);
+    w.idle();
+    std::fs::remove_file(w.w.repo().join("bin/go/all")).unwrap();
+    let press = |note: &str| w.make(&a, Some(note), Some(1));
+    assert_eq!(press("fewer triangles").n, Some(2));
+    let twice = press("fewer triangles");
+    assert_eq!((twice.n, twice.waits), (Some(2), None));
+    assert!(w.svc.waiting_makes().is_empty());
+    // another note is another make
+    assert!(press("rounder").waits.is_some());
+    w.go("all");
+    w.idle();
+    // and once it is over, the same note asks for a new one
+    press("fewer triangles");
+    w.idle();
+    assert_eq!(version(&a, 4).note.as_deref(), Some("fewer triangles"));
+}
+
+/// The stop a redraw sends reaches the version it was pressed on and no other.
+#[test]
+fn a_stop_meant_for_one_version_leaves_the_next_alone() {
+    let w = World::new("off");
+    let a = w.asset("a", "{}");
+    w.make(&a, None, None);
+    let at = Path::new(&a).canonicalize().unwrap();
+    for other in [(at.as_path(), 2), (at.parent().unwrap(), 1)] {
+        assert!(w.svc.maker.stop(&w.svc.runner, Some(other)).is_err());
+    }
+    assert_eq!(w.making(), Some(("a".into(), 1)));
+    w.go("all");
+    w.idle();
+    assert_eq!(version(&a, 1).state, VersionState::Done);
+}
+
+#[test]
+fn a_note_stays_with_the_versions_tried_again_for_it() {
+    let w = World::new(
+        "cat > /dev/null; echo '{\"settings_change\": [{\"path\": \"faces\", \"to\": 900, \"reason\": \"fewer\"}]}'",
+    );
+    let a = w.asset("a", GEN);
+    w.go("all");
+    w.make(&a, None, None);
+    w.idle();
+    std::fs::remove_file(w.w.repo().join("bin/go/all")).unwrap();
+    w.make(&a, Some("fewer triangles"), Some(1));
+    for n in [2, 3] {
+        wait("its run", || {
+            w.svc.making().is_some_and(|m| m.n == n && m.step.is_some())
+        });
+        w.svc.stop_make().unwrap();
+        w.idle();
+        w.svc.try_again(&a, n, w.ev.clone()).unwrap();
+    }
+    w.go("all");
+    w.idle();
+    for n in [3, 4] {
+        assert_eq!(
+            version(&a, n).why.text,
+            format!(
+                "Version {} did not finish. Your note for Version 2: “fewer triangles”",
+                n - 1
+            )
+        );
+    }
+}
+
+#[test]
+fn a_set_that_cannot_be_written_in_is_said_in_words() {
+    use std::os::unix::fs::PermissionsExt;
+    let w = World::new("off");
+    let mode = |m| std::fs::set_permissions(w.set(), std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o555);
+    let set = w.set().display().to_string();
+    let r = w
+        .svc
+        .start_make_from_file("a cow", Some(&set), None, w.ev.clone());
+    mode(0o755);
+    assert_eq!(
+        r.unwrap_err(),
+        format!("Pipeline is not allowed to write in {set}")
+    );
 }
