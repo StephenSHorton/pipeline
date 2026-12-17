@@ -271,7 +271,7 @@ One asset. Layout at 1440 x 900, 10px padding and gaps.
   name. Once another size is picked its border turns ink, and Make works with no note: "Make Version 6 at 1024 px". With
   a note too, Make reads as before and the picked size wins over the agent's. Making the version, or showing
   another one, drops the pick. While a make runs, Make puts this one in line, and once there is something to make the bar says
-  so: "Makes run one at a time. It starts when Old cart is done." The
+  so: "Makes run one at a time. It starts when Old cart is done." (on two lines beside the game files in a small window). The
   game files exist when a version finishes, so Accept is the last click. Once accepted, the button reads
   "Version 5 accepted" with a plain "Undo" beside it (D25).
 - **The line under the bar** (D30): what Accept does, then the game files.

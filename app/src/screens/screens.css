@@ -35,6 +35,8 @@ body,
 }
 .asc {
   display: grid;
+  /* a long line under the bar never makes the screen wider than the window */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) auto;
   gap: 10px;
   min-height: 0;

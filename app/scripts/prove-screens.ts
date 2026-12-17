@@ -429,6 +429,9 @@ try {
     must((await said(".dcb-line")) === "Makes run one at a time. It starts when An old wooden barrel cart and a tin milk churn are done.", `under Make: "${await said(".dcb-line")}"`);
     const cut = await page.$$eval(".tpb-go, .tpb-status, .mkl, .tpb-needs, .msg-say, .dcb-line", (els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > innerWidth).map((e) => e.className));
     must(!cut.length, `nothing cut off${cut.length ? `, but ${cut.join(", ")}` : ""}`);
+    const past = await page.$$eval(".dcb-accept, .asc-main, .dcb", (els) => els.filter((e) => e.getBoundingClientRect().right > innerWidth).map((e) => e.className));
+    const apart = await page.evaluate(() => document.querySelector(".tpb-status")!.getBoundingClientRect().left - document.querySelector(".tpb-go")!.getBoundingClientRect().right);
+    must(!past.length && apart >= 8, `the screen ends at the window's edge${past.length ? `, but ${past.join(", ")}` : ""}, and ${Math.round(apart)} px stand between Make new and what is being made`);
     await shot(page, name("busy"));
     const hint = await page.$eval(".tpb-words", (e) => {
       const c = document.createElement("canvas").getContext("2d")!;

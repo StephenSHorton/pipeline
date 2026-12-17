@@ -354,7 +354,9 @@ These follow from the decisions above and the corrections below.
   known: a make whose process was ended says "ended from outside", not that Pipeline was shut down, and a failed unwrap says
   the simplified shape could not be made ready for painting. Words recorded in older versions stay as they were. The same
   note sent twice for the same version is one make, also while the first runs. Our own picks, not Stephen's words: Try again
-  puts the newest finished version on the left unless one stands there, a version tried again quotes the note of the one
+  puts the newest finished version on the left unless one stands there, a folder's name cut to six words does not end on a small
+  one ("a-tin-milk-churn", not "a-tin-milk-churn-with-a"; folders that exist keep theirs), with makes in line a narrow window
+  shows the running make's name without "Making", a version tried again quotes the note of the one
   before, and the Lineup names only the version on the floor.
 - **Replaces** the refusal of a second make that came with D16's "one at a time". That stands: two never run at once.
 

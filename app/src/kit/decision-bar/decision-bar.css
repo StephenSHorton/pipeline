@@ -1,5 +1,6 @@
 .dcb {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   width: 100%;
   gap: 6px;
   padding: 10px 12px 6px;
@@ -87,10 +88,14 @@
 .dcb-line {
   min-width: 0;
   margin: 0;
+  display: -webkit-box;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   font-size: 13px;
+  line-height: 1.35;
+  text-align: right;
 }
 .dcb-files {
   margin: 0;

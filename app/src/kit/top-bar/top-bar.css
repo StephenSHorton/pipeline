@@ -76,7 +76,14 @@
     display: none;
   }
   .tpb:has(.mkl) .tpb-crumbs {
-    min-width: 152px;
+    min-width: 140px;
+  }
+  /* what is being made and the line keep their own room, so they never slide under Make new */
+  .tpb:has(.mkl) .tpb-mid {
+    flex-shrink: 0;
+  }
+  .tpb:has(.mkl) .tpb-status {
+    max-width: clamp(104px, 100cqi - 1076px, 280px);
   }
   .tpb:has(.mkl) .tpb-make {
     flex-basis: 556px;
