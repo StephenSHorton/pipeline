@@ -226,7 +226,7 @@ function Floor({ pieces, light, onOpen }: { pieces: LineupPiece[]; light: number
       {!onFloor.length || loading ? null : !laid || places ? (
         <ul className="lnp-labels" data-laid={laid || undefined}>
           {onFloor.map((x, i) => (
-            <li key={x.key} hidden={laid && !places![i]} style={laid && places![i] && placed.current[i] === x.key ? { maxWidth: places![i]!.room, left: places![i]!.at } : { left: `${((i + 0.5) / onFloor.length) * 100}%` }}>
+            <li key={x.key} hidden={laid && !places![i]} style={laid && places![i] && placed.current[i] === x.key ? { maxWidth: places![i]!.room, left: places![i]!.at } : { maxWidth: `${100 / onFloor.length}%`, left: `${((i + 0.5) / onFloor.length) * 100}%` }}>
               <Button className="lnp-piece" title={x.name} onClick={() => onOpen(x.key)}>
                 <span className="lnp-name">{x.name}</span>
                 <span className="lnp-tall mono">{pieceHeight(x.height)}</span>

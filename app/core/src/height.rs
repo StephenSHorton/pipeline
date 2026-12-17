@@ -611,8 +611,7 @@ impl Files {
         let key = (w.asset.clone(), w.n);
         {
             let mut jobs = self.jobs.0.lock().unwrap();
-            if self.stop.load(Ordering::SeqCst)
-                || matches!(jobs.all.get(&key), Some(Job::Writing))
+            if self.stop.load(Ordering::SeqCst) || matches!(jobs.all.get(&key), Some(Job::Writing))
             {
                 return;
             }

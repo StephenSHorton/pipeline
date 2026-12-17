@@ -410,8 +410,8 @@ These follow from the decisions above and the corrections below.
   - **A piece with no known height** stands at the size it was made, and a line under the floor says which and that it is not
     the real size.
   - **Smaller things.** A new height shows the whole row again, also when the person had turned or zoomed the view. The names say
-    "Version 1", no longer "Version 1 · accepted": only accepted ones stand there. An agent's show waits while a height is
-    typed, as for a note.
+    "Version 1", no longer "Version 1 · accepted": only accepted ones stand there. An agent's show waits while the
+    keyboard is in the height's field, as for a note.
   - **No changing a height in the Lineup.** The name there opens the piece, where the height is; a second control under each
     name would crowd a full floor.
 - **Known and left:** a small thing beside a very tall one is only a dot, as it would be. A horse set to 1,000 m is 3,571 studs
