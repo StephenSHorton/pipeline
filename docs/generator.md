@@ -478,7 +478,8 @@ default stays `null`; `metallic` stays `"source"`.
 | `concept` | `1` | 1: draw the four-view sheet first (the photo is only a reference). 0: escape hatch, one picture straight to Generate |
 | `prompt` | `null` | the words the drawing is made from |
 | `reference` | `null` | the picture, relative to the asset folder; a reference, never a view |
-| `seed` | `null` | 1 to 2147483647; required when `generator` is set (the core writes one at creation) |
+| `seed` | `null` | 1 to 2147483647; required when `generator` is set (the core writes one at creation). A new seed makes a new drawing, and so a new 3D shape from it |
+| `shape_seed` | `null` | the 3D build's own random start, 1 to 2147483647 when set. null: the build takes `seed` (every asset made before this setting). Set alone, the drawing is kept and only the 3D shape is built again; Try again does that after a missing end or a big hole (7.6). Changing `seed` still draws again, whatever this is |
 | `views` | `["front", "right", "back", "left"]` | which panels of the sheet feed Generate |
 | `sheet_background` | `"#C8C8C8"` | light neutral grey; `"#8C8C8C"` (mid grey) for light subjects; never a colour, never dark |
 | `sheet_size` | `1152` | sheet width and height in pixels, a 2 x 2 grid |
@@ -510,6 +511,8 @@ the front view is unusable.
 $PY stages/generate/run.py --out OUT/generate --key KEY --seed N --faces 190000 --res 1024
     (--concept OUT/concept/concept.json --views front,right,back,left | --picture PATH)
 ```
+
+`--seed` is `shape_seed` when that is set, else `seed`. The concept step always takes `seed`.
 
 Inside, in order:
 
@@ -645,6 +648,13 @@ Check lines (the run counts them, the app shows them):
     at `gen_res` 1024: measure it again if that changes. With both checks the whole step took 3.7 to 7.6 s a model
     on 13 sources, three at once (8.1 to 29.8 s on a second run, the Mac busy); the hole check alone needs 0.5 to 1.3 GB.
 - A dropped model gets neither check nor a line about them: it has no known size, and how thick its walls are is its maker's choice.
+- **Try again after either FAIL keeps the drawing** (app/core/src/trouble.rs, `Again::Shape`): the new version keeps `seed`, so
+  its drawing is reused, and gets a new `shape_seed`, so only the 3D shape is built again (7.7). Measured on the dog with no back
+  end: from its same four drawings, 7 of 8 new random starts for the build came out with no big break. This holds also when the
+  broken mesh was reused from a version that finished before these checks existed: its drawing is reused, its build is not.
+  With concept 0 the person's own picture is kept the same way. A flat card and a sheet through the middle still get a new seed,
+  so a new drawing: section 2 has the same build failing from one sheet and working from another, and nobody has measured new
+  random starts from one drawing for those two faults.
 - **Facing, generated sources** (`--views`, which `make-asset` passes with the asset's `front`): `stages/generate/facing.py`
   compares the mesh with the drawn views at the four quarter turns, with no model.
   1. Which line the front lies on, Z or X: outlines at one height, so proportions count, over every drawn view. It must
@@ -689,7 +699,8 @@ has one. `make-asset` computes each key itself:
   "sheet_background", "concept_redraws", "model": "<registry id>", "files": {"<dest>": "<sha256>"}}`.
 - **generate key** = the same over `{"step": "generate", "v": 1, "input": <concept key, or the picture's sha256
   with concept off>, "views", "generator", "seed", "gen_faces", "gen_res", "files": {...},
-  "trellis_cli_sha256"}`.
+  "trellis_cli_sha256"}`. Its `"seed"` is the build's own: `shape_seed` when set, else `seed`. So with `shape_seed` null
+  every key is what it was before that setting existed, and a version made before it is still reused.
 
 If `DIR/concept/concept.json` has the same key and every file it lists exists, `make-asset` hard-links (copy if
 that fails) the folder into `OUT/concept/` and prints `concept: reused from Version 3`; the same for generate. The
@@ -697,6 +708,9 @@ check lines the step printed when it ran are kept in its record (`rows`), and th
 again with "(reused from Version 3)", so a version's counts include what is wrong with the drawing it was made from.
 Never a symlink: deleting an old version must not break a newer one. So a note about relief, budget or export
 re-runs only the later steps; a note that changes `seed`, `prompt`, `views` or the brief draws or builds again.
+A new `shape_seed` alone keeps the drawing (`concept: reused from Version 1`) and builds the 3D shape again: that is what Try
+again does after a missing end or a big hole (7.6). A `shape_seed` left from such a Try again stays when a later note changes
+`seed`; that version still draws again and builds again, because the build's key holds the new drawing's key.
 - **light key** (the delight step's light estimate: two Marigold passes, the slow part of it) = the same over `{"step": "delight",
   "v": 1, "paint_sha256": <the paint it reads, after source and unspill>, "settings": <delight_settings and any of delit.sh's
   variables set in the environment, without STRENGTH, OTHER, TAME and LIFT>, "code": <sha256 of delit.sh, render.py, infer.py,
@@ -995,6 +1009,9 @@ exists in design-ui.md; until now it said drawing is not in the flow).
    `agent::parse_answer` against the merged settings (`flow.json` defaults plus the base version's own copy) and
    records `from` from that merge. Test: `metallic` with no override records `"from": "source"`. If `flow.json`
    cannot be read, the change is refused ("flow.json is missing"), never recorded as null.
+   A `seed` or `shape_seed` in them (or in the note agent's answer) is then held to 1 to 2147483647 by the gate, before
+   any folder exists. The note agent is told what the two do: a new `seed` is a new drawing and a new 3D shape, a new
+   `shape_seed` alone keeps the drawing and builds only the 3D shape again; it changes one only when the note asks for that.
 
 3. **The picked texture size** (decisions.md D28): `MakeRequest` gains `size`, checked against `app/texture-size.json`
    before any folder exists. When it differs from the base version's it is recorded in `settings_change` with the reason

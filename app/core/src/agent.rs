@@ -152,8 +152,10 @@ Rules:
 - Change only settings that exist in the schema below (or a key inside one, as a dotted path like \
 export_settings.roblox.name). Never change stem, never a key starting with _.
 - Keep each value's type (a number stays a number). Change as little as the note needs.
-- Drawing and 3D generation are not in the flow yet: if the note asks for something only a new drawing or a new \
-dense model could fix, say so in \"message\" and return no changes.
+- seed and shape_seed are random starts, not looks: a new seed makes a new drawing and a new 3D shape from it; a new \
+shape_seed with the same seed keeps the drawing and builds only the 3D shape again. Change one only when the note asks \
+for a new drawing or for the 3D shape to be made again. For anything else only a new drawing or a new dense model could \
+fix, say so in \"message\" and return no changes.
 {size}- Answer with ONE JSON object and nothing else:
   {{\"settings_change\": [{{\"path\": \"faces\", \"to\": 1300, \"reason\": \"one line, plain words\"}}], \"message\": null}}
 
@@ -595,9 +597,12 @@ mod tests {
             "\"faces\": 1107",
             "the most triangles allowed",
             "settings_change",
+            // what the two random starts do, so a note never takes shape_seed for a look
+            "a new shape_seed with the same seed keeps the drawing",
         ] {
             assert!(p.contains(s), "{s}");
         }
+        assert!(!p.contains("not in the flow yet"));
     }
 
     fn stub(dir: &Path, body: &str) -> AgentConfig {

@@ -350,6 +350,18 @@ These follow from the decisions above and the corrections below.
   Try again with a new seed even when the mesh was reused from a version that finished. That version was made before these
   were looked for, the mesh itself is the fault, and going on from it keeps it. For a big hole the hint also says what to do
   when the thing is meant to be open. Our own pick, not the owner's words.
+- **Changed in change 5, 2026-12-17: Try again after a missing end or a big hole keeps the drawing.** It used to take a new
+  `seed`, and that one seed drives both the drawing and the 3D build, so a drawing the person liked was thrown away. Now the new
+  version keeps `seed` (the drawing is reused) and gets a new `shape_seed`, a new setting that only the 3D build reads (null: the
+  build takes `seed`, so every older version, key and reuse is unchanged). Evidence that the build is the fault: from one dog's
+  same four drawings, 7 of 8 new random starts for the build had no big break. It works the same for a mesh reused from a
+  version that finished before the checks existed. The hint says "Try again keeps the drawing and builds the 3D shape again"
+  and the version's why says "Made again: same drawing, new 3D shape". **Reason:** the owner said yes to it. Our own picks:
+  a flat card and a sheet through the middle still draw again, because the same build failed on one sheet and not on another
+  (generator.md section 2) and new random starts from one drawing were never measured for them; a note that changes `seed`
+  still draws again, and a `shape_seed` left from an earlier Try again then stays (the build is new anyway, as its key holds
+  the drawing's); the note reader is told what the two seeds do (app/core/src/agent.rs), in place of the old line that
+  drawing and 3D generation were not in the flow.
 - **As built, changes 6 and 7.** The game files stand under the bar as soon as a version finishes, accepted or not; what
   changes with Accept is "Accept puts it in the farm set" to "In the farm set". An older version says which one the set holds. Each button
   opens the engine's own folder. In the set, "Ready to judge" also names its version, and failed and unread ones wait first too, by

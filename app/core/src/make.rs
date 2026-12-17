@@ -58,7 +58,7 @@ pub struct MakeRequest {
 }
 
 impl MakeRequest {
-    /// The very same thing asked for again. Try again draws a new seed at each press, so that is not compared.
+    /// The very same thing asked for again. Try again draws a new seed or shape_seed at each press, so that is not compared.
     pub fn same(&self, o: &MakeRequest) -> bool {
         let bare = |r: &MakeRequest| MakeRequest {
             more: More::default(),
@@ -76,7 +76,7 @@ impl MakeRequest {
 pub struct More {
     /// The why of a first version ("First make, from hen.png") or of one made again.
     pub why: Option<String>,
-    /// Try again's own change: a new seed.
+    /// Try again's own change: a new seed (a new drawing), or a new shape_seed (the same drawing, a new 3D shape).
     pub change: Option<SettingChange>,
     /// The version this one tries again.
     pub again: Option<u32>,
@@ -2572,6 +2572,36 @@ echo '{"settings_change":[{"path":"size","to":512,"reason":"sharper"},{"path":"f
                 .unwrap_err()
                 .starts_with("seed must be")
         );
+        // a bad shape_seed, in the settings or from an agent's change, is refused the same way
+        std::fs::write(
+            a.join("settings.json"),
+            br#"{"generator": "trellis2", "seed": 9, "shape_seed": 0}"#,
+        )
+        .unwrap();
+        assert!(
+            m.make_version(&gate, &r, &req(&a, None), sink.clone())
+                .unwrap_err()
+                .starts_with("shape_seed must be")
+        );
+        std::fs::write(
+            a.join("settings.json"),
+            br#"{"generator": "trellis2", "seed": 9, "shape_seed": null}"#,
+        )
+        .unwrap();
+        let bad = MakeRequest {
+            changes: vec![ChangeRequest {
+                path: "shape_seed".into(),
+                to: 2147483648u64.into(),
+                reason: "r".into(),
+            }],
+            ..req(&a, None)
+        };
+        assert!(
+            m.make_version(&gate, &r, &bad, sink.clone())
+                .unwrap_err()
+                .starts_with("shape_seed must be")
+        );
+        assert!(!a.join("takes").exists());
         // all accepted and installed, tools set up: the make runs, with the model folders in its environment
         w.accept(&["trellis2", "dinov3", "birefnet", "qwen-image-2512"]);
         w.install(&["trellis2", "dinov3", "birefnet", "qwen-image-2512"]);

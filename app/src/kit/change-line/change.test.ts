@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Version } from "../../api/contract";
-import { changeBetween, realChanges, settingValue } from "./change";
+import { changeBetween, realChanges, settingName, settingValue } from "./change";
 
 const v = (n: number, o: Partial<Version> = {}): Version => ({
   n,
@@ -64,6 +64,13 @@ describe("what changed between two versions: only what is recorded", () => {
     expect(text(v(5), first)).toBe("First make, from words: an old cart.");
     const old = v(3, { from: undefined, why: { kind: "redo", text: "Bake ran out of rays", by: "Pipeline Lead" } });
     expect(text(v(2), old)).toBe("Made again with the same settings. Pipeline Lead: Bake ran out of rays.");
+  });
+  test("tried again with the same drawing: the core's words, and the setting in plain words", () => {
+    const why = { kind: "redo" as const, text: "Made again: same drawing, new 3D shape. Version 1: The 3D shape came out with an end missing.", by: "you" };
+    const two = v(2, { why, settings_change: [{ path: "shape_seed", from: null, to: 1807687189, reason: "A new random start for the 3D shape; the same drawing is kept" }] });
+    const c = changeBetween(v(1), two);
+    expect(c.text).toBe(why.text);
+    expect(c.changes.map((x) => [settingName(x.path), settingValue(x.path, x.from), settingValue(x.path, x.to)])).toEqual([["Seed of the 3D shape", "not set", "1807687189"]]);
   });
   test("values in plain words", () => {
     expect([settingValue("size", 512), settingValue("faces", 2000), settingValue("seed", 4242), settingValue("match", null), settingValue("roughness", { hoof: 1 })]).toEqual(["512 px", "2,000", "4242", "not set", '{"hoof":1}']);

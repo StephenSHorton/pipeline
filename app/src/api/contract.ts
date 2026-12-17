@@ -98,8 +98,11 @@ export type HeightEvent = { asset: string; name: string; height: Height };
 export type Trouble = {
   say: string;
   hint: string | null;
-  /** "drawing": a new seed; "same": the same settings; "note": the note is read again; "read": into this same version. */
-  again: "drawing" | "same" | "note" | "read" | null;
+  /**
+   * "drawing": a new seed (a new drawing and 3D shape); "shape": a new shape_seed (the same drawing, a new 3D shape); "same":
+   * the same settings; "note": the note is read again; "read": into this same version.
+   */
+  again: "drawing" | "shape" | "same" | "note" | "read" | null;
   /** Claude Code reads notes and is not on this Mac. */
   get_claude: boolean;
   details: string | null;

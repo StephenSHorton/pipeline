@@ -228,6 +228,11 @@ describe("trouble", () => {
     const h = t({ trouble: SAMPLE_TROUBLE.claude });
     expect(h.match(/<button[^>]*>([^<]*)</g)?.map((b) => b.replace(/.*>(.*)</, "$1"))).toEqual(["Get Claude Code", "Try again"]);
   });
+  test("a broken 3D shape: Try again, and the hint says the drawing is kept", () => {
+    const h = t({ trouble: SAMPLE_TROUBLE.hole });
+    expect(h).toContain(">Try again<");
+    expect(h).toContain("Try again keeps the drawing and builds the 3D shape again.");
+  });
   test("a stopped one starts again; one whose Try again waits in line has no second button", () => {
     expect(t({ trouble: SAMPLE_TROUBLE.stopped, stopped: true })).toContain(">Start again<");
     const h = t({ inLine: true });

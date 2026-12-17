@@ -6,7 +6,7 @@ import type { SettingsChange, Version } from "../../api/contract";
 const SAME = "Made again with the same settings";
 
 /** Settings a person meets elsewhere in the app, in those words; any other setting shows its own name. */
-const SETTING: Record<string, string> = { faces: "Triangles", size: "Texture size", prompt: "Words", seed: "Seed" };
+const SETTING: Record<string, string> = { faces: "Triangles", size: "Texture size", prompt: "Words", seed: "Seed", shape_seed: "Seed of the 3D shape" };
 
 export const settingName = (path: string): string => SETTING[path] ?? path;
 

@@ -13,6 +13,13 @@ export const SAMPLE_TROUBLE = {
     get_claude: false,
     details: "[source] flat card: thinnest side 0.004 of the longest (limit 0.02)\n\nThe end of its log:\n  ok    [source] faces: 120,000\n  FAIL  [source] flat card: thinnest side 0.004 of the longest (limit 0.02)",
   },
+  hole: {
+    say: "The 3D shape came out with a big hole in it.",
+    hint: "Try again keeps the drawing and builds the 3D shape again. If it is meant to be open, say so below.",
+    again: "shape",
+    get_claude: false,
+    details: "[source] a big hole into the hollow body: a ball 0.10 m wide gets in and reaches 54% of the skin from inside (limit 10%)\n\nThe end of its log:\n  ok    [source] faces: 120,000\n  FAIL  [source] a big hole into the hollow body: a ball 0.10 m wide gets in and reaches 54% of the skin from inside (limit 10%)",
+  },
   none: {
     say: "The finished model did not pass Pipeline's checks.",
     hint: "The same model with the same settings would fail the same way. Say below what to change.",

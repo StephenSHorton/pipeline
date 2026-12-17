@@ -30,7 +30,8 @@ source/ too (docs/generator.md section 7).
 
 --reuse-from DIR (the base version's folder): when DIR/concept or DIR/generate was made with the same key (the
 settings, inputs, model files and tool that made it), it is hard-linked into --out instead of drawn or built again, and
-the ok and warn lines that step printed then are printed again, marked as reused. The delight step's light estimate
+the ok and warn lines that step printed then are printed again, marked as reused. The build's key and --seed take the
+setting shape_seed when it is set, else seed; so a new shape_seed alone keeps the drawing and builds the 3D shape again. The delight step's light estimate
 (the two Marigold passes) is reused the same way, so a new triangle count, texture size or delight strength runs no model.
 
 --settings FILE reads the asset's settings from FILE instead of ASSET_DIR/settings.json (the app keeps one copy per
@@ -324,9 +325,10 @@ def main(argv=None) -> int:
     if gen not in (None, "trellis2"):
         raise SystemExit(f"generator {gen!r}: the only generator is \"trellis2\" (or null: use shape and paint)")
     if gen:
-        seed = S.get("seed")
-        if isinstance(seed, bool) or not isinstance(seed, int) or not 1 <= seed <= 2147483647:
-            raise SystemExit("seed must be a whole number from 1 to 2147483647")
+        for k in ("seed", "shape_seed"):  # shape_seed may be null: the 3D build then takes seed
+            seed = S.get(k)
+            if (k == "seed" or seed is not None) and (isinstance(seed, bool) or not isinstance(seed, int) or not 1 <= seed <= 2147483647):
+                raise SystemExit(f"{k} must be a whole number from 1 to 2147483647")
         SHAPE = PAINT = OUT / "generate" / "source.glb"
     need = ([] if gen else [(SHAPE, "shape"), (PAINT, "paint")]) + ([(PHOTO, "photo")] if S["unspill"] or PARTS else [])
     for f, what in need:
@@ -378,12 +380,15 @@ def main(argv=None) -> int:
                 raise SystemExit("concept is off and there is no picture")
             ginput = sha256_file(REF)
         cli = os.environ.get("TRELLIS_CLI")
-        gkey = key_of({"step": "generate", "v": GENERATE_V, "input": ginput, "views": S["views"], "generator": gen, "seed": S["seed"],
+        # the 3D build's own random start: shape_seed when set (Try again after a broken shape keeps the drawing and sets
+        # only this), else seed. It goes in the key's "seed", so a key made before shape_seed existed is the same key
+        shape_seed = S["seed"] if S.get("shape_seed") is None else S["shape_seed"]
+        gkey = key_of({"step": "generate", "v": GENERATE_V, "input": ginput, "views": S["views"], "generator": gen, "seed": shape_seed,
                        "gen_faces": S["gen_faces"], "gen_res": S["gen_res"], "files": trellis_files(os.environ.get("TRELLIS_MODELS")),
                        "trellis_cli_sha256": sha256_file(cli) if cli else None})
         if on("generate") and not reuse("generate", gkey, base, OUT / "generate"):
             detach(OUT / "generate")
-            cmd = [py, "-B", ST / "generate/run.py", "--out", OUT / "generate", "--key", gkey, "--seed", num(S["seed"]),
+            cmd = [py, "-B", ST / "generate/run.py", "--out", OUT / "generate", "--key", gkey, "--seed", num(shape_seed),
                    "--faces", num(S["gen_faces"]), "--res", num(S["gen_res"])]
             if int(S["concept"] or 0):
                 cmd += ["--concept", concept_json, "--views", ",".join(S["views"])]

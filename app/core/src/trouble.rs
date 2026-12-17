@@ -6,7 +6,10 @@
 //! So a make that failed on what it drew, built or cut fails the same way when simply made again: Try again then takes a
 //! new seed, which is a new drawing and a new 3D shape. Where nothing can change by itself (a dropped model, or a cut of
 //! a drawing an earlier version finished with) there is no Try again, and the hint says what can help. A missing end or a
-//! big hole is in the mesh itself, so there a new seed helps even when a finished version had the same mesh.
+//! big hole is in the mesh itself: there Try again keeps the drawing and builds only the 3D shape again, with a new
+//! `shape_seed` (from one dog's same four drawings, 7 of 8 new starts came out whole), also when a finished version had
+//! the same mesh. A flat card and a sheet through the middle still get a new drawing: the same build failed on one sheet
+//! and not on another (docs/generator.md section 2), and nothing has measured new starts from one drawing for those.
 use crate::agent::AgentConfig;
 use crate::versions::{Version, VersionState};
 use serde::Serialize;
@@ -18,6 +21,8 @@ use std::path::Path;
 pub enum Again {
     /// A new version with a new seed: a new drawing and a new 3D shape.
     Drawing,
+    /// A new version with a new `shape_seed` and the same seed: the same drawing, a new 3D shape.
+    Shape,
     /// A new version with the same settings: what went wrong was not in them.
     Same,
     /// A new version from the same note, read again.
@@ -365,7 +370,8 @@ fn failed(
         let hole = has("[source] a big hole");
         let broken = hole || has("[source] an end is missing");
         // the mesh came from a version that finished: what this version changed is what failed, and a new seed would throw
-        // away a drawing that was good. Not so when the mesh is the fault: that version was made before this was looked for
+        // away a drawing that was good. Not so when the mesh is the fault: that version was made before this was looked for,
+        // and a new 3D shape from the same drawing is what helps
         if let Some(n) = made.from_finished.filter(|_| {
             !broken
                 && body
@@ -380,17 +386,24 @@ fn failed(
                 None,
             );
         }
-        let new = if made.draws {
-            "Try again makes a new drawing."
-        } else {
-            "Try again builds a new 3D shape."
+        let (new, again) = match (broken, made.draws) {
+            (true, true) => (
+                "Try again keeps the drawing and builds the 3D shape again.",
+                Again::Shape,
+            ),
+            (true, false) => (
+                "Try again builds the 3D shape again from the same picture.",
+                Again::Shape,
+            ),
+            (false, true) => ("Try again makes a new drawing.", Again::Drawing),
+            (false, false) => ("Try again builds a new 3D shape.", Again::Drawing),
         };
         let or = if hole {
             "If it is meant to be open, say so below."
         } else {
             "Or say below what to change."
         };
-        return t(say.into(), &format!("{new} {or}"), Some(Again::Drawing));
+        return t(say.into(), &format!("{new} {or}"), Some(again));
     }
     if !made.generated && step == Some("source") {
         return t(
@@ -506,8 +519,18 @@ mod tests {
         ] {
             let t = fail(message, log, GEN);
             assert_eq!(t.say, say);
-            assert_eq!(t.again, Some(Again::Drawing), "{message}");
-            assert!(t.hint.unwrap().starts_with("Try again makes a new drawing"));
+            // a missing end or a big hole is the 3D build's fault: the drawing is kept
+            let broken = message.contains("an end is missing") || message.contains("a big hole");
+            let (again, hint) = if broken {
+                (
+                    Again::Shape,
+                    "Try again keeps the drawing and builds the 3D shape again.",
+                )
+            } else {
+                (Again::Drawing, "Try again makes a new drawing")
+            };
+            assert_eq!(t.again, Some(again), "{message}");
+            assert!(t.hint.unwrap().starts_with(hint), "{message}");
             let d = t.details.unwrap();
             assert!(
                 d.contains(message.trim_start_matches("FAIL").trim()) && !d.starts_with("FAIL")
@@ -570,19 +593,48 @@ mod tests {
         for (m, hint) in [
             (
                 "FAIL  [source] an end is missing: 0.82 m long where a whole model fills 1 m",
-                "Try again makes a new drawing. Or say below what to change.",
+                "Try again keeps the drawing and builds the 3D shape again. Or say below what to change.",
             ),
             (
                 "FAIL  [source] a big hole into the hollow body: a ball 0.10 m wide gets in",
-                "Try again makes a new drawing. If it is meant to be open, say so below.",
+                "Try again keeps the drawing and builds the 3D shape again. If it is meant to be open, say so below.",
             ),
         ] {
             let t = fail(m, log, from);
             assert_eq!(
                 (t.again, t.hint.as_deref()),
-                (Some(Again::Drawing), Some(hint))
+                (Some(Again::Shape), Some(hint))
             );
         }
+        // from the person's own picture (concept 0) there is no drawing to keep: the picture is
+        let picture = Made {
+            draws: false,
+            ..from
+        };
+        let t = fail(
+            "FAIL  [source] an end is missing: 0.82 m long",
+            "generate: reused from Version 1\n",
+            picture,
+        );
+        assert_eq!(
+            (t.again, t.hint.as_deref()),
+            (
+                Some(Again::Shape),
+                Some(
+                    "Try again builds the 3D shape again from the same picture. Or say below what to change."
+                )
+            )
+        );
+        // a flat card from a picture still builds a new one with a new seed
+        let t = fail(
+            "FAIL  [source] flat card: thinnest side 0.004",
+            "+ py /p/stages/generate/source.py x\n",
+            Made {
+                draws: false,
+                ..GEN
+            },
+        );
+        assert_eq!(t.again, Some(Again::Drawing));
         // another fault in the same reused mesh still has no button
         let t = fail("FAIL  [source] flat card: thinnest side 0.004", log, from);
         assert!(t.again.is_none() && t.hint.unwrap().contains("Version 1"));

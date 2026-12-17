@@ -416,6 +416,53 @@ def test_seed_or_brief_change_draws_again(tmp_path, tools):
     assert "concept: reused" in p.stdout and steps(lines) == ["run.py", "source.py"], "only generate runs again"
 
 
+def test_a_new_shape_seed_keeps_the_drawing_and_builds_again(tmp_path, tools):
+    """Try again after a broken 3D shape (docs/generator.md 7.7): the same drawing, a new random start for the build."""
+    a = gen_asset(tmp_path)
+    version(a, tools, 1)
+    log = a.parent / "log.txt"
+    log.unlink()
+    p, lines = version(a, tools, 2, base=1, shape_seed=77)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert "concept: reused from Version 1" in p.stdout and "generate: reused" not in p.stdout
+    assert steps(lines) == ["run.py", "source.py"], "only the 3D shape is built again"
+    assert "generate/run.py" in lines[0] and "--seed 77 " in lines[0]
+    one, two = a / "takes/1", a / "takes/2"
+    assert (two / "concept/sheet.png").stat().st_ino == (one / "concept/sheet.png").stat().st_ino
+    # the same shape_seed again reuses that build; a new seed still draws again, shape_seed or not
+    log.unlink()
+    p, lines = version(a, tools, 3, base=2, shape_seed=77, relief=0.8)
+    assert p.returncode == 0 and steps(lines) == ["source.py"], p.stdout + p.stderr
+    log.unlink()
+    p, lines = version(a, tools, 4, base=2, shape_seed=77, seed=5)
+    assert p.returncode == 0 and steps(lines) == ["run.py", "run.py", "source.py"] and "reused" not in p.stdout
+    assert "concept/run.py" in lines[0] and "--seed 5 " in lines[0] and "--seed 77 " in lines[1]
+
+
+def test_no_shape_seed_keeps_every_older_key(tmp_path, tools):
+    """shape_seed null (every version made before it existed): the build's key and --seed are what they always were."""
+    m = load_make()
+    a = gen_asset(tmp_path)
+    p, lines = version(a, tools, 1)
+    assert p.returncode == 0, p.stdout + p.stderr
+    con, gen = lines[0].split(), lines[1].split()
+    ckey, gkey = con[con.index("--key") + 1], gen[gen.index("--key") + 1]
+    assert gkey == m.key_of({"step": "generate", "v": 1, "input": ckey, "views": ["front", "right", "back", "left"],
+                             "generator": "trellis2", "seed": 1418210377, "gen_faces": 190000, "gen_res": 1024,
+                             "files": m.trellis_files(str(a.parent)), "trellis_cli_sha256": m.sha256_file(tools / "sculta")})
+    assert gen[gen.index("--seed") + 1] == "1418210377"
+    # shape_seed set to seed itself is the same build: reused
+    p, lines = version(a, tools, 2, base=1, shape_seed=1418210377)
+    assert p.returncode == 0 and "generate: reused from Version 1" in p.stdout, p.stdout + p.stderr
+
+
+def test_shape_seed_is_checked_like_seed(tmp_path, tools):
+    a = gen_asset(tmp_path)
+    for bad in ("shape_seed=0", "shape_seed=2147483648", "shape_seed=true", "shape_seed=1.5", 'shape_seed="7"'):
+        p, lines = gen_run(a, tools, "--set", bad)
+        assert p.returncode != 0 and "shape_seed must be a whole number from 1 to 2147483647" in p.stderr and not lines, bad
+
+
 def test_model_lock_wraps_model_steps(tmp_path, tools):
     a = gen_asset(tmp_path, delight=1)
     lock = tmp_path / "model.lock"

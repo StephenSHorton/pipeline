@@ -12,6 +12,11 @@ export function TroubleLab() {
           <Trouble trouble={T.flat} onAgain={noop} />
         </div>
       </State>
+      <State name="Failed: a new 3D shape from the same drawing can help" note="An end missing or a big hole: Try again keeps the drawing.">
+        <div className="lab-sheet-tile lab-center">
+          <Trouble trouble={T.hole} onAgain={noop} />
+        </div>
+      </State>
       <State name="Nobody here can read the note">
         <div className="lab-sheet-tile lab-center">
           <Trouble trouble={T.claude} onAgain={noop} />

@@ -298,15 +298,23 @@ pub fn needed(merged: &Value, steps: Option<&[&str]>) -> Vec<&'static str> {
     out
 }
 
-/// A `seed` a generated asset may use: a whole number from 1 to 2147483647.
+/// A `seed` a generated asset may use: a whole number from 1 to 2147483647. `shape_seed`, the 3D build's own start, may
+/// also be null (the build then takes `seed`); when set it is held to the same rule.
 pub fn check_seed(merged: &Value) -> crate::Result<()> {
     if generator(merged).is_none() {
         return Ok(());
     }
-    match merged["seed"].as_u64() {
-        Some(s) if (1..=2_147_483_647).contains(&s) => Ok(()),
-        _ => Err("seed must be a whole number from 1 to 2147483647".into()),
+    for key in ["seed", "shape_seed"] {
+        let v = &merged[key];
+        if key == "shape_seed" && v.is_null() {
+            continue;
+        }
+        match v.as_u64() {
+            Some(s) if (1..=2_147_483_647).contains(&s) => {}
+            _ => return Err(format!("{key} must be a whole number from 1 to 2147483647")),
+        }
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -520,6 +528,25 @@ pub(crate) mod tests {
             assert_eq!(
                 check_seed(&json!({"generator": "trellis2", "seed": bad})).unwrap_err(),
                 "seed must be a whole number from 1 to 2147483647"
+            );
+        }
+        // the 3D build's own start: null takes seed; anything else is held to the same rule
+        for ok in [json!(null), json!(1), json!(2147483647u64)] {
+            assert!(
+                check_seed(&json!({"generator": "trellis2", "seed": 7, "shape_seed": ok})).is_ok()
+            );
+        }
+        for bad in [
+            json!(0),
+            json!(2147483648u64),
+            json!(1.5),
+            json!("7"),
+            json!(true),
+        ] {
+            assert_eq!(
+                check_seed(&json!({"generator": "trellis2", "seed": 7, "shape_seed": bad}))
+                    .unwrap_err(),
+                "shape_seed must be a whole number from 1 to 2147483647"
             );
         }
     }

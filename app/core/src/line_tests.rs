@@ -42,7 +42,8 @@ struct World {
 }
 
 /// A make waits until `go/<asset>` or `go/all` is there, and writes "start" and "end" to one file, so two at once would
-/// show. A seed of 7 comes out flat; "fail" in the settings fails at the cut.
+/// show. A seed of 7 comes out flat; a seed of 8 with no shape_seed comes out with an end missing; "fail" in the settings
+/// fails at the cut.
 const FAKE: &str = r#"#!/bin/sh
 here=$(dirname "$0"); asset=$1; shift
 while [ $# -gt 0 ]; do case $1 in --out) out=$2; shift;; --settings) set=$2; shift;; --reuse-from) reuse=$2; shift;; esac; shift; done
@@ -58,6 +59,7 @@ while [ ! -e "$here/go/$name" ] && [ ! -e "$here/go/all" ]; do sleep 0.02; done
 echo '+ py stages/generate/run.py x'
 echo '+ py stages/generate/source.py x'
 grep -Eq '"seed": 7(,|$)' "$set" && { echo '  FAIL  [source] flat card: thinnest side 0.004'; exit 1; }
+grep -Eq '"seed": 8(,|$)' "$set" && ! grep -Eq '"shape_seed": [0-9]' "$set" && { echo '  FAIL  [source] an end is missing: 0.82 m long where a whole model fills 1 m'; exit 1; }
 echo '+ sculta reduce --in x'
 grep -q '"fail"' "$set" && { echo 'ERR: no' >&2; exit 1; }
 echo glb > "$out/$name.glb"
@@ -72,7 +74,7 @@ impl World {
         std::fs::write(repo.join("bin/make-asset"), FAKE).unwrap();
         std::fs::write(
             repo.join("stages/flow.json"),
-            r#"{"stem": null, "metallic": "source", "delight": 0, "concept": 1, "generator": null, "seed": null, "shape": "source.glb", "size": 256, "faces": 1107, "prompt": null}"#,
+            r#"{"stem": null, "metallic": "source", "delight": 0, "concept": 1, "generator": null, "seed": null, "shape_seed": null, "shape": "source.glb", "size": 256, "faces": 1107, "prompt": null}"#,
         )
         .unwrap();
         for f in ["cli", "py"] {
@@ -421,6 +423,54 @@ fn try_again_after_a_flat_shape_takes_a_new_seed() {
         o.windows(2).all(|p| p[0].0 != p[1].0 || p[0].1 <= p[1].1),
         "{o:?}"
     );
+}
+
+/// A missing end is the 3D build's fault: Try again keeps the seed (so the drawing) and sets a new shape_seed.
+#[test]
+fn try_again_after_a_missing_end_keeps_the_drawing() {
+    let w = World::new("off");
+    let a = w.asset("gate", &GEN.replace("\"seed\": 5", "\"seed\": 8"));
+    w.go("all");
+    w.make(&a, None, None);
+    w.idle();
+    let t = w.svc.list_versions(&a).unwrap()[0].trouble.clone().unwrap();
+    assert_eq!(
+        (t.say.as_str(), t.again, t.hint.as_deref()),
+        (
+            "The 3D shape came out with an end missing.",
+            Some(Again::Shape),
+            Some(
+                "Try again keeps the drawing and builds the 3D shape again. Or say below what to change."
+            )
+        )
+    );
+    assert_eq!(w.svc.try_again(&a, 1, w.ev.clone()).unwrap().n, Some(2));
+    w.idle();
+    let v = version(&a, 2);
+    assert_eq!(v.state, VersionState::Done, "{:?}", v.message);
+    assert_eq!(v.settings_change.len(), 1);
+    let c = &v.settings_change[0];
+    assert!(c.path == "shape_seed" && c.from.is_null(), "{c:?}");
+    let to = c.to.as_u64().unwrap();
+    assert!((1..=2_147_483_647).contains(&to));
+    assert!(
+        v.why
+            .text
+            .starts_with("Made again: same drawing, new 3D shape. Version 1: The 3D shape came out with an end missing."),
+        "{}",
+        v.why.text
+    );
+    let own: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(Path::new(&a).join("takes/2/settings.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        (own["seed"].as_u64(), own["shape_seed"].as_u64()),
+        (Some(8), Some(to))
+    );
+    // it was made from Version 1's folder, so make-asset reuses that drawing (tests/test_flow.py proves the reuse)
+    let reuse = std::fs::read_to_string(Path::new(&a).join("takes/2/reuse")).unwrap();
+    assert_eq!(reuse.trim(), "reuse=1");
 }
 
 #[test]
