@@ -139,8 +139,8 @@ def test_the_exporters_own_checkers_agree(tmp_path):
     import check_unreal
     rows = {n: ok for n, ok, _ in check_sbox.check(d, d / "sbox").rows}
     assert rows["height"] and rows["obj_positions"] and rows["units"] and rows["files"]
-    said = [r for r in check_unreal.check(d / "unreal", d / "master.glb", tmp_path / "rt.glb").rows if r["check"] in ("height", "ue_bounds", "mesh_data", "files")]
-    assert len({r["check"] for r in said}) == 4 and all(r["status"] == "ok" for r in said), said
+    said = [r for r in check_unreal.check(d / "unreal", d / "master.glb", tmp_path / "rt.glb").rows if r["check"] in ("height", "ue_bounds", "mesh_data", "files", "upscale")]
+    assert len({r["check"] for r in said}) == 5 and all(r["status"] == "ok" for r in said), said
     # and catch a file that is not the size its manifest says
     m = json.loads((d / "sbox/manifest.json").read_text())
     (d / "sbox/manifest.json").write_text(json.dumps({**m, "height_m": 2.0}))

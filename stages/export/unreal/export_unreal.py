@@ -327,7 +327,7 @@ def export(asset_dir: Path, settings: dict, out: Path | None = None, height: flo
     P = g.accessor(g.J["meshes"][0]["primitives"][0]["attributes"]["POSITION"]).astype(float)
     grow = factor(height, P)
     mesh_bytes = mesh_glb(g, R, mesh_name, mat_name, factors, grow)
-    size = np.ptp(P, axis=0) * grow
+    size_m = np.ptp(P, axis=0) * grow
     P = P @ R.T * grow
     ue = P @ M.T * float(settings["metres_to_ue"])
     tris = len(g.accessor(g.J["meshes"][0]["primitives"][0]["indices"])) // 3
@@ -413,7 +413,7 @@ def export(asset_dir: Path, settings: dict, out: Path | None = None, height: flo
                                         "metallicFactor": metal_f, "occlusion_strength": occ_s,
                                         "normal_scale": n_scale},
         },
-        "size_m": meta.get("size_m") if height is None else {k: round(float(v), 4) for k, v in zip("xyz", size)},
+        "size_m": meta.get("size_m") if height is None else {k: round(float(v), 4) for k, v in zip("xyz", size_m)},
         "sources": SOURCES,
         "engine_only": [
             "glTF to Unreal axis mapping and the x100 scale (assumed; import_unreal.py checks bounds against expected_ue_bounds_cm and logs the long axis)",
