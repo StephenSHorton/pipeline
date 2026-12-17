@@ -5,7 +5,9 @@
 #   bin/build-trellis [DIR]
 # It also applies our patches, tools/trellis-cpp/patches/*.patch (today one: the BiRefNet cut on the processor in
 # a fraction of the time, same result up to rounding). A folder built or patched before is fine: a patch already in
-# is left alone. If one does not fit, nothing is built and the script stops with a message.
+# is left alone. If one does not fit, nothing is built and the script stops with a message. The same goes for changes of
+# someone else's that stand in the way of another pinned commit. Run again with nothing new, it builds nothing and the
+# program stays the same file: its fingerprint (sha256) is what the Generate step knows the tool by.
 # Don't run it on the folder a make is using: it replaces the program.
 # Needs git, cmake and ninja (Homebrew: cmake ninja) and the Xcode command-line tools. Metal on, WebP and the
 # Linux-only quad retopology off (the generate step passes --webp off). It never downloads model weights: the app's
@@ -24,8 +26,20 @@ if [ ! -d "$DIR/.git" ]; then
 fi
 cd "$DIR"
 if [ "$(git rev-parse HEAD 2>/dev/null)" != "$COMMIT" ]; then
-  git fetch --quiet origin "$COMMIT" >&2 2>/dev/null || git fetch --quiet origin >&2
-  git -c advice.detachedHead=false checkout --quiet "$COMMIT" >&2
+  git cat-file -e "$COMMIT^{commit}" 2>/dev/null || git fetch --quiet origin "$COMMIT" >&2 2>/dev/null || git fetch --quiet origin >&2
+  # our own patches come out first: git does not go to another commit over a changed file
+  set --
+  for p in "$ROOT"/tools/trellis-cpp/patches/*.patch; do
+    if git apply --reverse --check "$p" 2>/dev/null; then git apply --reverse "$p"; set -- "$@" "$p"; fi
+  done
+  git -c advice.detachedHead=false checkout --quiet "$COMMIT" >&2 || {
+    # leave the folder as it was found
+    for p in "$@"; do git apply "$p"; done
+    echo "build-trellis: $DIR could not go to the pinned commit $COMMIT, so nothing was built." >&2
+    echo "build-trellis: if git names changed files above, someone changed them, or an older patch is in. To go back to" >&2
+    echo "build-trellis: the original source (this drops those changes): git -C '$DIR' checkout -- .   then run this again." >&2
+    exit 1
+  }
 fi
 # One patch per upstream file: each is checked by itself for "already in".
 for p in "$ROOT"/tools/trellis-cpp/patches/*.patch; do
@@ -43,6 +57,10 @@ for p in "$ROOT"/tools/trellis-cpp/patches/*.patch; do
   fi
 done
 git submodule update --init --recursive --quiet >&2
+# trellis.cpp writes the time of the build into the program, so each build was a new one to the Generate step. CMake takes
+# that time from here instead: the pinned commit's own.
+SOURCE_DATE_EPOCH=$(git show -s --format=%ct "$COMMIT")
+export SOURCE_DATE_EPOCH
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTRELLIS_WEBP=OFF -DTRELLIS_RETOPO_MATCHING=OFF \
   -DTRELLIS_RETOPO_COLLISION=OFF -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON >&2
 cmake --build build --target trellis-cli >&2

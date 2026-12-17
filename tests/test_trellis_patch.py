@@ -40,7 +40,7 @@ def build(tmp_path, source):
     tools.mkdir()
     for name, body in {"git": f'[ "$1" = submodule ] && exit 0\nexec "{shutil.which("git")}" "$@"',
                        "ninja": "exit 0",
-                       "cmake": 'echo "$*" >> cmake.log; mkdir -p build; printf "#!/bin/sh\\n" > build/trellis-cli; chmod +x build/trellis-cli'}.items():
+                       "cmake": 'echo "$* at $SOURCE_DATE_EPOCH" >> cmake.log; mkdir -p build; printf "#!/bin/sh\\n" > build/trellis-cli; chmod +x build/trellis-cli'}.items():
         (tools / name).write_text(f"#!/bin/sh\n{body}\n")
         (tools / name).chmod(0o755)
     env = {**os.environ, "PATH": f"{tools}:{os.environ['PATH']}"}
@@ -56,6 +56,35 @@ def test_applied_once_and_left_alone_after_that(source, build):
     again = build()
     assert again.returncode == 0 and "already in" in again.stderr and "applied" not in again.stderr
     assert git(source, "diff") == patched
+    # the build time the program is told is the commit's, so building again gives the same program
+    when = git(source, "show", "-s", "--format=%ct", PIN).strip()
+    said = [l for l in (source / "cmake.log").read_text().splitlines() if l.startswith("-S")]
+    assert len(said) == 2 and all(l.endswith(f" at {when}") for l in said)
+
+
+@pytest.fixture
+def older(source):
+    """The folder at another commit than the pinned one, where the patched file is different too, with our patch in."""
+    f = source / FILE
+    f.write_text(f.read_text() + "// the older commit\n")
+    git(source, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qam", "older")
+    git(source, "apply", str(ROOT / "tools/trellis-cpp/patches/fast-deform-conv.patch"))
+    return f
+
+
+def test_goes_to_another_pinned_commit_over_our_own_patch(source, build, older):
+    p = build()
+    assert p.returncode == 0 and "applied fast-deform-conv.patch" in p.stderr, p.stderr
+    assert git(source, "rev-parse", "HEAD").strip() == PIN
+    assert "cblas_sgemm" in older.read_text() and "the older commit" not in older.read_text()
+
+
+def test_stops_with_a_message_when_someone_elses_change_is_in_the_way(source, build, older):
+    older.write_text(older.read_text() + "// mine\n")
+    before = git(source, "diff")
+    p = build()
+    assert p.returncode == 1 and p.stdout == "" and "could not go to the pinned commit" in p.stderr and "nothing was built" in p.stderr
+    assert git(source, "diff") == before and "cblas_sgemm" in before and not (source / "cmake.log").exists()
 
 
 def test_stops_with_a_message_when_it_does_not_fit(source, build):
