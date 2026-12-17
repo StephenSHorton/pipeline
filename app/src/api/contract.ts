@@ -56,7 +56,41 @@ export type VersionEntry = Version & {
   source?: string | null;
   /** Why it did not finish, and what can be done. Null for a finished one and the one being made. */
   trouble?: Trouble | null;
+  /** How tall its game files stand, against the asset's real height (D31). Null: it has none, or is not finished. */
+  files?: FilesSize | null;
 };
+
+/**
+ * An asset's real height, shared by all its versions (D31, app/core/src/height.rs): metres from its lowest point to its
+ * highest, so a horse's ears count. To draw a model at it, scale it by `metres` over its own height (max y - min y).
+ */
+export type Height = {
+  /** Null: not known. The model is then shown and written at the size it was made at. */
+  metres: number | null;
+  /** Who set it. "guess" with `metres` null: the agent said it cannot tell. Null: nobody has. */
+  by: "you" | "guess" | null;
+  /** Who guessed: the agent's name, or "Pipeline" for the built-in list. */
+  said_by: string | null;
+  /** A guess is on its way. */
+  asking: boolean;
+};
+
+/** The range set_height takes, in metres. */
+export const HEIGHT_RANGE = { min: 0.01, max: 1000 } as const;
+
+/**
+ * The size of one version's game files. "right": they have the asset's height, or none is known. "old": they have another
+ * size. "writing": they are being written at it now. "failed": that went wrong (`problem`), and they kept their old size.
+ */
+export type FilesSize = {
+  /** How tall the model in them stands, in metres; null when the engines' files do not agree or do not say. */
+  height: number | null;
+  state: "right" | "old" | "writing" | "failed";
+  problem: string | null;
+};
+
+/** Sent on `height-event` when an asset's height, or the size of its game files, may have changed: read the versions again. */
+export type HeightEvent = { asset: string; name: string; height: Height };
 
 /** app/core/src/trouble.rs: one plain sentence, a hint, what Try again does (null: it could not help), the tools' words. */
 export type Trouble = {
@@ -102,6 +136,8 @@ export type SetPiece = {
   to_judge: number | null;
   /** The newest version, when it failed or the app closed during it (not one the person stopped). */
   failed?: { n: number; say: string; closed: boolean } | null;
+  /** Its real height, shared by all its versions (D31). */
+  height?: Height;
   /** The version its picture is of, with that model: what there is to judge, else what stands in the set. */
   picture?: (VersionModel & { n: number }) | null;
 };
@@ -288,7 +324,20 @@ export interface VersionsApi {
   go_back_to_version(asset: string, n: number): Promise<VersionEntry>;
   set_brief(set: string, text: string): Promise<SetInfo>;
   read_set(set: string): Promise<SetView>;
+  /** Also starts a guess, in the background, for every piece with no height; each comes as a height-event. */
   list_set(set: string): Promise<SetPiece[]>;
+  read_height(asset: string): Promise<Height>;
+  /**
+   * The person's own height, in metres (HEIGHT_RANGE; refused in words outside it). Saved at once, also during a make, and never
+   * replaced by a guess. Then, in the background, the game files of the accepted version and of the newest finished one are
+   * written at it (a few seconds); one being made gets it when it is finished. Follow `files` in list_versions.
+   */
+  set_height(asset: string, metres: number): Promise<Height>;
+  /**
+   * Have a finished version's game files at the asset's height, and wait for it: nothing when they have it, else a few
+   * seconds. Press before open_files when `files.state` is not "right". An error says why; the old files are then still there.
+   */
+  write_files(asset: string, n: number): Promise<FilesSize>;
   /** Make a new, empty set in the sets folder ("My set" with no name); never writes into a folder already there. */
   create_set(name?: string | null): Promise<SetView>;
   /** The sets this app knows that are still there, the one opened last first. */
@@ -331,7 +380,7 @@ export interface VersionsApi {
   /** Adopt files already on this Mac, else download; progress comes as model-event. Refused without an accept. */
   install_models(ids: string[]): Promise<void>;
   cancel_install(id: string): Promise<void>;
-  /** Every event (run-event, version-event, show, model-event, line-event) on both transports. Returns a function that stops listening. */
+  /** Every event (run-event, version-event, show, model-event, line-event, height-event) on both transports. Returns a function that stops listening. */
   listen(cb: (e: AppEvent) => void): () => void;
 }
 
@@ -341,7 +390,8 @@ export type AppEvent =
   | { channel: "show"; event: PendingShow }
   | { channel: "model-event"; event: ModelEvent }
   /** What waits in line now. */
-  | { channel: "line-event"; event: Waiting[] };
+  | { channel: "line-event"; event: Waiting[] }
+  | { channel: "height-event"; event: HeightEvent };
 
 /** The run event as today, plus the version it belongs to. */
 export type VersionRunEvent = { n?: number } & (

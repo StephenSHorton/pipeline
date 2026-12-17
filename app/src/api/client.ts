@@ -4,6 +4,8 @@ import type {
   AcceptRecord,
   AppEvent,
   Asked,
+  FilesSize,
+  Height,
   KnownSet,
   LastPlace,
   LicencesDue,
@@ -43,7 +45,7 @@ const bridgeCall =
     return v as T;
   };
 
-const CHANNELS = ["run-event", "version-event", "show", "model-event", "line-event"] as const;
+const CHANNELS = ["run-event", "version-event", "show", "model-event", "line-event", "height-event"] as const;
 
 /** Tauri: one `listen` per event name. */
 function tauriListen(cb: (e: AppEvent) => void): () => void {
@@ -120,6 +122,9 @@ export function versionsApi(call: Call = inTauri() ? tauriCall : bridgeCall()): 
     set_brief: (set, text) => call<SetInfo>("set_brief", { set, text }),
     read_set: (set) => call<SetView>("read_set", { set }),
     list_set: (set) => call<SetPiece[]>("list_set", { set }),
+    read_height: (asset) => call<Height>("read_height", { asset }),
+    set_height: (asset, metres) => call<Height>("set_height", { asset, metres }),
+    write_files: (asset, n) => call<FilesSize>("write_files", { asset, n }),
     create_set: (name) => call<SetView>("create_set", { name: name ?? null }),
     list_sets: () => call<KnownSet[]>("list_sets"),
     open_set: (path) => call<OpenedSet>("open_set", { path }),

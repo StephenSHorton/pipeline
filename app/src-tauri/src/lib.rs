@@ -3,7 +3,8 @@
 //!
 //! Events: `run-event` (make-asset output, with the version it makes), `version-event` (a version changed state),
 //! `show` (an agent asked to show a model, `pipeline show`, D19), `model-event` (a model install moved on,
-//! docs/generator.md 5.5) and `line-event` (the makes that wait changed, D30).
+//! docs/generator.md 5.5), `line-event` (the makes that wait changed, D30) and `height-event` (an asset's real height, or
+//! the size of its game files, may have changed, D31).
 //!
 //! `accept_licences` is here, behind the user's own click on "Accept all" (decisions.md D29); it is the only way a real accept
 //! record is written.
@@ -12,6 +13,7 @@
 //! arguments to the running app (a Unix socket under /tmp, named from the bundle identifier) and the second launch
 //! exits; with no app running, this launch becomes the app and reads its own arguments.
 use pipeline_app_core::files::Entry;
+use pipeline_app_core::height::{FilesSize, HeightEvent, HeightView};
 use pipeline_app_core::install::ModelEvent;
 use pipeline_app_core::licences::{AcceptRecord, Agreed};
 use pipeline_app_core::line::Waiting;
@@ -56,6 +58,10 @@ impl Sink for WindowSink {
 
     fn model(&self, ev: ModelEvent) {
         let _ = self.0.emit("model-event", ev);
+    }
+
+    fn height(&self, ev: HeightEvent) {
+        let _ = self.0.emit("height-event", ev);
     }
 
     fn line(&self, waiting: &[Waiting]) {
@@ -239,8 +245,40 @@ fn set_brief(svc: State<'_, Service>, set: String, text: String) -> Result<SetJs
 }
 
 #[tauri::command]
-fn list_set(svc: State<'_, Service>, set: String) -> Result<Vec<Piece>, String> {
+fn list_set(
+    app: AppHandle,
+    svc: State<'_, Service>,
+    set: String,
+) -> Result<Vec<Piece>, String> {
+    // in the background, and only for pieces with no height yet
+    svc.guess_heights(&set, sink(&app));
     svc.list_set(&set)
+}
+
+#[tauri::command]
+fn read_height(svc: State<'_, Service>, asset: String) -> Result<HeightView, String> {
+    svc.read_height(&asset)
+}
+
+#[tauri::command]
+fn set_height(
+    app: AppHandle,
+    svc: State<'_, Service>,
+    asset: String,
+    metres: f64,
+) -> Result<HeightView, String> {
+    svc.set_height(&asset, metres, sink(&app))
+}
+
+// async: it waits for the files, which must not hold the window's own thread
+#[tauri::command(async)]
+fn write_files(
+    app: AppHandle,
+    svc: State<'_, Service>,
+    asset: String,
+    n: u32,
+) -> Result<FilesSize, String> {
+    svc.write_files(&asset, n, sink(&app))
 }
 
 #[tauri::command]
@@ -437,6 +475,9 @@ pub fn start() {
             go_back_to_version,
             set_brief,
             list_set,
+            read_height,
+            set_height,
+            write_files,
             read_set,
             create_set,
             list_sets,

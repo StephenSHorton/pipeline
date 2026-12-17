@@ -1,6 +1,6 @@
 // SAMPLE DATA for the lab pages only. Every number, time and note here is made up to show the parts' states; none
 // of it is measured or read from an asset.
-import type { KnownSet, LicencesDue, ModelView, PendingShow, SetPiece, Trouble, Version, VersionEntry, Waiting } from "./contract";
+import type { FilesSize, Height, KnownSet, LicencesDue, ModelView, PendingShow, SetPiece, Trouble, Version, VersionEntry, Waiting } from "./contract";
 
 const at = (h: number, m: number) => new Date(2026, 11, 13, h, m).toISOString();
 
@@ -103,10 +103,26 @@ export const SAMPLE_CHECK_ITEMS = [
   { level: "warn" as const, text: "Texture seam on the left wing" },
 ];
 
+/** Real heights in each state (D31). */
+export const SAMPLE_HEIGHTS = {
+  guessed: { metres: 0.9, by: "guess", said_by: "Claude Code", asking: false },
+  yours: { metres: 1.1, by: "you", said_by: null, asking: false },
+  asking: { metres: null, by: null, said_by: null, asking: true },
+  unknown: { metres: null, by: null, said_by: null, asking: false },
+} satisfies Record<string, Height>;
+
+/** How a version's game files stand against the height. */
+export const SAMPLE_FILES = {
+  right: { height: 0.9, state: "right", problem: null },
+  old: { height: 1.003, state: "old", problem: null },
+  writing: { height: 1.003, state: "writing", problem: null },
+  failed: { height: 1.003, state: "failed", problem: "The game files could not be written at 0.9 m, so they keep the size they had. This Mac is out of disk space. Free some up, then try again." },
+} satisfies Record<string, FilesSize>;
+
 export const SAMPLE_PIECES: SetPiece[] = [
-  { asset: "sample/barrel", name: "barrel", stem: "barrel", accepted: 3, accepted_model: "takes/3/barrel.glb", latest: 3, state: "done", making: false, making_step: null, waiting: [], to_judge: null },
-  { asset: "sample/crate", name: "crate", stem: "crate", accepted: 1, accepted_model: "takes/1/crate.glb", latest: 2, state: "running", making: true, making_step: "bake", waiting: [], to_judge: null },
-  { asset: "sample/lamp", name: "lamp", stem: "lamp", accepted: null, accepted_model: null, latest: 1, state: "done", making: false, making_step: null, waiting: [], to_judge: 1 },
+  { asset: "sample/barrel", name: "barrel", stem: "barrel", accepted: 3, accepted_model: "takes/3/barrel.glb", latest: 3, state: "done", making: false, making_step: null, waiting: [], to_judge: null, height: SAMPLE_HEIGHTS.guessed },
+  { asset: "sample/crate", name: "crate", stem: "crate", accepted: 1, accepted_model: "takes/1/crate.glb", latest: 2, state: "running", making: true, making_step: "bake", waiting: [], to_judge: null, height: SAMPLE_HEIGHTS.yours },
+  { asset: "sample/lamp", name: "lamp", stem: "lamp", accepted: null, accepted_model: null, latest: 1, state: "done", making: false, making_step: null, waiting: [], to_judge: 1, height: SAMPLE_HEIGHTS.unknown },
 ];
 
 /** The sets a sample app knows; two share a name. */
