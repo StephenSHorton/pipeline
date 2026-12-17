@@ -408,8 +408,9 @@ sent anywhere; `read_hardware`) and judges them against what was measured. It wa
 - **Nothing to say, nothing shown.** A Mac with 64 GB or more, Apple Silicon, macOS 14 or later and room for the models
   gets no banner.
 - **Otherwise one line under the top bar**, the message line's look with a dithered warn mark: the worst warning, then one
-  link, "See this Mac in Settings" or "2 more in Settings", and a close button. Red mark and edge when it is known not to
-  work at all (an Intel chip, macOS below 14); the warn colour when it may be slow or fail (memory, disk). It stands on the
+  link, "See this Mac in Settings" or "2 more in Settings" (the other rows Settings marks), and a close button. Red mark
+  and edge when it is known not to work at all (an Intel chip, macOS below 14); the warn colour when it may be slow or
+  fail (memory, disk). The same fact is red in its Settings row and in its line over Download too. It stands on the
   start screen too, where a new person lands, and on Settings without its link. Never over the 3D view, no yellow button.
 - **Closed stays closed** until one of the facts it stood on changes: the chip, the memory, the macOS major version, either
   disk crossing its line, or the models a make needs. Free space moving within its line, or a model being installed, keeps

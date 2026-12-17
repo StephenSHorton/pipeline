@@ -9,7 +9,7 @@
 // button": progress-tracker is a task list, progress a scrubber); the bar is the pixel-loader's 8px bar.
 // The text scrolls in the kit's SoftScroll. Behaviour: UI SDK ScrollArea, Progress, Button.
 import { Progress, ProgressIndicator, ProgressTrack } from "@ui-sdk/react/progress";
-import type { LicenceText, ModelView } from "../../api/contract";
+import type { FitLine, LicenceText, ModelView } from "../../api/contract";
 import { Button } from "../button/Button";
 import { bytes, filesText, licenceLead, modelName, modelWhat, panelAction, percent, progressBytes, shortPath } from "../models/models";
 import { SoftScroll } from "../soft-scroll/SoftScroll";
@@ -35,7 +35,7 @@ type Props = {
   /** Another model installs first: its name. */
   waitsFor?: string | null;
   /** What this Mac means for this model, said before Download (D32): it never stops the download. */
-  fit?: string[];
+  fit?: FitLine[];
   /** A refusal from the core, in one line, under the bar. */
   error?: string | null;
   /** Lab only. */
@@ -114,7 +114,7 @@ export function LicencePanel({ model: m, licence, licenceError, onOpenPage, onIn
         )}
         {act.kind === "install" && (
           <>
-            <ModelFitLines say={fit} />
+            <ModelFitLines lines={fit} />
             <p className="lcp-say">
               {m.state === "cancelled" && m.done_bytes > 0
                 ? `Stopped at ${progressBytes(m.done_bytes, m.size_bytes)}. Resume goes on from there.`

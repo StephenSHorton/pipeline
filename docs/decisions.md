@@ -448,10 +448,17 @@ These follow from the decisions above and the corrections below.
   - **Disk:** where models go, the models a first make from a picture or words still needs (the build's three, the cheaper
     drawer with its 8-bit copy, Marigold when delight is on; installed or found on this Mac counts as nothing): about
     111 GB with nothing installed. Where the sets are, under 5 GB free (about 1 GB a version, measured; the line is a guess).
-    One disk too full for the models is warned once.
-  - **Order:** Intel, then an old macOS, then memory, then disk. The banner shows the worst and says how many more Settings
-    has. An Intel Mac is told that dropping in a finished 3D model does not need those steps; building in 3D there is
-    "never tried", not "will fail".
+    One disk too full for the models is warned once. The disk sentence says it is room, not download (about a third
+    is the copy saved on the first drawing), and names the make it counts ("a first make from words", the cheaper drawer
+    still to get). A models folder on a drive that is not plugged in reads "could not read this", never the startup
+    disk's free space.
+  - **Order:** Intel, then an old macOS, then memory, then disk. The banner shows the worst and says how many more rows
+    Settings marks. On Intel the chip alone is said: memory, macOS and room for the drawing models do not decide a step
+    that cannot run there, so they neither warn nor say "enough". Every banner says what still works or what helps
+    (dropping in a finished 3D model; freeing space). Building in 3D on Intel is "never tried", not "will fail". A macOS
+    newer than 27 is "newer than the only version tested", never "tested".
+  - **Red is a fact.** What is known not to work at all (Intel, macOS below 14, a drawer on either) is red wherever it is
+    said: the banner, its row in Settings and its line over Download. "May be slow or fail" and disk are the warn colour.
   - **Closed** is kept in `hardware-dismissed.json` beside the settings file, as the facts in tiers (chip kind, memory,
     macOS major version, each disk over or under its line, the step's need and the models a make loads). Free space moving
     within its line or a model being installed keeps it closed.

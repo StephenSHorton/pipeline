@@ -24,7 +24,8 @@
   height: 8px;
   background: repeating-conic-gradient(var(--warn) 0 25%, transparent 0 50%) 0 0/2px 2px;
 }
-.hwl[data-fails] .hwl-mark {
+.hwl[data-fails] .hwl-mark,
+.mfit-say[data-fails] .hwl-mark {
   background: repeating-conic-gradient(var(--bad) 0 25%, transparent 0 50%) 0 0/2px 2px;
 }
 .hwl-say {
@@ -34,7 +35,6 @@
   overflow-wrap: anywhere;
 }
 .hwl-go {
-  margin-left: 6px;
   padding: 0;
   border: 0;
   background: none;
@@ -111,6 +111,10 @@
 .mac-row[data-warn] .mac-say {
   color: var(--warn);
 }
+/* known not to work at all: red, as the banner says it */
+.mac-row[data-fails] .mac-say {
+  color: var(--bad);
+}
 .mac-measured {
   margin: 0;
   padding-top: 8px;
@@ -130,4 +134,7 @@
   margin: 0;
   font-size: 12px;
   color: var(--warn);
+}
+.mfit-say[data-fails] {
+  color: var(--bad);
 }

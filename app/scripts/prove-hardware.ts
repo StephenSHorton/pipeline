@@ -114,9 +114,9 @@ try {
   const cases: [string, string, string][] = [
     ["m1-16", "3-m1-16", "This Mac has 16 GB of memory. Drawing the four views needs about 52 GB, so it will likely fail or be very slow."],
     ["m3-pro-36", "4-m3-pro-36", "This Mac has 36 GB of memory. Drawing the four views needs about 52 GB, so it may be very slow or fail."],
-    ["low-disk", "5-low-disk", "needs about 111 GB, and the disk they go on has 40 GB free"],
-    ["intel", "6-intel", "This Mac has an Intel chip."],
-    ["old-macos", "7-old-macos", "need macOS 14 or later"],
+    ["low-disk", "5-low-disk", "A first make from words needs about 111 GB of space for its models and the copy Pipeline saves on its first drawing, and the disk they go on has 40 GB free. Freeing space there makes room."],
+    ["intel", "6-intel", "This Mac has an Intel chip. Drawing the four views needs Apple Silicon, so making from a picture or words will not work here. Dropping in a finished 3D model still works."],
+    ["old-macos", "7-old-macos", "needs macOS 14 or later, so making from a picture or words will not work until macOS is updated. Dropping in a finished 3D model still works."],
     ["m-64", "8-m-64", ""],
   ];
   for (const [pretend, name, words] of cases) {
@@ -125,6 +125,15 @@ try {
     const said = await banner();
     must(words ? !!said?.includes(words) : said === null, `${pretend}: ${said ?? "no banner"}`);
     await shot(name);
+    if (pretend === "intel") {
+      // Settings on Intel: the chip row red, and memory not called enough for a step that cannot run there
+      await page.goto(`${base}/?load=${++loads}#/settings`, { waitUntil: "networkidle2" });
+      await page.waitForSelector(".mac");
+      const rows = await page.$$eval(".mac-row", (rs) => rs.map((r) => ({ text: (r as HTMLElement).innerText, fails: r.hasAttribute("data-fails"), warn: r.hasAttribute("data-warn") })));
+      must(rows[0]!.fails && rows.filter((r) => r.warn).length === 1, `Intel, Settings: only the chip row is marked, and red`);
+      must(!rows[1]!.text.includes("enough"), `Intel, Settings, memory: ${rows[1]!.text.replace(/\s+/g, " ")}`);
+      await shot("6b-intel-settings");
+    }
   }
 
   // ---- closing it: kept across a reload, back when the facts change ----
@@ -143,12 +152,15 @@ try {
   // ---- Settings and the models screen on a Mac that warns ----
   await startBridge("many", "many");
   await start();
-  must(!!(await banner())?.includes("2 more in Settings"), `several at once: ${await banner()}`);
+  must(!!(await banner())?.includes("3 more in Settings"), `several at once: ${await banner()}`);
   await shot("10-many");
   await page.click(".hwl-go");
   await page.waitForSelector(".mac");
   must(page.url().includes("#/settings"), "the banner's link opens Settings");
-  must((await page.$$(".mac-row[data-warn]")).length >= 3, "Settings, This Mac: the rows that warn are marked");
+  const marked = (await page.$$(".mac-row[data-warn]")).length;
+  must(marked === 4, `Settings, This Mac: ${marked} rows marked, 3 more than the banner's one, as its link says`);
+  const red = await page.$$eval(".mac-row[data-fails] .mac-say", (es) => es.map((e) => [(e as HTMLElement).innerText, getComputedStyle(e).color]));
+  must(red.length === 1 && red[0]![0]!.includes("macOS 14") && red[0]![1] === "rgb(255, 107, 90)", `Settings: the macOS row is red, as in the banner: ${JSON.stringify(red)}`);
   const room = await page.evaluate(() => ({
     list: document.querySelector(".stg-left .mdl")!.getBoundingClientRect().height,
     column: document.querySelector(".stg-left")!.getBoundingClientRect().height,
@@ -160,7 +172,9 @@ try {
   await page.goto(`${base}/?load=${++loads}#/settings?model=qwen-image-2512`, { waitUntil: "networkidle2" });
   await page.waitForSelector(".mfit");
   const fit = await page.$eval(".mfit", (e) => (e as HTMLElement).innerText);
-  must(fit.includes("macOS 14") && fit.includes("95 GB"), `over Download: ${fit.replace(/\s+/g, " ")}`);
+  must(fit.includes("macOS 14") && fit.includes("This download is 58.6 GB") && fit.includes("about 95 GB"), `over Download: ${fit.replace(/\s+/g, " ")}`);
+  const fitRed = await page.$$eval(".mfit-say", (es) => es.map((e) => [e.hasAttribute("data-fails"), getComputedStyle(e).color]));
+  must(fitRed[0]![0] === true && fitRed[0]![1] === "rgb(255, 107, 90)" && fitRed.slice(1).every((x) => x[0] === false), `over Download: "will not run" red, the rest the warn colour`);
   must((await page.$(".lcp-foot .btn[data-variant=primary]")) !== null, "Download is still there: it warns, never blocks");
   await shot("12-models-screen");
   await startBridge("low-models", "low-disk");

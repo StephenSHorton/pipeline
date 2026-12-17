@@ -70,17 +70,17 @@ export function ThisMacLab() {
           <MacFacts report={H.INTEL} />
         </div>
       </State>
-      <State name="Settings: several at once">
+      <State name="Settings: several at once" note="Red: will not work at all (macOS 13). The warn colour: may be slow or not fit. The banner's count is these marked rows.">
         <div className="lab-mac">
           <MacFacts report={H.MANY} />
         </div>
       </State>
-      <State name="Over Download: a drawer on a 24 GB Mac with 40 GB free and macOS 13" wide>
-        <ModelFitLines say={modelFit(H.MANY, "qwen-image-2512")} />
+      <State name="Over Download: a drawer on a 24 GB Mac with 40 GB free and macOS 13" note="Red for what will not run, the warn colour for what may be slow or not fit." wide>
+        <ModelFitLines lines={modelFit(H.MANY, "qwen-image-2512")} />
       </State>
       <State name="Over Download: Intel" wide>
-        <ModelFitLines say={modelFit(H.INTEL, "qwen-image-edit-2511")} />
-        <ModelFitLines say={modelFit(H.INTEL, "trellis2")} />
+        <ModelFitLines lines={modelFit(H.INTEL, "qwen-image-edit-2511")} />
+        <ModelFitLines lines={modelFit(H.INTEL, "trellis2")} />
       </State>
     </Page>
   );

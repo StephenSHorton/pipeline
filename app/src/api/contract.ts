@@ -273,6 +273,9 @@ export type DueLicence = { id: string; name: string; for: string; licence: { nam
 /** licences_due: what still needs accepting (none: the app opens). `again`: something was accepted before. */
 export type LicencesDue = { models: DueLicence[]; again: boolean };
 
+/** One line over a model's Download about this Mac (D32). `fails`: known not to work at all (red), not only slow. */
+export type FitLine = { say: string; fails: boolean };
+
 /** This Mac's hardware against what the steps need (read_hardware, core/src/hardware.rs, D32). It only warns. */
 export type HardwareReport = {
   facts: {
@@ -286,10 +289,10 @@ export type HardwareReport = {
   };
   /** Worst first; empty when this Mac should be fine. `fails`: known not to work at all (a fact), not only slow. */
   warnings: { kind: "chip" | "macos" | "memory" | "models_disk" | "sets_disk"; say: string; fails: boolean }[];
-  /** Settings, This Mac. */
-  rows: { label: string; value: string; say: string; warn: boolean }[];
-  /** Per model still to get: what its download panel says about this Mac. */
-  models: { id: string; say: string[] }[];
+  /** Settings, This Mac. `fails`: the warning is known not to work at all, drawn red like the banner. */
+  rows: { label: string; value: string; say: string; warn: boolean; fails: boolean }[];
+  /** Per model still to get: what its download panel says about this Mac, each line red when it `fails`. */
+  models: { id: string; lines: FitLine[] }[];
   models_need: number;
   /** The facts the warnings stand on; dismiss_hardware keeps the banner closed while this stays the same. */
   key: string;

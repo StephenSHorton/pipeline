@@ -132,6 +132,19 @@ pub fn models_need(needs: &[ModelNeed]) -> u64 {
     fixed + draw
 }
 
+/// "A first make from words": the make [`models_need`] counts, by the drawer it took (the cheaper one still to get).
+fn first_make(needs: &[ModelNeed]) -> &'static str {
+    let drawer = needs
+        .iter()
+        .filter(|m| DRAWERS.contains(&m.id.as_str()))
+        .min_by_key(|m| m.download + m.copy);
+    match drawer.map(|m| m.id.as_str()) {
+        Some("qwen-image-2512") => "A first make from words",
+        Some(_) => "A first make from a picture",
+        None => "A first make",
+    }
+}
+
 /// One warning, worst first in [`Report::warnings`].
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Warning {
@@ -153,13 +166,23 @@ pub struct Row {
     pub say: String,
     /// It is a warning.
     pub warn: bool,
+    /// The warning is known not to work at all (a fact, drawn red), not only "may be slow or fail".
+    pub fails: bool,
+}
+
+/// One line over a model's Download.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FitLine {
+    pub say: String,
+    /// Known not to work at all (drawn red), not only "may be slow or fail".
+    pub fails: bool,
 }
 
 /// What a model's download panel says about this Mac before Download.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ModelFit {
     pub id: String,
-    pub say: Vec<String>,
+    pub lines: Vec<FitLine>,
 }
 
 /// `read_hardware`'s answer.
@@ -194,6 +217,15 @@ pub fn gb(bytes: u64) -> String {
     }
 }
 
+/// "58.6 GB": one decimal also above 10 GB, as the Download button counts a download.
+pub fn gb_exact(bytes: u64) -> String {
+    if bytes >= 1_000_000_000 {
+        format!("{:.1} GB", bytes as f64 / 1e9)
+    } else {
+        gb(bytes)
+    }
+}
+
 const MEASURED: &str = "Measured on one Mac only: an M5 Max with 128 GB and macOS 27. \
 How long a make takes on other Macs is not known.";
 
@@ -201,20 +233,26 @@ How long a make takes on other Macs is not known.";
 fn chip_warning(f: &Facts) -> Option<Warning> {
     (f.chip == ChipKind::Intel).then(|| Warning {
         kind: "chip",
-        say: "This Mac has an Intel chip. Drawing the four views and taking the light out need Apple Silicon, so \
-              making from a picture or words will not work here. Dropping in a finished 3D model does not need them."
+        say: "This Mac has an Intel chip. Drawing the four views needs Apple Silicon, so making from a picture or words \
+              will not work here. Dropping in a finished 3D model still works."
             .into(),
         fails: true,
     })
 }
 
+/// The drawing step cannot run on this chip at all, so memory, macOS and the models' room do not decide it.
+fn intel(f: &Facts) -> bool {
+    f.chip == ChipKind::Intel
+}
+
 fn macos_warning(f: &Facts) -> Option<Warning> {
-    let v = f.macos_major().filter(|v| *v < MIN_MACOS)?;
+    // on Intel the chip already says it: updating macOS would not help
+    let v = f.macos_major().filter(|v| *v < MIN_MACOS && !intel(f))?;
     Some(Warning {
         kind: "macos",
         say: format!(
-            "This Mac has macOS {v}. Drawing the four views and taking the light out need macOS {MIN_MACOS} or later, \
-             so making from a picture or words will not work until macOS is updated."
+            "This Mac has macOS {v}. Drawing the four views needs macOS {MIN_MACOS} or later, so making from a picture or \
+             words will not work until macOS is updated. Dropping in a finished 3D model still works."
         ),
         fails: true,
     })
@@ -234,6 +272,9 @@ fn memory_tier(f: &Facts) -> Option<u8> {
 
 /// "Drawing the four views needs about 52 GB, so it may be very slow or fail."; None when memory is enough or unknown.
 fn memory_need(f: &Facts) -> Option<String> {
+    if intel(f) {
+        return None;
+    }
     let outcome = match memory_tier(f)? {
         0 => "it will likely fail or be very slow",
         1 => "it may be very slow or fail",
@@ -264,20 +305,24 @@ fn memory_warning(f: &Facts) -> Option<Warning> {
 }
 
 fn models_low(f: &Facts, need: u64) -> Option<bool> {
-    f.models_disk.free.map(|free| need > 0 && free < need)
+    // on Intel these models are for steps that cannot run there
+    f.models_disk
+        .free
+        .map(|free| !intel(f) && need > 0 && free < need)
 }
 
 fn sets_low(f: &Facts) -> Option<bool> {
     f.sets_disk.free.map(|free| free < SET_LOW_BYTES)
 }
 
-fn models_disk_warning(f: &Facts, need: u64) -> Option<Warning> {
+fn models_disk_warning(f: &Facts, needs: &[ModelNeed], need: u64) -> Option<Warning> {
     models_low(f, need).filter(|l| *l)?;
     Some(Warning {
         kind: "models_disk",
         say: format!(
-            "Downloading the models for a first make from a picture or words needs about {}, and the disk they go on \
-             has {} free.",
+            "{} needs about {} of space for its models and the copy Pipeline saves on its first drawing, and the disk \
+             they go on has {} free. Freeing space there makes room.",
+            first_make(needs),
             gb(need),
             gb(f.models_disk.free?)
         ),
@@ -295,7 +340,7 @@ fn sets_disk_warning(f: &Facts, need: u64) -> Option<Warning> {
         kind: "sets_disk",
         say: format!(
             "The disk your sets are on has {} free. Each version of an asset takes about 1 GB, so there is room for \
-             only a few.",
+             only a few. Freeing space there makes room.",
             gb(f.sets_disk.free?)
         ),
         fails: false,
@@ -327,13 +372,13 @@ pub fn key(f: &Facts, needs: &[ModelNeed]) -> String {
     )
 }
 
-fn rows(f: &Facts, need: u64) -> Vec<Row> {
+fn rows(f: &Facts, needs: &[ModelNeed], need: u64) -> Vec<Row> {
     let unknown = "Pipeline could not read this.".to_string();
     let chip = match f.chip {
         ChipKind::AppleSilicon => ("Apple Silicon, which Pipeline needs.".to_string(), false),
         ChipKind::Intel => (
-            "Drawing and taking the light out need Apple Silicon, so making from a picture or words will not work \
-             here."
+            "Drawing the four views and taking the light out need Apple Silicon, so making from a picture or words \
+             will not work here."
                 .to_string(),
             true,
         ),
@@ -342,6 +387,10 @@ fn rows(f: &Facts, need: u64) -> Vec<Row> {
     let g = f.memory_gb();
     let memory = match memory_tier(f) {
         None => (unknown.clone(), false),
+        Some(_) if intel(f) => (
+            "Drawing does not run on an Intel chip, so memory does not decide it.".to_string(),
+            false,
+        ),
         Some(0 | 1) => (memory_need(f).unwrap_or_default(), true),
         Some(2) => (
             format!(
@@ -357,8 +406,14 @@ fn rows(f: &Facts, need: u64) -> Vec<Row> {
     };
     let macos = match f.macos_major() {
         None => (unknown.clone(), false),
+        Some(_) if intel(f) => (
+            "Drawing does not run on an Intel chip, so macOS does not decide it.".to_string(),
+            false,
+        ),
         Some(v) if v < MIN_MACOS => (
-            format!("Drawing and taking the light out need macOS {MIN_MACOS} or later."),
+            format!(
+                "Drawing the four views and taking the light out need macOS {MIN_MACOS} or later."
+            ),
             true,
         ),
         Some(v) if v < TESTED_MACOS => (
@@ -367,11 +422,24 @@ fn rows(f: &Facts, need: u64) -> Vec<Row> {
             ),
             false,
         ),
-        Some(_) => ("The version Pipeline was tested on.".to_string(), false),
+        Some(TESTED_MACOS) => ("The version Pipeline was tested on.".to_string(), false),
+        Some(_) => (
+            format!("Newer than macOS {TESTED_MACOS}, the only version Pipeline was tested on."),
+            false,
+        ),
     };
     let models_disk = match (f.models_disk.free, models_low(f, need)) {
+        (Some(_), _) if intel(f) => (
+            "Making from a picture or words will not work here, so these models are not needed."
+                .to_string(),
+            false,
+        ),
         (Some(_), Some(true)) => (
-            format!("The models still to download need about {}.", gb(need)),
+            format!(
+                "{} needs about {} for its models and the copy saved on its first drawing.",
+                first_make(needs),
+                gb(need)
+            ),
             true,
         ),
         (Some(_), _) if need == 0 => ("Every model a first make needs is here.".to_string(), false),
@@ -408,6 +476,7 @@ fn rows(f: &Facts, need: u64) -> Vec<Row> {
             },
             say: chip.0,
             warn: chip.1,
+            fails: chip.1,
         },
         Row {
             label: "Memory",
@@ -418,6 +487,7 @@ fn rows(f: &Facts, need: u64) -> Vec<Row> {
             },
             say: memory.0,
             warn: memory.1,
+            fails: false,
         },
         Row {
             label: "macOS",
@@ -428,18 +498,21 @@ fn rows(f: &Facts, need: u64) -> Vec<Row> {
             },
             say: macos.0,
             warn: macos.1,
+            fails: macos.1,
         },
         Row {
             label: "Room for models",
             value: free(&f.models_disk),
             say: models_disk.0,
             warn: models_disk.1,
+            fails: false,
         },
         Row {
             label: "Room for your sets",
             value: free(&f.sets_disk),
             say: sets_disk.0,
             warn: sets_disk.1,
+            fails: false,
         },
     ]
 }
@@ -447,44 +520,63 @@ fn rows(f: &Facts, need: u64) -> Vec<Row> {
 /// What the download panel says for each model still to get, before Download.
 fn fits(f: &Facts, needs: &[ModelNeed]) -> Vec<ModelFit> {
     let old_macos = f.macos_major().is_some_and(|v| v < MIN_MACOS);
+    let line = |say: String, fails: bool| FitLine { say, fails };
     needs
         .iter()
         .filter_map(|m| {
-            let mut say = vec![];
+            let mut lines = vec![];
             let draws = DRAWERS.contains(&m.id.as_str());
             let apple_only = draws || m.id == DELIGHT_MODEL;
-            if apple_only && f.chip == ChipKind::Intel {
-                say.push("This model needs Apple Silicon, so it will not run on this Mac.".to_string());
-            } else if apple_only && old_macos {
-                say.push(format!(
-                    "This model needs macOS {MIN_MACOS} or later, so it will not run on this Mac yet."
+            if apple_only && intel(f) {
+                lines.push(line(
+                    "This model needs Apple Silicon, so it will not run on this Mac.".into(),
+                    true,
                 ));
-            } else if f.chip == ChipKind::Intel && BUILD_MODELS.contains(&m.id.as_str()) {
-                say.push("Building in 3D has never been tried on an Intel Mac.".to_string());
+            } else if apple_only && old_macos {
+                lines.push(line(
+                    format!(
+                        "This model needs macOS {MIN_MACOS} or later, so it will not run on this Mac yet."
+                    ),
+                    true,
+                ));
+            } else if intel(f) && BUILD_MODELS.contains(&m.id.as_str()) {
+                lines.push(line(
+                    "Building in 3D has never been tried on an Intel Mac.".into(),
+                    false,
+                ));
             }
-            if draws && f.chip != ChipKind::Intel {
-                say.extend(memory_sentence(f));
+            if draws {
+                lines.extend(memory_sentence(f).map(|s| line(s, false)));
             }
             let cost = m.download + m.copy;
-            if let Some(free) = f.models_disk.free.filter(|free| m.download > 0 && *free < cost) {
-                say.push(if m.copy > 0 {
-                    format!(
-                        "With the copy Pipeline saves on its first drawing, this needs about {}, and the disk models go \
-                         on has {} free.",
-                        gb(cost),
-                        gb(free)
-                    )
-                } else {
-                    format!(
-                        "This needs about {}, and the disk models go on has {} free.",
-                        gb(cost),
-                        gb(free)
-                    )
-                });
+            let room = f
+                .models_disk
+                .free
+                .filter(|free| !(apple_only && intel(f)) && m.download > 0 && *free < cost);
+            if let Some(free) = room {
+                lines.push(line(
+                    if m.copy > 0 {
+                        format!(
+                            "This download is {}, and Pipeline saves a smaller {} copy of it on its first drawing, so it \
+                             needs about {} of space. The disk models go on has {} free.",
+                            gb_exact(m.download),
+                            gb_exact(m.copy),
+                            gb(cost),
+                            gb(free)
+                        )
+                    } else {
+                        format!(
+                            "This download is {}, and the disk models go on has {} free.",
+                            gb_exact(cost),
+                            gb(free)
+                        )
+                    },
+                    false,
+                ));
             }
-            (!say.is_empty()).then(|| ModelFit {
+            (!lines.is_empty()).then(|| ModelFit {
                 id: m.id.clone(),
-                say,
+                lines,
             })
         })
         .collect()
@@ -497,7 +589,7 @@ pub fn judge(f: &Facts, needs: &[ModelNeed], dismissed_key: Option<&str>) -> Rep
         chip_warning(f),
         macos_warning(f),
         memory_warning(f),
-        models_disk_warning(f, need),
+        models_disk_warning(f, needs, need),
         sets_disk_warning(f, need),
     ]
     .into_iter()
@@ -506,7 +598,7 @@ pub fn judge(f: &Facts, needs: &[ModelNeed], dismissed_key: Option<&str>) -> Rep
     let key = key(f, needs);
     Report {
         dismissed: dismissed_key == Some(key.as_str()),
-        rows: rows(f, need),
+        rows: rows(f, needs, need),
         models: fits(f, needs),
         models_need: need,
         warnings,
@@ -585,9 +677,26 @@ fn existing(p: &Path) -> Option<PathBuf> {
     None
 }
 
-/// Free space on the disk `path` is on, for this user (what a download may use).
+/// A folder on a drive that is not plugged in: `/Volumes/<name>/...` with no `/Volumes/<name>`. Its nearest existing
+/// folder would be `/Volumes` on the startup disk, whose free space says nothing about that drive.
+fn on_missing_volume(p: &Path) -> bool {
+    let mut parts = p.components();
+    let volumes = matches!(parts.next(), Some(std::path::Component::RootDir))
+        && parts.next().is_some_and(|c| c.as_os_str() == "Volumes");
+    match parts.next() {
+        Some(name) if volumes => !Path::new("/Volumes").join(name).exists(),
+        _ => false,
+    }
+}
+
+/// Free space on the disk `path` is on, for this user (what a download may use). Not known for a drive that is not
+/// plugged in.
 pub fn read_disk(path: &Path) -> Disk {
-    let at = existing(path);
+    let at = if on_missing_volume(path) {
+        None
+    } else {
+        existing(path)
+    };
     let free = at.as_deref().and_then(|d| {
         use std::os::unix::ffi::OsStrExt;
         let c = std::ffi::CString::new(d.as_os_str().as_bytes()).ok()?;

@@ -57,6 +57,18 @@ fn kinds(r: &Report) -> Vec<&'static str> {
     r.warnings.iter().map(|w| w.kind).collect()
 }
 
+fn row<'a>(r: &'a Report, label: &str) -> &'a Row {
+    r.rows.iter().find(|x| x.label == label).unwrap()
+}
+
+fn fit(r: &Report, id: &str) -> Vec<(String, bool)> {
+    r.models
+        .iter()
+        .find(|m| m.id == id)
+        .map(|m| m.lines.iter().map(|l| (l.say.clone(), l.fails)).collect())
+        .unwrap_or_default()
+}
+
 #[test]
 fn a_16_gb_m1_is_told_drawing_will_likely_fail_or_be_very_slow() {
     let r = judge(
@@ -130,29 +142,51 @@ fn a_128_gb_mac_gets_no_banner() {
 
 #[test]
 fn an_intel_mac_is_told_first_that_a_picture_or_words_will_not_work() {
-    let r = judge(
-        &mac(ChipKind::Intel, "Intel Core i9", 16, "14.7"),
+    let mut f = mac(ChipKind::Intel, "Intel Core i9", 16, "13.6");
+    f.models_disk.free = Some(40 * GB);
+    let r = judge(&f, &nothing_installed(), None);
+    // the chip says it all: not "update macOS", not "may be slow", not "free space for models that cannot run"
+    assert_eq!(kinds(&r), ["chip"]);
+    assert!(r.warnings[0].fails);
+    assert_eq!(
+        r.warnings[0].say,
+        "This Mac has an Intel chip. Drawing the four views needs Apple Silicon, so making from a picture or words will \
+         not work here. Dropping in a finished 3D model still works."
+    );
+    // Settings: the chip row is red; memory, macOS and room for models do not claim anything about drawing
+    let chip = row(&r, "Chip");
+    assert!(chip.warn && chip.fails);
+    for label in ["Memory", "macOS", "Room for models"] {
+        let x = row(&r, label);
+        assert!(!x.warn && !x.fails, "{label}: {}", x.say);
+        assert!(!x.say.contains("enough"), "{label}: {}", x.say);
+    }
+    assert_eq!(row(&r, "Memory").value, "16 GB");
+    assert!(row(&r, "Memory").say.contains("Intel"));
+    let at_64 = judge(
+        &mac(ChipKind::Intel, "Intel Core i9", 64, "14.7"),
         &nothing_installed(),
         None,
     );
-    assert_eq!(kinds(&r)[0], "chip");
-    assert!(r.warnings[0].fails);
-    assert!(r.warnings[0].say.contains("Intel chip"));
-    assert!(r.warnings[0].say.contains("will not work here"));
     assert!(
-        r.warnings[0]
-            .say
-            .contains("Dropping in a finished 3D model does not need them.")
+        !row(&at_64, "Memory").say.contains("Should be enough"),
+        "{}",
+        row(&at_64, "Memory").say
     );
-    // the drawers cannot run there at all; the build was never tried, which is said as that
-    let fit = |id: &str| r.models.iter().find(|m| m.id == id).unwrap().say.clone();
+    // the drawers cannot run there at all (red); the build was never tried, which is said as that
     assert_eq!(
-        fit("qwen-image-2512"),
-        ["This model needs Apple Silicon, so it will not run on this Mac."]
+        fit(&r, "qwen-image-2512"),
+        [(
+            "This model needs Apple Silicon, so it will not run on this Mac.".to_string(),
+            true
+        )]
     );
     assert_eq!(
-        fit("trellis2"),
-        ["Building in 3D has never been tried on an Intel Mac."]
+        fit(&r, "trellis2"),
+        [(
+            "Building in 3D has never been tried on an Intel Mac.".to_string(),
+            false
+        )]
     );
 }
 
@@ -164,17 +198,24 @@ fn low_disk_says_about_111_gb_for_a_first_make_with_nothing_installed() {
     assert_eq!(kinds(&r), ["models_disk"]);
     assert_eq!(
         r.warnings[0].say,
-        "Downloading the models for a first make from a picture or words needs about 111 GB, and the disk they go on \
-         has 40 GB free."
+        "A first make from words needs about 111 GB of space for its models and the copy Pipeline saves on its first \
+         drawing, and the disk they go on has 40 GB free. Freeing space there makes room."
     );
-    // the panel says it before Download, per model, with the copy the first drawing saves
-    let q = r.models.iter().find(|m| m.id == "qwen-image-2512").unwrap();
+    assert!(
+        !r.warnings[0].say.contains("ownload"),
+        "the copy is not downloaded"
+    );
+    let room = row(&r, "Room for models");
+    assert!(room.warn && !room.fails);
+    // the panel says it before Download, per model: the download, the copy and what they add up to
     assert_eq!(
-        q.say,
-        [
-            "With the copy Pipeline saves on its first drawing, this needs about 95 GB, and the disk models go on has 40 GB \
-          free."
-        ]
+        fit(&r, "qwen-image-2512"),
+        [(
+            "This download is 58.6 GB, and Pipeline saves a smaller 36.1 GB copy of it on its first drawing, so it needs \
+             about 95 GB of space. The disk models go on has 40 GB free."
+                .to_string(),
+            false
+        )]
     );
     assert!(
         r.models.iter().all(|m| m.id != "trellis2"),
@@ -201,6 +242,36 @@ fn installed_models_count_as_nothing_to_download() {
 }
 
 #[test]
+fn the_disk_line_names_the_make_it_counts() {
+    let mut f = apple(128);
+    f.models_disk.free = Some(10 * GB);
+    // the words drawer installed, the picture one not: the cheaper make is from words, with only the build to get
+    let mut needs = nothing_installed();
+    needs[3].download = 0;
+    needs[3].copy = 0;
+    let r = judge(&f, &needs, None);
+    assert!(
+        r.warnings[0]
+            .say
+            .starts_with("A first make from words needs about 16 GB"),
+        "{}",
+        r.warnings[0].say
+    );
+    // the picture drawer installed instead: the make it counts is from a picture
+    let mut needs = nothing_installed();
+    needs[4].download = 0;
+    needs[4].copy = 0;
+    let r = judge(&f, &needs, None);
+    assert!(
+        r.warnings[0]
+            .say
+            .starts_with("A first make from a picture needs about 16 GB"),
+        "{}",
+        r.warnings[0].say
+    );
+}
+
+#[test]
 fn an_old_macos_is_told_it_needs_macos_14() {
     let r = judge(
         &mac(ChipKind::AppleSilicon, "Apple M1", 128, "13.6"),
@@ -210,7 +281,38 @@ fn an_old_macos_is_told_it_needs_macos_14() {
     assert_eq!(kinds(&r), ["macos"]);
     assert!(r.warnings[0].fails);
     assert!(r.warnings[0].say.contains("macOS 13"));
-    assert!(r.warnings[0].say.contains("need macOS 14 or later"));
+    assert!(r.warnings[0].say.contains("needs macOS 14 or later"));
+    assert!(
+        r.warnings[0]
+            .say
+            .contains("Dropping in a finished 3D model still works.")
+    );
+    // a fact, so red in Settings and over Download too, not only in the banner
+    let macos = row(&r, "macOS");
+    assert!(macos.warn && macos.fails);
+    assert!(fit(&r, "qwen-image-2512").iter().all(|(_, fails)| *fails));
+}
+
+#[test]
+fn a_macos_newer_than_the_tested_one_is_not_called_tested() {
+    let say = |v: &str| {
+        row(
+            &judge(
+                &mac(ChipKind::AppleSilicon, "Apple M5 Max", 128, v),
+                &nothing_installed(),
+                None,
+            ),
+            "macOS",
+        )
+        .say
+        .clone()
+    };
+    assert_eq!(say("27.2"), "The version Pipeline was tested on.");
+    assert_eq!(
+        say("28.0"),
+        "Newer than macOS 27, the only version Pipeline was tested on."
+    );
+    assert_ne!(say("29.1"), "The version Pipeline was tested on.");
 }
 
 #[test]
@@ -220,6 +322,11 @@ fn a_full_disk_for_the_sets_warns_and_one_disk_is_not_warned_twice() {
     let r = judge(&f, &all_installed(), None);
     assert_eq!(kinds(&r), ["sets_disk"]);
     assert!(r.warnings[0].say.contains("3.0 GB free"));
+    assert!(
+        r.warnings[0]
+            .say
+            .contains("Freeing space there makes room.")
+    );
     // one disk for both, already too full for the models: one warning
     f.models_disk = disk(3, 2);
     let r = judge(&f, &nothing_installed(), None);
@@ -228,14 +335,39 @@ fn a_full_disk_for_the_sets_warns_and_one_disk_is_not_warned_twice() {
 
 #[test]
 fn several_warnings_come_worst_first() {
-    let mut f = mac(ChipKind::Intel, "Intel Core i7", 16, "13.6");
+    let mut f = mac(ChipKind::AppleSilicon, "Apple M2", 16, "13.6");
     f.models_disk = disk(40, 1);
     f.sets_disk = disk(3, 2);
     let r = judge(&f, &nothing_installed(), None);
-    assert_eq!(
-        kinds(&r),
-        ["chip", "macos", "memory", "models_disk", "sets_disk"]
-    );
+    assert_eq!(kinds(&r), ["macos", "memory", "models_disk", "sets_disk"]);
+    // Intel comes before all of them (and makes the macOS, memory and models' room moot)
+    f.chip = ChipKind::Intel;
+    let r = judge(&f, &nothing_installed(), None);
+    assert_eq!(kinds(&r), ["chip", "sets_disk"]);
+}
+
+#[test]
+fn every_warning_has_its_marked_row_so_the_banner_count_matches_settings() {
+    // one disk for both, too full for the models: the sets' warning is folded into the models' one, but the sets row
+    // is still marked, so the banner's "N more" counts marked rows (app/src/kit/this-mac/mac.ts)
+    let mut f = mac(ChipKind::AppleSilicon, "Apple M2", 24, "13.6");
+    f.models_disk = disk(3, 1);
+    f.sets_disk = disk(3, 1);
+    let r = judge(&f, &nothing_installed(), None);
+    let marked = r.rows.iter().filter(|x| x.warn).count();
+    assert_eq!(kinds(&r), ["macos", "memory", "models_disk"]);
+    assert_eq!(marked, 4);
+    for w in &r.warnings {
+        let label = match w.kind {
+            "chip" => "Chip",
+            "macos" => "macOS",
+            "memory" => "Memory",
+            "models_disk" => "Room for models",
+            _ => "Room for your sets",
+        };
+        let x = row(&r, label);
+        assert!(x.warn && x.fails == w.fails, "{label}");
+    }
 }
 
 #[test]
@@ -258,7 +390,11 @@ fn no_sentence_ever_gives_a_time() {
         let r = judge(f, &nothing_installed(), None);
         let mut all: Vec<String> = r.warnings.iter().map(|w| w.say.clone()).collect();
         all.extend(r.rows.iter().map(|x| x.say.clone()));
-        all.extend(r.models.iter().flat_map(|m| m.say.clone()));
+        all.extend(
+            r.models
+                .iter()
+                .flat_map(|m| m.lines.iter().map(|l| l.say.clone())),
+        );
         for s in all {
             for t in times {
                 assert!(!s.to_lowercase().contains(t), "{t:?} in {s:?}");
@@ -380,6 +516,34 @@ fn this_mac_reads_its_own_facts() {
             "read from the nearest folder that exists"
         );
         assert_eq!(f.models_disk.device, f.sets_disk.device);
+        let memsize = std::process::Command::new("/usr/sbin/sysctl")
+            .args(["-n", "hw.memsize"])
+            .output()
+            .unwrap();
+        let memsize: u64 = String::from_utf8_lossy(&memsize.stdout)
+            .trim()
+            .parse()
+            .unwrap();
+        assert_eq!(f.memory, memsize);
+    }
+    // the chip it was built for, read the same way under Rosetta (hw.optional.arm64)
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    assert_eq!(f.chip, ChipKind::AppleSilicon);
+    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+    assert_ne!(f.chip, ChipKind::Unknown);
+}
+
+#[test]
+fn a_models_folder_on_a_drive_that_is_not_plugged_in_is_not_known() {
+    let gone = read_disk(Path::new(
+        "/Volumes/pipeline-test-drive-not-plugged-in/models",
+    ));
+    assert_eq!((gone.free, gone.device), (None, None));
+    // a folder not made yet on a disk that is there still reads that disk
+    let dir = tempfile::tempdir().unwrap();
+    assert!(read_disk(&dir.path().join("not/made/yet")).free.is_some());
+    if Path::new("/Volumes").is_dir() {
+        assert!(!on_missing_volume(Path::new("/Volumes")));
     }
 }
 
@@ -388,4 +552,7 @@ fn sizes_read_as_finder_counts_them() {
     assert_eq!(gb(111_123_456_789), "111 GB");
     assert_eq!(gb(5_800_000_000), "5.8 GB");
     assert_eq!(gb(900_000_000), "900 MB");
+    // as the Download button counts a download, so the line over it gives the same number
+    assert_eq!(gb_exact(58_554_183_206), "58.6 GB");
+    assert_eq!(gb_exact(5_800_000_000), "5.8 GB");
 }
