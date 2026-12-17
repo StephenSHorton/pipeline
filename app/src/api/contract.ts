@@ -157,6 +157,8 @@ export type Waiting = {
   from: number | null;
   /** The version it tries again. */
   again: number | null;
+  /** `again` has its note read into itself: no new version comes of it. */
+  reads?: boolean;
   size: number | null;
   by: string;
   since: string;

@@ -176,8 +176,13 @@ pub fn write_json<T: Serialize>(path: &Path, v: &T) -> crate::Result<()> {
     static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let tmp = path.with_extension(format!("json.{}.{n}.tmp", std::process::id()));
-    std::fs::write(&tmp, text + "\n").map_err(|e| format!("{}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))
+    std::fs::write(&tmp, text + "\n")
+        .map_err(|e| format!("{}: {e}", tmp.display()))
+        .and_then(|()| std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display())))
+        .inspect_err(|_| {
+            // a full disk leaves an empty one behind
+            let _ = std::fs::remove_file(&tmp);
+        })
 }
 
 pub fn write(asset: &Path, v: &Version) -> crate::Result<()> {

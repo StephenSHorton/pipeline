@@ -231,6 +231,7 @@ describe("makes in line", () => {
     expect(waitingWords({ ...SAMPLE_LINE[2]!, size: null, again: 7 })).toBe("Version 7 again");
     expect(startsWhen("Hen", [])).toBe("It starts when Hen is done.");
     expect(startsWhen("Hen", ["Crate", "Lamp"])).toBe("It starts when Hen, Crate and Lamp are done.");
+    expect(startsWhen("Hen", ["a tin milk churn with a very long description that keeps on going"])).toBe("It starts when Hen and a tin milk churn with a very long… are done.");
     expect(startsWhen("Hen", ["a", "b", "c"])).toBe("It starts when Hen, a and 2 more are done.");
   });
   test("a count beside the running make; nothing while nothing waits", () => {

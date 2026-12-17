@@ -134,11 +134,37 @@ try {
   await page.keyboard.press("Escape");
   await wait(300);
   flag("flat", false);
+  hold("generate");
   await press("Try again", ".trb");
   await says(".twv-title", "Version 3");
+  must((await titles()).startsWith("Before · Version 1 |"), `tried again: the finished one stands beside it: ${await titles()}`);
+  // the failed one beside it, with no model on either side: nothing is drawn across its words
+  await says(".stl [data-step=now]", "Building in 3D");
+  await go(`#/asset?asset=${encodeURIComponent(hen)}&before=2&now=3`);
+  await says('.twv-tile[data-side="before"] .trb', "came out flat");
+  await wait(600);
+  const floor = await page.evaluate(() => {
+    const r = document.querySelector('.twv-tile[data-side="before"] .twv-view')!.getBoundingClientRect();
+    return { x: Math.round(r.x + 12), y: Math.round(r.bottom - 90), width: Math.round(r.width - 24), height: 70 };
+  });
+  const strip = await page.screenshot({ clip: floor, encoding: "base64" });
+  const shades = await page.evaluate(async (b64) => {
+    const b = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+    const c = new OffscreenCanvas(b.width, b.height);
+    const g = c.getContext("2d")!;
+    g.drawImage(b, 0, 0);
+    const d = g.getImageData(0, 0, b.width, b.height).data;
+    let most = 0;
+    for (let i = 0; i < d.length; i += 4) most = Math.max(most, d[i]!);
+    return most;
+  }, strip);
+  must(shades < 0x30, `no floor under the failed one's words: the lightest there is ${shades}`);
+  await shot("7b-failed-beside-a-new-one");
+  hold(null);
   await idle();
   await ready();
   const v3 = (await call("list_versions", { asset: hen }))[2];
+  must(v3.why.text.endsWith("Your note for Version 2: “Thicker legs”"), "Version 3 keeps the note Version 2 was made from");
   must(v3.state === "done" && v3.settings_change[0].path === "seed" && v3.settings_change[0].to !== 77, `Try again made Version 3 with a new seed: "${v3.why.text}"`);
   await wait(400);
   must(!(await text(".tpb-needs")).includes("2"), `Needs you: "${await text(".tpb-needs")}"`);
@@ -149,7 +175,7 @@ try {
   await changeSettings({ note_agent: `cat > /dev/null; echo '{"settings_change": [{"path": "seed", "to": 78, "reason": "r"}]}'` });
   await page.type(".dcb-note", "A rounder tail");
   await press("Make Version 4 from this note");
-  await says(".trb", "could not be simplified");
+  await says(".trb", "could not be made ready for painting");
   await ready();
   must((await titles()).endsWith("Now · Version 4 · failed"), await titles());
   await shot("9-failed-with-model");
@@ -180,7 +206,7 @@ try {
   await page.keyboard.press("Enter");
   await says(".msg-say", "waits in line");
   must((await text(".msg-say")) === "“a tin milk churn with a dented lid” waits in line. It starts when A white hen is done.", `"${await text(".msg-say")}"`);
-  must(!existsSync(join(sets, "a-tin-milk-churn-with-a")) && page.url().includes("a-white-hen"), "nothing is made for it yet, and the screen stays");
+  must(!existsSync(join(sets, "a-tin-milk-churn")) && page.url().includes("a-white-hen"), "nothing is made for it yet, and the screen stays");
   await page.type(".dcb-note", "Shorter legs");
   await says(".dcb-line", "Makes run one at a time. It starts when Version 5 and a tin milk churn with a dented lid are done.");
   await shot("12-before-queueing");
@@ -201,7 +227,7 @@ try {
   // Stop ends this one; the next starts
   hold("early");
   await press("Stop");
-  await until("the churn", async () => (await making())?.name === "a-tin-milk-churn-with-a");
+  await until("the churn", async () => (await making())?.name === "a-tin-milk-churn");
   must((await call("list_versions", { asset: hen }))[4].state === "stopped", "Stop stopped Version 5, and the next in line started");
   await says(".mkl", "1 waiting");
   await wait(600);
@@ -210,7 +236,7 @@ try {
   await shot("14-stopped");
 
   // Redraw goes before what waits
-  const churn = join(sets, "a-tin-milk-churn-with-a");
+  const churn = join(sets, "a-tin-milk-churn");
   await go(`#/asset?asset=${encodeURIComponent(churn)}`);
   await page.waitForSelector('.twv-tile[data-side="before"] .sht-img');
   await page.type(".dcb-note", "No handles");
@@ -266,7 +292,7 @@ try {
   for (const l of log) {
     const [w, ...who] = l.split(" ");
     if (w === "start") {
-      two ||= on !== null && !on.startsWith("a-tin-milk-churn-with-a 2");
+      two ||= on !== null && !on.startsWith("a-tin-milk-churn 2");
       on = who.join(" ");
     } else if (on === who.join(" ")) on = null;
   }

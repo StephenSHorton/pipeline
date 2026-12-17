@@ -201,6 +201,33 @@ try {
     console.log(`     cards after ${listed} ms, those in view pictured after ${first} ms, all after ${all} ms; the page was never held up longer than ${c.held} ms`);
     await page.$eval(".pcs .sfs-viewport", (e) => e.scrollTo(0, 1e6));
     await shot("11-thirty-end");
+    // as many waiting: Needs you stays in the window and scrolls, with the wheel and with the keyboard
+    await page.click(".tpb-needs");
+    await page.waitForSelector(".tpb-needs-menu [role=menuitem]");
+    await wait(400);
+    const menu = () =>
+      page.$eval(".tpb-needs-menu", (m) => {
+        const r = m.getBoundingClientRect();
+        const at = document.activeElement!.getBoundingClientRect();
+        return { n: m.querySelectorAll("[role=menuitem]").length, bottom: Math.round(r.bottom), more: m.scrollHeight - m.clientHeight, top: Math.round(m.scrollTop), seen: at.top >= r.top && at.bottom <= r.bottom, squashed: [...m.querySelectorAll("[role=menuitem]")].some((e) => e.scrollHeight > e.clientHeight + 1), x: r.x + 60, y: r.y + 60 };
+      });
+    const m = await menu();
+    must(m.bottom <= height && !m.squashed, `Needs you with ${m.n} entries ends at ${m.bottom} of ${height}, ${m.more} px to scroll`);
+    await shot("13-needs-you");
+    if (m.more > 0) {
+      await page.mouse.move(m.x, m.y);
+      await page.mouse.wheel({ deltaY: 200 });
+      await wait(300);
+      must((await menu()).top > 0, `the wheel scrolls it: ${(await menu()).top} px`);
+      await page.keyboard.press("End");
+      await wait(300);
+      const e = await menu();
+      must(e.seen && e.top >= e.more - 8, `End goes to the last one, in sight: ${e.top} of ${e.more} px`);
+      await shot("14-needs-you-end");
+    }
+    await page.keyboard.press("Escape");
+    await wait(300);
+
     await press("Lineup", ".lnp-tablist");
     await page.waitForSelector(".lnp-floor[data-ready]", { timeout: 120_000 });
     await page.waitForSelector(".lnp-many", { timeout: 10_000 });

@@ -63,7 +63,10 @@ export function TopBar(p: Props) {
         {p.status && (
           <SdkButton className="tpb-status" onClick={p.status.onOpen} title={p.status.line} aria-label={`Running: ${p.status.line}. Open it`}>
             <i className="tpb-dot" aria-hidden="true" />
-            <span>Making {p.status.name}</span>
+            <span>
+              <span className="tpb-making">Making </span>
+              {p.status.name}
+            </span>
           </SdkButton>
         )}
         {p.line}

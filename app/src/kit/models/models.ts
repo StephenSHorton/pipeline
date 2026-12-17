@@ -166,9 +166,9 @@ export function waitsBehind(m: ModelView, models: ModelView[]): ModelView | null
 export function settingsIntro(models: ModelView[], need: string[]): string {
   const left = stillWaiting(models, need);
   if (!need.length) return "These models run on this Mac, under the licences you accepted. A make can start once the models it needs are ready.";
-  if (!left.length) return "Every model your make needs is ready. Press Make new again at the top.";
-  if (left.every((m) => m.state === "checking" || m.state === "downloading")) return "Pipeline is getting the files ready. When it is done, press Make new again at the top.";
-  return `Your make needs ${need.length === 1 ? "a model" : `${need.length} models`} on this Mac, and ${left.length} ${left.length === 1 ? "is" : "are"} not ready. Download what is missing here, then press Make new again at the top.`;
+  if (!left.length) return "Every model your make needs is ready. Press Make new at the top.";
+  if (left.every((m) => m.state === "checking" || m.state === "downloading")) return "Pipeline is getting the files ready. When it is done, press Make new at the top.";
+  return `Your make needs ${need.length === 1 ? "a model" : `${need.length} models`} on this Mac, and ${left.length} ${left.length === 1 ? "is" : "are"} not ready. Download what is missing here, then press Make new at the top.`;
 }
 
 export type PanelAction =

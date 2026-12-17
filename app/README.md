@@ -108,7 +108,8 @@ ready) is refused at the press. The rules:
 - When a make ends, done, failed, stopped or waiting for an agent, the next one starts. Stop ends only the one running.
 - One that cannot start when its turn comes is `held` with its `problem`; the one after it goes.
 - The same asset may wait more than once: each starts from the version it was asked on (`from`) and gets the next number when
-  it starts. The very same request twice is one.
+  it starts. The very same request for a version twice is one, whether the first waits or is being made ("the newest" without
+  a number is not: it means the one being made).
 - The line is kept in `line.json`. After a restart everything in it is `held`: nothing starts until `start_waiting`. A new
   make pressed then starts at once and does not set the others going.
 
@@ -118,6 +119,10 @@ An app that was killed cannot: the run holds a lock (`make.lock`) for as long as
 and `make.json` names it; the next start of the app stops what is left of exactly that run first. A run is over only when
 every process of its group is gone (killed after 3 seconds), so a slow one never meets the next make. While another copy of
 the app makes something on the same settings, a make here waits in line and starts by itself.
+
+**A version.json that cannot be written** (a full disk) is kept in memory (`Maker::update`), read in place of the file and
+written again at the next look at any version, and when the app quits. Until then Accept and Go back refuse that version. If
+the app is gone before there is room, the file still says `running` and reads as closed by the app.
 
 **One bar** (`core/src/progress.rs`): `making().done` is how far the whole make is, 0 to 1, and never goes down. Each step
 weighs about the minutes it took in the fifteen makes kept from 2026-12-13 to 2026-12-16 (drawing 5, building 30, taking
@@ -129,9 +134,9 @@ thing, and a finished drawing and mesh are reused, so:
 
 | What happened | Try again |
 |---|---|
-| a flat card, a sheet through the middle, an unusable drawing, a cut, bake or check that failed, on a mesh this version built | a new version with a new seed: a new drawing and shape |
+| a flat card, a sheet through the middle, an unusable drawing, a cut, unwrap, bake or check that failed, on a mesh this version built | a new version with a new seed: a new drawing and shape |
 | the same, on a mesh reused from a version that finished, or on a dropped model | none: it would fail the same way; the hint says to change something |
-| no disk space, a missing tool or file, a killed process, models not ready, anything unknown | a new version with the same settings |
+| no disk space, a missing tool or file, a process ended from outside, models not ready, anything unknown | a new version with the same settings |
 | the note's reader timed out or gave an unusable answer, or Stop came before it answered | a new version, the note read again |
 | nobody here reads notes | the same version: its note is read into it |
 | stopped, or the app closed | a new version with the same settings; it reuses the drawing if that was finished |
@@ -181,7 +186,7 @@ Stephen's own app: test it through the dev bridge (`POST /api/show`) and the uni
 | `stop_make` | none | null; error "No make is running". The next in line starts |
 | `making` | none | null, or `{asset, name, n, phase: agent|run, run, step, started, steps, note, done, long}`: the steps its settings run, whether a note is read first, how far the whole make is (0 to 1), and whether it draws or builds in 3D |
 | `try_again` | `asset`, `n` | as `make_version`: a version that did not finish made again the way its `trouble.again` says; refused when that is null |
-| `waiting_makes` | none | the line, in order: `[{id, asset, name, note, from, again, size, by, since, held, problem}]`; `asset` is null for a new one |
+| `waiting_makes` | none | the line, in order: `[{id, asset, name, note, from, again, reads, size, by, since, held, problem}]`; `asset` is null for a new one |
 | `remove_waiting` | `id` | null |
 | `start_waiting` | `id` (or null: all that are held) | null |
 | `accept_version` | `asset`, `n` | the version (only a `done` one can be accepted; `unaccept_version` undoes it) |

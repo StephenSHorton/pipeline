@@ -46,13 +46,13 @@ describe("what changed between two versions: only what is recorded", () => {
   });
   test("when the left one is not what the right one was made from, it says what was", () => {
     const c = changeBetween(v(5), v(8));
-    expect([c.key, c.text, c.from]).toEqual(["5 → 8", "Version 8 was made from Version 7. Made again with the same settings.", 7]);
+    expect([c.key, c.text, c.from]).toEqual(["5 → 8", "Version 8 was made from Version 7. Made again with Version 7's settings.", 7]);
   });
   test("the pair the other way round speaks of the one that was made from the other", () => {
     const c = changeBetween(v(8), v(7));
-    expect([c.key, c.text, c.n]).toEqual(["8 ← 7", "Version 8 was made from Version 7. Made again with the same settings.", 8]);
+    expect([c.key, c.text, c.n]).toEqual(["8 ← 7", "Version 8 was made from Version 7. Made again with Version 7's settings.", 8]);
     // two steps apart: of the right one
-    expect(text(v(8), v(6))).toBe("Version 6 was made from Version 5. Made again with the same settings.");
+    expect(text(v(8), v(6))).toBe("Version 6 was made from Version 5. Made again with Version 5's settings.");
   });
   test("gone back: a copy, whatever stands on the left", () => {
     const back = v(9, { from: 7, went_back_to: 7, why: { kind: "redo", text: "Went back to Version 7", by: "you" } });

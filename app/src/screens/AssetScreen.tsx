@@ -24,7 +24,7 @@ import { ViewControls } from "../kit/view-controls/ViewControls";
 import { assetWords, checksToRead, makePin, waitingName, waitingWords } from "../kit/words";
 import { useShell } from "./App";
 import { notes, useNote } from "./notes";
-import { assetHash, attempt, canRedraw, checkItems, doingWords, goBackTo, nextNumber, pickPair, putOn, robloxNote, samePath, stepLine, stepsDone, tileState } from "./logic";
+import { assetHash, attempt, besideRetry, canRedraw, checkItems, doingWords, goBackTo, nextNumber, pickPair, putOn, robloxNote, samePath, stepLine, stepsDone, tileState } from "./logic";
 
 /** The bytes of the model a version shows, read once per file. */
 function useModel(asset: string, m: VersionModel | null | undefined): ArrayBuffer | null {
@@ -269,7 +269,10 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
         under={under}
         inLine={here.some((w) => w.again === v.n)}
         onGetClaude={a.open_claude_page}
-        onAgain={() => attempt(shell.say, async () => asked(await a.try_again(asset, v.n), v.n))}
+        onAgain={() => attempt(shell.say, async () => {
+          const r = await a.try_again(asset, v.n);
+          asked(r, r.n === v.n ? v.n : besideRetry(versions, before, v.n));
+        })}
       />
     );
   const redraw =
@@ -394,7 +397,7 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
           // a note being read is a make going on; one nobody can read has not started
           nowState={nowV?.state === "waiting_for_agent" && !nowV.trouble ? "running" : (nowV?.state ?? null)}
           nowAccepted={!!nowV?.accepted}
-          next={nextNumber(versions, here.filter((w) => !w.held).length)}
+          next={nextNumber(versions, here.filter((w) => !w.held && !w.reads).length)}
           note={note}
           onNoteChange={(t) => setDraft({ note: t })}
           pins={pins}

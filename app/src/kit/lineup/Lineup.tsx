@@ -18,7 +18,8 @@ import { labelsChanged, labelSlot } from "./layout";
 import "../twin-view/twin-view.css";
 import "./lineup.css";
 
-/** `glb` null: nothing of it is accepted, so it does not stand on the floor. Undefined: its model is being read. */
+/** `glb` null: nothing of it is accepted, so it does not stand on the floor. Undefined: its model is being read. `words`:
+ *  which version stands there. */
 export type LineupPiece = { key: string; name: string; glb: ArrayBuffer | null | undefined; words: string };
 
 /** A piece's newest drawing for the Sheets tab: the sheet (a URL the page can show) and its checks in words. */
@@ -212,7 +213,7 @@ function Floor({ pieces, light, onOpen }: { pieces: LineupPiece[]; light: number
       {!onFloor.length || loading ? null : !laid || slot >= LABEL_MIN ? (
         <ul className="lnp-labels" data-laid={laid || undefined}>
           {onFloor.map((x, i) => (
-            <li key={x.key} style={{ maxWidth: slot, left: xs[i] != null && placed.current[i] === x.key ? `${xs[i]}px` : `${((i + 0.5) / onFloor.length) * 100}%` }}>
+            <li key={x.key} style={{ maxWidth: Number.isFinite(slot) ? slot : undefined, left: xs[i] != null && placed.current[i] === x.key ? `${xs[i]}px` : `${((i + 0.5) / onFloor.length) * 100}%` }}>
               <Button className="lnp-piece" title={x.name} onClick={() => onOpen(x.key)}>
                 <span className="lnp-name">{x.name}</span>
                 <span className="lnp-words mono">{x.words}</span>

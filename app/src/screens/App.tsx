@@ -14,7 +14,7 @@ import { MakeLine } from "../kit/make-line/MakeLine";
 import { TopBar } from "../kit/top-bar/TopBar";
 import { statusLine } from "../kit/top-bar/top";
 import { stillWaiting } from "../kit/models/models";
-import { assetWords, dropKind, SAVE_AS_PNG, startsWhen, waitingName } from "../kit/words";
+import { assetWords, dropKind, SAVE_AS_PNG, shortName, startsWhen, waitingName } from "../kit/words";
 import { AssetScreen } from "./AssetScreen";
 import { assetHash, baseName, leadsToSettings, LINE_NEED, makingStep, modelsRefusal, needsList, parentDir, type Route, secondsSince, setHash, settingsHash } from "./logic";
 import { useLicenceGate } from "./LicenceGate";
@@ -232,7 +232,7 @@ export function App({ route }: { route: Route }) {
         const at = now.findIndex((w) => w.id === r.waits);
         if (at < 0) return; // its turn came already
         const ahead = now.slice(0, at).filter((w) => !w.held).map(waitingName);
-        const message: MakeMessage = { kind: "info", text: `“${file ? file.name : what}” waits in line. ${startsWhen(making ? assetWords(making.name) : null, ahead)}` };
+        const message: MakeMessage = { kind: "info", text: `“${shortName(file ? file.name : what)}” waits in line. ${startsWhen(making ? assetWords(making.name) : null, ahead)}` };
         queued.current = { id: r.waits, message };
         setLine(now);
         setMsg(message);

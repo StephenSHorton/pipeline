@@ -84,6 +84,13 @@ export function putOn(side: "before" | "now", n: number, pair: { before: number 
   return { before: n === pair.before ? pair.now : pair.before, now: n };
 }
 
+/** What stands on the left once version `n` is tried again: a finished one to judge the new one by, not the error text. */
+export function besideRetry(vs: Pick<Version, "n" | "state">[], before: number | null, n: number): number {
+  const done = vs.filter((v) => v.state === "done" && v.n !== n).map((v) => v.n);
+  if (before != null && done.includes(before)) return before;
+  return done.length ? Math.max(...done) : n;
+}
+
 /** "Go back to Version N" on the left tile: for a finished version that is not the one on the right. */
 export function goBackTo(before: Pick<Version, "n" | "state"> | undefined, now: Pick<Version, "n"> | undefined): number | null {
   return before && now && before.state === "done" && before.n !== now.n ? before.n : null;

@@ -141,11 +141,12 @@ export function SetScreen({ set }: { set: string }) {
       </main>
     );
   }
-  const floor: LineupPiece[] = (cards ?? []).map(({ piece: p, key, name, stand }) => ({
+  // the words are about the model that stands there, not about a newer version (Pieces and Needs you say what waits)
+  const floor: LineupPiece[] = (cards ?? []).map(({ piece: p, key, name }) => ({
     key,
     name,
     glb: p.accepted_model ? models[`${key}\n${p.accepted_model}`] : null,
-    words: stand.words,
+    words: `Version ${p.accepted} · accepted`,
   }));
   return (
     <main className="ssc" aria-label={`Set ${name}`}>

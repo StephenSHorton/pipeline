@@ -158,7 +158,9 @@ export class PsxStage {
     for (const s of this.slots) s.pivot.updateMatrixWorld(true);
     const box2 = new THREE.Box3();
     for (const s of this.slots) box2.expandByObject(s.pivot);
-    if (box2.isEmpty()) return;
+    // a tile with no model has no floor either: the canvas lies over the words that stand there
+    for (const s of this.slots) s.floor.visible = this.floorKind !== "none" && s.items.length > 0;
+    if (box2.isEmpty()) return this.requestRender();
     const sphere = box2.getBoundingSphere(new THREE.Sphere());
     const aspect = this.tileAspect();
     const f = framed([sphere.center.x, sphere.center.y, sphere.center.z], sphere.radius, aspect, this.startView);
@@ -183,7 +185,6 @@ export class PsxStage {
     for (const s of this.slots) {
       s.floor.scale.setScalar(size);
       s.floor.position.y = 0;
-      s.floor.visible = this.floorKind !== "none" && s.items.length > 0;
     }
     this.applyLight();
     this.requestRender();

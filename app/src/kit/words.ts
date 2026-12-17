@@ -78,9 +78,17 @@ export function waitingWords(w: Waiting): string {
   return w.size != null ? `New version at ${w.size} px` : "New version";
 }
 
+/** A name in a sentence about something else: a long description is cut after a whole word. */
+export function shortName(name: string, max = 40): string {
+  if (name.length <= max) return name;
+  const cut = name.slice(0, max);
+  const at = cut.lastIndexOf(" ");
+  return `${cut.slice(0, at > max / 2 ? at : max).replace(/[\s,;:.]+$/, "")}…`;
+}
+
 /** When a make put in line now would start: "It starts when Hen is done." */
 export function startsWhen(running: string | null, ahead: string[]): string {
-  const l = [...new Set([...(running ? [running] : []), ...ahead])];
+  const l = [...new Set([...(running ? [running] : []), ...ahead])].map((n) => shortName(n));
   return l.length ? `It starts when ${listed(l)} ${l.length > 1 ? "are" : "is"} done.` : "It starts in a moment.";
 }
 

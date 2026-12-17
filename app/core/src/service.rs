@@ -631,7 +631,11 @@ impl Service {
                 let entry = self.fix_stale(&a, e);
                 let own = versions::settings_file(&a, &entry);
                 let model = state::shown_model(&a, &entry.dir, &own, flow.as_deref());
-                let there = |rel: String| a.join(&rel).is_file().then_some(rel);
+                // an empty one was cut off by a full disk: there is nothing to show
+                let there = |rel: String| {
+                    let m = std::fs::metadata(a.join(&rel));
+                    m.is_ok_and(|m| m.is_file() && m.len() > 0).then_some(rel)
+                };
                 let drawing = there(format!("{}/concept/sheet.png", entry.dir));
                 let s = state::merged_settings_from(&own, flow.as_deref()).0;
                 let source = (models::generator(&s).is_none())

@@ -24,8 +24,12 @@ export function realChanges(v: Pick<Version, "settings_change">): SettingsChange
 
 const sentence = (t: string) => (/[.!?…”]$/.test(t.trim()) ? t.trim() : `${t.trim()}.`);
 
-/** Why one version was made, without naming it. */
-function madeBecause(v: Version): string {
+/**
+ * Why one version was made, without naming it. `apart`: the version it was made from is not the one beside it, so "the same
+ * settings" says whose.
+ */
+function madeBecause(v: Version, apart: number | null): string {
+  const again = apart == null ? `${SAME}.` : `Made again with Version ${apart}'s settings.`;
   const by = v.why.by;
   const said = (t: string) => (by === "you" ? sentence(t) : `${by}: ${sentence(t)}`);
   const same = v.state === "done" && !realChanges(v).length;
@@ -33,8 +37,8 @@ function madeBecause(v: Version): string {
   if (v.note) return `${by === "you" ? "You" : by} asked: “${v.note}”${same ? " No setting was changed." : ""}`;
   const text = v.why.text.trim();
   if (realChanges(v).length) return said(text);
-  if (!text || text === SAME) return `${SAME}.`;
-  return same || v.why.kind === "redo" ? `${SAME}. ${said(text)}` : said(text);
+  if (!text || text === SAME) return again;
+  return same || v.why.kind === "redo" ? `${again} ${said(text)}` : said(text);
 }
 
 /** `n`: the version it speaks of, the one whose settings changes it lists. */
@@ -51,7 +55,7 @@ export function changeBetween(before: Version | undefined, now: Version): Change
   const from = of.from ?? null;
   const base = { key, n: of.n, from, changes: realChanges(of) };
   if (of.went_back_to != null) return { ...base, text: `Version ${of.n} is a copy of Version ${of.went_back_to}: you went back to it.` };
-  const why = madeBecause(of);
   const oneStep = !before || from == null || (of === now && from === before.n);
+  const why = madeBecause(of, oneStep ? null : from);
   return { ...base, text: oneStep ? why : `Version ${of.n} was made from Version ${from}. ${why}` };
 }

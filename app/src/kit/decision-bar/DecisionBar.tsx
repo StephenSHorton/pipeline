@@ -38,7 +38,7 @@ type Props = {
   /** What a pin would hold right now: the view controls' light and turn. */
   pinNow: () => Pin;
   /** `size`: the picked size, or null to keep the shown version's. */
-  onMake: (note: string, pins: Pin[], size: number | null) => void;
+  onMake: (note: string, pins: Pin[], size: number | null) => unknown;
   /** May return a promise: the button then waits for it and ignores presses meanwhile. */
   onAccept: () => unknown;
   onUndoAccept: () => unknown;
@@ -82,7 +82,17 @@ export function DecisionBar(p: Props) {
     const at = document.activeElement;
     if (!at || at === document.body || at === acceptBtn.current) (p.nowAccepted ? undoBtn : acceptBtn).current?.focus();
   }, [p.nowAccepted]);
-  const send = () => make && p.onMake(p.note.trim(), p.pins, p.picked);
+  // one press, one version: Enter again before the first was answered does nothing
+  const sending = useRef(false);
+  const send = async () => {
+    if (!make || sending.current) return;
+    sending.current = true;
+    try {
+      await p.onMake(p.note.trim(), p.pins, p.picked);
+    } finally {
+      sending.current = false;
+    }
+  };
 
   return (
     <section
@@ -116,9 +126,9 @@ export function DecisionBar(p: Props) {
             value={p.note}
             onValueChange={(v) => p.onNoteChange(v)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
-                send();
+                if (!e.repeat) void send();
               }
             }}
           />

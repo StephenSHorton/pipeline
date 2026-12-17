@@ -191,7 +191,8 @@ screen: an app that has opened something opens the last asset, or its set when t
   D28). It is back at 512 px once a make starts; a refused make keeps it, like the words in the field.
   The paperclip opens the Mac's file picker, and a file dropped anywhere on the window lands in the field ("Drop to make"
   shows there while it is held over the window). A file waits in the field, in place of the words, until Make; taking it
-  out brings the words back.
+  out brings the words back. A file that was moved or deleted before Make is refused ("No such file: ..."), never read as
+  words; so is a folder.
   While a make runs, Make new puts the next one in line and says so; that line goes by itself when its make starts.
   A picture or words start a make that draws the four-view sheet and builds from it (decisions.md D22,
   [generator.md](generator.md) section 9.1); a dense model file works as before. If a model the make needs is
@@ -199,11 +200,12 @@ screen: an app that has opened something opens the last asset, or its set when t
   TRELLIS.2, DINOv3, BiRefNet, Qwen-Image-Edit-2511 · Open Settings", which opens Settings on the first one.
   The Make field keeps the dropped file or typed words, so pressing Make again later just works.
 - **What is being made**, in one small button: "Making Old cart". Clicking it opens that asset; its tooltip and its name for
-  assistive tech hold the version, the step and the time so far. Beside it stands "2 waiting", the makes in line (below). In a narrow window it and the breadcrumb shorten; the
-  field's hint never does.
+  assistive tech hold the version, the step and the time so far. Beside it stands "2 waiting", the makes in line (below). In a narrow window it and the breadcrumb shorten,
+  and with makes in line the small button is the name alone beside its yellow mark; the field's hint never shortens.
 - **"Needs you"** with a count, a menu of what waits on Stephen (a finished version to judge, an asset's newest
   version that failed or was cut off by the app closing, a note nobody could read, makes held in line, an agent asking to
-  show him something). A failure counts until something newer is made of that asset. It is a menu, never a page.
+  show him something). A failure counts until something newer is made of that asset. It is a menu, never a page; a long one
+  stays in the window and scrolls.
 - **Settings.**
 
 **The message line.** An answer to a press (a refusal, the models still to download, "Models ready") stands on its own full
@@ -250,7 +252,8 @@ One asset. Layout at 1440 x 900, 10px padding and gaps.
     - a reason an agent wrote carries its name: "Claude: The spokes are uneven";
     - nothing changed: "Made again with the same settings." and the recorded reason, if there is one. A setting named with
       the value it already had is not a change. It never says two versions look alike, or what a picture shows;
-    - the left one is not what the right one was made from: "Version 8 was made from Version 7. ..." comes first. When the
+    - the left one is not what the right one was made from: "Version 8 was made from Version 7. ..." comes first, and "the same
+      settings" are "Version 7's settings". When the
       left one was made from the right one, the line speaks of the left one;
     - gone back: "Version 9 is a copy of Version 7: you went back to it.";
     - "7 settings" at its end opens each change: the setting, from and to, and its reason. Words longer than two lines are
@@ -306,7 +309,7 @@ waits. Makes still run strictly one at a time.
 - **"2 waiting"** beside "Making Hen" in the top bar opens the list in the order they will start: each one's name, what it
   is (the note in full, "New asset", "Version 7 again") and Remove. Nothing waiting: no button. No reordering.
 - **What was asked stays visible:** a new asset answers on the message line ("“a tin milk churn” waits in line. It starts
-  when Hen is done."), a note under the decision bar ("Waiting in line: “Shorter legs”"). The screen stays where it is.
+  when Hen is done."; long descriptions are cut there, whole in the list), a note under the decision bar ("Waiting in line: “Shorter legs”"). The screen stays where it is.
 - **Version numbers** are given when a make starts, so "Make Version 7" counts this asset's makes that wait.
 - **A failed or stopped make** ends only itself; the next in line starts.
 - **One that cannot start** when its turn comes (a model is gone) stays in the list with the reason and a Start button, and
@@ -321,7 +324,8 @@ hint, a button, and **Details** with the tools' own words.
 - **Try again** does what can work, and the hint says what that is: after a flat or broken shape a new drawing (the same
   settings would give the same shape), after a full disk or a missing tool the same make. Where nothing would change by
   itself there is no button, and the hint says what to do ("Say below what to change"). A stopped one says "Start again".
-- It adds a version; nothing is replaced.
+- It adds a version; nothing is replaced. A finished version stands beside the new one, if there is one, not the failed one's
+  words. A note the failed one was made from is named on the new one's what-changed line ("Your note for Version 2: ...").
 - The words come from the core (`app/core/src/trouble.rs`), never from the tool.
 
 **A note** (D20) is never out of sight. While it is read the now tile says "Reading your note" with its words. When nobody
@@ -344,7 +348,8 @@ what-changed line.
     "No model yet".
   - Nothing of the other two tabs is read until they are opened.
 - **Lineup**: the accepted versions stand together on one floor under the set's one key light, with one light slider for all
-  of them, each piece's name and state under it. A name is cut to the room under its piece; on a full floor (under 96px a
+  of them, each piece's name and the version that stands there under it ("Version 1 · accepted"; what waits is said in Pieces
+  and Needs you). A name is cut to the room under its piece; on a full floor (under 96px a
   piece) there are none, and a line says the Pieces tab has them. Another line counts the pieces not accepted yet.
 - **Sheets**: each piece's newest drawing (`concept/sheet.png`) side by side with its flaws in
   words. Under D17 the make does not wait for this review.

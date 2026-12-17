@@ -348,6 +348,14 @@ These follow from the decisions above and the corrections below.
   lines where the mock-up had short ones. The pictures are the versions list's, so thirty pieces open no 3D view. The menu
   has the mock-up's three things; New set asks for no name. Our own picks, not Stephen's words: the Lineup prints no
   names when they would run into each other, and Enter saves the style line.
+- **As built, after two checks of the whole.** A file that is gone when Make is pressed is refused also with spaces in its path;
+  before, its path was drawn as words. When a full disk keeps a version's ending from being written, the app keeps it in
+  memory, says what happened and writes it once there is room (lost only if the app closes first). Sentences say what is
+  known: a make whose process was ended says "ended from outside", not that Pipeline was shut down, and a failed unwrap says
+  the simplified shape could not be made ready for painting. Words recorded in older versions stay as they were. The same
+  note sent twice for the same version is one make, also while the first runs. Our own picks, not Stephen's words: Try again
+  puts the newest finished version on the left unless one stands there, a version tried again quotes the note of the one
+  before, and the Lineup names only the version on the floor.
 - **Replaces** the refusal of a second make that came with D16's "one at a time". That stands: two never run at once.
 
 ## Open (not decided)

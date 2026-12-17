@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { SetPiece } from "../api/contract";
 import { SAMPLE_LINE, SAMPLE_TROUBLE } from "../api/samples";
 import { READING } from "../kit/words";
-import { assetHash, attempt, canRedraw, doingWords, goBackTo, leadsToSettings, makingStep, modelsRefusal, nextNumber, settingsHash, tileState, unpainted, baseName, checkItems, needsList, parentDir, parseRoute, pickPair, putOn, robloxNote, samePath, setHash, stepLine, stepsDone } from "./logic";
+import { assetHash, besideRetry, attempt, canRedraw, doingWords, goBackTo, leadsToSettings, makingStep, modelsRefusal, nextNumber, settingsHash, tileState, unpainted, baseName, checkItems, needsList, parentDir, parseRoute, pickPair, putOn, robloxNote, samePath, setHash, stepLine, stepsDone } from "./logic";
 
 describe("routes", () => {
   test("asset and set routes round-trip; other hashes are the lab", () => {
@@ -187,4 +187,11 @@ describe("the generator in the screens (docs/generator.md 9)", () => {
     await attempt(say, () => Promise.reject("Version 8 is not accepted"));
     expect(said.slice(4)).toEqual([null, "Version 8 is not accepted"]);
   });
+});
+
+test("after Try again a finished version stands on the left, not the failed one", () => {
+  const vs = [{ n: 1, state: "done" }, { n: 2, state: "done" }, { n: 3, state: "failed" }] as const;
+  expect(besideRetry([...vs], 1, 3)).toBe(1);
+  expect(besideRetry([...vs], 3, 3)).toBe(2);
+  expect(besideRetry([{ n: 1, state: "failed" }], null, 1)).toBe(1);
 });

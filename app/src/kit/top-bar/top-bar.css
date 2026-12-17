@@ -71,6 +71,10 @@
   .tpb:has(.mkl) .szp-word {
     display: none;
   }
+  /* the name matters more than the word before it: the yellow mark says it is being made */
+  .tpb:has(.mkl) .tpb-making {
+    display: none;
+  }
   .tpb:has(.mkl) .tpb-crumbs {
     min-width: 152px;
   }
@@ -225,8 +229,15 @@
   background: var(--ink);
   color: var(--on-accent);
 }
-.tpb-needs-menu {
+/* as many entries as fit; the rest scroll */
+.kmenu.tpb-needs-menu {
   min-width: 300px;
+  max-height: min(480px, 70vh);
+  overflow-y: auto;
+  scroll-padding-block: 4px;
+}
+.tpb-need {
+  flex: none;
 }
 .btn.tpb-settings {
   flex: none;
