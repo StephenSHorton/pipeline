@@ -191,7 +191,10 @@ function Floor({ pieces, light, onOpen }: { pieces: LineupPiece[]; light: number
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, loading]);
   // another height: the same models, at their new size
-  useEffect(() => stage.current?.sizeRow(sizes.current), [sizes.current.join()]);
+  useEffect(() => {
+    // while other pieces are being read the old ones stand there, and these are not their heights
+    if (placed.current.join("|") === key) stage.current?.sizeRow(sizes.current);
+  }, [sizes.current.join()]);
   useEffect(() => stage.current?.setLight(light), [light]);
 
   const drag = useRef<{ x: number; y: number } | null>(null);
