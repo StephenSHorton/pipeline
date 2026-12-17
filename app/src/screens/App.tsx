@@ -5,12 +5,14 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import { listenForDrops, type PickedFile, pickFile, pickFolder } from "../api/files";
-import type { AppEvent, KnownSet, Making, ModelView, PendingShow, SetPiece, Waiting } from "../api/contract";
+import type { AppEvent, HardwareReport, KnownSet, Making, ModelView, PendingShow, SetPiece, Waiting } from "../api/contract";
 import { NEW_ASSET_SIZE } from "../kit/size-picker/sizes";
 import type { MakeField } from "../kit/start-make/field";
 import { StartMake } from "../kit/start-make/StartMake";
 import { type MakeMessage, MessageLine, ShowLine } from "../kit/message-line/MessageLine";
 import { MakeLine } from "../kit/make-line/MakeLine";
+import { HardwareLine } from "../kit/this-mac/HardwareLine";
+import { bannerShown } from "../kit/this-mac/mac";
 import { TopBar } from "../kit/top-bar/TopBar";
 import { statusLine } from "../kit/top-bar/top";
 import { stillWaiting } from "../kit/models/models";
@@ -76,6 +78,8 @@ export function App({ route }: { route: Route }) {
   // nothing is open: the start screen holds the Make field, not the top bar
   const [nothing, setNothing] = useState(false);
   const [, setClock] = useState(0);
+  // this Mac's hardware against what a make needs (D32): one line under the top bar until it is closed for these facts
+  const [hardware, setHardware] = useState<HardwareReport | null>(null);
   const typing = useRef(false);
 
   // one subscription to the core's events, fanned out to the screens
@@ -116,8 +120,11 @@ export function App({ route }: { route: Route }) {
     for (const s of forward.slice(0, -1)) void a.dismiss_show(s.id);
   }, [a, open]);
 
+  const refreshHardware = useCallback(() => a.read_hardware().then(setHardware, () => undefined), [a]);
+
   useEffect(() => {
     void refreshMaking();
+    void refreshHardware();
     a.waiting_makes().then(setLine).catch(() => undefined);
     a.pending_show().then((l) => {
       setShows(l);
@@ -131,8 +138,11 @@ export function App({ route }: { route: Route }) {
         setLine(e.event);
         void refreshMaking();
       } else if (e.channel === "model-event") {
-        // only the end of an install changes what a make waits on
-        if (e.event.state !== "downloading" && e.event.state !== "checking") void refreshModels();
+        // only the end of an install changes what a make waits on, and what this Mac still needs room for
+        if (e.event.state !== "downloading" && e.event.state !== "checking") {
+          void refreshModels();
+          void refreshHardware();
+        }
       } else {
         // a step's own progress (detail) comes many times a second: it changes nothing the shell shows
         const kind = e.channel === "run-event" ? e.event.kind : null;
@@ -142,7 +152,7 @@ export function App({ route }: { route: Route }) {
       for (const s of subs.current) s(e);
     });
     return stop;
-  }, [a, refreshMaking, refreshShows, refreshSet, take]);
+  }, [a, refreshMaking, refreshShows, refreshSet, take, refreshHardware]);
 
   useEffect(refreshSet, [refreshSet]);
   // the set menu's list: here before it is opened, and read again each time it is
@@ -364,6 +374,17 @@ export function App({ route }: { route: Route }) {
             onSettings={() => go(route.kind === "settings" ? cameFrom.current : settingsHash(needed))}
             settingsOpen={route.kind === "settings"}
           />
+          {/* this Mac first: it is about every make, and stands on the start screen too, where a new person lands */}
+          {hardware && bannerShown(hardware) && (
+            <HardwareLine
+              report={hardware}
+              onMore={route.kind === "settings" ? null : () => go(settingsHash(needed))}
+              onClose={() => {
+                setHardware({ ...hardware, dismissed: true });
+                void a.dismiss_hardware(hardware.key).then(setHardware, refuse);
+              }}
+            />
+          )}
           {/* the start screen says its own answers, under its field */}
           {held && <ShowLine show={held} onShowMe={open} onDismiss={(s) => void a.dismiss_show(s.id).then(refreshShows)} />}
           {shown && !starting && <MessageLine message={shown} onClose={() => setMsg(null)} />}

@@ -95,8 +95,25 @@ body,
   min-height: 0;
   min-width: 0;
 }
-.stg > .mdl {
+.stg > .mdl,
+.stg > .stg-left {
   grid-row: 1 / -1;
+}
+/* the models list over This Mac (D32): the list keeps at least half the column; each scrolls in its own soft scroll */
+.stg-left {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  min-width: 0;
+}
+.stg-left > .mdl {
+  flex: 1 1 0;
+  height: auto;
+  min-height: 50%;
+}
+.stg-left > .mac {
+  flex: 0 1 auto;
 }
 .stg-intro {
   margin: 0;

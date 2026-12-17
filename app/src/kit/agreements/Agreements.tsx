@@ -1,6 +1,8 @@
 // Agreements (docs/decisions.md D29): the first thing the app shows while any model licence is not accepted, and the
 // only thing. What each model does, its licence as a link, and one yellow button, "Accept all". A link opens that
-// licence word for word here, with Back (or Escape) to the list. No checkboxes, no forced scrolling, no Decline.
+// licence word for word here, with Back (or Escape) to the list. No checkboxes, no forced scrolling, no Decline. When
+// this Mac has something to warn about (D32), one line over Accept all says the banner's first warning, so someone on an
+// Intel or 16 GB Mac learns it before accepting; it only says it, and Accept all stays as it is.
 // Look: bencho has nothing close (searched "accept terms agreements screen list of licences one button", "full screen
 // first run welcome gate, list with links, continue button" and "document reader with back button, long text": effect
 // buttons, pickers, animated text). Rows and the text well follow the licence panel. Behaviour: UI SDK Button, and
@@ -8,13 +10,14 @@
 import { Button as SdkButton } from "@ui-sdk/react/button";
 import { ArrowLeft } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import type { LicencesDue, LicenceText } from "../../api/contract";
+import type { FitLine, LicencesDue, LicenceText } from "../../api/contract";
 import { Button } from "../button/Button";
 import { Details } from "../details/Details";
 import { LicenceBody } from "../licence-panel/LicenceBody";
 import { OutsideLink } from "../licence-panel/OutsideLink";
 import { type AcceptRefusal, agreementRows, dueSays, limitsLine, modelName, modelWhat } from "../models/models";
 import { SoftScroll } from "../soft-scroll/SoftScroll";
+import { ModelFitLines } from "../this-mac/MacFacts";
 import "./agreements.css";
 
 type Props = {
@@ -24,6 +27,8 @@ type Props = {
   readLicence: (id: string) => Promise<LicenceText>;
   /** In the app window: opens a licence's source page in the browser. Null where a plain link works. */
   onOpenPage?: ((id: string) => Promise<unknown>) | null;
+  /** What this Mac means, one line (agreementsLine, D32): red when it will not work at all. None: nothing to warn about. */
+  mac?: FitLine | null;
   /** Lab only: start with this model's licence open, or a refusal on show. */
   reading?: string;
   error?: AcceptRefusal;
@@ -31,7 +36,7 @@ type Props = {
 
 const said = (e: unknown) => String((e as Error)?.message ?? e);
 
-export function Agreements({ due, onAccept, readLicence, onOpenPage, reading: first, error: shown }: Props) {
+export function Agreements({ due, onAccept, readLicence, onOpenPage, mac, reading: first, error: shown }: Props) {
   const h = useId();
   const [reading, setReading] = useState<string | null>(first ?? null);
   const [error, setError] = useState<AcceptRefusal | null>(shown ?? null);
@@ -99,6 +104,7 @@ export function Agreements({ due, onAccept, readLicence, onOpenPage, reading: fi
           })}
         </ul>
         {limits && <p className="agr-limits">{limits}</p>}
+        {mac && <ModelFitLines lines={[mac]} />}
         <div className="agr-foot">
           {error && (
             <div className="agr-bad" role="alert">

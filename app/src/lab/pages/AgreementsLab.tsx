@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { SAMPLE_DUE, SAMPLE_LICENCE_TEXT } from "../../api/samples";
-import type { LicencesDue } from "../../api/contract";
+import { SAMPLE_DUE, SAMPLE_HARDWARE, SAMPLE_LICENCE_TEXT } from "../../api/samples";
+import type { HardwareReport, LicencesDue } from "../../api/contract";
 import { Agreements, AgreementsProblem } from "../../kit/agreements/Agreements";
 import { acceptRefusal } from "../../kit/models/models";
+import { agreementsLine } from "../../kit/this-mac/mac";
 import { Page, State } from "../State";
 
 const read = async (id: string) => {
@@ -11,6 +12,7 @@ const read = async (id: string) => {
 };
 const one: LicencesDue = { models: SAMPLE_DUE.models.slice(1, 2), again: true };
 const no = async () => null;
+const H = SAMPLE_HARDWARE as Record<keyof typeof SAMPLE_HARDWARE, HardwareReport>;
 
 function Live() {
   const [said, setSaid] = useState("nothing accepted");
@@ -32,6 +34,16 @@ export function AgreementsLab() {
     >
       <State name="First start" wide>
         <Live />
+      </State>
+      <State name="First start on a 16 GB M1" note="This Mac in one line over Accept all, the banner's first warning word for word: the warn colour, may be slow or fail. It only says it." wide>
+        <div className="lab-agreements">
+          <Agreements due={SAMPLE_DUE} readLicence={read} onAccept={no} mac={agreementsLine(H.M1_16)} />
+        </div>
+      </State>
+      <State name="First start on an Intel Mac" note="Red: will not work at all. Accept all stays as it is." wide>
+        <div className="lab-agreements">
+          <Agreements due={SAMPLE_DUE} readLicence={read} onAccept={no} mac={agreementsLine(H.INTEL)} />
+        </div>
       </State>
       <State name="One licence open" note="In place of the list; Back or Escape returns to its link." wide>
         <div className="lab-agreements">

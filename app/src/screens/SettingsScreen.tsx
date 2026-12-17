@@ -1,11 +1,13 @@
-// Settings (docs/generator.md 9.2): a screen at #/settings opened by the top bar's Settings button, with one section,
-// Models, and nothing else without a design pass. Left, the models list; right, the selected model's licence in full and
+// Settings (docs/generator.md 9.2): a screen at #/settings opened by the top bar's Settings button, with two sections:
+// Models, and under the models list This Mac (the hardware facts, D32). Nothing else without a design pass. Left, the models list; right, the selected model's licence in full and
 // its files: download, check, progress (model-event). Licences are accepted before the app opens, all at once (D29),
 // never here. Same 10px frame as the light table. No modal, no overlay.
 import { useCallback, useEffect, useState } from "react";
-import type { AppEvent, LicenceText, ModelView, VersionsApi } from "../api/contract";
+import type { AppEvent, HardwareReport, LicenceText, ModelView, VersionsApi } from "../api/contract";
 import { LicencePanel } from "../kit/licence-panel/LicencePanel";
 import { ModelList } from "../kit/model-list/ModelList";
+import { modelFit } from "../kit/this-mac/mac";
+import { MacFacts } from "../kit/this-mac/MacFacts";
 import { applyModelEvent, firstSelected, modelName, settingsIntro, waitsBehind } from "../kit/models/models";
 
 type Props = {
@@ -26,6 +28,9 @@ export function SettingsScreen({ api: a, listen, need, model, onSelect, onModels
   const [modelsDir, setModelsDir] = useState<string | null>(null);
   const [texts, setTexts] = useState<Record<string, LicenceText | { error: string }>>({});
   const [panelError, setPanelError] = useState<string | null>(null);
+  // this Mac against what the models need: read again when an install ends (the need and the free space change)
+  const [hardware, setHardware] = useState<HardwareReport | null>(null);
+  const readHardware = useCallback(() => a.read_hardware().then(setHardware, () => setHardware(null)), [a]);
 
   const refresh = useCallback(
     () =>
@@ -41,10 +46,11 @@ export function SettingsScreen({ api: a, listen, need, model, onSelect, onModels
 
   useEffect(() => {
     void refresh();
+    void readHardware();
     a.get_settings()
       .then((s) => setModelsDir((s as { models_dir?: string | null }).models_dir ?? null))
       .catch(() => undefined);
-  }, [a, refresh]);
+  }, [a, refresh, readHardware]);
 
   useEffect(
     () =>
@@ -52,9 +58,12 @@ export function SettingsScreen({ api: a, listen, need, model, onSelect, onModels
         if (e.channel !== "model-event") return;
         setModels((m) => (m ? applyModelEvent(m, e.event) : m));
         // a state change can change more than bytes (found_at): read the list again
-        if (e.event.state !== "downloading" && e.event.state !== "checking") void refresh();
+        if (e.event.state !== "downloading" && e.event.state !== "checking") {
+          void refresh();
+          void readHardware();
+        }
       }),
-    [listen, refresh],
+    [listen, refresh, readHardware],
   );
 
   useEffect(() => {
@@ -105,7 +114,10 @@ export function SettingsScreen({ api: a, listen, need, model, onSelect, onModels
 
   return (
     <main className="stg" aria-label="Settings">
-      <ModelList models={models} selected={selected} onSelect={onSelect} need={need} modelsDir={modelsDir} />
+      <div className="stg-left">
+        <ModelList models={models} selected={selected} onSelect={onSelect} need={need} modelsDir={modelsDir} />
+        {hardware && <MacFacts report={hardware} />}
+      </div>
       <p className="stg-intro">{settingsIntro(models, need)}</p>
       {cur ? (
         <LicencePanel
@@ -116,6 +128,7 @@ export function SettingsScreen({ api: a, listen, need, model, onSelect, onModels
           error={panelError}
           modelsDir={modelsDir}
           waitsFor={behind ? modelName(behind) : null}
+          fit={cur.state === "ready" ? [] : modelFit(hardware, cur.id)}
           onOpenPage={a.open_licence_page ? () => a.open_licence_page!(cur.id) : null}
           onInstall={() => {
             setPanelError(null);

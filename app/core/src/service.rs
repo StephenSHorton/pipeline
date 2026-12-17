@@ -4,6 +4,7 @@ use crate::agent;
 use crate::files::{self, Entry};
 use crate::flow::{self, CommandSpec};
 use crate::gate::Gate;
+use crate::hardware::{self, ModelNeed, Pretend};
 use crate::height::{self, Files, FilesSize, Guesser, HeightView, Rewrite};
 use crate::install::{self, Installer, ModelState, Readiness};
 use crate::licences::{self, AcceptRecord, Agreed};
@@ -45,6 +46,8 @@ pub struct Service {
     guesser: Guesser,
     files: Files,
     sizing: Arc<Mutex<Sizing>>,
+    /// Made-up hardware for the dev bridge and tests (`with_pretend_hardware`); the app window never sets it.
+    pretend: Arc<Mutex<Option<Pretend>>>,
 }
 
 /// Which versions' game files still have to be looked at for their size.
@@ -235,6 +238,7 @@ impl Service {
             guesser: Guesser::default(),
             files: Files::default(),
             sizing: Arc::default(),
+            pretend: Arc::default(),
         };
         let next = svc.clone();
         svc.maker.when_free(move || {
@@ -254,6 +258,12 @@ impl Service {
     /// Make new sets in this folder (the app window: `sets::HOME_FOLDER` in the person's home folder).
     pub fn with_sets_home(self, sets_home: PathBuf) -> Service {
         *self.sets_home.lock().unwrap() = sets_home;
+        self
+    }
+
+    /// Pretend this hardware in `read_hardware` (the dev bridge's `--pretend-hardware`, and tests). Never the app window.
+    pub fn with_pretend_hardware(self, p: Pretend) -> Service {
+        *self.pretend.lock().unwrap() = Some(p);
         self
     }
 
@@ -341,6 +351,87 @@ impl Service {
                 }
             })
             .collect())
+    }
+
+    // ---- this Mac's hardware (D32) ----
+
+    /// The models a first make from a picture or words loads, and what each still costs on disk: nothing when it is
+    /// installed or its files were found on this Mac; a drawer's 8-bit copy until it is saved under `derived/`.
+    fn hardware_needs(&self) -> crate::Result<Vec<ModelNeed>> {
+        let g = self.gate();
+        let reg = g.registry()?;
+        let inst = g.installed()?;
+        let cfg = g.install_config(&reg)?;
+        let derived = g.settings.models_dir(&g.settings_dir).join("derived");
+        let mut ids: Vec<&str> = hardware::BUILD_MODELS.to_vec();
+        ids.extend(hardware::DRAWERS);
+        if g.settings.delight_dropped() {
+            ids.push(hardware::DELIGHT_MODEL);
+        }
+        Ok(ids
+            .into_iter()
+            .filter_map(|id| reg.get(id).ok())
+            .map(|m| {
+                let here = install::readiness(&inst, m) != install::Readiness::Missing
+                    || install::seen_on_disk(&inst, m, &cfg).is_some();
+                let copy = hardware::Q8_COPIES
+                    .iter()
+                    .find(|(id, _)| *id == m.id)
+                    .filter(|_| !derived.join(format!("{}-q8", m.id)).is_dir())
+                    .map_or(0, |(_, b)| *b);
+                // a download stopped part way keeps its bytes (its .part files), so only the rest is still to come
+                let fetched = self
+                    .installer
+                    .live(&m.id)
+                    .filter(|l| matches!(l.state, ModelState::Downloading | ModelState::Cancelled))
+                    .map_or(0, |l| l.done_bytes);
+                ModelNeed {
+                    id: m.id.clone(),
+                    download: if here {
+                        0
+                    } else {
+                        m.size_bytes().saturating_sub(fetched)
+                    },
+                    copy,
+                }
+            })
+            .collect())
+    }
+
+    /// This Mac's chip, memory, macOS and free space, judged against what a first make needs (hardware.rs). Read on
+    /// this Mac only; nothing is sent anywhere.
+    pub fn read_hardware(&self) -> crate::Result<hardware::Report> {
+        let st = self.get_settings();
+        let dir = self
+            .settings_path
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_default();
+        let sets_dir = self
+            .last_place()
+            .asset
+            .and_then(|a| Path::new(&a).parent().map(Path::to_path_buf))
+            .or_else(|| self.last_place().set.map(PathBuf::from))
+            .unwrap_or_else(|| self.sets_home());
+        let mut facts = hardware::read(&st.models_dir(&dir), &sets_dir);
+        if let Some(p) = self.pretend.lock().unwrap().as_ref() {
+            facts = p.apply(facts);
+        }
+        let needs = self.hardware_needs()?;
+        Ok(hardware::judge(
+            &facts,
+            &needs,
+            hardware::read_dismissed(&self.settings_path).as_deref(),
+        ))
+    }
+
+    /// The person closed the banner: keep it closed while `key` (the facts it stood on) stays the same.
+    pub fn dismiss_hardware(&self, key: &str) -> crate::Result<hardware::Report> {
+        if key.trim().is_empty() {
+            return Err("nothing to dismiss".into());
+        }
+        hardware::write_dismissed(&self.settings_path, key)?;
+        self.read_hardware()
     }
 
     /// One model's licence text, refused when the bundled file does not hash to the registry's value.

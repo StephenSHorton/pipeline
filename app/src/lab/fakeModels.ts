@@ -1,11 +1,11 @@
 // A fake core for the lab's Settings page: list_models, read_licence, install_models and cancel_install over SAMPLE data, with a download that ticks on a timer and sends model-event. Nothing here
 // reaches the core or writes a file: it lives in the page's memory only.
-import type { AppEvent, LicenceText, ModelView, VersionsApi } from "../api/contract";
-import { SAMPLE_LICENCE_TEXT, SAMPLE_MODELS, SAMPLE_MODELS_DIR, SAMPLE_SHORT_LICENCE_TEXT } from "../api/samples";
+import type { AppEvent, HardwareReport, LicenceText, ModelView, VersionsApi } from "../api/contract";
+import { SAMPLE_HARDWARE, SAMPLE_LICENCE_TEXT, SAMPLE_MODELS, SAMPLE_MODELS_DIR, SAMPLE_SHORT_LICENCE_TEXT } from "../api/samples";
 
 const SHA = "0000000000000000000000000000000000000000000000000000000000000000";
 
-export function fakeModelsApi(opts: { tick?: number; fail?: string[] } = {}): { api: VersionsApi; listen: (cb: (e: AppEvent) => void) => () => void } {
+export function fakeModelsApi(opts: { tick?: number; fail?: string[]; hardware?: HardwareReport } = {}): { api: VersionsApi; listen: (cb: (e: AppEvent) => void) => () => void } {
   let models: ModelView[] = SAMPLE_MODELS.map((m) => ({ ...m, licence: { ...m.licence, sha256: SHA } }));
   const subs = new Set<(e: AppEvent) => void>();
   const timers = new Map<string, ReturnType<typeof setInterval>>();
@@ -57,6 +57,8 @@ export function fakeModelsApi(opts: { tick?: number; fail?: string[] } = {}): { 
       put(id, (m) => ({ ...m, state: "cancelled" }));
     },
     open_licence_page: null,
+    read_hardware: async () => opts.hardware ?? SAMPLE_HARDWARE.MAC_128,
+    dismiss_hardware: async () => ({ ...(opts.hardware ?? SAMPLE_HARDWARE.MAC_128), dismissed: true }),
     get_settings: async () => ({ models_dir: SAMPLE_MODELS_DIR }),
     listen: (cb: (e: AppEvent) => void) => {
       subs.add(cb);

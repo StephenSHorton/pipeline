@@ -4,10 +4,13 @@
 // If a licence changes or can no longer be read while the app is open, a refused make asks again (useLicenceGate) and the
 // screen comes back in front of the app, which stays as it was, hidden and inert, so typed words and notes are still
 // there after it.
+// It also reads this Mac (D32), beside the licences and never waited on: when the Mac has something to warn about, the
+// screen says the banner's first warning over Accept all. A Mac that cannot be read says nothing there.
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import type { LicencesDue, VersionsApi } from "../api/contract";
+import type { HardwareReport, LicencesDue, VersionsApi } from "../api/contract";
 import { Agreements, AgreementsProblem } from "../kit/agreements/Agreements";
 import { type AcceptRefusal, acceptRefusal } from "../kit/models/models";
+import { agreementsLine } from "../kit/this-mac/mac";
 
 type Gate = {
   /** Read again what needs accepting; true when the agreements screen (or its problem) is now in front. */
@@ -22,6 +25,7 @@ export function LicenceGate({ api: a, children }: { api: VersionsApi; children: 
   const [due, setDue] = useState<LicencesDue | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [entered, setEntered] = useState(false);
+  const [mac, setMac] = useState<HardwareReport | null>(null);
   // an error after a good read closes the gate too: a licence that cannot be read cannot stand as accepted
   const clear = !error && due?.models.length === 0;
   if (clear && !entered) setEntered(true);
@@ -47,6 +51,16 @@ export function LicenceGate({ api: a, children }: { api: VersionsApi; children: 
   }, [a]);
   const check = useCallback(async () => (await read())?.models.length !== 0, [read]);
   useEffect(() => void read(), [read]);
+  useEffect(() => {
+    let gone = false;
+    a.read_hardware().then(
+      (r) => !gone && setMac(r),
+      () => undefined,
+    );
+    return () => {
+      gone = true;
+    };
+  }, [a]);
 
   // after Accept all: back to where the keyboard was, else the app itself (the start screen takes it to its field)
   const stood = useRef(false);
@@ -86,7 +100,7 @@ export function LicenceGate({ api: a, children }: { api: VersionsApi; children: 
       {clear ? null : error ? (
         <AgreementsProblem why={error} onRetry={read} />
       ) : due ? (
-        <Agreements due={due} onAccept={accept} readLicence={a.read_licence} onOpenPage={a.open_licence_page} />
+        <Agreements due={due} mac={agreementsLine(mac)} onAccept={accept} readLicence={a.read_licence} onOpenPage={a.open_licence_page} />
       ) : (
         <main className="agr" aria-busy="true" />
       )}

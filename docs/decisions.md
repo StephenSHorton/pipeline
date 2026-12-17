@@ -437,6 +437,55 @@ These follow from the decisions above and the corrections below.
   renames leaves the files in `export/.<stem>.old`, and the app says they are gone.
 - **Not proven:** the sizes are read from the written files. None of the three was imported into its engine at a real height.
 
+## 2026-12-17 (the owner)
+
+### D32. The app tells a person when their Mac may be slow or cannot do a step
+
+- **Decision:** the app reads this Mac's chip (Apple Silicon or Intel, and its name), total memory, macOS version and the
+  free space where models and sets live, on the Mac only, nothing sent anywhere. If the Mac should be fine, nothing is
+  shown. Otherwise one banner the person can close, which stays closed unless the facts change. The same facts are in
+  Settings, and the same warning stands over a model's Download before many gigabytes come. It warns and never blocks.
+- **Reason:** the owner, 2026-12-17: "detect the hardware on someone's mac trying to run this. And let them know if there
+  would be slowness or limitations entirely based on their hardware. Maybe it's like a banner that they can dismiss." The owner
+  said yes to the plan, including: only one Mac was measured (M5 Max, 128 GB), so times on other Macs are never stated;
+  memory needs are measured and said as "may be slow" or "likely".
+- **What it stands on** (measured on the M5 Max, 128 GB, read from the farm's `time -l` logs): drawing the four views peaked
+  at about 52 GB (median of 16 runs) and 54.9 GB at most; its 8-bit weights alone are 36.1 GB (words) and 37.5 GB (picture).
+  Building in 3D peaked at 10.9 GB at most seen, taking the light out at about 13 GB; model steps run one at a time, so the
+  drawing is what a make needs. mlx 0.32 and torch 2.15 are published only for Apple Silicon on macOS 14 or later (wheel
+  tags), so on Intel or an older macOS the drawing and light steps cannot even be set up: there it says "will not work",
+  a fact. Downloads are stages/models.json's sizes, plus the 8-bit copy the first drawing saves.
+- **As built.** The rest of this entry is our picks, not the owner's words.
+  - **Memory lines:** under 36 GB (the weights alone do not fit) "will likely fail or be very slow"; 36 to under 64 GB "may
+    be very slow or fail"; 64 GB and up no banner, and Settings says only 128 GB was tested. The 64 GB line is a guess with
+    about 9 GB to spare over the largest peak.
+  - **Disk:** where models go, the models a first make from a picture or words still needs (the build's three, the cheaper
+    drawer with its 8-bit copy, Marigold when delight is on; installed or found on this Mac counts as nothing): about
+    111 GB with nothing installed. Where the sets are, under 5 GB free (about 1 GB a version, measured; the line is a guess).
+    One disk too full for the models is warned once. The disk sentence says it is room, not download (about a third
+    is the copy saved on the first drawing), and names the make it counts ("a first make from words", the cheaper drawer
+    still to get). A models folder on a drive that is not plugged in reads "could not read this", never the startup
+    disk's free space.
+  - **Order:** Intel, then an old macOS, then memory, then disk. The banner shows the worst and says how many more rows
+    Settings marks. On Intel the chip alone is said: memory, macOS and room for the drawing models do not decide a step
+    that cannot run there, so they neither warn nor say "enough". Every banner says what still works or what helps
+    (dropping in a finished 3D model; freeing space). Building in 3D on Intel is "never tried", not "will fail". A macOS
+    newer than 27 is "newer than the only version tested", never "tested".
+  - **Red is a fact.** What is known not to work at all (Intel, macOS below 14, a drawer on either) is red wherever it is
+    said: the banner, its row in Settings, its line over Download and the agreements screen's line. "May be slow or fail" and disk are the warn colour.
+  - **Closed** is kept in `hardware-dismissed.json` beside the settings file, as the facts in tiers (chip kind, memory,
+    macOS major version, each disk over or under its line, the step's need and the models a make loads). Free space moving
+    within its line or a model being installed keeps it closed.
+  - **Where:** the banner under the top bar on every screen, the start screen too; This Mac under the models list in Settings;
+    the lines over Download in the licence panel; and on the agreements screen (D29), one line over Accept all with the
+    banner's first warning word for word, in its colour, so someone on an Intel or 16 GB Mac learns it before accepting.
+    No line when there is nothing to warn about; it never blocks Accept all, and the screen still fits 1200x760 without
+    scrolling. A banner closed in the app does not hide that line: the screen comes before anything is set up.
+  - **Testing:** the dev bridge's `--pretend-hardware` (refused on the real settings) lays made-up Macs over what was read;
+    the app window has no such switch.
+- **Not known, so not said:** any time on any other Mac; what happens between 36 and 64 GB; each Mac's Metal working-set
+  limit; the build's memory at its token cap; trellis.cpp below macOS 27 or on Intel.
+
 ## Open (not decided)
 
 - **FBX for rigs.** sculta has no FBX export and BoneDry has none either. Keep a user-installed Blender for the

@@ -392,6 +392,11 @@ licences that limit use, and the only yellow button, **"Accept all"**. No checkb
 link opens that licence word for word in the same place, with Back. Focus starts on the heading, goes to Back in a
 licence, and returns to the link that opened it. It fits the smallest window without scrolling.
 
+- **When this Mac has something to warn about** (D32), one line over Accept all: the banner's first warning word for word,
+  with its dithered mark, red when it will not work at all (an Intel chip, macOS below 14) and the warn colour when it may
+  be slow or fail (memory, disk), so someone on an Intel or 16 GB Mac learns it before accepting. It may wrap to two rows
+  and the screen still fits 1200x760. No line when there is nothing to warn about, or when this Mac cannot be read.
+  It only says it: no link, no close, Accept all as it is. A banner closed in the app does not hide it here.
 - **While the licences are being read** the window is the bare ground: no panel, no hairline.
 - **After Accept all** the keyboard goes back to where it was in the app, or on a first start to the start screen's field.
 - **When the accept could not be saved:** plain words first ("Pipeline could not save your answer, so nothing was
@@ -400,10 +405,30 @@ licence, and returns to the link that opened it. It fits the smallest window wit
 - **When a licence cannot be read,** at the start or while the app is open, "Pipeline could not read its model licences"
   stands in front with the reason and Try again, the keyboard on its heading. The app behind keeps what was typed.
 
-### Settings: the models
+### This Mac: the hardware banner (D32)
 
-A screen at `#settings`, opened by the top bar's Settings button. One section now, **Models**; nothing else goes in
-it without a design pass. (The other choice the design page makes into a setting, the engines to export to, waits
+The app reads this Mac's chip, memory, macOS version and the free space where models and sets live (on the Mac, nothing
+sent anywhere; `read_hardware`) and judges them against what was measured. It warns and never blocks.
+
+- **Nothing to say, nothing shown.** A Mac with 64 GB or more, Apple Silicon, macOS 14 or later and room for the models
+  gets no banner.
+- **Otherwise one line under the top bar**, the message line's look with a dithered warn mark: the worst warning, then one
+  link, "See this Mac in Settings" or "2 more in Settings" (the other rows Settings marks), and a close button. Red mark
+  and edge when it is known not to work at all (an Intel chip, macOS below 14); the warn colour when it may be slow or
+  fail (memory, disk). The same fact is red in its Settings row, in its line over Download and on the agreements screen too. It stands on the
+  start screen too, where a new person lands, and on Settings without its link. Never over the 3D view, no yellow button.
+- **Closed stays closed** until one of the facts it stood on changes: the chip, the memory, the macOS major version, either
+  disk crossing its line, or the models a make needs. Free space moving within its line, or a model being installed, keeps
+  it closed. The key is kept beside the settings file (`hardware-dismissed.json`).
+- **Words.** The sentences come from the core (`core/src/hardware.rs`), so the banner, Settings and the download panel say
+  the same thing. Times on other Macs are never given: only one Mac was measured, so the words say "may be very slow or
+  fail", "will likely fail or be very slow", and what is known (the drawing needs about 52 GB).
+
+### Settings: the models and This Mac
+
+A screen at `#settings`, opened by the top bar's Settings button. Two sections, **Models** and, under the models list,
+**This Mac** (D32: the chip, memory, macOS and the room for models and for sets, each with what it means, then one line
+on where everything was measured). Nothing else goes in it without a design pass. (The other choice the design page makes into a setting, the engines to export to, waits
 for that pass. The texture size is picked per make instead, D28. The generator is not a choice yet: TRELLIS.2 is the default
 and Hunyuan a later opt-in, D22.) Full spec: [generator.md](generator.md) section 9.2.
 
@@ -417,6 +442,9 @@ and Hunyuan a later opt-in, D22.) Full spec: [generator.md](generator.md) sectio
 - **Bottom bar of the panel**, docked like the decision bar: the only yellow button on the screen, **"Download
   (607 MB)"** (or "Check the files on this Mac" when they are found there). While installing: the 8px dither bar, mono
   "1.2 GB of 2.6 GB", a plain "Cancel". Failed: the one-line message and a plain "Try again".
+- **Over Download, before many gigabytes come** (D32): what this Mac means for that model in plain warn-coloured lines,
+  for example "With the copy Pipeline saves on its first drawing, this needs about 95 GB, and the disk models go on has
+  40 GB free." Download stays there: it warns, never blocks.
 - No modal, no overlay on any 3D view, no checkbox wall. Licences are accepted on the agreements screen, never here.
 - When every needed model is ready, the line under the top bar reads "Models ready · Make again".
 

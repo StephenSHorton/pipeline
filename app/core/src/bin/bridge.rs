@@ -1,7 +1,11 @@
 //! The dev bridge: the app's commands over HTTP on 127.0.0.1, for running the web front end in a browser during
 //! development (and for headless screenshots). It calls the same `Service` the Tauri shell calls.
 //!
-//!   pipeline-bridge --port 5288 --settings FILE [--asset DIR] [--allow-accept]
+//!   pipeline-bridge --port 5288 --settings FILE [--asset DIR] [--allow-accept] [--pretend-hardware MAC]
+//!
+//! `--pretend-hardware` makes `read_hardware` answer for a made-up Mac (`m1-16`, `m3-pro-36`, `m-64`, `m-128`, `intel`,
+//! `low-disk`, `old-macos`, `many`, or JSON such as `{"memory_gb": 24}`; hardware.rs `Pretend`), for shots and tests.
+//! Like `--allow-accept` it is refused on the real app settings. The app window has no such switch.
 //!
 //! `--allow-accept` serves `accept_licences` (otherwise refused): only for tests and proofs on a scratch settings
 //! folder. The bridge will not start with it on the real app settings file, nor on any path with a `dev.pipeline.app`
@@ -24,6 +28,7 @@
 //! Only for development: it listens on loopback only and has no sign-in. It sends no CORS headers, so other sites
 //! cannot read its answers; and it answers 403 to a request whose Host is not a loopback name (DNS rebinding) or
 //! whose Origin is not a loopback page (another site's simple POST, which a browser sends without asking first).
+use pipeline_app_core::hardware::Pretend;
 use pipeline_app_core::height::HeightEvent;
 use pipeline_app_core::install::ModelEvent;
 use pipeline_app_core::licences::Agreed;
@@ -168,7 +173,9 @@ fn main() {
         .and_then(|p| p.parse().ok())
         .unwrap_or(5288);
     let Some(settings) = arg(&args, "--settings").map(PathBuf::from) else {
-        eprintln!("usage: pipeline-bridge --port N --settings FILE [--asset DIR] [--allow-accept]");
+        eprintln!(
+            "usage: pipeline-bridge --port N --settings FILE [--asset DIR] [--allow-accept] [--pretend-hardware MAC]"
+        );
         std::process::exit(2);
     };
     let allow_accept = args.iter().any(|a| a == "--allow-accept");
@@ -184,10 +191,25 @@ fn main() {
             std::process::exit(2);
         }
     }
-    let svc = Arc::new(Service::new(settings).unwrap_or_else(|e| {
+    let pretend = arg(&args, "--pretend-hardware").map(|p| {
+        let home = account_home().unwrap_or_default();
+        if let Err(e) = accept_allowed_for(&settings, &home) {
+            eprintln!("{}", e.replace("--allow-accept", "--pretend-hardware"));
+            std::process::exit(2);
+        }
+        Pretend::parse(&p).unwrap_or_else(|e| {
+            eprintln!("{e}");
+            std::process::exit(2)
+        })
+    });
+    let mut svc = Service::new(settings).unwrap_or_else(|e| {
         eprintln!("{e}");
         std::process::exit(2)
-    }));
+    });
+    if let Some(p) = pretend {
+        svc = svc.with_pretend_hardware(p);
+    }
+    let svc = Arc::new(svc);
     if let Some(a) = arg(&args, "--asset")
         && let Err(e) = svc.open_asset(&a)
     {
@@ -490,6 +512,8 @@ fn command(
             }
         }
         "list_models" => to(svc.list_models()),
+        "read_hardware" => to(svc.read_hardware()),
+        "dismiss_hardware" => to(svc.dismiss_hardware(&s("key"))),
         "read_licence" => to(svc.read_licence(&s("id"))),
         "licences_due" => to(svc.licences_due()),
         "accept_licences" => {
@@ -973,5 +997,39 @@ mod tests {
             evs.iter()
                 .any(|e| e["channel"] == "run-event" && e["event"]["n"] == 1)
         );
+    }
+
+    /// This Mac's hardware over the bridge: a made-up 16 GB M1 is warned, a dismissal is kept beside the scratch
+    /// settings and holds, and without pretending the real Mac is read.
+    #[test]
+    fn hardware_over_the_bridge() {
+        let d = tempfile::tempdir().unwrap();
+        let cfg = d.path().join("cfg/settings.json");
+        let q = Arc::new(Queue::default());
+        let svc = Service::new(cfg.clone())
+            .unwrap()
+            .with_pretend_hardware(Pretend::parse("m1-16").unwrap());
+        let r = command("read_hardware", &json!({}), &svc, &q, false).unwrap();
+        assert_eq!(r["facts"]["chip_name"], "Apple M1");
+        assert_eq!(r["warnings"][0]["kind"], "memory");
+        assert_eq!(r["dismissed"], false);
+        // nothing installed in a scratch folder, and no 8-bit copy saved there: something is still to get (files in
+        // this Mac's Hugging Face cache count as found, so how much depends on the Mac)
+        assert!(r["models_need"].as_u64().unwrap() >= 36_000_000_000);
+        let key = r["key"].as_str().unwrap().to_string();
+        let r = command("dismiss_hardware", &json!({"key": key}), &svc, &q, false).unwrap();
+        assert_eq!(r["dismissed"], true);
+        assert!(cfg.with_file_name("hardware-dismissed.json").is_file());
+        assert!(command("dismiss_hardware", &json!({}), &svc, &q, false).is_err());
+        // the same settings on another made-up Mac: the banner is back
+        let other = Service::new(cfg.clone())
+            .unwrap()
+            .with_pretend_hardware(Pretend::parse("m3-pro-36").unwrap());
+        let r = command("read_hardware", &json!({}), &other, &q, false).unwrap();
+        assert_eq!(r["dismissed"], false);
+        // no pretending: this Mac itself
+        let real = Service::new(d.path().join("cfg2/settings.json")).unwrap();
+        let r = command("read_hardware", &json!({}), &real, &q, false).unwrap();
+        assert!(r["facts"]["memory"].as_u64().unwrap() > 0);
     }
 }
