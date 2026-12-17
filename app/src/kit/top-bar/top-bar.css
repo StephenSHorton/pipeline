@@ -62,7 +62,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  /* wide enough for the hint in full, also at the smallest window */
+  /* wide enough for the hint in full, also at the smallest window (but for makes in line there, below) */
   flex: 1 0 612px;
   max-width: 660px;
 }

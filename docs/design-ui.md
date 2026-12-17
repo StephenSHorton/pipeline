@@ -200,7 +200,8 @@ screen: an app that has opened something opens the last asset, or its set when t
   The Make field keeps the dropped file or typed words, so pressing Make again later just works.
 - **What is being made**, in one small button: "Making Old cart". Clicking it opens that asset; its tooltip and its name for
   assistive tech hold the version, the step and the time so far. Beside it stands "2 waiting", the makes in line (below). In a narrow window it and the breadcrumb shorten; the
-  field's hint never does.
+  field's hint does so last: only in a window under about 1320 px while other makes wait in line, where there is no room for
+  both, so that "Making ..." never lies over Make new.
 - **"Needs you"** with a count, a menu of what waits on Stephen (a finished version to judge, an asset's newest
   version that failed or was cut off by the app closing, a note nobody could read, makes held in line, an agent asking to
   show him something). A failure counts until something newer is made of that asset. It is a menu, never a page.

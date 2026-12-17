@@ -275,7 +275,7 @@ strong hairline for a selected-but-disabled item, and `cursor: not-allowed`. Ope
   one that waits says which it is in line after.
 - **The licence text is never changed.** Hard-wrapped texts (MIT, Apache) keep their line breaks in mono; long lines wrap
   in the body font; the Markdown marks in Meta's text become bold and headings. A test compares the words with the file.
-- **Top bar under pressure.** A long asset name and "Making ..." shrink; the New asset field keeps room for its whole hint. On Settings the gear becomes Close
+- **Top bar under pressure.** A long asset name and "Making ..." shrink; the New asset field keeps room for its whole hint, but for a narrow window with makes waiting in line. On Settings the gear becomes Close
   Settings and goes back to where it was opened from.
 - **Version pictures.** `useThumbs` makes them one at a time when the page is idle and no drag, wheel or key came for
   150 ms, rows on screen first. `draw.ts` keeps one renderer for the whole app and frees each model after its picture.
