@@ -315,7 +315,7 @@ pub struct Answer {
 }
 
 /// The JSON in an answer: the whole text, else a ```json fence, else the outermost {...} or [...].
-fn find_json(text: &str) -> Option<Value> {
+pub(crate) fn find_json(text: &str) -> Option<Value> {
     let t = text.trim();
     if let Ok(v) = serde_json::from_str(t) {
         return Some(v);

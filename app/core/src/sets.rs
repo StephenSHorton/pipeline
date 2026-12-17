@@ -1,5 +1,6 @@
 //! Sets (docs/decisions.md D18): an asset's parent folder is its set. `<set>/set.json` holds the set's name and
 //! its style brief, plain text that every drawing in the set will be made from (no palettes, no colours).
+use crate::height::HeightView;
 use crate::state::{self, ShownModel, looks_like_asset, merged_settings, stem_of};
 use crate::versions::{self, VersionState};
 use serde::{Deserialize, Serialize};
@@ -40,6 +41,8 @@ pub struct Piece {
     /// The newest version, when it failed or the app closed during it. Filled in by the service. One the person stopped
     /// is not here.
     pub failed: Option<Failed>,
+    /// Its real height, shared by all its versions (D31). Filled in by the service.
+    pub height: HeightView,
     /// The model this piece's picture shows: what there is to judge, else what stands in the set.
     pub picture: Option<Picture>,
 }
@@ -339,6 +342,7 @@ pub fn list_set(
                 waiting,
                 to_judge,
                 failed: None,
+                height: HeightView::default(),
                 picture,
             }
         })

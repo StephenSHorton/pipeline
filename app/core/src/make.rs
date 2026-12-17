@@ -382,6 +382,24 @@ impl Maker {
         }
     }
 
+    /// A finished version whose files may be written in its own folder. One still in the old out/ is moved to takes/1 first, so
+    /// nothing a stage run writes is ever touched; refused while one is going.
+    pub fn finished(&self, runner: &Runner, asset: &Path, n: u32) -> crate::Result<VersionEntry> {
+        let g = self.making.lock().unwrap();
+        let e = versions::read(asset, n)?;
+        if e.version.state != VersionState::Done {
+            return Err(format!("Version {n} is not finished"));
+        }
+        if !e.legacy {
+            return Ok(e);
+        }
+        if g.is_none() && (runner.running().is_some() || runner.held_elsewhere()) {
+            return Err("A stage run is going: try again once it is finished".into());
+        }
+        versions::migrate_legacy(asset)?;
+        versions::read(asset, n)
+    }
+
     /// Go back to a finished version: it is copied whole into a new version, the newest, and every other version stays
     /// as it is. The gate is not held while the files are copied, only to check it and to put the copy in place.
     pub fn go_back(

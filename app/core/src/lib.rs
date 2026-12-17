@@ -15,6 +15,7 @@
 //! - [`progress`]: how far a whole make is, one number that only goes up, D30.
 //! - [`trouble`]: what to say about a version that did not finish, and what Try again does, D30.
 //! - [`sets`]: a set's style brief and lineup, D18.
+//! - [`height`]: an asset's real height, the guess of it, and its game files written at it, D31.
 //! - [`show`]: `pipeline show` requests and the typing hold, D19.
 //! - [`models`]: the model registry (`stages/models.json`), licence texts by hash, which models a make needs.
 //! - [`licences`]: the user's accept records (`licences-accepted.json`), never written by save_settings.
@@ -27,6 +28,9 @@ pub mod files;
 pub mod flow;
 pub mod gate;
 pub mod glb;
+pub mod height;
+#[cfg(test)]
+mod height_tests;
 pub mod install;
 pub mod licences;
 pub mod line;

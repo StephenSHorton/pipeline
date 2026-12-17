@@ -15,7 +15,7 @@
 //!                             route: there the Mac's own picker and the window drop give the path.
 //!   GET  /api/events?after=N[&channels=C]  events after sequence N (waits up to 2 s for one; wait=0 answers at
 //!                             once), as {"events": [{"seq", "channel", "event"}], "next": M}; channel is the Tauri
-//!                             event name: "run-event", "version-event", "show", "model-event" or "line-event". Only run events unless
+//!                             event name: "run-event", "version-event", "show", "model-event", "line-event" or "height-event". Only run events unless
 //!                             `channels=all` or a comma list asks for more.
 //!
 //! `POST /api/show {"args": ["show", "<asset>", "--before", "4"], "cwd": "..."}` is what the app's single-instance
@@ -24,6 +24,7 @@
 //! Only for development: it listens on loopback only and has no sign-in. It sends no CORS headers, so other sites
 //! cannot read its answers; and it answers 403 to a request whose Host is not a loopback name (DNS rebinding) or
 //! whose Origin is not a loopback page (another site's simple POST, which a browser sends without asking first).
+use pipeline_app_core::height::HeightEvent;
 use pipeline_app_core::install::ModelEvent;
 use pipeline_app_core::licences::Agreed;
 use pipeline_app_core::line::Waiting;
@@ -79,6 +80,9 @@ impl Sink for Queue {
     }
     fn model(&self, ev: ModelEvent) {
         self.push("model-event", json!(ev));
+    }
+    fn height(&self, ev: HeightEvent) {
+        self.push("height-event", json!(ev));
     }
     fn line(&self, waiting: &[Waiting]) {
         self.push("line-event", json!(waiting));
@@ -441,7 +445,16 @@ fn command(
         "unaccept_version" => to(svc.unaccept_version(&s("asset"), n(a, "n")?, queue.clone())),
         "go_back_to_version" => to(svc.go_back_to_version(&s("asset"), n(a, "n")?, queue.clone())),
         "set_brief" => to(svc.set_brief(&s("set"), &s("text"))),
-        "list_set" => to(svc.list_set(&s("set"))),
+        "list_set" => {
+            svc.guess_heights(&s("set"), queue.clone());
+            to(svc.list_set(&s("set")))
+        }
+        "read_height" => to(svc.read_height(&s("asset"))),
+        "set_height" => {
+            let m = a["metres"].as_f64().ok_or("metres must be a number")?;
+            to(svc.set_height(&s("asset"), m, queue.clone()))
+        }
+        "write_files" => to(svc.write_files(&s("asset"), n(a, "n")?, queue.clone())),
         // says where they are; only the window opens a folder
         "open_files" => svc
             .files_folder(&s("asset"), n(a, "n")?, a["engine"].as_str())
@@ -902,6 +915,31 @@ mod tests {
         call("unaccept_version", json!({"asset": h, "n": 1})).unwrap();
         assert_eq!(accepted(), Value::Null);
         std::fs::remove_dir_all(hen.join("takes/2")).unwrap();
+
+        // its real height: guessed when the set was listed (no agent here: from the built-in list), then the person's
+        let height = || call("read_height", json!({"asset": h})).unwrap();
+        wait("the guess", || height()["metres"] == 0.45);
+        let piece = call("list_set", json!({"set": set})).unwrap()[0]["height"].clone();
+        assert_eq!(
+            piece,
+            json!({"metres": 0.45, "by": "guess", "said_by": "Pipeline", "asking": false})
+        );
+        for bad in [json!("1 m"), Value::Null, json!(0), json!(5000)] {
+            assert!(call("set_height", json!({"asset": h, "metres": bad})).is_err());
+        }
+        let mine = call("set_height", json!({"asset": h, "metres": 0.5})).unwrap();
+        assert_eq!((&mine["metres"], &mine["by"]), (&json!(0.5), &json!("you")));
+        let (events, _) = q.after(0, Duration::ZERO);
+        let last = events.iter().rfind(|e| e["channel"] == "height-event");
+        assert_eq!(last.unwrap()["event"]["height"]["metres"], 0.5);
+        // its one engine folder here is empty: there is nothing to write, and it says so
+        assert!(
+            call("write_files", json!({"asset": h, "n": 1}))
+                .unwrap_err()
+                .contains("not on this Mac")
+        );
+        let l = call("list_versions", json!({"asset": h})).unwrap();
+        assert_eq!(l[0]["files"], Value::Null);
 
         // pipeline show: comes forward, or waits while typing
         let r = call(

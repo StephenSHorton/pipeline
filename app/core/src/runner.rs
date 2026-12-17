@@ -105,6 +105,8 @@ pub trait Sink: Send + Sync + 'static {
     fn version(&self, _ev: crate::versions::VersionEvent) {}
     /// The line of waiting makes changed (`line-event`): what waits now.
     fn line(&self, _waiting: &[crate::line::Waiting]) {}
+    /// An asset's real height, or the size of its game files, may have changed (`height-event`).
+    fn height(&self, _ev: crate::height::HeightEvent) {}
     /// An agent asked to show Stephen a model (`pipeline show`).
     fn show(&self, _req: &crate::show::ShowRequest) {}
     /// A model's install moved on (`model-event`).

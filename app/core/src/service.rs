@@ -4,6 +4,7 @@ use crate::agent;
 use crate::files::{self, Entry};
 use crate::flow::{self, CommandSpec};
 use crate::gate::Gate;
+use crate::height::{self, Files, FilesSize, Guesser, HeightView, Rewrite};
 use crate::install::{self, Installer, ModelState, Readiness};
 use crate::licences::{self, AcceptRecord, Agreed};
 use crate::line::{Line, Waiting, Want};
@@ -18,6 +19,7 @@ use crate::texture;
 use crate::trouble::{self, Again, Made, Trouble};
 use crate::versions::{self, SettingChange, Version, VersionEntry, VersionState, WhyKind};
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -39,6 +41,20 @@ pub struct Service {
     pub shows: Arc<ShowBoard>,
     /// Model installs, one at a time (docs/generator.md 5.3).
     pub installer: Installer,
+    /// Guesses of real heights, and game files being written at them (height.rs).
+    guesser: Guesser,
+    files: Files,
+    sizing: Arc<Mutex<Sizing>>,
+}
+
+/// Which versions' game files still have to be looked at for their size.
+#[derive(Default)]
+struct Sizing {
+    /// Versions being made while their asset's height came or changed: the make may have read the old one.
+    after_make: HashMap<(PathBuf, u32), Arc<dyn Sink>>,
+    /// Assets begun since the app opened. Game files of theirs written before the guess came are written again; an older
+    /// asset's are left as they are until the person asks for something.
+    fresh: HashSet<PathBuf>,
 }
 
 /// One licence that still needs accepting, as the agreements screen lists it.
@@ -119,6 +135,8 @@ pub struct ListedVersion {
     pub source: Option<String>,
     /// Why it did not finish and what can be done (trouble.rs). Null for a finished one and the one being made.
     pub trouble: Option<Trouble>,
+    /// How tall its game files stand, against the asset's real height (D31). Null when it has none, or is not finished.
+    pub files: Option<FilesSize>,
 }
 
 /// What a press on Make or Try again came to: a version's number, or its place in the line.
@@ -214,14 +232,22 @@ impl Service {
             maker: Maker::default(),
             shows: Arc::default(),
             installer: Installer::default(),
+            guesser: Guesser::default(),
+            files: Files::default(),
+            sizing: Arc::default(),
         };
         let next = svc.clone();
-        svc.maker.when_free(move || next.pump());
+        svc.maker.when_free(move || {
+            next.size_after_make();
+            next.pump()
+        });
         Ok(svc)
     }
 
     /// The app is closing: stop the make going on and wait for it. What waits in line stays in its file.
     pub fn close(&self) {
+        self.guesser.close();
+        self.files.close();
         self.maker.close(&self.runner);
     }
 
@@ -643,12 +669,14 @@ impl Service {
                     .flatten()
                     .and_then(there);
                 let trouble = self.trouble(&a, &entry);
+                let files = self.files_size(&a, &entry, &s);
                 ListedVersion {
                     entry,
                     model,
                     drawing,
                     source,
                     trouble,
+                    files,
                 }
             })
             .collect())
@@ -929,6 +957,8 @@ impl Service {
         e.version.accepted = true;
         versions::write(&a, &e.version)?;
         make::tell(&a, &e.version, sink.as_ref());
+        // it stands in the set now, whose pieces are shown and written at their real heights
+        self.size_files(&a, n, sink);
         Ok(e)
     }
 
@@ -989,7 +1019,14 @@ impl Service {
     ) -> crate::Result<VersionEntry> {
         let a = Self::asset_dir(asset)?;
         self.saved(&a, n)?;
-        self.maker.go_back(&self.runner, &a, n, sink.as_ref())
+        let e = {
+            // not a copy of game files half way from one size to another
+            let dir = a.join(versions::read(&a, n)?.dir);
+            let _still = height::hold_still(&dir);
+            self.maker.go_back(&self.runner, &a, n, sink.as_ref())?
+        };
+        self.size_files(&a, e.version.n, sink);
+        Ok(e)
     }
 
     // ---- sets (D18) ----
@@ -1118,6 +1155,7 @@ impl Service {
         )?;
         for p in &mut all {
             let a = PathBuf::from(&p.asset);
+            p.height = self.height_of(&a);
             let Some(e) = p.latest.and_then(|n| versions::read(&a, n).ok()) else {
                 continue;
             };
@@ -1134,6 +1172,188 @@ impl Service {
             }
         }
         Ok(all)
+    }
+
+    // ---- real heights (D31) ----
+
+    /// An asset's real height, who set it, and whether a guess is on its way.
+    pub fn read_height(&self, asset: &str) -> crate::Result<HeightView> {
+        Ok(self.height_of(&Self::asset_dir(asset)?))
+    }
+
+    fn height_of(&self, a: &Path) -> HeightView {
+        let asking = self
+            .guesser
+            .asking(&a.canonicalize().unwrap_or_else(|_| a.to_path_buf()));
+        // read after that: a guess that has just landed is never "not known, and nobody is asked"
+        let h = height::read(a);
+        HeightView {
+            metres: h.as_ref().and_then(|h| h.metres),
+            by: h.as_ref().map(|h| h.by),
+            said_by: h.as_ref().and_then(|h| h.said_by.clone()),
+            asking: asking && h.is_none(),
+        }
+    }
+
+    /// The person's own height for an asset. It is saved at once, whatever runs. Then the game files that are used are
+    /// written at it, in the background: the version that stands in the set's, the newest finished one's, and those of one
+    /// being made as soon as it is finished.
+    pub fn set_height(
+        &self,
+        asset: &str,
+        metres: f64,
+        sink: Arc<dyn Sink>,
+    ) -> crate::Result<HeightView> {
+        let a = Self::asset_dir(asset)?;
+        if !sets::is_asset(&a) {
+            return Err(format!("not an asset folder: {asset}"));
+        }
+        height::set(&a, metres).map_err(trouble::in_words)?;
+        let h = self.height_of(&a);
+        height::tell(&a, h.clone(), sink.as_ref());
+        self.size_after(&a, sink.clone());
+        self.size_used(&a, sink);
+        Ok(h)
+    }
+
+    /// Guess the height of every asset in a set that has none, in the background. Writes a height.json and nothing else.
+    pub fn guess_heights(&self, set: &str, sink: Arc<dyn Sink>) {
+        let all = std::fs::read_dir(set).into_iter().flatten().flatten();
+        let mut all: Vec<PathBuf> = all
+            .map(|e| e.path())
+            .filter(|p| sets::is_asset(p))
+            .map(|p| p.canonicalize().unwrap_or(p))
+            .collect();
+        all.sort();
+        self.guess(&all, sink);
+    }
+
+    fn guess(&self, assets: &[PathBuf], sink: Arc<dyn Sink>) {
+        let cwd = self.settings_path.parent().unwrap_or(Path::new("."));
+        let svc = self.clone();
+        self.guesser
+            .guess(assets, &self.get_settings(), cwd, move |a| {
+                height::tell(a, svc.height_of(a), sink.as_ref());
+                svc.size_after(a, sink.clone());
+                if svc.sizing.lock().unwrap().fresh.contains(a) {
+                    svc.size_used(a, sink.clone());
+                }
+            });
+    }
+
+    /// The version of this asset being made now, if there is one, is looked at again when it is finished.
+    fn size_after(&self, a: &Path, sink: Arc<dyn Sink>) {
+        if let Some(m) = self.making().filter(|m| Path::new(&m.asset) == a) {
+            let key = (a.to_path_buf(), m.n);
+            self.sizing.lock().unwrap().after_make.insert(key, sink);
+            // it may have finished in between
+            self.size_after_make();
+        }
+    }
+
+    fn size_after_make(&self) {
+        let over: Vec<_> = {
+            let mut s = self.sizing.lock().unwrap();
+            let keys: Vec<_> = s.after_make.keys().cloned().collect();
+            keys.into_iter()
+                .filter(|(a, n)| !self.maker.is_making(a, *n))
+                .filter_map(|k| s.after_make.remove(&k).map(|sink| (k, sink)))
+                .collect()
+        };
+        for ((a, n), sink) in over {
+            self.size_files(&a, n, sink);
+        }
+    }
+
+    /// The versions whose game files are used: the one that stands in the set, and the newest finished one.
+    fn size_used(&self, a: &Path, sink: Arc<dyn Sink>) {
+        let all = versions::list(a);
+        let done = |e: &&VersionEntry| e.version.state == VersionState::Done;
+        let used: HashSet<u32> = [
+            all.iter().rev().filter(done).find(|e| e.version.accepted),
+            all.iter().rev().find(done),
+        ]
+        .into_iter()
+        .flatten()
+        .map(|e| e.version.n)
+        .collect();
+        for n in used {
+            self.size_files(a, n, sink.clone());
+        }
+    }
+
+    /// Write a version's game files at the asset's height, if it has one and they have another.
+    fn size_files(&self, a: &Path, n: u32, sink: Arc<dyn Sink>) {
+        if height::metres(a).is_none() {
+            return;
+        }
+        match self.rewrite_of(a, n) {
+            Ok(w) => {
+                let (svc, a) = (self.clone(), a.to_path_buf());
+                self.files.write(w, move || {
+                    height::tell(&a, svc.height_of(&a), sink.as_ref())
+                });
+            }
+            // not finished, or a stage run writes there: its files say what size they have
+            Err(e) => eprintln!("game files of Version {n}: {e}"),
+        }
+    }
+
+    fn rewrite_of(&self, a: &Path, n: u32) -> crate::Result<Rewrite> {
+        self.saved(a, n)?;
+        let e = self.maker.finished(&self.runner, a, n)?;
+        let st = self.get_settings();
+        let settings_file = versions::settings_file(a, &e);
+        let stem = state::stem_of(
+            a,
+            &state::merged_settings_from(&settings_file, st.flow_json().as_deref()).0,
+        );
+        Ok(Rewrite {
+            asset: a.to_path_buf(),
+            n,
+            export: a.join(&e.dir).join("export").join(&stem),
+            stem,
+            settings_file,
+            python: st.python(),
+            script: st
+                .pipeline_root()
+                .ok_or("set the Pipeline checkout in Settings")?
+                .join("stages/export/rewrite.py"),
+        })
+    }
+
+    fn files_size(
+        &self,
+        a: &Path,
+        e: &VersionEntry,
+        settings: &serde_json::Value,
+    ) -> Option<FilesSize> {
+        if e.version.state != VersionState::Done {
+            return None;
+        }
+        let stem = state::stem_of(a, settings);
+        let export = a.join(&e.dir).join("export").join(stem);
+        self.files.size(a, e.version.n, &export)
+    }
+
+    /// Have a version's game files at the asset's real height, and wait for it (a few seconds; nothing when they have it).
+    /// Any finished version: an older one keeps its old size until this is asked. An error leaves the files as they were.
+    pub fn write_files(
+        &self,
+        asset: &str,
+        n: u32,
+        sink: Arc<dyn Sink>,
+    ) -> crate::Result<FilesSize> {
+        let a = Self::asset_dir(asset)?;
+        let w = self.rewrite_of(&a, n)?;
+        let gone = || format!("Version {n}'s game files are not on this Mac any more");
+        height::files_height(&w.export).ok_or_else(gone)?;
+        let (svc, at) = (self.clone(), a.clone());
+        self.files.write(w.clone(), move || {
+            height::tell(&at, svc.height_of(&at), sink.as_ref())
+        });
+        self.files.wait(&a, n)?;
+        self.files.size(&a, n, &w.export).ok_or_else(gone)
     }
 
     /// The Make field (docs/generator.md 9.1): a dense .glb becomes a new asset in `set` (default: the open asset's
@@ -1341,6 +1561,7 @@ impl Service {
             },
             ..Default::default()
         };
+        let guess_sink = sink.clone();
         let n = match self.maker.make_version(&gate, &self.runner, &req, sink) {
             Ok(n) => n,
             Err(e) => {
@@ -1351,6 +1572,10 @@ impl Service {
                 return Err(e);
             }
         };
+        // only now: a make refused above takes its folder away again
+        let a = a.canonicalize().unwrap_or(a);
+        self.sizing.lock().unwrap().fresh.insert(a.clone());
+        self.guess(std::slice::from_ref(&a), guess_sink);
         Ok(MakeFromFile {
             ok: true,
             message: None,
