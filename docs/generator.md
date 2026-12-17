@@ -420,6 +420,31 @@ configures with Ninja, `-DCMAKE_BUILD_TYPE=Release -DTRELLIS_WEBP=OFF -DTRELLIS_
 setting `trellis_cli` holds the path; the core passes it as `TRELLIS_CLI`. trellis.cpp is MIT; it is built, not
 vendored, and named in NOTICE (with ggml, MIT).
 
+Before building it applies our patches to that commit, `tools/trellis-cpp/patches/*.patch`. A patch that is already in
+is left alone, so the script can be run again on a folder built before; one that does not fit stops the build with a
+message. When the pinned commit changes, our own patches are taken out first; a change of someone else's in the way also
+stops it with a message. Never run it on a folder a make is using.
+
+The Generate step knows the tool by its sha256. trellis.cpp writes the time of the build into the program, so every build
+used to be a new tool, and the next make of an asset cut its views again. The script gives it the pinned commit's time
+instead: built again from the same source in the same folder it is the same file, to the byte (tried 2026-12-16, also
+from an emptied build folder). A new patch, commit or compiler is still a new tool: the views are cut once more, and what a
+cut usually takes is counted from the start.
+
+- `fast-deform-conv.patch`: the BiRefNet cut. trellis.cpp has no Metal version of one BiRefNet step (the deformable
+  convolution), so on the Mac it runs on the processor, in a loop that takes the same picture sample again for each of
+  256 output channels. The patch takes each sample once and does the sums as a matrix product in Apple's Accelerate.
+  Same maths, equal up to float rounding.
+  Measured 2026-12-16 on the M5 Max, with other work running: the cut of the milk-churn cart's four drawn views took
+  757 s with the old program and 28 to 33 s with the patched one (the convolution itself 733 s against 0.5 s), peak
+  memory 5.7 and 5.9 GB. Old and recorded cuts are identical; the patched one differs from them by one level out of
+  255 in 46 to 88 pixels a picture, never more, which puts 2 pixels of the four pictures on the other side of the
+  hard alpha edge (128). It does reach the 3D build, barely: after the clean step the four pictures differ in 11, 3, 10 and
+  12 pixels out of 96,000 to 130,000 solid ones each, and one pixel of the front view and one of the right view changes
+  between solid and clear. So the same seed may give a slightly different mesh; no old mesh was compared with a new one.
+  `tests/test_trellis_patch.py` checks small sizes against the pinned commit's own code; `DEFORM_CHECK=real` runs
+  BiRefNet's own sizes instead (minutes, because of the old code).
+
 ## 7. The steps in `bin/make-asset` (owner: generate-stage)
 
 ### 7.1 Step list

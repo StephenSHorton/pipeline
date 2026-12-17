@@ -57,8 +57,9 @@ transformers, accelerate, safetensors and huggingface_hub Apache-2.0, pytest MIT
 https://github.com/pwilkin/trellis.cpp, MIT (Copyright (c) 2026 Piotr Wilkin), a C++/GGML port of Microsoft's
 TRELLIS.2 that runs on Metal. Pinned at commit 7c600c64b547fddb989c66df0b1cb045add788ed. bin/build-trellis clones it
 into target/trellis-cpp and builds trellis-cli with TRELLIS_WEBP, TRELLIS_RETOPO_MATCHING and
-TRELLIS_RETOPO_COLLISION off (docs/generator.md section 6); no trellis.cpp file is in this repository. Its own
-third-party code, read from its thirdparty/ folder at that commit, all GPL-3.0-compatible:
+TRELLIS_RETOPO_COLLISION off (docs/generator.md section 6). No whole trellis.cpp source file is in this repository:
+tools/trellis-cpp/patches/ holds our changes to it (GPL-3.0-or-later like the rest of this repo), which quote a few
+lines of its source under its MIT licence, kept in tools/trellis-cpp/LICENSE. Its own third-party code, read from its thirdparty/ folder at that commit, all GPL-3.0-compatible:
   - ggml (git submodule from https://github.com/pwilkin/ggml, branch trellis, commit
     f8697b33795db2ee6a2569b40853ca6aaa69f9b9), MIT, Copyright (c) 2023-2026 The ggml authors
   - xatlas, MIT, Copyright (c) 2018-2020 Jonathan Young
