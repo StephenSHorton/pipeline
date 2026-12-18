@@ -107,7 +107,7 @@ The core sends these; callers never see them by these names.
 
 | cmd | args | result |
 |---|---|---|
-| `open` | `master` (absolute path of the version's `export/<stem>/master.glb`, else `<stem>.glb`), `asset_json` (its asset.json or null), `stem`, `kind` (D34, or null), `height_m` (the asset's real height, D31, or null), `budget` (the kind's triangle budget) | the summary (section 6). Reads the GLB with every map and extra, writes `model/`. A model it cannot hold is refused in words ("this model has 2 meshes; only one is supported") |
+| `open` | `master` (absolute path of the version's `export/<stem>/master.glb`, else `<stem>.glb`), `asset_json` (its asset.json or null), `stem`, `kind` (D34, or null), `height_m` (the asset's real height, D31, or null), `budget` (the kind's triangle budget), `faces` (the setting, or null), `settings` (the version's merged settings) | the summary (section 6). The worker resolves the kind as make-asset does (`stages/common/kinds.py`: the setting, the guess kept with the height, the asset's own words, else prop) and answers it with `kind_from`; the budget is `faces` when it is a number, else the kind's. The core keeps the worker's kind and budget. Reads the GLB with every map and extra, writes `model/`. A model it cannot hold is refused in words ("this model has 2 meshes; only one is supported") |
 | `load` | none | the summary, read back from `model/` |
 | `summary` | none | the summary |
 | `save` | `dir` (absolute, an empty folder the core made: the new version's `export/<stem>/`) | `{files: ["master.glb", "asset.json"], rigged, clips: [names], summary}`. Writes `dir/master.glb` **compacted** (no unused corners or bytes, so `check_master`'s `no_dense` and `no_extra_bytes` pass), with the material and all four maps kept, plus the skin and clips when there are any; and `dir/asset.json`: the opened asset.json (or, with none, what `stages/export/master/master.py` writes) with these fields brought up to date, named as master.py names them: `master.bytes` and `master.sha256` (of the new file; `master.from` = `{path, bytes, sha256}` of the opened master, `master.changes` = `[]`, `master.proof` = null), `size_m {x, y, z}` (rounded to 4 places, as check_master compares them), `bounds_m {min, max}`, `mesh {meshes, primitives, triangles, vertices, attributes}`, `rig` = `{skins, joints (a count), clips: [names]}` when skinned else null, `static` = not skinned, `collider` (worked out again as master.py does), `engines` = `{}`. Everything else (material, delit, textures, bake) is kept as it was. It never runs check_master itself: the core does, and the core also copies `dir/master.glb` to the new version's `<stem>.glb`, the model the app shows |
@@ -163,7 +163,7 @@ The arguments are the table's (`GET /api/<name>`), which is the source of truth 
 
 | cmd | changes | args (besides `session`) | result |
 |---|---|---|---|
-| `look` | no | `views` (front, back, left, right, top, three_quarter, or `{from, at}` cameras), `size`, `highlight` (a selection), `colour_by` (`paint`, `part`, `bone`, `weight:<bone>`), `ticks`, `clip`+`time` (a pose) | `pictures`, one per view, textured in the PSX look with nearest texels |
+| `look` | no | `views` (front, back, left, right, top, three_quarter, or `{from, at}` cameras), `size`, `highlight` (a selection), `colour_by` (`paint`, `part`, `bone`, `weight:<bone>`), `ticks` (labelled in the model's own coordinates, also along a negative axis), `wire` (the visible triangles' edges), `sheet` (every view in one picture), `clip`+`time` (a pose) | `pictures`, one per view (or one sheet), textured in the PSX look with nearest texels; each `{name, rel, path}`, `path` the absolute file |
 | `measure` | no | `what` (`bounds`, `height`, `distance`), `a`, `b` (points, for distance) | metres |
 | `slice` | no | `axis`, `bins`, `within` (`{min, max}`) | `bands: [{from, to, triangles, gap}]` |
 | `paint_at` | no | one of `point`, `box`, `select` | `{colour, brightness, darkest: {point, colour}}` |
@@ -173,7 +173,7 @@ The arguments are the table's (`GET /api/<name>`), which is the source of truth 
 | `rig_auto` | yes | `kind` | `{joints: [{name, parent, head, tail}]}`, or a refusal naming why ("four-legged animals only in Slice 1") |
 | `bone_add`, `bone_set` | yes | `name`, `parent`, `head`, `tail` | the bone |
 | `skin_auto` | yes | none | `{corners_weighted, largest_jump}` |
-| `weights` | yes | `bone`, `select`, `value`, `blend` | `{corners_changed, largest_jump}` |
+| `weights` | yes | `bone`, `select`, `value`, `blend` | `{spots_set, corners_changed, across_cut, largest_jump}` |
 | `clip` | yes | `name`, `seconds`, `fps`, `loop` | the clip; clips already there are kept |
 | `keys` | yes | `clip`, `bone`, `channel` (`rx`, `ry`, `rz`, `x`, `y`, `z`), `keys: [[time, value, ease]]`, eases `linear`, `in`, `out`, `inout`, `hold`, `step`, `back`, `spring` | the keys |
 | `frames` | no | `clip`, `count`, `view` | `pictures`: one sheet of the posed, textured model |

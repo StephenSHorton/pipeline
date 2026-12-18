@@ -341,9 +341,9 @@ words. Events: `edit-event` `{asset, name, session, from, by, state (open, chang
 | `undo` | Session | **`session`** | everywhere | Take back the last change |
 | `checkpoint` | Session | **`session`**, **`tag`** | everywhere | Name this point, to roll back to |
 | `rollback` | Session | **`session`**, **`tag`** | everywhere | Go back to a checkpoint; the changes after it are gone |
-| `edit_close` | Session | **`session`** | everywhere | Close a session without saving; its folder is removed |
+| `edit_close` | Session | `asset`, **`session`** | everywhere | Close a session without saving; its folder is removed |
 | `edit_save` | Session | `by`, **`session`**, **`why`** | everywhere | Save the session as the asset's next version (Version N+1), beside the one it was opened from |
-| `look` | Look | `clip`, `colour_by`, `highlight`, **`session`**, `size`, `ticks`, `time`, `views` | everywhere | Pictures of the model in the PSX look, textured, nearest texels |
+| `look` | Look | `clip`, `colour_by`, `highlight`, **`session`**, `sheet`, `size`, `ticks`, `time`, `views`, `wire` | everywhere | Pictures of the model in the PSX look, textured, nearest texels |
 | `measure` | Inspect | `a`, `b`, **`session`**, **`what`** | everywhere | Bounds, height, or the distance between two points, in metres |
 | `slice` | Inspect | **`axis`**, `bins`, **`session`**, `within` | everywhere | Triangle counts in bands along an axis, with gaps flagged: how a lip line or a hinge is found |
 | `paint_at` | Inspect | `box`, `point`, `select`, **`session`** | everywhere | The paint at a point, box or selection, and the darkest spot there |

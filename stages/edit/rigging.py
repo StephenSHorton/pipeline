@@ -287,7 +287,9 @@ def weights(m: Model, args: dict) -> dict:
             if wm > 0.2 and value > 0.5:
                 across.append(f"{nm}, a cap on the other side of a cut, still follows {bone} ({wm:.2f}): set its own "
                               f"side's bone on it with weights, or it moves with {bone}")
-    return {"corners_changed": int(changed_c.sum()), "spots_changed": int(change.sum()), "across_cut": across,
+    # spots_set: the spots given this weight (the selection's, and the blend's); corners_changed: the file's corners
+    # whose weights are now different (none when skin_auto had already given them this weight)
+    return {"spots_set": int(change.sum()), "corners_changed": int(changed_c.sum()), "across_cut": across,
             "largest_jump": largest_jump(m, W, np.where(change)[0]),
             "note": None if before is not None else "the model had no weights: corners outside the selection still have "
                                                     "none (skin_auto weights every corner)"}

@@ -195,8 +195,14 @@ def run(m: Model, args: dict) -> dict:
     paint = cap.get("paint", "darkest")
     inside = bool(cap.get("inside", False))
     gap = float(args.get("gap", CUT.CUT_GAP) or CUT.CUT_GAP)
-    if (between is None) == (plane is None):
-        raise Refused("cut takes one of between ([selection, \"rest\"]) or plane ({point, normal})", ["between", "plane"])
+    if between is not None and plane is not None:
+        raise Refused("cut takes between or plane, not both. A bare plane cuts the WHOLE model in two. To cut along a plane "
+                      "only in one part (a jaw under the lip line), make the plane part of the selection: select {name, "
+                      "where: {and: [{box: ...}, {plane: {point, normal, side}}]}}, then cut {between: [name, \"rest\"]}: "
+                      "the triangles the plane crosses inside the box are split along it", ["between", "plane"])
+    if between is None and plane is None:
+        raise Refused("cut takes one of between ([selection, \"rest\"]) or plane ({point, normal}; it cuts the whole "
+                      "model)", ["between", "plane"])
     if gap > 0.05:
         raise Refused(f"gap {gap} m is more than 5 cm; it is the hair between the two sides, not a move")
     if not (paint == "darkest" or (isinstance(paint, list) and len(paint) == 3)):

@@ -82,3 +82,36 @@ def test_the_dog_opens_its_mouth_and_barks(tmp_path):
     Xs = CL.posed(m, "Bark", [times[f]])[0][m.F.ravel()]
     assert np.abs(Xf - Xs).max() < 1e-4, np.abs(Xf - Xs).max()
     assert w.close() == 0
+
+
+def test_a_jaw_cut_free_saves_as_two_pieces(tmp_path):
+    """The cold run's way (jaw cut from "rest", so it comes away whole: two pieces): the save still passes
+    check_master, with the pieces a warn, not a fail."""
+    src = tmp_path / "v2"
+    src.mkdir()
+    for f in ("master.glb", "asset.json"):
+        shutil.copyfile(DOG / f, src / f)
+    w = Worker(tmp_path / "dog" / "edits" / "free")
+    w.ok("open", master=str(src / "master.glb"), asset_json=str(src / "asset.json"), stem="dog", kind="animal",
+         height_m=0.7, budget=1107)
+    w.ok("select", name="lower_jaw", where=RP.JAW)
+    cut = w.ok("cut", between=["lower_jaw", "rest"], cap={"paint": "darkest", "inside": True})
+    assert cut["open_edges"] == 0 and cut["pieces"] == 2, cut
+    w.ok("rig_auto")
+    w.ok("bone_set", name="jaw", head=RP.HINGE, tail=RP.CHIN)
+    w.ok("skin_auto")
+    w.ok("weights", bone="jaw", select="lower_jaw", value=1)
+    w.ok("weights", bone="jaw", select="lower_jaw_cap", value=1)
+    w.ok("weights", bone="head", select="lower_jaw_cap_rest", value=1)
+    w.ok("clip", name="Bark", seconds=1.0, loop=True)
+    w.ok("keys", clip="Bark", bone="jaw", channel="rx", keys=[[0, 0], [0.3, 25, "back"], [0.7, 0, "out"], [1.0, 0]])
+    rows = w.ok("check_motion", clip="Bark")["rows"]
+    assert not [r for r in rows if r["status"] == "fail"], rows
+    out = tmp_path / "v3"
+    saved = w.ok("save", dir=str(out))
+    rep = check_master(out / "master.glb", 512, max(1107, saved["summary"]["triangles"]))
+    assert rep["passed"], [r for r in rep["rows"] if r["status"] == "FAIL"]
+    pieces = [r for r in rep["rows"] if r["status"] == "warn" and "piece" in r["text"]]
+    assert pieces, [(r["id"], r["status"], r["text"]) for r in rep["rows"]]
+    assert maps(out / "master.glb") == maps(DOG / "master.glb")
+    assert w.close() == 0

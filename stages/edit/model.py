@@ -224,7 +224,7 @@ class Model:
         r4 = lambda v: [round(float(x), 4) for x in v]
         return {"triangles": int(len(self.F)), "budget": self.meta.get("budget"), "kind": self.meta.get("kind"),
                 "bounds": {"min": r4(lo), "max": r4(hi)}, "height_m": round(float(hi[1] - lo[1]), 4),
-                "real_height_m": self.meta.get("height_m"),
+                "real_height_m": self.meta.get("height_m"), "kind_from": self.meta.get("kind_from"),
                 "pieces": int(t["pieces"]), "open_edges": t["open_edges"], "maps": self.maps,
                 "skinned": self.W is not None and bool(self.bones), "joints": self.bone_names(),
                 "clips": self.clip_names(), "selections": list(self.sel), "changed": changed}

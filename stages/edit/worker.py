@@ -76,16 +76,37 @@ class Worker:
             k += 1
             p = d / f"{base}-{k}.png"
         im.save(p)
-        return {"name": what, "rel": p.relative_to(self.asset).as_posix()}
+        # path: the file itself, for an AI that can read files (one call, no fetch); rel: for GET /api/file
+        return {"name": what, "rel": p.relative_to(self.asset).as_posix(), "path": str(p.resolve())}
 
     # ---- the core's own requests ------------------------------------------------------------------------------------
     def r_open(self, a):
         aj = a.get("asset_json")
-        m = Model.from_master(Path(a["master"]), Path(aj) if aj else None, a.get("stem") or "model", a.get("kind"),
-                              a.get("height_m"), a.get("budget"))
+        kind, kind_from, budget = self._kind(a)
+        m = Model.from_master(Path(a["master"]), Path(aj) if aj else None, a.get("stem") or "model", kind,
+                              a.get("height_m"), budget)
+        m.meta["kind_from"] = kind_from
         m.write(self.dir / "model", source=Path(a["master"]))
         self.m = m
         return m.summary(), False
+
+    def _kind(self, a):
+        """(kind, where it came from, budget), resolved as make-asset does (stages/common/kinds.py): the setting, the
+        guess kept with the height, the setting animal, then the asset's own words (a dog is an animal), else prop.
+        The budget is the setting faces when it is a number, else the kind's."""
+        import kinds as KN
+        settings = dict(a.get("settings") or {})
+        if a.get("kind") in KN.KINDS and settings.get("kind") is None:
+            settings["kind"] = a["kind"]
+            kind, how = a["kind"], "set" if a.get("settings") is None else "guessed with the height"
+        else:
+            try:
+                kind, how = KN.resolve(settings, self.asset if self.asset.is_dir() else None)
+            except SystemExit as e:
+                raise Refused(str(e)) from e
+        faces = a.get("faces", settings.get("faces"))
+        budget = faces if isinstance(faces, int) and faces >= 4 else KN.RULES[kind]["faces"]
+        return kind, how, budget
 
     def r_load(self, a):
         self.m = Model.load(self.dir / "model")
@@ -163,13 +184,19 @@ class Worker:
         lo, hi = self._frame(m, X)
         cams = [self._camera(v, lo, hi) for v in views]
         bones = self._bones_at(m, clip, time) if cb == "bone" or cb.startswith("weight:") else None
-        pics = []
+        ims = []
         for k, (name, cam) in enumerate(cams):
             label = name + (f"  {clip} t={time:.2f}s" if clip else "") + (f"  {cb}" if cb != "paint" else "")
             im = RA.picture(m, X, cam, size, cb, hl, bool(a.get("ticks")), label,
-                            parts={n: s["tris"] for n, s in m.sel.items()} if cb == "part" else None, bones_at=bones)
-            pics.append(self.pic(f"look-{name}" + (f"{k}" if name == "camera" else ""), im))
-        return {"pictures": pics}, False
+                            parts={n: s["tris"] for n, s in m.sel.items()} if cb == "part" else None, bones_at=bones,
+                            wire=bool(a.get("wire")))
+            ims.append((f"look-{name}" + (f"{k}" if name == "camera" else ""), im))
+        if a.get("sheet") and len(ims) > 1:
+            sheet = Image.new("RGB", (size * len(ims), size))
+            for k, (_, im) in enumerate(ims):
+                sheet.paste(im, (size * k, 0))
+            ims = [("look-sheet", sheet)]
+        return {"pictures": [self.pic(n, im) for n, im in ims]}, False
 
     # ---- inspect ----------------------------------------------------------------------------------------------------
     def r_measure(self, a):
@@ -315,7 +342,9 @@ class Worker:
 
     def c_weights(self, m, a):
         res = RG.weights(m, a)
-        return res, f"{a['bone']} weight {a['value']} on {a['select']}: {res['corners_changed']} corners changed"
+        n, c = res["spots_set"], res["corners_changed"]
+        return res, (f"{a['bone']} weight {a['value']:g} on {a['select']}: {n} spots set, {c} corners changed" +
+                     (" (they already had that weight)" if n and not c else ""))
 
     def c_clip(self, m: Model, a):
         name = a["name"]

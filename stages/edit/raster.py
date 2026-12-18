@@ -136,9 +136,11 @@ def shade(X, F, cam) -> np.ndarray:
 
 
 def picture(m, X: np.ndarray, cam: Camera, size: int, colour_by: str = "paint", highlight: np.ndarray | None = None,
-            ticks: bool = False, label: str = "", parts: dict | None = None, bones_at=None) -> Image.Image:
+            ticks: bool = False, label: str = "", parts: dict | None = None, bones_at=None,
+            wire: bool = False) -> Image.Image:
     """One picture of the corners X (the model at rest or posed). parts: name -> triangle mask (colour_by part);
-    bones_at: (heads, tails, names) to draw the skeleton over the picture."""
+    bones_at: (heads, tails, names) to draw the skeleton over the picture; wire: darken the pixels where one visible
+    triangle meets another (the edges a person sees, never those hidden behind the surface)."""
     F = m.F
     tid, bary = rasterise(X, F, cam, size)
     hit = tid >= 0
@@ -178,6 +180,12 @@ def picture(m, X: np.ndarray, cam: Camera, size: int, colour_by: str = "paint", 
         on = highlight[t]
         out[on] = 0.45 * out[on] + 0.55 * ACID
     img[hit] = out
+    if wire:
+        edge = np.zeros((size, size), bool)
+        edge[:, 1:] |= tid[:, 1:] != tid[:, :-1]
+        edge[1:, :] |= tid[1:, :] != tid[:-1, :]
+        edge &= hit
+        img[edge] = img[edge] * 0.25 + 0.04
     im = Image.fromarray((np.clip(img, 0, 1) * 255).astype(np.uint8))
     dr = ImageDraw.Draw(im)
     if highlight is not None:   # the selection's outline: pixels where it meets anything else
@@ -210,37 +218,46 @@ def picture(m, X: np.ndarray, cam: Camera, size: int, colour_by: str = "paint", 
     return im
 
 
-def ruler(dr: ImageDraw.ImageDraw, cam: Camera, size: int) -> None:
-    """A metric ruler on the bottom and left edges, labelled in the model's own metres where the picture is square to
-    an axis, with faint lines across at each labelled step."""
+def ruler_ticks(cam: Camera, size: int):
+    """The ruler's ticks: (along_x, pixel, value, major, axis name). The value is the model's own coordinate on the axis
+    the screen runs along: where the screen runs along a negative axis (-z on a camera from +x, the left view, the top
+    view), a step v along the screen is the coordinate -v."""
     span = 2 * cam.half
     step = next(s for s in (0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0) if span / s <= 14)
     minor = step / 5
+    out = []
     for axis_v, along_x in ((cam.r, True), (cam.u, False)):
         name = cam.axis_of(axis_v)
+        sign = -1.0 if name and name[0] == "-" else 1.0
         c = float(cam.c @ axis_v)
-        lo, hi = c - cam.half, c + cam.half
-        k0 = int(np.ceil(lo / minor - 1e-9))
-        k1 = int(np.floor(hi / minor + 1e-9))
-        for k in range(k0, k1 + 1):
+        lo = c - cam.half
+        for k in range(int(np.ceil(lo / minor - 1e-9)), int(np.floor((c + cam.half) / minor + 1e-9)) + 1):
             v = k * minor
             frac = (v - lo) / span
             major = abs(v / step - round(v / step)) < 1e-6
-            ln = 10 if major else 4
-            if along_x:
-                x = frac * size
-                dr.line([(x, size - 1), (x, size - 1 - ln)], fill=(235, 235, 235))
-                if major:
-                    dr.line([(x, 0), (x, size - 12)], fill=(70, 70, 74))
-                    if name:
-                        dr.text((x + 2, size - 22), f"{v:.2f}", fill=(235, 235, 235))
-            else:
-                y = (1 - frac) * size
-                dr.line([(0, y), (ln, y)], fill=(235, 235, 235))
-                if major:
-                    dr.line([(12, y), (size, y)], fill=(70, 70, 74))
-                    if name:
-                        dr.text((12, y - 11), f"{v:.2f}", fill=(235, 235, 235))
+            out.append((along_x, frac * size if along_x else (1 - frac) * size, sign * v + 0.0, major, name))
+    return out
+
+
+def ruler(dr: ImageDraw.ImageDraw, cam: Camera, size: int) -> None:
+    """A metric ruler on the bottom and left edges, labelled in the model's own metres where the picture is square to
+    an axis, with faint lines across at each labelled step."""
+    for along_x, px, value, major, name in ruler_ticks(cam, size):
+        ln = 10 if major else 4
+        if along_x:
+            dr.line([(px, size - 1), (px, size - 1 - ln)], fill=(235, 235, 235))
+            if major:
+                dr.line([(px, 0), (px, size - 12)], fill=(70, 70, 74))
+                if name:
+                    dr.text((px + 2, size - 22), f"{value:.2f}", fill=(235, 235, 235))
+        else:
+            dr.line([(0, px), (ln, px)], fill=(235, 235, 235))
+            if major:
+                dr.line([(12, px), (size, px)], fill=(70, 70, 74))
+                if name:
+                    dr.text((12, px - 11), f"{value:.2f}", fill=(235, 235, 235))
+    for axis_v, along_x in ((cam.r, True), (cam.u, False)):
+        name = cam.axis_of(axis_v)
         if name:
             n = name[1]
             if along_x:

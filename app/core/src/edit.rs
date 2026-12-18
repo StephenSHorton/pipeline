@@ -25,7 +25,8 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, TryLockError};
 use std::time::Duration;
 
 /// The protocol version this core speaks (docs/edit-worker.md).
@@ -49,7 +50,9 @@ pub struct EditEvent {
     pub n: Option<u32>,
 }
 
-/// `session.json`.
+/// `session.json`. `id`, `asset` and `name` are written for people reading the file, but never trusted when it is
+/// read back: they come from where the folder is (`<asset>/edits/<id>/`), so a set copied with a session open saves
+/// into the copy, and a hand-written file cannot point a save anywhere else (D39).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Meta {
     id: String,
@@ -74,6 +77,9 @@ struct Meta {
     /// The newest picture of a look or frames call (its first view), for the app's session row.
     #[serde(default)]
     picture: Option<String>,
+    /// Where the kind came from ("set", "from the words \"dog\"", ...), as the worker resolved it.
+    #[serde(default)]
+    kind_from: Option<String>,
 }
 
 /// A running worker process.
@@ -97,12 +103,22 @@ struct Session {
     dir: PathBuf,
     meta: Meta,
     worker: Option<Worker>,
+    /// The running worker's pid (0: none), readable without the session's lock, so Stop can end a long look at once.
+    pid: Arc<AtomicU32>,
+}
+
+/// One session this app holds: its folder and its pid are readable while a long call holds the session.
+#[derive(Clone)]
+struct Held {
+    dir: PathBuf,
+    pid: Arc<AtomicU32>,
+    s: Arc<Mutex<Session>>,
 }
 
 /// The open sessions this app holds, and the worker command (tests give their own).
 #[derive(Default)]
 pub struct Edits {
-    open: Mutex<HashMap<String, Arc<Mutex<Session>>>>,
+    open: Mutex<HashMap<String, Held>>,
     worker: Mutex<Option<Vec<String>>>,
 }
 
@@ -114,9 +130,10 @@ impl Edits {
 
     /// The app is closing: every worker is stopped; the sessions stay on disk.
     pub fn close(&self) {
-        let all: Vec<_> = self.open.lock().unwrap().drain().map(|(_, s)| s).collect();
-        for s in all {
-            if let Ok(mut s) = s.lock() {
+        let all: Vec<_> = self.open.lock().unwrap().drain().map(|(_, h)| h).collect();
+        for h in all {
+            kill(&h.pid);
+            if let Ok(mut s) = h.s.lock() {
                 quit(&mut s);
             }
         }
@@ -305,7 +322,19 @@ impl Worker {
     }
 }
 
+/// End a running worker by its pid (its Child is not reaped until dropped, so the pid is still its own).
+fn kill(pid: &AtomicU32) {
+    let p = pid.load(Ordering::SeqCst);
+    if p != 0 {
+        // SAFETY: kill(2) with a pid this process spawned and has not yet waited for
+        unsafe {
+            libc::kill(p as libc::pid_t, libc::SIGKILL);
+        }
+    }
+}
+
 fn quit(s: &mut Session) {
+    s.pid.store(0, Ordering::SeqCst);
     if let Some(mut w) = s.worker.take() {
         let _ = w.ask("quit", &json!({}));
         drop(w.stdin.flush());
@@ -348,6 +377,13 @@ impl Session {
         PathBuf::from(&self.meta.asset)
     }
 
+    /// The worker now running (or none), its pid kept where Stop can read it.
+    fn set_worker(&mut self, w: Option<Worker>) {
+        self.pid
+            .store(w.as_ref().map_or(0, |w| w.child.id()), Ordering::SeqCst);
+        self.worker = w;
+    }
+
     fn save_meta(&self) -> Result<(), Refusal> {
         versions::write_json(&self.dir.join("session.json"), &self.meta).map_err(Refusal::from)
     }
@@ -370,12 +406,20 @@ impl Session {
             .history
             .last()
             .ok_or("this session has no snapshot")?;
-        let (from, model) = (
+        self.restore_k(k)
+    }
+
+    /// Put snapshot k over model/: copied beside it first, so a failed copy leaves model/ as it was.
+    fn restore_k(&self, k: u32) -> Result<(), Refusal> {
+        let (from, model, next) = (
             self.dir.join("snaps").join(k.to_string()),
             self.dir.join("model"),
+            self.dir.join("model.next"),
         );
+        let _ = std::fs::remove_dir_all(&next);
+        copy_dir(&from, &next).map_err(io(&from))?;
         let _ = std::fs::remove_dir_all(&model);
-        copy_dir(&from, &model).map_err(io(&from))
+        std::fs::rename(&next, &model).map_err(io(&model))
     }
 
     /// Append one call to edit.json.
@@ -478,7 +522,7 @@ fn ensure(svc: &Service, s: &mut Session) -> Result<(), Refusal> {
     match w.ask("load", &json!({})) {
         Ok((summary, _)) => {
             s.meta.summary = summary;
-            s.worker = Some(w);
+            s.set_worker(Some(w));
             Ok(())
         }
         Err(Trouble::Refused(r)) => Err(Refusal::new(format!(
@@ -497,7 +541,7 @@ fn ask(svc: &Service, s: &mut Session, cmd: &str, args: &Value) -> Result<(Value
         Ok(r) => Ok(r),
         Err(Trouble::Refused(r)) => Err(r),
         Err(Trouble::Died(e)) => {
-            s.worker = None;
+            s.set_worker(None);
             let _ = s.restore();
             Err(Refusal::new(e))
         }
@@ -510,7 +554,7 @@ fn put_back(svc: &Service, s: &mut Session) {
         && let Some(w) = s.worker.as_mut()
         && w.ask("load", &json!({})).is_err()
     {
-        s.worker = None;
+        s.set_worker(None);
     }
     let _ = svc;
 }
@@ -541,43 +585,138 @@ fn on_disk(svc: &Service) -> Vec<(String, PathBuf)> {
     out
 }
 
+/// One plain name: a single path component, not "." or "..".
+fn plain(name: &str) -> bool {
+    !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\', '\0'])
+}
+
+/// The version this session was already saved as: a take whose edit.json names this session (the app stopped after
+/// the version was put in place and before the session folder was removed).
+fn saved_as(asset: &Path, id: &str, opened: &str) -> Option<u32> {
+    versions::list(asset)
+        .into_iter()
+        .filter(|v| v.version.why.kind == WhyKind::Edit)
+        .find_map(|v| {
+            let b = std::fs::read(asset.join(&v.dir).join("edit.json")).ok()?;
+            let log: Value = serde_json::from_slice(&b).ok()?;
+            (log["session"] == id && log["opened"] == opened).then_some(v.version.n)
+        })
+}
+
+/// A session folder as it is on disk. Its asset, id and name are where the folder is, never what session.json says;
+/// a stem that is not a plain name, or a picture outside the session's own pictures/, is not taken. A session already
+/// saved as a version is removed here (the save had finished), so it is neither listed nor saved twice.
 fn load(dir: &Path) -> Option<Session> {
-    let meta: Meta = serde_json::from_slice(&std::fs::read(dir.join("session.json")).ok()?).ok()?;
+    let mut meta: Meta =
+        serde_json::from_slice(&std::fs::read(dir.join("session.json")).ok()?).ok()?;
+    let id = dir.file_name()?.to_str()?.to_string();
+    let edits = dir.parent()?;
+    if edits.file_name()? != "edits" || !plain(&id) || !plain(&meta.stem) {
+        return None;
+    }
+    let asset = edits.parent()?;
+    meta.id = id;
+    meta.asset = asset.display().to_string();
+    meta.name = asset.file_name()?.to_string_lossy().into_owned();
+    let pics = format!("edits/{}/pictures/", meta.id);
+    for p in [
+        &mut meta.last_look,
+        &mut meta.last_frames,
+        &mut meta.picture,
+    ] {
+        if p
+            .as_deref()
+            .is_some_and(|r| !r.strip_prefix(pics.as_str()).is_some_and(plain))
+        {
+            *p = None;
+        }
+    }
+    if saved_as(asset, &meta.id, &meta.opened).is_some() {
+        let _ = std::fs::remove_dir_all(dir);
+        if std::fs::read_dir(edits).is_ok_and(|mut d| d.next().is_none()) {
+            let _ = std::fs::remove_dir(edits);
+        }
+        return None;
+    }
     Some(Session {
         dir: dir.to_path_buf(),
         meta,
         worker: None,
+        pid: Arc::default(),
     })
 }
 
-fn session(svc: &Service, id: &str) -> Result<Arc<Mutex<Session>>, Refusal> {
-    if let Some(s) = svc.edits.open.lock().unwrap().get(id) {
-        return Ok(s.clone());
-    }
-    let found = on_disk(svc);
-    if let Some(s) = found
-        .iter()
-        .find(|(i, _)| i == id)
-        .and_then(|(_, d)| load(d))
+fn canon(p: &Path) -> PathBuf {
+    p.canonicalize().unwrap_or_else(|_| p.to_path_buf())
+}
+
+/// The session `id`, held or on disk. `asset` picks one when a copied set holds the same session twice (else that is
+/// refused, naming both assets).
+fn find(svc: &Service, id: &str, asset: Option<&Path>) -> Result<Held, Refusal> {
+    let in_asset = |dir: &Path| {
+        asset.is_none_or(|a| dir.parent().and_then(Path::parent).map(canon) == Some(canon(a)))
+    };
+    if let Some(h) = svc.edits.open.lock().unwrap().get(id).cloned()
+        && h.dir.join("session.json").is_file()
+        && in_asset(&h.dir)
     {
-        let s = Arc::new(Mutex::new(s));
-        return Ok(svc
-            .edits
-            .open
-            .lock()
-            .unwrap()
-            .entry(id.to_string())
-            .or_insert(s)
-            .clone());
+        return Ok(h);
     }
-    let mut valid: Vec<String> = svc.edits.open.lock().unwrap().keys().cloned().collect();
-    valid.extend(found.into_iter().map(|(i, _)| i));
-    valid.sort();
-    valid.dedup();
-    Err(Refusal::with(
-        format!("no open edit session \"{id}\"; edit_list lists them"),
-        valid,
-    ))
+    let all = on_disk(svc);
+    let mut found: Vec<PathBuf> = all
+        .iter()
+        .filter(|(i, d)| i == id && in_asset(d))
+        .map(|(_, d)| d.clone())
+        .collect();
+    found.sort_by_key(|d| canon(d));
+    found.dedup_by_key(|d| canon(d));
+    match found.as_slice() {
+        [dir] => {
+            let s = load(dir).ok_or_else(|| {
+                Refusal::new(format!(
+                    "the edit session \"{id}\" could not be read (or was already saved)"
+                ))
+            })?;
+            let h = Held {
+                dir: dir.clone(),
+                pid: s.pid.clone(),
+                s: Arc::new(Mutex::new(s)),
+            };
+            let mut open = svc.edits.open.lock().unwrap();
+            match open.get(id) {
+                Some(old) if canon(&old.dir) == canon(dir) => Ok(old.clone()),
+                _ => {
+                    open.insert(id.to_string(), h.clone());
+                    Ok(h)
+                }
+            }
+        }
+        [] => {
+            let mut valid: Vec<String> = svc.edits.open.lock().unwrap().keys().cloned().collect();
+            valid.extend(all.into_iter().map(|(i, _)| i));
+            valid.sort();
+            valid.dedup();
+            Err(Refusal::with(
+                format!("no open edit session \"{id}\"; edit_list lists them"),
+                valid,
+            ))
+        }
+        many => Err(Refusal::with(
+            format!(
+                "the edit session \"{id}\" is in {} assets (a set was copied while it was open): edit_close it with \
+the asset it should leave, then the other is the only one",
+                many.len()
+            ),
+            many.iter()
+                .filter_map(|d| d.parent().and_then(Path::parent))
+                .map(|a| a.display().to_string())
+                .collect(),
+        )),
+    }
+}
+
+fn session(svc: &Service, id: &str) -> Result<Arc<Mutex<Session>>, Refusal> {
+    Ok(find(svc, id, None)?.s)
 }
 
 /// The kind's triangle budget when `faces` is null (D34): vehicle and building 2,000, plant 3,000, others 1,107.
@@ -672,6 +811,8 @@ pub fn open(svc: &Service, a: &Value, ctx: &Ctx) -> Result<Value, Refusal> {
         .into_iter()
         .find(|p| p.is_file())
         .ok_or_else(|| Refusal::new(format!("Version {from} has no finished model to edit")))?;
+    // the kind and its budget are resolved by the worker, as make-asset does (stages/common/kinds.py: the setting, the
+    // guess kept with the height, then the asset's own words); these are only what it falls back on
     let kind = settings["kind"]
         .as_str()
         .map(str::to_string)
@@ -707,25 +848,36 @@ pub fn open(svc: &Service, a: &Value, ctx: &Ctx) -> Result<Value, Refusal> {
         last_look: None,
         last_frames: None,
         picture: None,
+        kind_from: None,
     };
     let mut s = Session {
         dir: dir.clone(),
         meta,
         worker: None,
+        pid: Arc::default(),
     };
     let opened = (|| {
         let (cmd, cwd, env) = worker_cmd(svc)?;
         let mut w = Worker::start(&cmd, cwd.as_deref(), &env, &dir)?;
         let asset_json = export.join("asset.json");
         let args = json!({"master": master, "asset_json": asset_json.is_file().then_some(&asset_json), "stem": stem,
-                          "kind": kind, "height_m": crate::height::metres(&asset), "budget": budget});
+                          "kind": kind, "height_m": crate::height::metres(&asset), "budget": budget,
+                          "faces": settings["faces"], "settings": settings});
         let summary = match w.ask("open", &args) {
             Ok((v, _)) => v,
             Err(Trouble::Refused(r)) => return Err(r),
             Err(Trouble::Died(e)) => return Err(Refusal::new(e)),
         };
+        // the worker's kind and budget win: it resolved the kind as make-asset does
+        if let Some(k) = summary["kind"].as_str() {
+            s.meta.kind = Some(k.to_string());
+        }
+        if let Some(b) = summary["budget"].as_u64() {
+            s.meta.budget = b;
+        }
+        s.meta.kind_from = summary["kind_from"].as_str().map(str::to_string);
         s.meta.summary = summary;
-        s.worker = Some(w);
+        s.set_worker(Some(w));
         s.snapshot()?;
         s.save_meta()
     })();
@@ -741,28 +893,48 @@ pub fn open(svc: &Service, a: &Value, ctx: &Ctx) -> Result<Value, Refusal> {
     s.log("edit_open", a, &Ok(answer.clone()), false);
     let _ = s.save_meta();
     ctx.sink.edit(&s.event("open", None));
-    svc.edits
-        .open
-        .lock()
-        .unwrap()
-        .insert(id, Arc::new(Mutex::new(s)));
+    let held = Held {
+        dir: s.dir.clone(),
+        pid: s.pid.clone(),
+        s: Arc::new(Mutex::new(s)),
+    };
+    svc.edits.open.lock().unwrap().insert(id, held);
     Ok(answer)
 }
 
+/// Every session, held or on disk. One a long call holds now (a look takes a while) is read from its folder and marked
+/// `busy`, so the list never waits on it.
 pub fn list(svc: &Service) -> Result<Value, Refusal> {
-    let mut ids: Vec<String> = on_disk(svc).into_iter().map(|(i, _)| i).collect();
-    ids.extend(svc.edits.open.lock().unwrap().keys().cloned());
-    ids.sort();
-    ids.dedup();
+    let held: Vec<Held> = svc.edits.open.lock().unwrap().values().cloned().collect();
     let mut out = vec![];
-    for id in ids {
-        if let Ok(s) = session(svc, &id) {
-            let s = s.lock().unwrap();
-            if s.dir.join("session.json").is_file() {
-                out.push(s.listed());
-            }
+    let mut seen = HashSet::new();
+    for h in held {
+        if !h.dir.join("session.json").is_file() {
+            continue;
+        }
+        let row = match h.s.try_lock() {
+            Ok(s) => Some(s.listed()),
+            Err(TryLockError::WouldBlock) => load(&h.dir).map(|s| {
+                let mut v = s.listed();
+                v["live"] = json!(true);
+                v["busy"] = json!(true);
+                v
+            }),
+            Err(TryLockError::Poisoned(_)) => None,
+        };
+        if let Some(r) = row {
+            out.push(r);
+            seen.insert(canon(&h.dir));
         }
     }
+    for (_, dir) in on_disk(svc) {
+        if seen.insert(canon(&dir))
+            && let Some(s) = load(&dir)
+        {
+            out.push(s.listed());
+        }
+    }
+    out.sort_by(|a, b| a["opened"].as_str().cmp(&b["opened"].as_str()));
     Ok(Value::Array(out))
 }
 
@@ -828,16 +1000,17 @@ pub fn call_worker(svc: &Service, name: &str, a: &Value, ctx: &Ctx) -> Result<Va
 
 /// Go back to snapshot index `keep` in the history (dropping every later one), and have the worker read it.
 fn go_to(svc: &Service, s: &mut Session, keep: usize) -> Result<Value, Refusal> {
+    // the model goes back first: if that fails, the history is as it was
+    s.restore_k(s.meta.history[keep])?;
     for k in s.meta.history.split_off(keep + 1) {
         let _ = std::fs::remove_dir_all(s.dir.join("snaps").join(k.to_string()));
     }
     let history: HashSet<u32> = s.meta.history.iter().copied().collect();
     s.meta.tags.retain(|_, k| history.contains(k));
-    s.restore()?;
     match s.worker.as_mut().map(|w| w.ask("load", &json!({}))) {
         Some(Ok((sum, _))) => s.meta.summary = sum,
         Some(Err(_)) | None => {
-            s.worker = None;
+            s.set_worker(None);
             ensure(svc, s)?;
         }
     }
@@ -911,15 +1084,29 @@ pub fn rollback(svc: &Service, a: &Value, ctx: &Ctx) -> Result<Value, Refusal> {
 
 pub fn close(svc: &Service, a: &Value, ctx: &Ctx) -> Result<Value, Refusal> {
     let id = id_of(a);
-    let s = session(svc, &id)?;
-    let mut s = s.lock().unwrap();
+    let pick = a["asset"].as_str().map(PathBuf::from);
+    let h = find(svc, &id, pick.as_deref())?;
+    // Stop does not wait for a long look: the worker is ended, and the call it was answering comes back at once
+    let mut s = match h.s.try_lock() {
+        Ok(s) => s,
+        Err(TryLockError::WouldBlock) => {
+            kill(&h.pid);
+            h.s.lock().unwrap_or_else(|p| p.into_inner())
+        }
+        Err(TryLockError::Poisoned(p)) => p.into_inner(),
+    };
     quit(&mut s);
     std::fs::remove_dir_all(&s.dir).map_err(io(&s.dir))?;
     let edits = s.asset().join("edits");
     if std::fs::read_dir(&edits).is_ok_and(|mut d| d.next().is_none()) {
         let _ = std::fs::remove_dir(&edits);
     }
-    svc.edits.open.lock().unwrap().remove(&id);
+    {
+        let mut open = svc.edits.open.lock().unwrap();
+        if open.get(&id).is_some_and(|o| canon(&o.dir) == canon(&h.dir)) {
+            open.remove(&id);
+        }
+    }
     ctx.sink.edit(&s.event("closed", None));
     Ok(Value::Null)
 }
@@ -988,6 +1175,17 @@ fn save_locked(svc: &Service, s: &mut Session, a: &Value, ctx: &Ctx) -> Result<V
         .map(str::to_string)
         .unwrap_or(s.meta.by.clone());
     svc.maker.not_making(&svc.runner, &asset)?;
+    if !plain(&s.meta.stem) || !plain(&s.meta.id) {
+        return Err(Refusal::new("this session's folder or stem is not a plain name"));
+    }
+    if let Some(n) = saved_as(&asset, &s.meta.id, &s.meta.opened) {
+        quit(s);
+        let _ = std::fs::remove_dir_all(&s.dir);
+        return Err(Refusal::with(
+            format!("this session was already saved as Version {n} (the app stopped before it closed the session); it is closed now"),
+            vec![n.to_string()],
+        ));
+    }
     if s.meta.history.len() < 2 {
         return Err(Refusal::new(
             "nothing has changed since the session opened: there is nothing to save",
@@ -1132,7 +1330,12 @@ fn save_locked(svc: &Service, s: &mut Session, a: &Value, ctx: &Ctx) -> Result<V
     if std::fs::read_dir(&edits).is_ok_and(|mut d| d.next().is_none()) {
         let _ = std::fs::remove_dir(&edits);
     }
-    svc.edits.open.lock().unwrap().remove(&s.meta.id);
+    {
+        let mut open = svc.edits.open.lock().unwrap();
+        if open.get(&s.meta.id).is_some_and(|o| canon(&o.dir) == canon(&s.dir)) {
+            open.remove(&s.meta.id);
+        }
+    }
     ctx.sink.edit(&s.event("saved", Some(n)));
     Ok(answer)
 }

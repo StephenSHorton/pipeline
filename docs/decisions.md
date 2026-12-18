@@ -630,7 +630,7 @@ These follow from the decisions above and the corrections below.
     change and settles, `spring` rings and settles.
   - Views: `right` and `left` are the model's own sides (its right is -X as it faces +Z), so `right` shows it facing
     right as the drawn right view does. A camera `{from, at}` is orthographic and shows a square of side |from - at|.
-    The ruler is labelled only on views square to an axis. `frames` zooms on what moves most, and a looping clip's
+    The ruler is labelled only on views square to an axis (its sign on negative axes fixed by D40). `frames` zooms on what moves most, and a looping clip's
     sheet leaves out its last frame (it is the first).
   - `check_motion` fails a looping clip whose ends are over 0.1 mm apart, a tear (corners joined at rest more than
     0.1 mm apart), anything under the ground or a body on it; it warns at joint turns over 100 degrees, edges stretched
@@ -683,6 +683,50 @@ These follow from the decisions above and the corrections below.
   row appeared by `edit-event` while the page was open, came back from `edit_list` after a reload, Stop closed the
   session with no version saved, and a save made with the page open took the row away and put the new version, marked,
   in its place with no reload (`app/scripts/prove-edit.ts`). The app window's own listener was not started.
+
+### D39. A session belongs to the asset whose folder holds it; the window answers programs, not web pages
+
+- **Decision:** an edit session's asset, id and name are where its folder is (`<asset>/edits/<id>/`), never what its
+  `session.json` says, and a stem or picture path in that file that is not a plain name inside the session is not
+  taken. A set copied while a session was open holds the session twice: every command refuses it naming both assets,
+  and `edit_close` with `asset` closes it in one. A session whose version is already in place (the app stopped
+  mid-save) is removed when it is next read, never saved twice. Stop (`edit_close`) ends the worker at once, also in
+  the middle of a long look, and `edit_list` never waits for one: a session busy with a call is read from its folder
+  and marked `busy`. Undo and rollback put the model back before dropping the later snapshots. The app window's
+  listener refuses any request a web page sent (an `Origin`, or a `Sec-Fetch-Site` other than a typed address), also
+  from a loopback page; the dev bridge keeps the loopback-page rule, as it serves the Vite page.
+- **Reason:** the review of Slice 1 (2026-12-18) found the save trusted `session.json` for where to write: a set copied
+  with `cp -Rc` while a session was open would have saved the copy's edit into the original asset, and a crafted file
+  could point the save's temporary folder anywhere. The owner asked for an app "driven by ai" through "curl commands";
+  curl sends no Origin, so refusing pages takes nothing from an AI.
+- **Picks of this fix's builder, not the owner's words:** refusing the twice-held session (rather than picking one);
+  the window refusing every web page, which another project's dev server on this Mac could otherwise drive while the
+  app is open. The window's own screens talk to the core inside the app, not over HTTP.
+
+### D40. The command surface says what a cold AI tripped on
+
+- **Decision:** from a cold AI's run (below): `look` answers each picture's absolute `path` (an AI that can read files
+  reads it with no second call), puts every view in one picture with `sheet`, and shows where the triangles run with
+  `wire`; the ruler labels the model's own coordinates on every view (a camera from +x, the left and top views
+  labelled them with the sign turned); `GET /api/<name>` has its own help for `look`, `select`, `cut`, `rig_auto`,
+  `skin_auto`, `weights` and `edit_close`; `cut` with both `between` and `plane` is refused with how to cut along a plane
+  in one part only (a plane inside the selection's `and`), and the help says a bare plane cuts the whole model; the
+  summary's kind is resolved as make-asset does (the asset's own words: a dog is an animal) with `kind_from`; `weights`
+  answers `spots_set` and `corners_changed` and its line says when the spots already had that weight; the recipes add
+  the wire look, the checkpoint before a cut, the jaw bone's place and the three weight fixes a mouth needs, and drop
+  the 1 cm blend.
+- **Reason:** the owner: "No one is even going to care about this app if they can't do at least as much as blender can
+  to a model", "AI can interact with it any way it wants to through curl commands." A fresh agent given only the
+  address and "open the dog's mouth and make it bark" made Version 3 of a scratch copy of the farm dog in 87 curl calls
+  at fd3b563, about 25 of them only fetching pictures; it cut the whole dog in two once, was misled by the ruler, and
+  fixed two weight problems the recipe did not mention.
+- **Picks of this fix's builder:** the wire darkens pixels where one visible triangle meets another (no hidden edges);
+  `stages/judge/inspect.py` now also checks that a rigged master's skin and clip accessors have a skin's and a clip's
+  shape (one MAT4 per joint; rising SCALAR times; one value per time), so no mesh hides in one. The HTTP checks
+  (`bridge_check.py`, the bark replay) now run in `bin/test` when a dev bridge is built (`tests/test_http.py`).
+- **Not built (Slice 3, the plan's P1):** a thicker jaw. Selection takes whole triangles and a cut can only split them
+  along a plane; there is no extrude, thicken, transform, add or subdivide, so on a ~1,100-triangle dog the jaw is a
+  thin plate and the open mouth shows the background through its sides.
 
 ## Open (not decided)
 

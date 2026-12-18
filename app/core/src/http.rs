@@ -247,6 +247,14 @@ pub fn allowed(host: Option<&str>, origin: Option<&str>) -> bool {
     host_ok && origin_ok
 }
 
+/// The app window's listener is for programs (curl, scripts, an AI's shell), never web pages: its own screens talk to
+/// the core inside the app, not over HTTP. So on the window a request that a browser page sent (an Origin, or a
+/// Sec-Fetch-Site other than "none", which is a person typing the address) is refused too, even from a loopback page
+/// (another project's dev server). The dev bridge serves the Vite page, so it keeps the loopback Origin rule (D39).
+pub fn allowed_on_window(origin: Option<&str>, fetch_site: Option<&str>) -> bool {
+    origin.is_none() && fetch_site.is_none_or(|s| s.eq_ignore_ascii_case("none"))
+}
+
 fn header<'a>(req: &'a Request, name: &str) -> Option<&'a str> {
     req.headers()
         .iter()
@@ -267,6 +275,13 @@ fn handle(mut req: Request, svc: &Service, ctx: &Ctx) {
         let _ = req.respond(json_response(
             403,
             &json!({"error": "Pipeline answers only programs and pages on this Mac", "valid": []}),
+        ));
+        return;
+    }
+    if !ctx.is_bridge() && !allowed_on_window(header(&req, "Origin"), header(&req, "Sec-Fetch-Site")) {
+        let _ = req.respond(json_response(
+            403,
+            &json!({"error": "the app window answers programs on this Mac (curl, scripts), not web pages", "valid": []}),
         ));
         return;
     }
@@ -422,6 +437,15 @@ mod tests {
         assert!(!ok(Some("evil.example:5288"), None));
         assert!(!ok(Some("[::1]x"), None));
         assert!(!ok(None, None));
+    }
+
+    #[test]
+    fn the_window_answers_no_web_page() {
+        assert!(allowed_on_window(None, None));
+        assert!(allowed_on_window(None, Some("none")), "a person typing the address");
+        assert!(!allowed_on_window(Some("http://localhost:3000"), None));
+        assert!(!allowed_on_window(None, Some("same-site")));
+        assert!(!allowed_on_window(None, Some("cross-site")));
     }
 
     #[test]

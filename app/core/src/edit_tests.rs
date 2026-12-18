@@ -696,3 +696,113 @@ fn not_while_the_asset_is_being_made() {
         3
     );
 }
+
+/// D39: a session's asset is where its folder is. A set copied with a session left open holds it twice: the commands
+/// refuse it naming both, edit_close with `asset` leaves one, and a save goes into the asset that holds the folder.
+#[test]
+fn a_copied_set_saves_into_the_copy() {
+    let w = world();
+    let id = w.open();
+    w.call(
+        "bone_add",
+        json!({"session": id, "name": "jaw", "head": [0, 0, 0], "tail": [0, 0, 1]}),
+    )
+    .unwrap();
+    // the app closes with the session open; the set is copied (session.json still names the first asset)
+    w.svc.edits.close();
+    let copy = w.root.join("farm copy");
+    copy_dir(&w.root.join("farm"), &copy).unwrap();
+    w.call("open_set", json!({"path": copy})).unwrap();
+    let r = w.call("selections", json!({"session": id})).unwrap_err();
+    assert!(r.error.contains("in 2 assets"), "{r:?}");
+    assert_eq!(r.valid.len(), 2, "{r:?}");
+    w.call("edit_close", json!({"session": id, "asset": w.a()}))
+        .unwrap();
+    assert!(!w.asset.join("edits").exists());
+    let listed = w.call("edit_list", json!({})).unwrap();
+    assert_eq!(listed[0]["asset"], copy.join("dog").display().to_string());
+    let r = w
+        .call("edit_save", json!({"session": id, "why": "in the copy"}))
+        .unwrap();
+    assert_eq!(r["n"], 2);
+    assert_eq!(r["asset"], copy.join("dog").display().to_string());
+    assert!(copy.join("dog/takes/2/version.json").is_file());
+    assert!(!w.asset.join("takes/2").exists(), "nothing in the first set");
+}
+
+/// A session.json that names another asset and an id with `..` in it changes nothing: both come from the folder.
+#[test]
+fn session_json_is_not_trusted_for_where() {
+    let w = world();
+    let id = w.open();
+    w.call(
+        "bone_add",
+        json!({"session": id, "name": "jaw", "head": [0, 0, 0], "tail": [0, 0, 1]}),
+    )
+    .unwrap();
+    w.svc.edits.close();
+    let elsewhere = w.root.join("elsewhere");
+    std::fs::create_dir_all(elsewhere.join("takes")).unwrap();
+    let p = w.asset.join("edits").join(&id).join("session.json");
+    let mut meta: Value = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+    meta["asset"] = json!(elsewhere);
+    meta["id"] = json!("x/../../../../elsewhere");
+    meta["last_look"] = json!("../../settings.json");
+    std::fs::write(&p, meta.to_string()).unwrap();
+    let r = w
+        .call("edit_save", json!({"session": id, "why": "x"}))
+        .unwrap();
+    assert_eq!(r["n"], 2);
+    assert!(w.asset.join("takes/2/version.json").is_file());
+    assert_eq!(std::fs::read_dir(elsewhere.join("takes")).unwrap().count(), 0);
+    assert!(!w.asset.join("takes/2/edit").exists(), "a picture outside the session is not copied");
+}
+
+/// The app stopped after the version was put in place and before the session folder went: the session is not listed
+/// again and cannot be saved a second time.
+#[test]
+fn a_save_cut_short_is_not_saved_twice() {
+    let w = world();
+    let id = w.open();
+    w.call(
+        "bone_add",
+        json!({"session": id, "name": "jaw", "head": [0, 0, 0], "tail": [0, 0, 1]}),
+    )
+    .unwrap();
+    let dir = w.asset.join("edits").join(&id);
+    let keep = w.root.join("kept-session");
+    copy_dir(&dir, &keep).unwrap();
+    assert_eq!(
+        w.call("edit_save", json!({"session": id, "why": "x"}))
+            .unwrap()["n"],
+        2
+    );
+    w.svc.edits.close();
+    copy_dir(&keep, &dir).unwrap();
+    assert_eq!(w.call("edit_list", json!({})).unwrap(), json!([]));
+    assert!(!dir.exists());
+    copy_dir(&keep, &dir).unwrap();
+    let r = w
+        .call("edit_save", json!({"session": id, "why": "x"}))
+        .unwrap_err();
+    assert!(r.error.contains("could not be read (or was already saved)"), "{r:?}");
+    assert_eq!(versions::next_n(&w.asset), 3);
+}
+
+/// A long call holds its session: edit_list answers at once (the row marked busy), and edit_close ends the worker.
+#[test]
+fn list_and_stop_do_not_wait_for_a_long_call() {
+    let w = world();
+    let id = w.open();
+    std::thread::scope(|sc| {
+        let long = sc.spawn(|| w.call("cut", json!({"session": id, "gap": 98})));
+        std::thread::sleep(Duration::from_millis(600));
+        let t = std::time::Instant::now();
+        let l = w.call("edit_list", json!({})).unwrap();
+        assert_eq!(l[0]["busy"], true, "{l}");
+        w.call("edit_close", json!({"session": id})).unwrap();
+        assert!(t.elapsed() < Duration::from_secs(10), "{:?}", t.elapsed());
+        assert!(long.join().unwrap().is_err());
+    });
+    assert!(!w.asset.join("edits").exists());
+}

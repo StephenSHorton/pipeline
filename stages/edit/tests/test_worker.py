@@ -381,3 +381,70 @@ def test_a_rig_made_by_hand_plays_from_the_file_as_posed(made, tmp_path):
         Xf = pl.skin(pl.world(ovs[f]))
         Xs = CL.posed(m, "Bob", [times[f]])[0][m.F.ravel()]
         assert np.abs(Xf - Xs).max() < 1e-4, (f, np.abs(Xf - Xs).max())
+
+
+def test_ruler_labels_the_models_own_coordinates():
+    """A tick under a point reads that point's own coordinate, also where the screen runs along a negative axis (the
+    cold run's camera from +x labelled the nose at z -0.50; it is at +0.50)."""
+    import raster as RA
+    lo, hi = np.array([-0.2, 0.0, -0.4]), np.array([0.2, 0.6, 0.5])
+    nose = np.array([0.0, 0.53, 0.5])
+    cams = {v: RA.named(v, lo, hi) for v in RA.VIEWS} | {"camera +x": RA.custom([0.7, 0.53, 0.42], [0, 0.53, 0.42])}
+    seen = 0
+    for name, cam in cams.items():
+        sx, sy, _ = cam.project(nose[None], 512)
+        for along_x, px, value, major, axis in RA.ruler_ticks(cam, 512):
+            if not (major and axis):
+                continue
+            # the model point on this tick's line, at the nose's place on the other axis
+            frac = px / 512 if along_x else 1 - px / 512
+            q = cam.c + (cam.r if along_x else cam.u) * ((frac - 0.5) * 2 * cam.half)
+            k = "xyz".index(axis[1])
+            assert abs(q[k] - value) < 1e-6, (name, axis, value, q)
+            seen += 1
+        # and the nose itself: on the camera from +x, the horizontal ticks nearest it read about +0.5
+        if name == "camera +x":
+            near = min((t for t in RA.ruler_ticks(cam, 512) if t[0] and t[3]), key=lambda t: abs(t[1] - sx[0]))
+            assert near[4] == "-z" and abs(near[2] - 0.5) < 0.06, near
+    assert seen > 20
+
+
+def test_look_wire_sheet_and_paths(made, tmp_path):
+    w = start(made, tmp_path)
+    plain = w.ok("look", views=["right"], size=128)["pictures"][0]
+    wired = w.ok("look", views=["right"], size=128, wire=True)["pictures"][0]
+    a = np.asarray(Image.open(plain["path"])).astype(int)
+    b = np.asarray(Image.open(wired["path"])).astype(int)
+    assert (np.abs(a - b).sum(2) > 30).mean() > 0.01, "the wire shows"
+    assert Path(plain["path"]).is_absolute() and Path(plain["path"]) == (tmp_path / "asset" / plain["rel"]).resolve()
+    sh = w.ok("look", views=["front", "right", "top"], size=96, sheet=True)["pictures"]
+    assert [p["name"] for p in sh] == ["look-sheet"] and Image.open(sh[0]["path"]).size == (288, 96)
+
+
+def test_kind_from_the_assets_own_words(made, tmp_path):
+    """No kind set and none guessed with the height: the asset's name says it (a dog is an animal), as make-asset reads
+    it; the budget is that kind's, or the setting faces."""
+    w = Worker(tmp_path / "dog" / "edits" / "s1")
+    s = w.ok("open", master=str(made / "master.glb"), stem="dog", kind=None, settings={"kind": None, "faces": None})
+    assert s["kind"] == "animal" and s["budget"] == 1107 and "dog" in s["kind_from"], s
+    w2 = Worker(tmp_path / "truck" / "edits" / "s1")
+    s = w2.ok("open", master=str(made / "master.glb"), stem="truck", settings={"kind": None, "faces": None})
+    assert s["kind"] == "vehicle" and s["budget"] == 2000, s
+    w3 = Worker(tmp_path / "truck" / "edits" / "s2")
+    s = w3.ok("open", master=str(made / "master.glb"), stem="truck", settings={"kind": "prop", "faces": 900})
+    assert (s["kind"], s["kind_from"], s["budget"]) == ("prop", "set", 900), s
+
+
+def test_cut_refusals_say_how(made, tmp_path):
+    w = start(made, tmp_path)
+    w.ok("select", name="lower_jaw", where=JAW)
+    both = w.ask("cut", between=["lower_jaw", "rest"], plane={"point": [0, 0.5, 0], "normal": [0, 1, 0]})
+    assert not both["ok"] and "WHOLE model" in both["error"] and "and: [{box" in both["error"], both
+
+
+def test_weights_say_spots_set_and_corners_changed(made, tmp_path):
+    w = start(made, tmp_path)
+    rig_and_bark(w)
+    again = w.ok("weights", bone="jaw", select="lower_jaw", value=1)
+    assert again["spots_set"] > 0 and again["corners_changed"] == 0
+    assert "already had that weight" in again["summary"]["changed"], again["summary"]["changed"]

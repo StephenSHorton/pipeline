@@ -1,4 +1,6 @@
 /target/
+# each agent's own cargo build folder in a shared worktree (CARGO_TARGET_DIR=target-<label>)
+/target-*/
 # a cargo build run from app/ without CARGO_TARGET_DIR
 app/target/
 __pycache__/

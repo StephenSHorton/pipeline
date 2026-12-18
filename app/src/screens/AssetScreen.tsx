@@ -85,15 +85,25 @@ function useEditing(asset: string, listen: ReturnType<typeof useShell>["listen"]
   savedRef.current = saved;
   useEffect(() => {
     let gone = false;
+    // sessions that saved or closed while the first list was on its way: a late list must not put their rows back
+    const ended = new Set<string>();
     setSessions([]);
     api()
       .edit_list()
-      .then((l) => !gone && setSessions((now) => [...now.filter((s) => !l.some((x) => x.session === s.session)), ...l.filter((s) => samePath(s.asset, asset))]))
+      .then(
+        (l) =>
+          !gone &&
+          setSessions((now) => [
+            ...now.filter((s) => !l.some((x) => x.session === s.session)),
+            ...l.filter((s) => samePath(s.asset, asset) && !ended.has(s.session)),
+          ]),
+      )
       .catch(() => undefined);
     const stop = listen((e) => {
       if (e.channel !== "edit-event" || !samePath(e.event.asset, asset)) return;
       const ev = e.event;
       if (ev.state === "saved" || ev.state === "closed") {
+        ended.add(ev.session);
         setSessions((l) => l.filter((s) => s.session !== ev.session));
         if (ev.state === "saved") savedRef.current();
         return;

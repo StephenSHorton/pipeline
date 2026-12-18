@@ -511,8 +511,12 @@ paint maps, skin, joints and clips."),
         row("rollback", "Session", "Go back to a checkpoint; the changes after it are gone", props(json!({"session": session(), "tag": t("string", "a checkpoint's name")}), &["session", "tag"]),
             "the summary", json!({"session": "dog-1a2b3c", "tag": "before-cut"}), |svc, _, a, ctx| edit::rollback(svc, a, ctx))
             .help("An unknown tag is refused with the tags there are. A checkpoint taken back by undo is gone."),
-        row("edit_close", "Session", "Close a session without saving; its folder is removed", props(json!({"session": session()}), &["session"]),
-            "null", json!({"session": "dog-1a2b3c"}), |svc, _, a, ctx| edit::close(svc, a, ctx)),
+        row("edit_close", "Session", "Close a session without saving; its folder is removed",
+            props(json!({"session": session(), "asset": t("string", "only when the same session is in two assets (a copied set): the one to close it in")}), &["session"]),
+            "null", json!({"session": "dog-1a2b3c"}), |svc, _, a, ctx| edit::close(svc, a, ctx))
+            .help("Ends the session's worker at once, also in the middle of a long look, and removes edits/<id>/. Nothing is saved. \
+A set copied while a session was open holds that session twice; every other command then refuses it, naming both assets, and \
+edit_close with `asset` closes it in the one given."),
         row("edit_save", "Session", "Save the session as the asset's next version (Version N+1), beside the one it was opened from",
             props(json!({"session": session(), "why": t("string", "one line: what changed and why"), "by": t("string", "who edited (default: as opened)")}), &["session", "why"]),
             "{asset, n, checks, rows, rigged, files}", json!({"session": "dog-1a2b3c", "why": "Mouth opens; Bark clip", "by": "Claude Code"}),
@@ -531,9 +535,20 @@ refusal. A rigged version's game files read \"not made for rigged models yet\". 
                 "size": {"type": "integer", "minimum": 64, "maximum": 2048, "description": "pixels, default 512"},
                 "highlight": t("string", "a selection to mark"),
                 "colour_by": {"type": "string", "pattern": "^(paint|part|bone|weight:.+)$", "description": "paint (default), part, bone, or weight:<bone>"},
-                "ticks": t("boolean", "a metric ruler on the picture"),
+                "ticks": t("boolean", "a metric ruler on the picture, labelled in the model's own metres"),
+                "wire": t("boolean", "darken the edges between the triangles you can see (where the mesh runs)"),
+                "sheet": t("boolean", "all the views side by side in one picture"),
                 "clip": t("string", "pose it at a clip's time"), "time": {"type": "number", "minimum": 0}}), &["session"]),
-            "{pictures: [{name, rel, url}]}", json!({"session": "dog-1a2b3c", "views": ["front", "right"], "ticks": true}), worker).by_worker(),
+            "{pictures: [{name, rel, url, path}]}", json!({"session": "dog-1a2b3c", "views": ["front", "right"], "ticks": true, "wire": true, "sheet": true}), worker)
+            .help("Draws on the CPU in the PSX look: base colour with nearest texels, times occlusion, two lights, flat faces. Each \
+picture comes back as `path` (the PNG on this Mac: read it directly when you can read files, no second call), `rel` and `url` \
+(GET it: /api/file?asset=...&rel=...). `sheet` puts every view in one picture, so one read sees them all. `wire` shows where the \
+triangles run. Named views: front (from +z), back, right (from -x: it faces right), left (from +x), top, three_quarter; a camera \
+{from, at} looks from `from` at `at` and shows a square |from - at| wide. `ticks` labels the model's own coordinates in metres \
+on the bottom and left edges, with the axis named (\"<- z (m)\" means z grows to the left). `highlight` marks a selection in \
+acid yellow. Refused: an unknown view, selection or bone, colour_by bone or weight:<bone> before skin_auto, a time past the \
+clip's end, a time without a clip.")
+            .by_worker(),
         row("measure", "Inspect", "Bounds, height, or the distance between two points, in metres",
             props(json!({"session": session(), "what": one_of(&["bounds", "height", "distance"], ""), "a": point("for distance"), "b": point("for distance")}), &["session", "what"]),
             "metres", json!({"session": "dog-1a2b3c", "what": "bounds"}), worker).by_worker(),
@@ -545,7 +560,13 @@ refusal. A rigged version's game files read \"not made for rigged models yet\". 
             "{colour, brightness, darkest: {point, colour}}", json!({"session": "dog-1a2b3c", "box": {"min": [-0.05, 0.4, 0.45], "max": [0.05, 0.5, 0.52]}}), worker).by_worker(),
         row("select", "Select", "Name a set of triangles by place; later commands use the name",
             props(json!({"session": session(), "name": t("string", "the selection's name"), "where": where_()}), &["session", "name", "where"]),
-            "{name, triangles, bounds, pictures, summary}", json!({"session": "dog-1a2b3c", "name": "lower_jaw", "where": {"box": {"min": [-0.05, 0.4, 0.45], "max": [0.05, 0.47, 0.53]}}}), worker)
+            "{name, triangles, bounds, pictures, summary}", json!({"session": "dog-1a2b3c", "name": "lower_jaw", "where": {"and": [{"box": {"min": [-0.05, 0.4, 0.45], "max": [0.05, 0.47, 0.53]}}, {"plane": {"point": [0, 0.5, 0.45], "normal": [0, 1, 0], "side": "below"}}]}}), worker)
+            .help("A triangle is in when its middle (the mean of its corners) is: selecting never splits a triangle, so on a coarse \
+mesh a box follows the triangles' own edges. To get a border that runs exactly along a line, put a plane in the where as a term \
+of a top-level `and` (with a box): a later `cut` between this selection and \"rest\" first splits the triangles the plane \
+crosses inside the box, then cuts along that border. A plane keeps the side its normal points to (`above`, the default) or \
+`below`. `piece` counts separate pieces largest first (0), as the summary does. Naming \"rest\" is refused (cut uses it for \
+everything else). The answer has a picture of the selection from three sides (`pictures[0].path`).")
             .changes().by_worker(),
         row("selections", "Select", "The named selections", props(json!({"session": session()}), &["session"]),
             "[{name, triangles}]", json!({"session": "dog-1a2b3c"}), worker).by_worker(),
@@ -556,10 +577,24 @@ refusal. A rigged version's game files read \"not made for rigged models yet\". 
                 "cap": {"type": "object", "properties": {"paint": {"anyOf": [one_of(&["darkest"], "the darkest texel near the cut"), colour()]}, "inside": t("boolean", "cap the inside (a mouth)")}, "additionalProperties": false},
                 "gap": {"type": "number", "minimum": 0, "description": "metres between the two sides"}}), &["session"]),
             "{triangles_added, open_edges, caps, summary}", json!({"session": "dog-1a2b3c", "between": ["lower_jaw", "rest"], "cap": {"paint": "darkest", "inside": true}}), worker)
+            .help("Two forms, never both. `between: [selection, \"rest\"]` (or two selections) cuts that selection free where it meets \
+the rest; when the selection's where is `and: [box, plane]`, the triangles the plane crosses inside the box are split along the \
+plane first, so the border is the plane, not the triangles' edges (this is how a lower jaw is cut along a lip line). `plane` \
+alone cuts the WHOLE model in two along the plane (selections `above` and `below`): it cannot be limited to a part; for that \
+use the selection form. Split triangles keep their texture; each opening is closed by a cap of new triangles painted one texel \
+(`darkest` under the cut, or the texel nearest [r, g, b]); `inside` sinks the caps into their own side, as a mouth's palate \
+and tongue. The caps are named <selection>_cap and <selection>_cap_rest. 0 open edges is expected. Refused: both forms or \
+neither, an unknown selection, two selections that do not touch, a gap over 5 cm, a colour the texture does not have.")
             .changes().by_worker(),
         row("rig_auto", "Rig", "A skeleton for the model's kind (four-legged animals in Slice 1)",
-            props(json!({"session": session(), "kind": one_of(&["animal", "character", "vehicle", "building", "plant", "prop"], "default: the asset's kind")}), &["session"]),
-            "{joints: [{name, parent, head, tail}], summary}", json!({"session": "dog-1a2b3c"}), worker).changes().by_worker(),
+            props(json!({"session": session(), "kind": one_of(&["animal", "character", "vehicle", "building", "plant", "prop"], "default: the asset's kind (the summary's kind)")}), &["session"]),
+            "{joints: [{name, parent, head, tail}], summary}", json!({"session": "dog-1a2b3c"}), worker)
+            .help("Fits a skeleton by the model's shape: for an animal, a spine, neck, head, a jaw when the head has a mouth, four legs \
+and a tail. The kind is the summary's (`kind`, and `kind_from` says where it came from: the setting, the guess kept with the \
+height, or the asset's own words); pass `kind` to say otherwise. Only animal is built in Slice 1; other kinds are refused by \
+name. Check where the jaw bone's head sits (it should be the back of the mouth, the hinge) with look colour_by bone, and move it \
+with bone_set.")
+            .changes().by_worker(),
         row("bone_add", "Rig", "Add a bone",
             props(json!({"session": session(), "name": t("string", ""), "parent": t("string", "a bone, or none for a root"), "head": point("metres"), "tail": point("metres")}), &["session", "name", "head", "tail"]),
             "the bone, summary", json!({"session": "dog-1a2b3c", "name": "jaw", "parent": "head", "head": [0, 0.47, 0.42], "tail": [0, 0.44, 0.52]}), worker).changes().by_worker(),
@@ -567,11 +602,21 @@ refusal. A rigged version's game files read \"not made for rigged models yet\". 
             props(json!({"session": session(), "name": t("string", ""), "parent": t("string", ""), "head": point("metres"), "tail": point("metres")}), &["session", "name"]),
             "the bone, summary", json!({"session": "dog-1a2b3c", "name": "jaw", "head": [0, 0.465, 0.42]}), worker).changes().by_worker(),
         row("skin_auto", "Rig", "Weight every corner to the skeleton", props(json!({"session": session()}), &["session"]),
-            "{corners_weighted, largest_jump, summary}", json!({"session": "dog-1a2b3c"}), worker).changes().by_worker(),
+            "{corners_weighted, largest_jump, summary}", json!({"session": "dog-1a2b3c"}), worker)
+            .help("Weights each corner by nearness to the bones. Near a mouth that leaves partial jaw weight on the upper muzzle, the \
+throat and the palate (the inside cap): look colour_by weight:jaw (acid yellow is 1, red partial, blue none) and fix it with \
+weights, as the \"rig a four-legged animal\" recipe does.")
+            .changes().by_worker(),
         row("weights", "Rig", "Set a bone's weight on a selection",
             props(json!({"session": session(), "bone": t("string", ""), "select": t("string", "a selection"),
                 "value": {"type": "number", "minimum": 0, "maximum": 1}, "blend": {"type": "number", "minimum": 0, "description": "metres to blend over at the edge"}}), &["session", "bone", "select", "value"]),
-            "{corners_changed, largest_jump, summary}", json!({"session": "dog-1a2b3c", "bone": "jaw", "select": "lower_jaw", "value": 1, "blend": 0.01}), worker).changes().by_worker(),
+            "{spots_set, corners_changed, across_cut, largest_jump, summary}", json!({"session": "dog-1a2b3c", "bone": "jaw", "select": "lower_jaw", "value": 1}), worker)
+            .help("Gives every spot of the selection this weight for the bone; the rest of each spot's weight goes to its other bones in \
+proportion. `spots_set` counts the spots given the weight; `corners_changed` counts the corners whose weights are now \
+different (0 when they already had it). `blend` fades the weight out over that many metres along the surface (never across a \
+cut); leave it 0 for a part that moves whole, as a jaw. `across_cut` names caps on the other side of a cut that still follow \
+the bone: give them their own side's bone (value 1 for head on lower_jaw_cap_rest).")
+            .changes().by_worker(),
         row("clip", "Animate", "Add a clip (the clips already there are kept)",
             props(json!({"session": session(), "name": t("string", ""), "seconds": {"type": "number", "exclusiveMinimum": 0, "maximum": 600},
                 "fps": {"type": "integer", "minimum": 1, "maximum": 120, "description": "default 30"}, "loop": t("boolean", "")}), &["session", "name", "seconds"]),
@@ -819,9 +864,11 @@ pub fn recipes() -> Value {
             {"name": "look", "args": {"views": ["front", "right", "top"], "ticks": true}, "why": "see the head with a ruler; compare with the drawing (GET /api/file?rel=<version>/concept/...)"},
             {"name": "slice", "args": {"axis": "y", "bins": 40, "within": "a box around the muzzle"}, "why": "a band with few triangles or a gap is where the lips meet"},
             {"name": "paint_at", "args": {"box": "the muzzle's front"}, "why": "painted lips are the darkest line there"},
-            {"name": "select", "args": {"name": "lower_jaw", "where": {"and": ["a box around the muzzle", "a plane under the lip line"]}}, "why": "name the part that will move"},
+            {"name": "look", "args": {"views": ["right", "front"], "wire": true, "sheet": true}, "why": "where the triangles run near the lips: a coarse mesh only cuts cleanly along a plane"},
+            {"name": "checkpoint", "args": {"tag": "before-cut"}},
+            {"name": "select", "args": {"name": "lower_jaw", "where": {"and": [{"box": "around the muzzle, below the nose"}, {"plane": {"point": "on the lip line", "normal": [0, 1, 0], "side": "below"}}]}}, "why": "the plane, inside the box, is where the cut will run (a bare plane cut would cut the whole model)"},
             {"name": "look", "args": {"highlight": "lower_jaw"}, "why": "check the selection before cutting"},
-            {"name": "cut", "args": {"between": ["lower_jaw", "rest"], "cap": {"paint": "darkest", "inside": true}}, "why": "free it; 0 open edges expected"},
+            {"name": "cut", "args": {"between": ["lower_jaw", "rest"], "cap": {"paint": "darkest", "inside": true}}, "why": "free it along the plane; 0 open edges expected; caps lower_jaw_cap (tongue) and lower_jaw_cap_rest (palate)"},
             {"name": "checkpoint", "args": {"tag": "cut"}}
         ]},
         {"ask": "find a hinge", "calls": [
@@ -830,11 +877,17 @@ pub fn recipes() -> Value {
             {"name": "look", "args": {"views": ["left"], "ticks": true}}
         ]},
         {"ask": "rig a four-legged animal", "calls": [
-            {"name": "rig_auto"},
-            {"name": "bone_add", "args": {"name": "jaw", "parent": "head"}, "why": "when the animal needs a jaw the auto rig did not give"},
+            {"name": "rig_auto", "why": "uses the summary's kind; pass kind \"animal\" when the summary says otherwise"},
+            {"name": "look", "args": {"colour_by": "bone", "views": ["right"]}, "why": "the jaw bone's head should sit at the back of the mouth, the hinge"},
+            {"name": "bone_set", "args": {"name": "jaw", "head": "the hinge", "tail": "the chin"}, "why": "when it does not"},
+            {"name": "bone_add", "args": {"name": "jaw", "parent": "head"}, "why": "only when the auto rig gave no jaw"},
             {"name": "skin_auto"},
-            {"name": "weights", "args": {"bone": "jaw", "select": "lower_jaw", "value": 1, "blend": 0.01}},
-            {"name": "look", "args": {"colour_by": "weight:jaw"}}
+            {"name": "weights", "args": {"bone": "jaw", "select": "lower_jaw", "value": 1}, "why": "the jaw moves whole: no blend"},
+            {"name": "weights", "args": {"bone": "jaw", "select": "lower_jaw_cap", "value": 1}, "why": "the tongue cap goes with the jaw"},
+            {"name": "weights", "args": {"bone": "head", "select": "lower_jaw_cap_rest", "value": 1}, "why": "the palate stays with the head (the answer's across_cut names it)"},
+            {"name": "look", "args": {"colour_by": "weight:jaw", "views": ["right", "front"], "sheet": true}, "why": "red on the upper muzzle or the throat is partial jaw weight that will stretch"},
+            {"name": "select", "args": {"name": "head_not_jaw", "where": {"and": [{"box": "the head"}, {"not": {"selection": "lower_jaw"}}, {"not": {"selection": "lower_jaw_cap"}}]}}},
+            {"name": "weights", "args": {"bone": "jaw", "select": "head_not_jaw", "value": 0}, "why": "nothing but the jaw follows the jaw"}
         ]},
         {"ask": "add a clip", "calls": [
             {"name": "clip", "args": {"name": "Bark", "seconds": 1.6, "loop": true}},
