@@ -930,7 +930,8 @@ has a kind, the setting `kind`:
 - **Seen finished, 2026-12-18:** the truck's Version 2 (its own drawing and 3D shape) made again from the source step
   at 2,000: its wheels' outlines are a little rounder than at 1,106 but still lumpy crystals of uneven faces, not
   cylinders, as at 1,106. The reducer spreads triangles evenly and does not keep a wheel round, so the budget alone does
-  not make round wheels. The town house's Version 1 made the same way at 2,000 finished (one piece; the hole warn through
+  not make round wheels. Since 2026-12-18 the reducer finds round parts and gives them even sides first (section 13,
+  "Round parts"): the same truck cuts to flat-faced wheels of about 12 sides at 2,000 and 8 to 9 at 1,107. The town house's Version 1 made the same way at 2,000 finished (one piece; the hole warn through
   its porch): porch posts, dormers and chimneys stand, windows are in the texture, flat walls show shallow dents in grey.
   The second town house's 3D shape was torn open at a back corner and the hole check rightly failed it.
 - **Assets made before kinds** keep `faces` null in their settings, so their next version is cut at their kind's
@@ -1336,6 +1337,43 @@ stopped the make. `inspect.py --source` (which `make-asset` passes) now asks the
 
 **How many triangles.** At 1,107 the cart has all its parts, but the barrel's mouth has corners and the spokes are uneven. At 2,000 the spokes are even and the mouth nearly round. 3,000 adds the hoops as
 shape, which the paint shows anyway. The default is unchanged: how many triangles each kind of asset gets is still open.
+
+**Round parts** (2026-12-18). The truck's wheels came out as lumpy crystals at 1,106 and at 2,000 triangles: the collapse
+spends triangles by error, so a wheel's rim kept uneven corners and its face, a hub sunk into a bulged tyre, became a lopsided
+pyramid. `sculta reduce` now finds round parts before the weights are taken and gives each of them even sides:
+
+- **Found** where the normals of a band of surface meet one axis parallel to one of the box's three axes (each vertex votes
+  along its normal for a centre and radius; votes from one side only, as on a flat side, count for nothing). A part is
+  kept when that band goes at least three quarters of the way round, stays within 3% of its radius of the circle and
+  within 8% of the same radius along the part, is mostly square to the axis over at least 0.3 of its radius, has a radius
+  of 2% to 30% of the diagonal, and has a flat end (a wheel's face: surface facing along the axis over a third of the disc)
+  or is at least its radius long (a post). A ball, a leg that tapers and a part at a slant are not found.
+- **Made even:** every vertex near the part moves in or out from the axis onto the N-sided shape through its own distance
+  from it, so the profile along the axis stays and only the circle becomes a polygon, one side flat at the bottom (on an
+  upright part, one facing the front). A flat end is drawn out to one plane, a sunk hub or a proud cap too; nothing passes
+  anything else along the axis, so nothing folds. The edge of the region is feathered.
+- **Kept:** the part's surface weighs 4 times as much in the collapse, so its corners are the last to go.
+- **How many sides:** as many (8 to 16) as keep each side's middle within `--round` (0.0034 of the diagonal, at 1,000
+  triangles; wider at fewer, by the square root) of the circle: the truck's wheels (radius 7% of the diagonal) get 12 at
+  2,000 and 10 at 1,107. Round parts may take at most a quarter of the budget, the biggest first. `--round 0` turns it off.
+  The report lists each part (`round_parts`) and the run prints a line for it.
+- **The bake** still reads the round paint, so the tyre's tread and the hub's detail are in the maps.
+
+Measured on the truck's Version 2 source (the reducer alone, then make-asset from the reduce step on a copy):
+
+| Truck | Sides per wheel (of the outer face's rim) | Largest gap between corners | Face flat (share of the disc) | Shared outline, mean (worst) |
+|---|---|---|---|---|
+| 2,000 before | 11, 12, 9, 13, uneven | 50 to 86 degrees | 27% to 52% | 0.993 (0.991) |
+| 2,000 now | 11, 10, 11, 11 of 12 asked | 47 to 54 degrees | 93% to 97% | 0.990 (0.984) |
+| 1,107 before | 8, 9, 9, 8, uneven | 53 to 94 degrees | 26% to 56% | 0.989 (0.982) |
+| 1,107 now | 8, 8, 9, 8 of 10 asked | 55 to 70 degrees | 94% to 97% | 0.986 (0.981) |
+
+Fewer corners than asked: the collapse still merges one or two neighbours on some wheels. The outline loses a little: the wheels' triangles come from the
+body, and a polygon is not the circle. Through make-asset all four runs end with 88 checks ok, the same one warn (roughness
+spread) and none failed. The hen, the first four-view dog, the cart (2,000), the gate, the oak (3,000), the trash can, the
+bench and the street lamp have no round part found and cut to the same bytes as before. Not found, and so not changed: the
+cart's spoked wheels (their rims are thin rings) and the trash can. Self-crossing triangles in the truck's cut went from 0 to
+12 at 2,000 and from 4 to 0 at 1,107; nothing checks them downstream.
 
 **An older `sculta` still does the old thing.** The app's `sculta` setting (`SCULTA` for make-asset) wins over the checkout's `target/release/sculta`. If it points at a build from before
 this change, a make runs the old reducer and nothing says so: `sculta reduce --help` lists `--hidden` in a new build. Clear the setting to use the checkout's.

@@ -7,14 +7,16 @@
 //!
 //! 1. **Clean-up:** crumbs and specks are dropped, extra sheets on shared edges removed, skins no one can see taken
 //!    out, small holes filled. Narrow dents are drawn out to a skin, narrow tunnels and pockets closed.
-//! 2. **Weights from shape:** for many viewing directions, the edges that form the outline against an
+//! 2. **Round parts** (wheels, posts, barrels) are found and given even sides, so the collapse keeps them evenly round
+//!    instead of spending their triangles by error into lumps; their flat ends are made flat.
+//! 3. **Weights from shape:** for many viewing directions, the edges that form the outline against an
 //!    empty background add an error plane that holds the edge and the direction, so moving the
 //!    outline costs what the eye would see. Surfaces on thin parts count more than on thick ones.
-//! 3. **Collapse** by quadric error (Garland and Heckbert 1997), with guards against folds, slivers
+//! 4. **Collapse** by quadric error (Garland and Heckbert 1997), with guards against folds, slivers
 //!    and self-crossings. A refused edge is tried again when something near it changes, or with looser
 //!    guards once everything much cheaper is done. Tunnels that have shrunk to a small ring are cut and
 //!    capped.
-//! 4. **Refine** (after Hoppe 1993, "Mesh Optimization"): vertices are refitted to the dense surface,
+//! 5. **Refine** (after Hoppe 1993, "Mesh Optimization"): vertices are refitted to the dense surface,
 //!    edges flipped, and triangles moved from where they buy little to where they buy more. A slit, where
 //!    the surface folds inwards past a right angle, has a cost of its own: at this budget a small pit
 //!    of a generated mesh otherwise becomes a long black wedge. So has a tilt, where the cut faces another
@@ -78,6 +80,10 @@ pub struct ReduceOptions {
     pub drop_pieces: bool,
     /// Rounds of refinement after the collapse. `0` turns it off.
     pub refine: usize,
+    /// Round parts (wheels, posts, barrels) are given sides before the reduction, so they stay evenly round: as many
+    /// sides (8 to 16) as keep each side's middle within this of its circle, at 1,000 triangles; at fewer triangles
+    /// a wider gap, by the square root. `0` turns it off.
+    pub round: f64,
 }
 
 impl Default for ReduceOptions {
@@ -101,6 +107,7 @@ impl Default for ReduceOptions {
             min_shape: 0.2,
             drop_pieces: true,
             refine: 8,
+            round: 0.0034,
         }
     }
 }
@@ -124,6 +131,7 @@ impl ReduceOptions {
             ("tunnel", self.tunnel, 100.0),
             ("max_fold", self.max_fold, 180.0),
             ("min_shape", self.min_shape, 1.0),
+            ("round", self.round, 0.1),
         ] {
             if !v.is_finite() || v < 0.0 || v > hi {
                 return Err(format!("reduce: {name} must be between 0 and {hi} (got {v})"));
@@ -185,6 +193,8 @@ pub struct ReduceReport {
     /// Weighted squared error against the dense mesh, before and after refinement, with the costs of slits and tilts.
     pub error_before_refine: f64,
     pub error_after_refine: f64,
+    /// Round parts given sides before the reduction.
+    pub round_parts: Vec<RoundPart>,
 }
 
 // ------------------------------------------------------------------ small geometry
@@ -1339,6 +1349,421 @@ fn outline_planes(w: &Work, tree: &Tree, diag: f64, views: usize) -> (Vec<Quadri
         }
     }
     (q, total)
+}
+
+// ------------------------------------------------------------------ round parts
+
+/// A round part found in the shape (a wheel, a post, a barrel), given `sides` sides before the reduction.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct RoundPart {
+    /// Direction of its axis: one of the box's three.
+    pub axis: [f64; 3],
+    /// The point on the axis halfway along its round side.
+    pub centre: [f64; 3],
+    /// Radius, as a share of the diagonal.
+    pub radius: f64,
+    /// Length of its round side along the axis, as a share of the diagonal.
+    pub length: f64,
+    pub sides: usize,
+    /// Ends made flat: a wheel's faces (0, 1 or 2).
+    pub flat_ends: usize,
+}
+
+/// Vertex normals, facing out, averaged over the neighbours, and the area each vertex stands for.
+fn vertex_normals(w: &Work) -> (Vec<Vec3>, Vec<f64>) {
+    let out = facing(w);
+    let mut raw = vec![Vec3::ZERO; w.v.len()];
+    let mut area = vec![0.0; w.v.len()];
+    for i in w.live_tris() {
+        let c = tri_cross(w.pts(i)) * out;
+        for a in w.t[i] {
+            raw[a] += c;
+            area[a] += c.len() / 6.0;
+        }
+    }
+    let n = (0..w.v.len()).map(|a| w.ring(a).iter().fold(raw[a], |s, &b| s + raw[b]).normalized()).collect();
+    (n, area)
+}
+
+/// The circle `(centre, radius)` nearest the weighted points, by the algebraic fit of Kåsa.
+fn fit_circle(pts: &[(f64, f64, f64)]) -> Option<((f64, f64), f64)> {
+    // x^2 + y^2 = a x + b y + c, least squares
+    let mut m = [0.0f64; 6];
+    let mut r = Vec3::ZERO;
+    for &(x, y, wt) in pts {
+        let z = x * x + y * y;
+        m[0] += wt * x * x;
+        m[1] += wt * x * y;
+        m[2] += wt * x;
+        m[3] += wt * y * y;
+        m[4] += wt * y;
+        m[5] += wt;
+        r += Vec3::new(x * z, y * z, z) * wt;
+    }
+    let s = solve3(m, r)?;
+    let (cx, cy) = (s.x / 2.0, s.y / 2.0);
+    let rr = s.z + cx * cx + cy * cy;
+    (rr > 0.0).then(|| ((cx, cy), rr.sqrt()))
+}
+
+/// The weighted `q` quantile of `(value, weight)` pairs.
+fn quantile(mut v: Vec<(f64, f64)>, q: f64) -> f64 {
+    v.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let total: f64 = v.iter().map(|x| x.1).sum();
+    let mut acc = 0.0;
+    for &(x, wt) in &v {
+        acc += wt;
+        if acc >= q * total {
+            return x;
+        }
+    }
+    v.last().map_or(0.0, |x| x.0)
+}
+
+/// Lateral normals at most this far off square to the axis vote for an axis.
+const ROUND_LATERAL: f64 = 0.3;
+/// How much more a round part's surface weighs than the rest, so its sides are the last to go.
+const ROUND_HOLD: f64 = 4.0;
+/// A normal this square to the axis is on the straight round side.
+const ROUND_STRAIGHT: f64 = 0.12;
+
+/// Find round parts and give each of them N sides, so that the reduction keeps a wheel a clean prism instead of a
+/// lumpy crystal: every vertex near the part moves out from or in to its axis, onto the N-sided shape through its own
+/// distance from the axis, so the profile along the axis stays and only the circle turns into a polygon; and an end
+/// that is a flat face (a wheel's side) is made flat. Returns the parts and, for each vertex, how much it belongs to one
+/// (0 to 1).
+///
+/// A round part is found where the normals of a band of surface all meet one axis parallel to one of the box's axes: at
+/// least three quarters of the way round, its distance from the axis even (within 3% of the radius) and the same along
+/// the part (within 8%), most of it square to the axis, its radius 2% to 30% of the diagonal. A ball meets every axis
+/// but is not straight; a leg tapers.
+fn round_parts(w: &mut Work, diag: f64, opts: &ReduceOptions) -> (Vec<RoundPart>, Vec<f64>) {
+    let mut hold = vec![0.0; w.v.len()];
+    if opts.round <= 0.0 {
+        return (Vec::new(), hold);
+    }
+    let (n, area) = vertex_normals(w);
+    let used: Vec<usize> = (0..w.v.len()).filter(|&a| !w.vt[a].is_empty() && area[a] > 0.0).collect();
+    if used.is_empty() {
+        return (Vec::new(), hold);
+    }
+    let (h, rmin, rmax) = (0.004 * diag, 0.02 * diag, 0.3 * diag);
+    let gap = opts.round * diag * (1000.0 / opts.faces as f64).sqrt();
+    let mut claimed = vec![false; w.v.len()];
+    // (axis index, centre u, centre v, radius, core w range, sides, flat ends: (side, plane, core end))
+    type Found = (usize, (f64, f64), f64, (f64, f64), usize, Vec<(f64, f64, f64)>, f64);
+    let mut found: Vec<Found> = Vec::new();
+    let axes = [Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0), Vec3::new(0.0, 0.0, 1.0)];
+    for k in 0..3 {
+        let (ax, ua, va) = (axes[k], axes[(k + 1) % 3], axes[(k + 2) % 3]);
+        let lat: Vec<(usize, f64, f64, f64, f64)> = used
+            .iter()
+            .filter(|&&a| n[a].dot(ax).abs() < ROUND_LATERAL)
+            .filter_map(|&a| {
+                let (mu, mv) = (n[a].dot(ua), n[a].dot(va));
+                let l = (mu * mu + mv * mv).sqrt();
+                (l > 1e-9).then(|| (a, w.v[a].dot(ua), w.v[a].dot(va), mu / l, mv / l))
+            })
+            .collect();
+        if lat.is_empty() {
+            continue;
+        }
+        let (mut u0, mut u1, mut v0, mut v1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+        for &a in &used {
+            let (u, v) = (w.v[a].dot(ua), w.v[a].dot(va));
+            (u0, u1, v0, v1) = (u0.min(u), u1.max(u), v0.min(v), v1.max(v));
+        }
+        let (nu, nv, nt) = (((u1 - u0) / h).ceil() as usize + 1, ((v1 - v0) / h).ceil() as usize + 1, ((rmax - rmin) / h).ceil() as usize + 1);
+        let cell = |iu: usize, iv: usize, it: usize| (it * nv + iv) * nu + iu;
+        // Each vertex votes along its normal, inwards, for the centre and radius of its circle.
+        // Each vote also adds its direction: round a circle they cancel, along a flat side they add up.
+        let mut votes = vec![[0.0f32; 3]; nu * nv * nt];
+        // and which eighth of the circle it came from.
+        let mut eighths = vec![0u8; nu * nv * nt];
+        for &(a, u, v, mu, mv) in &lat {
+            for it in 0..nt {
+                let t = rmin + it as f64 * h;
+                let (cu, cv) = (((u - mu * t - u0) / h).round(), ((v - mv * t - v0) / h).round());
+                if cu < 0.0 || cv < 0.0 || cu >= nu as f64 || cv >= nv as f64 {
+                    break;
+                }
+                let at = cell(cu as usize, cv as usize, it);
+                eighths[at] |= 1 << (((mv.atan2(mu) + std::f64::consts::PI) / std::f64::consts::TAU * 8.0) as u32).min(7);
+                let c = &mut votes[at];
+                let wt = area[a] as f32;
+                c[0] += wt;
+                c[1] += wt * mu as f32;
+                c[2] += wt * mv as f32;
+            }
+        }
+        let near = |iu: usize, iv: usize, it: usize, f: &mut dyn FnMut(usize, usize, usize)| {
+            for dt in -1i64..=1 {
+                for dv in -1i64..=1 {
+                    for du in -1i64..=1 {
+                        let (x, y, z) = (iu as i64 + du, iv as i64 + dv, it as i64 + dt);
+                        if x >= 0 && y >= 0 && z >= 0 && (x as usize) < nu && (y as usize) < nv && (z as usize) < nt {
+                            f(x as usize, y as usize, z as usize);
+                        }
+                    }
+                }
+            }
+        };
+        let mut sum = vec![0.0f32; votes.len()];
+        for it in 0..nt {
+            for iv in 0..nv {
+                for iu in 0..nu {
+                    if votes[cell(iu, iv, it)][0] > 0.0 {
+                        let (mut s, mut seen) = ([0.0f32; 3], 0u8);
+                        near(iu, iv, it, &mut |x, y, z| {
+                            let c = votes[cell(x, y, z)];
+                            s = [s[0] + c[0], s[1] + c[1], s[2] + c[2]];
+                            seen |= eighths[cell(x, y, z)];
+                        });
+                        sum[cell(iu, iv, it)] = (s[0] - (s[1] * s[1] + s[2] * s[2]).sqrt()) * seen.count_ones() as f32 / 8.0;
+                    }
+                }
+            }
+        }
+        let mut peaks: Vec<(f32, usize, usize, usize)> = Vec::new();
+        for it in 0..nt {
+            let r = rmin + it as f64 * h;
+            // A band a fifth of the radius wide, half of the way round.
+            let least = (std::f64::consts::PI * r * 0.2 * r) as f32;
+            for iv in 0..nv {
+                for iu in 0..nu {
+                    let s = sum[cell(iu, iv, it)];
+                    if s < least {
+                        continue;
+                    }
+                    let mut top = true;
+                    near(iu, iv, it, &mut |x, y, z| top &= sum[cell(x, y, z)] <= s);
+                    if top {
+                        peaks.push((s, iu, iv, it));
+                    }
+                }
+            }
+        }
+        // The most surface, and the most for the radius (how wide a band it is): the many small meetings of normals on
+        // large flat sides come last either way.
+        let order = |p: &mut Vec<(f32, usize, usize, usize)>| p.sort_by(|a, b| b.0.total_cmp(&a.0).then((a.1, a.2, a.3).cmp(&(b.1, b.2, b.3))));
+        let mut wide: Vec<_> = peaks.iter().map(|&(s, iu, iv, it)| (s / (rmin + it as f64 * h) as f32, iu, iv, it)).collect();
+        order(&mut peaks);
+        order(&mut wide);
+        let mut picked: Vec<(usize, usize, usize)> = peaks.iter().take(24).chain(wide.iter().take(24)).map(|p| (p.1, p.2, p.3)).collect();
+        let mut seen = HashSet::new();
+        picked.retain(|p| seen.insert(*p));
+        let peaks: Vec<(f32, usize, usize, usize)> = picked.into_iter().map(|(iu, iv, it)| (0.0, iu, iv, it)).collect();
+        for &(_, iu, iv, it) in &peaks {
+            let (cu, cv, r0) = (u0 + iu as f64 * h, v0 + iv as f64 * h, rmin + it as f64 * h);
+            let on = |c: (f64, f64), r: f64, tol: f64, lo: f64, hi: f64| -> Vec<usize> {
+                lat.iter()
+                    .enumerate()
+                    .filter(|(_, &(a, u, v, mu, mv))| {
+                        let (du, dv) = (u - c.0, v - c.1);
+                        let d = (du * du + dv * dv).sqrt();
+                        let x = w.v[a].dot(ax);
+                        d > 0.0 && (d - r).abs() <= tol && (du * mu + dv * mv) / d >= 0.85 && x >= lo && x <= hi
+                    })
+                    .map(|(i, _)| i)
+                    .collect()
+            };
+            let first = on((cu, cv), r0, (0.1 * r0).max(2.0 * h), f64::MIN, f64::MAX);
+            // Parts on one axis, such as the wheels of one side and the other, are apart along it.
+            let mut along: Vec<(f64, usize)> = first.iter().map(|&i| (w.v[lat[i].0].dot(ax), i)).collect();
+            along.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let split = (0.3 * r0).max(0.01 * diag);
+            let mut groups: Vec<Vec<(f64, usize)>> = Vec::new();
+            for x in along {
+                match groups.last_mut() {
+                    Some(g) if x.0 - g[g.len() - 1].0 <= split => g.push(x),
+                    _ => groups.push(vec![x]),
+                }
+            }
+            // A few bits of something else between two parts (an axle, a bumper) do not join them: split where the
+            // surface on the circle is under a twentieth of its densest.
+            let bin = 0.1 * r0;
+            groups = groups
+                .into_iter()
+                .flat_map(|g| {
+                    let start = g[0].0;
+                    let mut dens = vec![0.0f64; ((g[g.len() - 1].0 - start) / bin) as usize + 1];
+                    for &(x, i) in &g {
+                        dens[((x - start) / bin) as usize] += area[lat[i].0];
+                    }
+                    let top = dens.iter().fold(0.0f64, |m, &d| m.max(d));
+                    let mut out: Vec<Vec<(f64, usize)>> = Vec::new();
+                    let mut last = usize::MAX;
+                    for x in g {
+                        let b = ((x.0 - start) / bin) as usize;
+                        if dens[b] < 0.05 * top {
+                            continue;
+                        }
+                        if last == usize::MAX || dens[last.min(b)..b].iter().any(|&d| d < 0.05 * top) {
+                            out.push(Vec::new());
+                        }
+                        out.last_mut().map(|o| o.push(x));
+                        last = b;
+                    }
+                    out
+                })
+                .collect();
+            for g in groups {
+                let (lo, hi) = (g[0].0, g[g.len() - 1].0);
+                let (mut c, mut r) = ((cu, cv), r0);
+                let mut sup: Vec<usize> = g.iter().map(|x| x.1).collect();
+                for _ in 0..3 {
+                    let pts: Vec<(f64, f64, f64)> = sup.iter().map(|&i| (lat[i].1 - c.0, lat[i].2 - c.1, area[lat[i].0])).collect();
+                    let Some((m, rr)) = fit_circle(&pts) else { break };
+                    (c, r) = ((c.0 + m.0, c.1 + m.1), rr);
+                    sup = on(c, r, 0.08 * r, lo - 0.15 * r, hi + 0.15 * r);
+                }
+                if r < rmin || r > rmax || sup.is_empty() {
+                    continue;
+                }
+                let total: f64 = sup.iter().map(|&i| area[lat[i].0]).sum();
+                if total < std::f64::consts::PI * r * 0.2 * r {
+                    continue;
+                }
+                let mut bins = [0.0f64; 36];
+                let (mut dev, mut straight) = (0.0, 0.0);
+                for &i in &sup {
+                    let (a, u, v, _, _) = lat[i];
+                    let (du, dv) = (u - c.0, v - c.1);
+                    let b = (((dv.atan2(du) + std::f64::consts::PI) / std::f64::consts::TAU * 36.0) as usize).min(35);
+                    bins[b] += area[a];
+                    dev += area[a] * ((du * du + dv * dv).sqrt() - r).powi(2);
+                    if n[a].dot(ax).abs() < ROUND_STRAIGHT {
+                        straight += area[a];
+                    }
+                }
+                let round_enough = bins.iter().filter(|&&b| b > 0.15 * total / 36.0).count() >= 27;
+                if !round_enough || (dev / total).sqrt() > 0.03 * r || straight < 0.5 * total {
+                    continue;
+                }
+                if sup.iter().filter(|&&i| claimed[lat[i].0]).count() * 10 > sup.len() * 3 {
+                    continue;
+                }
+                let core: Vec<(f64, f64)> =
+                    sup.iter().filter(|&&i| n[lat[i].0].dot(ax).abs() < ROUND_STRAIGHT).map(|&i| (w.v[lat[i].0].dot(ax), area[lat[i].0])).collect();
+                let (c0, c1) = (quantile(core.clone(), 0.02), quantile(core, 0.98));
+                if c1 - c0 < 0.3 * r {
+                    continue;
+                }
+                // Even along the part: a leg or a cone tapers.
+                let mut slices = [(0.0f64, 0.0f64); 3];
+                for &i in &sup {
+                    let (a, u, v, _, _) = lat[i];
+                    let x = w.v[a].dot(ax);
+                    if x < c0 || x > c1 {
+                        continue;
+                    }
+                    let s = (((x - c0) / (c1 - c0) * 3.0) as usize).min(2);
+                    slices[s].0 += area[a] * ((u - c.0).powi(2) + (v - c.1).powi(2)).sqrt();
+                    slices[s].1 += area[a];
+                }
+                let radii: Vec<f64> = slices.iter().filter(|s| s.1 > 0.0).map(|s| s.0 / s.1).collect();
+                let spread = radii.iter().fold(f64::MIN, |m, &x| m.max(x)) - radii.iter().fold(f64::MAX, |m, &x| m.min(x));
+                if spread > 0.08 * r {
+                    continue;
+                }
+                for &i in &sup {
+                    claimed[lat[i].0] = true;
+                }
+                let sides = if gap >= r { 8 } else { (std::f64::consts::PI / (1.0 - gap / r).acos()).round().clamp(8.0, 16.0) as usize };
+                // A flat end: surface facing along the axis inside the radius, near the end of the round side, over a
+                // third of the disc.
+                let mut ends = Vec::new();
+                for (side, end) in [(-1.0, c0), (1.0, c1)] {
+                    let mut face = Vec::new();
+                    for &a in &used {
+                        let p = w.v[a];
+                        let (du, dv) = (p.dot(ua) - c.0, p.dot(va) - c.1);
+                        let x = side * p.dot(ax);
+                        if du * du + dv * dv < (0.95 * r).powi(2) && x >= side * end - 0.6 * r && x <= side * end + 0.4 * r && side * n[a].dot(ax) > 0.7 {
+                            face.push((x, area[a]));
+                        }
+                    }
+                    // The face lies where most of it is: a rim standing proud of it, or a hub, does not move it.
+                    if face.iter().map(|f| f.1).sum::<f64>() > 0.35 * std::f64::consts::PI * r * r {
+                        ends.push((side, side * quantile(face, 0.75).max(side * end), end));
+                    }
+                }
+                // A ball's middle is round and square to any axis, but has no flat end and is not long.
+                if ends.is_empty() && c1 - c0 < r {
+                    continue;
+                }
+                found.push((k, c, r, (c0, c1), sides, ends, total));
+            }
+        }
+    }
+    // Biggest first; no more than a quarter of the budget goes to round sides and ends (about 4 triangles a side).
+    found.sort_by(|a, b| b.6.total_cmp(&a.6).then(a.0.cmp(&b.0)));
+    let mut spent = 0;
+    found.retain(|f| {
+        spent += 4 * f.4;
+        spent * 4 <= opts.faces
+    });
+    let mut parts = Vec::new();
+    for (k, c, r, (c0, c1), sides, ends, _) in found {
+        let (ax, ua, va) = (axes[k], axes[(k + 1) % 3], axes[(k + 2) % 3]);
+        // One side lies flat at the bottom; on an upright part one faces the front.
+        // (Z is up, -Y the front.)
+        let rest = if k == 2 { Vec3::new(0.0, -1.0, 0.0) } else { Vec3::new(0.0, 0.0, -1.0) };
+        let start = rest.dot(va).atan2(rest.dot(ua));
+        let step = std::f64::consts::TAU / sides as f64;
+        let grow = 2.0 / (1.0 + (step / 2.0).cos());
+        let lo = ends.iter().find(|e| e.0 < 0.0).map_or(c0, |e| e.1) - 0.1 * r;
+        let hi = ends.iter().find(|e| e.0 > 0.0).map_or(c1, |e| e.1) + 0.1 * r;
+        for a in 0..w.v.len() {
+            if w.vt[a].is_empty() {
+                continue;
+            }
+            let p = w.v[a];
+            let x = p.dot(ax);
+            let (du, dv) = (p.dot(ua) - c.0, p.dot(va) - c.1);
+            let d = (du * du + dv * dv).sqrt();
+            let along = ((lo - x).max(x - hi).max(0.0) / (0.15 * r)).min(1.0);
+            let wt = (1.0 - along) * ((1.2 * r - d) / (0.12 * r)).clamp(0.0, 1.0);
+            if wt <= 0.0 {
+                continue;
+            }
+            hold[a] = f64::max(hold[a], wt);
+            let mut q = p;
+            if d > 0.0 {
+                let th = dv.atan2(du) - start;
+                let phi = th - (th / step).round() * step;
+                let s = 1.0 + wt * (grow * (step / 2.0).cos() / phi.cos() - 1.0);
+                q = q + (ua * du + va * dv) * (s - 1.0);
+            }
+            for &(side, plane, end) in &ends {
+                let sx = side * x;
+                // Everything from a third of the radius in from the end of the round side comes out to the face, the
+                // deeper the less, and inside the rim from deeper, for a hub sunk into the face; never from past the
+                // middle. No point passes another along the axis, so nothing folds over.
+                let reach = (0.35 + 2.0 * ((0.95 * r - d) / (0.1 * r)).clamp(0.0, 1.0)) * r;
+                let from = (side * end - reach).max(side * (lo + hi) / 2.0);
+                let f = ((sx - from) / (side * end - 0.1 * r - from).max(1e-9 * diag)).clamp(0.0, 1.0)
+                    * ((1.05 * r - d) / (0.05 * r)).clamp(0.0, 1.0)
+                    * (1.0 - along);
+                // A hub cap or a bulge standing proud of the face goes back to it too.
+                let f = if sx > side * plane { ((1.05 * r - d) / (0.05 * r)).clamp(0.0, 1.0) * (1.0 - along) } else { f };
+                if f > 0.0 {
+                    q = q + ax * (side * (side * plane - sx) * f);
+                }
+            }
+            w.v[a] = q;
+        }
+        let mid = ax * ((c0 + c1) / 2.0) + ua * c.0 + va * c.1;
+        parts.push(RoundPart {
+            axis: ax.to_array(),
+            centre: mid.to_array(),
+            radius: r / diag,
+            length: (c1 - c0) / diag,
+            sides,
+            flat_ends: ends.len(),
+        });
+    }
+    (parts, hold)
 }
 
 // ------------------------------------------------------------------ grid of triangles for the crossing guard
@@ -2503,6 +2928,11 @@ pub fn reduce_mesh_watched(mesh: &PolyMesh, opts: &ReduceOptions, op_id: u32, mu
         split_fans(&mut w);
     }
     show(&mut watch, "dents", &w);
+    let (round, hold) = round_parts(&mut w, diag, opts);
+    rep.round_parts = round;
+    if !rep.round_parts.is_empty() {
+        show(&mut watch, "round", &w);
+    }
     let tree = Tree::new(w.live_tris().map(|i| w.pts(i)).collect());
     let thick = if opts.thin > 0.0 { thickness(&w, &tree, diag) } else { Vec::new() };
     let boost = |a: usize| match thick.get(a) {
@@ -2515,7 +2945,7 @@ pub fn reduce_mesh_watched(mesh: &PolyMesh, opts: &ReduceOptions, op_id: u32, mu
         let c = tri_cross(p);
         let n = c.normalized();
         for a in t {
-            q[a].add(&Quadric::plane(n, p[0], c.len() / 6.0 * boost(a)));
+            q[a].add(&Quadric::plane(n, p[0], c.len() / 6.0 * boost(a) * (1.0 + (ROUND_HOLD - 1.0) * hold[a])));
         }
         for k in 0..3 {
             let (a, b) = (t[k], t[(k + 1) % 3]);

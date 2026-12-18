@@ -5,7 +5,7 @@ use std::path::Path;
 
 pub const USAGE: &str = "--in DENSE.(glb|obj|stl) --faces N --out CUT.(glb|obj|stl) [--report JSON] \
 [--silhouette W] [--views N] [--thin P] [--thin-size S] [--thin-cap X] [--dent S] [--dent-sky X] [--slit S] [--tilt S] [--hidden X] [--crumb S] [--hole S] \
-[--tunnel S] [--max-fold DEG] [--min-shape Q] [--refine N] [--keep-pieces] [--steps DIR] [--json]\n\n  \
+[--tunnel S] [--round S] [--max-fold DEG] [--min-shape Q] [--refine N] [--keep-pieces] [--steps DIR] [--json]\n\n  \
 Sizes (S) are shares of the bounding box diagonal.\n  \
 --silhouette  weight of the outline over all viewing directions; 1 = as much as the whole surface, 0 = off\n  \
 --thin        extra weight for thin parts, (thin-size / thickness)^P, at most --thin-cap; 0 = off\n  \
@@ -16,6 +16,8 @@ Sizes (S) are shares of the bounding box diagonal.\n  \
 --hidden      take out surface that sees less of the sky than this share, such as inner skins; 0 = off\n  \
 --crumb --hole --tunnel  drop loose bits, fill holes and close tunnels smaller than this\n  \
               (a loose bit up to 2.5 crumbs long goes too when all of it lies within 1.25 crumbs of the body)\n  \
+--round       give round parts (wheels, posts, barrels) even sides first: as many (8 to 16) as keep each side within\n  \
+              S of its circle at 1,000 triangles (a wider gap at fewer triangles, by the square root); 0 = off\n  \
 --refine      rounds of refitting, edge flips and triangle moves after the collapse\n  \
 --keep-pieces never drop a whole piece, even when the pieces alone need more than --faces\n  \
 --steps       save the mesh after each pass to this folder, and print what each pass took";
@@ -38,7 +40,7 @@ pub fn run(args: &[String]) -> Result<String, (i32, String)> {
             _ => {
                 let known = [
                     "--in", "--out", "-o", "--report", "--steps", "--faces", "--silhouette", "--views", "--thin", "--thin-size",
-                    "--thin-cap", "--dent", "--dent-sky", "--slit", "--tilt", "--hidden", "--crumb", "--hole", "--tunnel", "--max-fold", "--min-shape", "--refine",
+                    "--thin-cap", "--dent", "--dent-sky", "--slit", "--tilt", "--hidden", "--crumb", "--hole", "--tunnel", "--round", "--max-fold", "--min-shape", "--refine",
                 ];
                 if !known.contains(&flag) {
                     return Err(usage(format!("unknown argument '{flag}' for `sculta reduce`. Run `sculta help reduce`.")));
@@ -64,6 +66,7 @@ pub fn run(args: &[String]) -> Result<String, (i32, String)> {
                     "--crumb" => opts.crumb = number(flag, value).map_err(usage)?,
                     "--hole" => opts.hole = number(flag, value).map_err(usage)?,
                     "--tunnel" => opts.tunnel = number(flag, value).map_err(usage)?,
+                    "--round" => opts.round = number(flag, value).map_err(usage)?,
                     "--max-fold" => opts.max_fold = number(flag, value).map_err(usage)?,
                     "--min-shape" => opts.min_shape = number(flag, value).map_err(usage)?,
                     _ => opts.refine = number(flag, value).map_err(usage)?,
@@ -109,6 +112,22 @@ pub fn run(args: &[String]) -> Result<String, (i32, String)> {
         rep.input_triangles, rep.triangles, opts.faces, rep.pieces, rep.tunnels_closed, rep.holes_filled,
         rep.crumbs_dropped, rep.bumps_cut, rep.open_edges, rep.crowded_edges, rep.crossing_triangles, rep.folded_edges, rep.slivers
     );
+    for p in &rep.round_parts {
+        text += &format!(
+            "\nmade a round part {}-sided{}: radius {:.1}% of the diagonal, {:.1}% long, axis ({:.0}, {:.0}, {:.0})",
+            p.sides,
+            match p.flat_ends {
+                0 => "",
+                1 => ", one end flat",
+                _ => ", both ends flat",
+            },
+            p.radius * 100.0,
+            p.length * 100.0,
+            p.axis[0],
+            p.axis[1],
+            p.axis[2]
+        );
+    }
     if rep.specks_dropped > 0 {
         text += &format!(
             "\ndropped {} loose speck(s) lying on the body, the largest {:.1}% of the diagonal",

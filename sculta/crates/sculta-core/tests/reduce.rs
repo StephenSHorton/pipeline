@@ -571,3 +571,101 @@ fn a_model_made_of_small_bits_on_one_body_keeps_them() {
     let (_, rep) = reduce_mesh(&m, &opts(2000), 1).unwrap();
     assert_eq!((rep.specks_dropped, rep.pieces), (0, 121), "{rep:?}");
 }
+
+/// A closed drum on the X axis at `at`: radius `r`, `w` wide, its sides a little uneven as a generated mesh is.
+fn drum(at: Vec3, r: f64, w: f64) -> PolyMesh {
+    let (around, along) = (96, 8);
+    let mut v = Vec::new();
+    for i in 0..=along {
+        for j in 0..around {
+            let a = TAU * j as f64 / around as f64;
+            let rr = r * (1.0 + 0.004 * (7.0 * a + i as f64).sin());
+            v.push(at + Vec3::new(w * (i as f64 / along as f64 - 0.5), rr * a.cos(), rr * a.sin()));
+        }
+    }
+    let id = |i: usize, j: usize| i * around + j % around;
+    let mut t = Vec::new();
+    for i in 0..along {
+        for j in 0..around {
+            t.push([id(i, j), id(i + 1, j + 1), id(i + 1, j)]);
+            t.push([id(i, j), id(i, j + 1), id(i + 1, j + 1)]);
+        }
+    }
+    // Each face: rings in to a middle.
+    for (end, x) in [(0, -0.5), (along, 0.5)] {
+        let mut rim: Vec<usize> = (0..around).map(|j| id(end, j)).collect();
+        for k in 1..4 {
+            let s = 1.0 - k as f64 / 4.0;
+            let ring: Vec<usize> = (0..around)
+                .map(|j| {
+                    v.push(at + Vec3::new(w * x, 0.0, 0.0) + (v[id(end, j)] - at - Vec3::new(w * x, 0.0, 0.0)) * s);
+                    v.len() - 1
+                })
+                .collect();
+            for j in 0..around {
+                let (a, b, c, d) = (rim[j], rim[(j + 1) % around], ring[(j + 1) % around], ring[j]);
+                if end != 0 { t.push([a, b, c]); t.push([a, c, d]) } else { t.push([a, c, b]); t.push([a, d, c]) }
+            }
+            rim = ring;
+        }
+        v.push(at + Vec3::new(w * x, 0.0, 0.0));
+        let mid = v.len() - 1;
+        for j in 0..around {
+            let (a, b) = (rim[j], rim[(j + 1) % around]);
+            if end != 0 { t.push([a, b, mid]) } else { t.push([a, mid, b]) }
+        }
+    }
+    mesh(&v, &t)
+}
+
+/// The cut's vertices on the outer rim of the drum at `at` (X axis, radius `r`, `w` wide): angle in radians round
+/// the axis from +Y towards +Z, and distance from the axis.
+fn rim(m: &PolyMesh, at: Vec3, r: f64, w: f64) -> Vec<(f64, f64)> {
+    m.verts
+        .iter()
+        .map(|p| *p - at)
+        .filter(|d| d.x > w * 0.45 && d.x < w && (0.8 * r..1.3 * r).contains(&(d.y * d.y + d.z * d.z).sqrt()))
+        .map(|d| (d.z.atan2(d.y), (d.y * d.y + d.z * d.z).sqrt()))
+        .collect()
+}
+
+#[test]
+fn a_wheel_keeps_even_sides() {
+    let (at, r, w) = (Vec3::new(0.0, 0.0, 0.5), 0.45, 0.3);
+    let dense = join([slab(Vec3::new(-1.0, -1.5, 1.3), Vec3::new(1.0, 1.5, 2.1)), drum(at, r, w)].into_iter());
+    let (cut, rep) = reduce_mesh(&dense, &opts(200), 1).unwrap();
+    assert!(rep.reached && rep.pieces == 2, "{rep:?}");
+    assert_eq!(rep.round_parts.len(), 1, "{:?}", rep.round_parts);
+    let part = &rep.round_parts[0];
+    assert!((8..=16).contains(&part.sides) && part.flat_ends == 2, "{part:?}");
+    // An even polygon with one side flat at the bottom (-Z): every rim vertex on it (within 5% of the radius; the top
+    // faces the slab close by), a vertex at every corner.
+    let step = TAU / part.sides as f64;
+    let rim = rim(&cut, at, r, w);
+    let far = rim.iter().fold(0.0f64, |m, x| m.max(x.1));
+    let off = |a: f64| {
+        let t = a + PI / 2.0;
+        t - (t / step).round() * step
+    };
+    for &(a, d) in &rim {
+        let on = far * (step / 2.0).cos() / off(a).cos();
+        assert!((d - on).abs() < 0.05 * r, "a rim vertex at {:.1} degrees is {:.3} from the axis, the polygon {on:.3}", a.to_degrees(), d);
+    }
+    for k in 0..part.sides {
+        let corner = -PI / 2.0 + (k as f64 + 0.5) * step;
+        assert!(
+            rim.iter().any(|&(a, _)| (a - corner).rem_euclid(TAU).min((corner - a).rem_euclid(TAU)) < 0.05),
+            "no corner at {:.1} degrees",
+            corner.to_degrees()
+        );
+    }
+}
+
+#[test]
+fn a_ball_is_not_a_round_part_and_cuts_as_before() {
+    let dense = ball(48, 96, Vec3::ZERO, |d| 1.0 + 0.1 * d.z);
+    let (cut, rep) = reduce_mesh(&dense, &opts(400), 1).unwrap();
+    assert!(rep.round_parts.is_empty(), "{:?}", rep.round_parts);
+    let (same, _) = reduce_mesh(&dense, &ReduceOptions { round: 0.0, ..opts(400) }, 1).unwrap();
+    assert_eq!(cut.verts, same.verts);
+}

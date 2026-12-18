@@ -984,6 +984,20 @@ These follow from the decisions above and the corrections below.
   generator painted (Lab 34 to 51; drawn 14 to 25), not near-black. Darkening dark paint to the drawing is a change to the
   rule (the drawing's shade must not be copied) and would be its own decision.
 
+### D37. Round parts stay round when the model is cut down
+
+- **Decision:** the cut keeps round parts round: a wheel comes out as an even polygon with flat faces, not a lumpy crystal,
+  at the budget its kind gets.
+- **Reason:** the owner, 2026-12-18, said yes ("both") to making the reducer keep round parts round, after the truck's
+  wheels were 5 to 7 sided crystals at 1,106 and at 2,000 triangles (D34's "known not to be enough").
+- **Our picks, not the owner's words** (generator.md section 13, "Round parts"): `sculta reduce` finds round parts (a band
+  of surface whose normals meet one axis parallel to the box's, three quarters of the way round, with a flat end or at
+  least its radius long), gives them 8 to 16 even sides by size and budget before the collapse, flattens their flat ends and
+  weighs them 4 times; parts at a slant, thin rings such as spoked wheels' rims, and tapered legs are left as they were.
+  Measured: the truck's wheels 10 to 11 sides (12 asked) at 2,000 and 8 to 9 (10 asked) at 1,107, faces 93% to 97% flat,
+  the shared outline 0.993 to 0.990 and 0.989 to 0.986. The hen, dog, cart, gate and oak have none found and cut to the same
+  bytes as before.
+
 ## Open (not decided)
 
 - **FBX for rigs.** sculta has no FBX export and BoneDry has none either. Keep a user-installed Blender for the
