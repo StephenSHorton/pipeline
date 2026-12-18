@@ -542,8 +542,8 @@ These follow from the decisions above and the corrections below.
 - **Reason:** the owner, 2026-12-17, said yes to "a missing-parts check comparing the model with the four drawings, so
   lost wheels or legs are caught", after the truck lost both rear wheels and every check passed it. Measured on labelled
   sources, underneath: the truck 0.0137, every good one 0.0002 or less; legs and wheels cut from good sources 0.0091 and
-  up (generator.md 7.6). A whole bench whose legs at one end stand 0.05 m short read 0.0089 under the first version and
-  is now a warn. On top and at the ends no limit separates: a hen whose tail plume stood lower than drawn read 0.0373, the
+  up, the truck with all four wheels cut 0.0215 (generator.md 7.6). A whole bench whose legs at one end stand 0.05 m short
+  read 0.0089 under the first version and is now a warn: it lacks about a third of those legs, under the half rule. On top and at the ends no limit separates: a hen whose tail plume stood lower than drawn read 0.0373, the
   dog with no back end 0.0228.
 - **Unchanged:** the length check still catches a lost end (the dog with no back end, the tail-less pig, whose small tail
   this check does not see).

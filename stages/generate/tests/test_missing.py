@@ -222,6 +222,8 @@ CUT = {
     "hen, both legs below y -0.25": ("app/farm-gen/a-ps1-style-graphics-of-a-chicken-2/takes/10/generate", lambda c: c[:, 1] < -0.25),
     "cart, the lower halves of both wheels": ("app/farm-gen/an-old-wooden-milk-churn-cart/takes/4/generate",
                                               lambda c: (np.abs(c[:, 0]) > 0.2) & (c[:, 1] < 0)),
+    "truck, all four wheels": ("gen/kinds/settings/sets/town/a-red-pickup-truck/takes/2/generate",
+                               lambda c: (c[:, 1] < -0.06) & (np.abs(c[:, 2]) > 0.15) & (np.abs(c[:, 2]) < 0.45)),
 }
 
 

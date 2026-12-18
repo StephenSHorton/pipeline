@@ -702,7 +702,10 @@ Check lines (the run counts them, the app shows them):
   - **Margins underneath:** the limit 0.005 is 25 times the highest good source (the house, 0.0002) and under the lowest
     catches by 1.8 times (one hen leg 0.0091), 2.0 (the pig's lower legs 0.0099) and 2.7 (the truck). The second bench
     was found after the first version of this check (it read 0.0089 against 0.009, a part only shorter); the half rule and
-    the width lay were made with it in view, so it is not a held-out test, nor are the fresh sources.
+    the width lay were made with it in view, so it is not a held-out test, nor are the fresh sources. The half rule:
+    the bench lacks about 0.32 of its drawn legs' length; with the rule at 0.35 no verdict above changes, at 0.65 four of
+    the cut catches (the cart's wheels, the hen's legs, one hen leg, the pig's lower legs) fall to a warn.
+  - **The truck with all four wheels cut away** (from its good Version 2): 0.0215, underneath, at the front: FAIL.
   - **Not seen:** a part lost behind another in every view (one rear wheel of two: the other still fills the outline); a
     part much thinner than 0.025 of the height (a pig's curly tail, a lamp's pole broken in the middle); a part moved by
     more than 0.3 of the height; a hole inside the outline (the second town house, torn open at a back corner, read 0;
