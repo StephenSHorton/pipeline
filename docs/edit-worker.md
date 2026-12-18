@@ -1,0 +1,172 @@
+# The edit worker protocol (D33, Slice 1)
+
+How the app's core (Rust, `app/core/src/edit.rs`) talks to the Python edit worker (`stages/edit/worker.py`). The core
+owns the HTTP side, the command table, argument checks, sessions, snapshots, undo, the log and saving a version. The
+worker owns the model while a session is open: mesh, UVs, all four texture maps, named selections, skeleton, weights
+and clips. This file is the contract between the two; where the code disagrees with it, one of them is a bug.
+
+Version 1 of the protocol. A change that breaks it raises `protocol` and changes this file in the same commit.
+
+## 1. One process per open session
+
+- The core starts the worker when a session opens (`edit_open`) or when a call reaches a session whose worker is not
+  running (after a crash, or a session left open by an app that closed):
+
+  ```
+  <py> -u <pipeline>/stages/edit/worker.py --session <asset>/edits/<id>
+  ```
+
+  `<py>` is the settings' `py` (the app's Python, `Settings::python`), `<pipeline>` the settings' checkout. The working
+  folder is the checkout. The environment is the app's tool environment plus `PYTHONUNBUFFERED=1`. No model is loaded
+  and nothing is downloaded: numpy on the CPU only.
+- **stdout carries protocol lines only.** Each line is one JSON object, UTF-8, ending in `\n`, with no newline inside it.
+  Anything the worker wants to say for a person goes to **stderr**; the core appends stderr to
+  `edits/<id>/worker.log` and quotes its last lines when the worker dies.
+- **One request at a time.** The core sends a request and waits for its answer before sending the next. The worker never
+  writes a line that is not the answer to the request in hand, except the hello.
+- **The hello.** The worker's first stdout line, before reading anything:
+
+  ```json
+  {"hello": "pipeline-edit-worker", "protocol": 1, "commands": ["open", "load", "save", "summary", "look", "..."]}
+  ```
+
+  `commands` lists every request `cmd` it serves. The core refuses a table command whose `cmd` is missing from it with
+  "<name> is not built yet" (status 400) and does not send it. A hello with another `protocol`, or none within 30 s,
+  stops the worker and refuses the call.
+- **Quitting.** The core sends `{"id": N, "cmd": "quit", "args": {}}` (the worker answers `{"id": N, "ok": true,
+  "result": null}` and exits 0) or closes stdin (the worker exits 0 at end of input). A worker still there 3 s later is
+  killed.
+
+## 2. Requests and answers
+
+Request (core to worker):
+
+```json
+{"id": 12, "cmd": "select", "args": {"name": "lower_jaw", "where": {"box": {"min": [0, 0.1, 0.2], "max": [0.05, 0.2, 0.3]}}}}
+```
+
+- `id` counts up from 1 for each worker process. `cmd` is the command name. `args` is what the caller sent, **already
+  checked by the core against the command's schema** (types, required fields, enums, ranges; unknown fields refused), with
+  `session` removed. The worker checks what only it can know: bone, clip and selection names, whether a point is inside
+  the model, whether a cut leaves the model in one piece, and so on.
+
+A success:
+
+```json
+{"id": 12, "ok": true, "changed": false, "result": {"triangles": 212, "bounds": {"min": [...], "max": [...]}, "pictures": [{"name": "highlight", "rel": "edits/e5f1/pictures/0012-highlight.png"}]}}
+```
+
+A refusal:
+
+```json
+{"id": 12, "ok": false, "error": "no bone named jaw2", "valid": ["root", "spine_1", "neck_1", "head", "jaw"]}
+```
+
+- `changed` is true only when the command changed the model (mesh, UVs, paint, selections, skeleton, weights or clips).
+  Selections count as the model: a later undo must also take back a `select`.
+- `error` is one plain sentence that says what to do. `valid` lists the names or values that would have been accepted
+  (bones, selections, clips, eases, views, channels); `[]` when there is no list to give. **An unknown name is always
+  refused, never ignored.**
+- **A refusal changes nothing.** The worker checks everything before it changes anything. The core also puts back the
+  last snapshot and sends `load` after any refusal of a command that may change the model, so a half-done change can
+  never stay.
+- A Python exception is answered as a refusal (`"error": "<cmd> failed: <exception in one line>", "valid": []`) with the
+  traceback on stderr; the worker keeps running.
+
+## 3. The session folder
+
+```
+<asset>/edits/<id>/
+    session.json        core: {id, asset, from, stem, by, opened, history, tags, seq}
+    edit.json           core: the log, one entry per call (section 5)
+    model/              worker: the live model, everything needed to go on (format the worker's own)
+    snaps/<k>/          core: a copy of model/ after change k (k = 0 is the model as opened)
+    pictures/           worker: every PNG a call drew
+    worker.log          core: the worker's stderr
+```
+
+- **`model/` is the whole state.** Before it answers a request with `changed: true`, the worker writes everything it
+  holds to `model/`: a later worker started with `load` must carry on exactly where this one stopped. Requests answered
+  with `changed: false` never write in `model/`.
+- **Snapshots are the core's.** After each `changed: true` answer the core copies `model/` to `snaps/<k>/` (clones on
+  APFS). `undo` and `rollback` copy a snapshot back over `model/` and send `load`. A worker that dies loses nothing: the
+  core puts the newest snapshot back and starts a new worker with `load`.
+- **Pictures** go in `pictures/`, named `<id as 4 digits>-<what>.png`, so a later call never overwrites an earlier
+  picture. In answers they are listed as `pictures: [{name, rel}]`, `rel` relative to the asset folder; the core adds
+  `url` (`/api/file?asset=<asset>&rel=<rel>`) to each before it answers the caller.
+- The worker writes nothing outside `edits/<id>/`, except `save`'s `dir`.
+
+## 4. The worker's own requests
+
+The core sends these; callers never see them by these names.
+
+| cmd | args | result |
+|---|---|---|
+| `open` | `master` (absolute path of the version's `export/<stem>/master.glb`, else `<stem>.glb`), `asset_json` (its asset.json or null), `stem`, `kind` (D34, or null), `height_m` (the asset's real height, D31, or null), `budget` (the kind's triangle budget) | the summary (section 6). Reads the GLB with every map and extra, writes `model/`. A model it cannot hold is refused in words ("this model has 2 meshes; only one is supported") |
+| `load` | none | the summary, read back from `model/` |
+| `summary` | none | the summary |
+| `save` | `dir` (absolute, an empty folder the core made) | `{files: ["master.glb", "asset.json"], rigged, clips: [names], summary}`. Writes `dir/master.glb` **compacted** (no unused corners or bytes, so `check_master`'s `no_dense` and `no_extra_bytes` pass), with the material and all four maps kept, plus the skin and clips when there are any; and `dir/asset.json`: the opened asset.json with `master.bytes`, `master.sha256`, `size_m`, `triangles` updated, `master.from` naming the version it was opened from, and `rig: {joints, clips}` when skinned (null otherwise). It never runs check_master itself: the core does |
+| `quit` | none | null |
+
+## 5. The log (`edit.json`)
+
+The core writes it, never the worker:
+
+```json
+{"session": "e5f1", "asset": "dog", "from": 2, "by": "Claude Code", "opened": "2026-12-18T15:58:00Z",
+ "calls": [{"seq": 1, "at": "...", "name": "select", "args": {...}, "ok": true, "changed": true, "answer": {...}},
+           {"seq": 2, "at": "...", "name": "keys", "args": {...}, "ok": false, "error": "...", "valid": [...]}]}
+```
+
+`undo`, `checkpoint`, `rollback` and `edit_save` are logged too. On save the log is copied to `takes/<N+1>/edit.json`.
+
+## 6. The summary
+
+Every command that changes the model answers its own result plus `summary`; `edit_open`, `undo` and `rollback` answer
+the summary itself. All lengths are metres in the model's own glTF axes (y up, the ground at its lowest point).
+
+```json
+{"triangles": 1106, "budget": 1107, "kind": "animal",
+ "bounds": {"min": [-0.14, 0.0, -0.31], "max": [0.14, 0.62, 0.33]}, "height_m": 0.62,
+ "pieces": 1, "open_edges": 0,
+ "maps": ["baseColor", "metallicRoughness", "normal", "occlusion"],
+ "skinned": false, "joints": [], "clips": [],
+ "selections": ["lower_jaw"],
+ "changed": "cut lower_jaw free; 0 open edges"}
+```
+
+`changed` is one plain line for this command (null for `open`, `load` and `summary`); the app shows it on the open
+session's row (D33, plan section 5).
+
+## 7. The commands the worker serves (Slice 1)
+
+The arguments are the table's (`GET /api/<name>`), which is the source of truth for names, types and defaults. In short:
+
+| cmd | changes | args (besides `session`) | result |
+|---|---|---|---|
+| `look` | no | `views` (front, back, left, right, top, three_quarter, or `{from, at}` cameras), `size`, `highlight` (a selection), `colour_by` (`paint`, `part`, `bone`, `weight:<bone>`), `ticks`, `clip`+`time` (a pose) | `pictures`, one per view, textured in the PSX look with nearest texels |
+| `measure` | no | `what` (`bounds`, `height`, `distance`), `a`, `b` (points, for distance) | metres |
+| `slice` | no | `axis`, `bins`, `within` (`{min, max}`) | `bands: [{from, to, triangles, gap}]` |
+| `paint_at` | no | one of `point`, `box`, `select` | `{colour, brightness, darkest: {point, colour}}` |
+| `select` | yes | `name`, `where` (`box`, `sphere`, `plane {point, normal, side}`, `piece`, `selection`, `and`, `or`, `not`) | `{name, triangles, bounds, pictures}` |
+| `selections` | no | none | `[{name, triangles}]` |
+| `cut` | yes | `between` (`[selection, "rest"]`) or `plane`, `cap` (`{paint: "darkest" or [r, g, b], inside}`), `gap` | `{triangles_added, open_edges, caps: [names]}` |
+| `rig_auto` | yes | `kind` | `{joints: [{name, parent, head, tail}]}`, or a refusal naming why ("four-legged animals only in Slice 1") |
+| `bone_add`, `bone_set` | yes | `name`, `parent`, `head`, `tail` | the bone |
+| `skin_auto` | yes | none | `{corners_weighted, largest_jump}` |
+| `weights` | yes | `bone`, `select`, `value`, `blend` | `{corners_changed, largest_jump}` |
+| `clip` | yes | `name`, `seconds`, `fps`, `loop` | the clip; clips already there are kept |
+| `keys` | yes | `clip`, `bone`, `channel` (`rx`, `ry`, `rz`, `x`, `y`, `z`), `keys: [[time, value, ease]]`, eases `linear`, `in`, `out`, `inout`, `hold`, `step`, `back`, `spring` | the keys |
+| `frames` | no | `clip`, `count`, `view` | `pictures`: one sheet of the posed, textured model |
+| `check_motion` | no | `clip` | `{rows: [{check, value, status: ok/warn/fail, text}]}` |
+
+Rotations are degrees; times are seconds.
+
+## 8. When things go wrong
+
+| What | The core |
+|---|---|
+| The worker exits or its stdout closes mid-request | refuses the call ("the edit worker stopped: <last stderr line>; the session is as it was after the last change"), puts the newest snapshot back, starts a new worker with `load` at the next call |
+| No answer within the command's time (`look`/`frames` 120 s, others 60 s, `open`/`save` 180 s) | kills the worker, then as above |
+| A line that is not JSON, or an answer with another `id` | as above, "the edit worker answered something that is not the protocol" |
+| A refusal | answers 400 `{error, valid}` to the caller and puts the snapshot back (section 2) |
