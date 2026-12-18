@@ -3,6 +3,7 @@
 import type {
   AcceptRecord,
   AppEvent,
+  EditSession,
   Asked,
   FilesSize,
   HardwareReport,
@@ -46,7 +47,7 @@ const bridgeCall =
     return v as T;
   };
 
-const CHANNELS = ["run-event", "version-event", "show", "model-event", "line-event", "height-event"] as const;
+const CHANNELS = ["run-event", "version-event", "show", "model-event", "line-event", "height-event", "edit-event"] as const;
 
 /** Tauri: one `listen` per event name. */
 function tauriListen(cb: (e: AppEvent) => void): () => void {
@@ -148,6 +149,8 @@ export function versionsApi(call: Call = inTauri() ? tauriCall : bridgeCall()): 
     install_models: (ids) => call<void>("install_models", { ids }),
     cancel_install: (id) => call<void>("cancel_install", { id }),
     open_files: (asset, n, engine) => call<OpenedFiles>("open_files", { asset, n, engine: engine ?? null }),
+    edit_list: () => call<EditSession[]>("edit_list"),
+    edit_close: (session) => call<void>("edit_close", { session }),
     listen: tauri ? tauriListen : bridgeListen(),
   };
 }

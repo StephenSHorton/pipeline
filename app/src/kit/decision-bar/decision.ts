@@ -35,8 +35,12 @@ export function isTyping(focusInBar: boolean, note: string): boolean {
   return focusInBar && note.trim().length > 0;
 }
 
-/** Where a version with no game files stands; the line under the bar says this alone. */
-export function noFiles(state: string | null): string {
+/**
+ * Where a version with no game files stands; the line under the bar says this alone. `why`: the core's own reason for a
+ * finished one, such as "Game files: not made for rigged models yet" (D36); that is not a failure.
+ */
+export function noFiles(state: string | null, why?: string | null): string {
+  if (state === "done" && why) return why;
   if (state === "failed" || state === "stopped") return "No game files: this version did not finish";
   if (state === "waiting_for_agent") return "No game files: this version has not started";
   return state === "done" ? "This version has no game files" : "Game files are written when the version finishes";

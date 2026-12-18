@@ -3,7 +3,7 @@
 // model comes from the core (list_versions, read_version, read_file); nothing here is a sample.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
-import type { Asked, Engine, Height, RunDetail, VersionEntry, VersionModel, VersionView } from "../api/contract";
+import type { Asked, EditSession, Engine, Height, RunDetail, VersionEntry, VersionModel, VersionView } from "../api/contract";
 import { Button } from "../kit/button/Button";
 import { ChangeLine } from "../kit/change-line/ChangeLine";
 import { changeBetween } from "../kit/change-line/change";
@@ -72,6 +72,82 @@ function usePicture(asset: string, rel: string | null | undefined, tick = 0): st
   return pic && pic.rel === rel ? pic.url : null;
 }
 
+/**
+ * The AI edit sessions on this asset (D36), each with its newest look as a URL: read on mount (a session may have been
+ * open before this screen, or before the app), then kept by edit-event. A save or a close drops the row; a save also
+ * reads the versions again, so the saved version stands where the row was.
+ */
+function useEditing(asset: string, listen: ReturnType<typeof useShell>["listen"], saved: () => void) {
+  const [sessions, setSessions] = useState<EditSession[]>([]);
+  const [pics, setPics] = useState<Record<string, { rel: string; url: string }>>({});
+  const [stopping, setStopping] = useState<Record<string, boolean>>({});
+  const savedRef = useRef(saved);
+  savedRef.current = saved;
+  useEffect(() => {
+    let gone = false;
+    setSessions([]);
+    api()
+      .edit_list()
+      .then((l) => !gone && setSessions((now) => [...now.filter((s) => !l.some((x) => x.session === s.session)), ...l.filter((s) => samePath(s.asset, asset))]))
+      .catch(() => undefined);
+    const stop = listen((e) => {
+      if (e.channel !== "edit-event" || !samePath(e.event.asset, asset)) return;
+      const ev = e.event;
+      if (ev.state === "saved" || ev.state === "closed") {
+        setSessions((l) => l.filter((s) => s.session !== ev.session));
+        if (ev.state === "saved") savedRef.current();
+        return;
+      }
+      setSessions((l) => {
+        const { state: _s, n: _n, ...s } = ev;
+        const at = l.findIndex((x) => x.session === s.session);
+        return at < 0 ? [...l, s] : l.map((x, i) => (i === at ? { ...x, ...s } : x));
+      });
+    });
+    return () => {
+      gone = true;
+      stop();
+    };
+  }, [asset, listen]);
+  // each session's newest look, read when it changes; the old one stays up until the new one is here
+  const want = sessions.map((s) => `${s.session}\n${s.picture ?? ""}`).join("|");
+  useEffect(() => {
+    let gone = false;
+    for (const s of sessions) {
+      if (!s.picture || pics[s.session]?.rel === s.picture) continue;
+      const rel = s.picture;
+      api()
+        .read_file(rel, asset)
+        .then((b) => {
+          if (gone) return;
+          const url = URL.createObjectURL(new Blob([b], { type: "image/png" }));
+          setPics((p) => {
+            if (p[s.session]) URL.revokeObjectURL(p[s.session]!.url);
+            return { ...p, [s.session]: { rel, url } };
+          });
+        })
+        .catch(() => undefined);
+    }
+    return () => {
+      gone = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asset, want]);
+  const stopSession = useCallback(async (id: string) => {
+    setStopping((m) => ({ ...m, [id]: true }));
+    try {
+      await api().edit_close(id);
+      setSessions((l) => l.filter((s) => s.session !== id));
+      return null;
+    } catch (e) {
+      return String((e as Error)?.message ?? e);
+    } finally {
+      setStopping((m) => ({ ...m, [id]: false }));
+    }
+  }, []);
+  return sessions.map((s) => ({ session: s, picture: pics[s.session]?.url ?? null, stopping: !!stopping[s.session], stop: () => stopSession(s.session) }));
+}
+
 export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: string; before: number | null; now: number | null }) {
   const shell = useShell();
   const a = api();
@@ -95,6 +171,7 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
   const [detail, setDetail] = useState<RunDetail | null>(null);
   // the version a redraw stops: the screen goes on to the one made in its place as soon as that starts
   const [redrawing, setRedrawing] = useState<number | null>(null);
+  const editing = useEditing(asset, shell.listen, useCallback(() => setRev((r) => r + 1), []));
 
   // the core's open asset follows the screen (the Make field's default set, the lab's sample files)
   useEffect(() => {
@@ -459,6 +536,13 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
             go(p.before, p.now);
           }}
           reference={photo ? { src: photo, alt: "Reference picture" } : null}
+          editing={editing.map((e) => ({
+            ...e,
+            onStop: () =>
+              e.stop().then((err) => {
+                shell.say(err ? { kind: "refused", text: err } : null);
+              }),
+          }))}
         />
         </div>
         <div className="asc-main" data-running={(mk && line) ? true : undefined}>
@@ -567,6 +651,7 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
                 }
               : null
           }
+          noFilesWhy={nowV?.files?.state === "rigged" ? nowV.files.problem : null}
           onTypingChange={shell.setTyping}
         />
       )}

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { SAMPLE_VERSIONS, SAMPLE_VERSIONS_RUNNING, SAMPLE_WENT_BACK, sampleSheet } from "../../api/samples";
+import { SAMPLE_EDITED, SAMPLE_EDITING, SAMPLE_VERSIONS, SAMPLE_VERSIONS_RUNNING, SAMPLE_WENT_BACK, sampleSheet } from "../../api/samples";
 import { putOn } from "../../screens/logic";
 import { SampleColumn } from "../SampleColumn";
 import { Page, State } from "../State";
@@ -28,6 +28,11 @@ function Live() {
   );
 }
 
+function EditingSample() {
+  const [stopping, setStopping] = useState(false);
+  return <SampleColumn versions={SAMPLE_VERSIONS} before={4} now={5} onPut={noop} editing={[{ session: SAMPLE_EDITING, picture: PICTURE, stopping, onStop: () => setStopping(true) }]} />;
+}
+
 export function VersionsColumnLab() {
   return (
     <Page
@@ -40,6 +45,21 @@ export function VersionsColumnLab() {
       <State name="Running" note="Version 5 is being made: the loader stands where its picture will.">
         <div className="lab-column">
           <SampleColumn versions={SAMPLE_VERSIONS_RUNNING} before={2} now={5} onPut={noop} />
+        </div>
+      </State>
+      <State name="An AI is editing it (D36)" note="One row on top: who edits from which version, its last change and its newest look (here the sample drawing stands in). Stop closes the session without saving. Pressed: Stopping.">
+        <div className="lab-column">
+          <EditingSample />
+        </div>
+      </State>
+      <State name="An AI is editing it, before its first look" note="No picture yet: the loader stands there; no change yet: Looking at it.">
+        <div className="lab-column">
+          <SampleColumn versions={SAMPLE_VERSIONS} before={4} now={5} onPut={noop} editing={[{ session: { ...SAMPLE_EDITING, last: null }, picture: null, onStop: noop }]} />
+        </div>
+      </State>
+      <State name="Saved by an AI" note="Version 6, edited from Version 5 by Claude Code; its why is on the what-changed line.">
+        <div className="lab-column">
+          <SampleColumn versions={[...SAMPLE_VERSIONS, SAMPLE_EDITED]} before={5} now={6} onPut={noop} />
         </div>
       </State>
       <State name="Went back to an earlier version" note="Version 6 is a copy of Version 2, marked; Versions 3 to 5 are still there. Version 10 carries every mark a row can hold.">

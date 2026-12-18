@@ -200,3 +200,52 @@
 .vcol-scroll .sfs-content {
   padding-right: 8px;
 }
+/* an AI editing this asset (D36): the row a make being made takes, with its newest look and Stop */
+.vcol-edit {
+  cursor: default;
+  margin-bottom: 2px;
+  background: var(--raised);
+}
+.vcol-edit::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 4px;
+  background: var(--d50-accent);
+}
+.vcol-edit .vcol-name {
+  font-size: 12px;
+}
+.vcol-edit .vcol-pic img {
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+.vcol-last {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.vcol-stop {
+  margin-top: auto;
+}
+.vcol-edited {
+  font-size: 11px;
+  line-height: 1.25;
+  color: var(--ink-2);
+}
+/* the session row's words may need more than a version row's height: it grows, and the last change is never cut mid-line */
+.vcol-edit .vcol-words {
+  height: auto;
+  min-height: 116px;
+  gap: 4px;
+}
+.vcol-edit .vcol-pic {
+  align-self: start;
+}

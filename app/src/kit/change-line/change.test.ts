@@ -75,4 +75,10 @@ describe("what changed between two versions: only what is recorded", () => {
   test("values in plain words", () => {
     expect([settingValue("size", 512), settingValue("faces", 2000), settingValue("seed", 4242), settingValue("match", null), settingValue("roughness", { hoof: 1 })]).toEqual(["512 px", "2,000", "4242", "not set", '{"hoof":1}']);
   });
+  test("an AI's edit: its why with its name, never \"the same settings\" (D36)", () => {
+    const edit = { kind: "edit" as const, text: "Opened the mouth along the lip line and keyed a Bark clip", by: "Claude Code", from: 2 };
+    expect(text(v(2), v(3, { why: edit, from: 2 }))).toBe("Claude Code: Opened the mouth along the lip line and keyed a Bark clip.");
+    expect(text(v(1), v(3, { why: edit, from: 2 }))).toBe("Version 3 was edited from Version 2. Claude Code: Opened the mouth along the lip line and keyed a Bark clip.");
+    expect(text(v(2), v(3, { why: { ...edit, text: "" }, from: 2 }))).toBe("Edited by Claude Code.");
+  });
 });

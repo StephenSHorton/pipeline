@@ -71,6 +71,9 @@ struct Meta {
     last: Option<String>,
     last_look: Option<String>,
     last_frames: Option<String>,
+    /// The newest picture of a look or frames call (its first view), for the app's session row.
+    #[serde(default)]
+    picture: Option<String>,
 }
 
 /// A running worker process.
@@ -417,17 +420,22 @@ impl Session {
             by: self.meta.by.clone(),
             state,
             last: self.meta.last.clone(),
-            picture: self
-                .meta
-                .last_frames
-                .clone()
-                .or(self.meta.last_look.clone()),
+            picture: self.picture(),
             n,
         }
     }
 
+    /// The newest picture: the first view of the newest look or frames call.
+    fn picture(&self) -> Option<String> {
+        self.meta
+            .picture
+            .clone()
+            .or(self.meta.last_frames.clone())
+            .or(self.meta.last_look.clone())
+    }
+
     fn listed(&self) -> Value {
-        json!({"session": self.meta.id, "asset": self.meta.asset, "name": self.meta.name, "from": self.meta.from,
+        json!({"picture": self.picture(), "stem": self.meta.stem, "session": self.meta.id, "asset": self.meta.asset, "name": self.meta.name, "from": self.meta.from,
                "by": self.meta.by, "opened": self.meta.opened, "calls": self.meta.seq,
                "changes": self.meta.history.len().saturating_sub(1), "last": self.meta.last,
                "live": self.worker.is_some(), "summary": self.meta.summary})
@@ -698,6 +706,7 @@ pub fn open(svc: &Service, a: &Value, ctx: &Ctx) -> Result<Value, Refusal> {
         last: None,
         last_look: None,
         last_frames: None,
+        picture: None,
     };
     let mut s = Session {
         dir: dir.clone(),
@@ -787,6 +796,9 @@ pub fn call_worker(svc: &Service, name: &str, a: &Value, ctx: &Ctx) -> Result<Va
         }
         // pictures: a URL beside each, and the newest look and frames kept for the save
         if let Some(pics) = result.get_mut("pictures").and_then(Value::as_array_mut) {
+            if name == "look" || name == "frames" {
+                s.meta.picture = pics.first().and_then(|p| p["rel"].as_str()).map(str::to_string);
+            }
             for p in pics.iter_mut() {
                 if let Some(rel) = p["rel"].as_str().map(str::to_string) {
                     p["url"] = json!(url_of(&s.meta.asset, &rel));

@@ -419,9 +419,34 @@ export interface VersionsApi {
   /** Adopt files already on this Mac, else download; progress comes as model-event. Refused without an accept. */
   install_models(ids: string[]): Promise<void>;
   cancel_install(id: string): Promise<void>;
-  /** Every event (run-event, version-event, show, model-event, line-event, height-event) on both transports. Returns a function that stops listening. */
+  /** The AI edit sessions open now, also those left open when the app closed (D36). */
+  edit_list(): Promise<EditSession[]>;
+  /** Stop on a session's row: it closes without saving, and its folder goes. */
+  edit_close(session: string): Promise<void>;
+  /** Every event (run-event, version-event, show, model-event, line-event, height-event, edit-event) on both transports. Returns a function that stops listening. */
   listen(cb: (e: AppEvent) => void): () => void;
 }
+
+/**
+ * An AI's edit session (app/core/src/edit.rs, D33, D36): it edits Version `from` until it saves (the next version) or closes.
+ * `last`: its last change in plain words ("cut lower_jaw free; 0 open edges"); `picture`: its newest look, relative to the asset.
+ */
+export type EditSession = {
+  session: string;
+  asset: string;
+  name: string;
+  from: number;
+  by: string;
+  last: string | null;
+  picture: string | null;
+  /** edit_list only. */
+  opened?: string;
+  calls?: number;
+  changes?: number;
+};
+
+/** Sent on `edit-event` as a session opens, changes, looks, saves (`n`: the version it became) or closes. */
+export type EditEvent = EditSession & { state: "open" | "changed" | "looked" | "saved" | "closed"; n: number | null };
 
 export type AppEvent =
   | { channel: "run-event"; event: VersionRunEvent }
@@ -430,7 +455,8 @@ export type AppEvent =
   | { channel: "model-event"; event: ModelEvent }
   /** What waits in line now. */
   | { channel: "line-event"; event: Waiting[] }
-  | { channel: "height-event"; event: HeightEvent };
+  | { channel: "height-event"; event: HeightEvent }
+  | { channel: "edit-event"; event: EditEvent };
 
 /** The run event as today, plus the version it belongs to. */
 export type VersionRunEvent = { n?: number } & (

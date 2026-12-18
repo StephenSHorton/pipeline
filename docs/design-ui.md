@@ -335,6 +335,26 @@ waits. Makes still run strictly one at a time.
 - **After the app was closed** the list is still there and nothing in it starts by itself: "2 were waiting when the app
   closed. They start when you say so." Needs you counts them.
 
+**While an AI edits it** (D33, D36). An AI editing a version through the app's commands (`edit_open` to `edit_save`)
+changes nothing on screen but one row, kept inside the light table:
+
+- **One row on top of the versions list**, where a version being made stands, edged with the current row's dithered
+  stripe: "Claude Code is editing from Version 2" (the name the AI gave, never assumed), its last change in the worker's
+  own words ("cut lower_jaw free; 0 open edges, 60 triangles added", up to three lines, whole in its tooltip; "Looking at
+  it" before the first change), its newest `look` picture in the picture's place (the pixel loader before the first),
+  and **one action, Stop**, which closes the session without saving ("Stopping" while it does). The row is not an option
+  of the list: there is no version to pick yet. It may be taller than a version's row.
+- It comes from `edit-event` as the session opens, changes and looks, and from `edit_list` when the screen opens (a
+  session can be older than the screen, or than the app). A save or a close takes it away; a save reads the versions
+  again, so the saved version stands where the row was.
+- **The saved version** is a version like any other (Accept, Go back, Before / Now). Its row's short mark is "Edited
+  from Version 2 by Claude Code"; the what-changed line gives the AI's one-line why with its name ("Claude Code: Opened
+  the mouth ..."), and never "Made again with the same settings".
+- **A rigged version** says why it has no game files on the line under the bar, in the core's words: "Game files: not
+  made for rigged models yet". It is not a failure, and the height line says nothing of its files.
+- Nothing pops up and nothing takes focus. Not built yet: the `frames` sheet shown with the saved version, and playing
+  its clip (the plan's Slice 2).
+
 **When a version did not finish** (D30), its tile's heading says so: "Version 7 · failed" in red, "· stopped", "· not
 started". In the middle of an empty tile, or in one row under a model that is there (never over it): one plain sentence, a
 hint, a button, and **Details** with the tools' own words.

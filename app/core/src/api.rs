@@ -502,7 +502,7 @@ not finished; an asset being made now (try again once it is finished); an asset 
 version with no master. The summary gives triangles against the kind's budget, bounds and height in metres, pieces, open edges, the \
 paint maps, skin, joints and clips."),
         row("edit_list", "Session", "The open edit sessions, also those left open when the app closed", none(),
-            "[{session, asset, name, from, by, opened, calls, changes, live}]", json!({}), |svc, _, _, _| edit::list(svc)),
+            "[{session, asset, name, stem, from, by, opened, calls, changes, last, picture, live, summary}]", json!({}), |svc, _, _, _| edit::list(svc)),
         row("undo", "Session", "Take back the last change", props(json!({"session": session()}), &["session"]),
             "the summary", json!({"session": "dog-1a2b3c"}), |svc, _, a, ctx| edit::undo(svc, a, ctx))
             .help("Refused when nothing has changed since the session opened (or since the last rollback took it there)."),

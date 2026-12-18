@@ -34,6 +34,8 @@ function madeBecause(v: Version, apart: number | null): string {
   const said = (t: string) => (by === "you" ? sentence(t) : `${by}: ${sentence(t)}`);
   const same = v.state === "done" && !realChanges(v).length;
   if (v.why.kind === "first") return sentence(v.why.text);
+  // an AI's edit changes the model, not the settings: its one-line why, with its name (D36)
+  if (v.why.kind === "edit") return v.why.text.trim() ? said(v.why.text) : `Edited by ${by === "you" ? "you" : by}.`;
   if (v.note) return `${by === "you" ? "You" : by} asked: “${v.note}”${same ? " No setting was changed." : ""}`;
   const text = v.why.text.trim();
   if (realChanges(v).length) return said(text);
@@ -57,5 +59,6 @@ export function changeBetween(before: Version | undefined, now: Version): Change
   if (of.went_back_to != null) return { ...base, text: `Version ${of.n} is a copy of Version ${of.went_back_to}: you went back to it.` };
   const oneStep = !before || from == null || (of === now && from === before.n);
   const why = madeBecause(of, oneStep ? null : from);
-  return { ...base, text: oneStep ? why : `Version ${of.n} was made from Version ${from}. ${why}` };
+  const made = of.why.kind === "edit" ? "edited" : "made";
+  return { ...base, text: oneStep ? why : `Version ${of.n} was ${made} from Version ${from}. ${why}` };
 }

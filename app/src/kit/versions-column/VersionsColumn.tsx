@@ -9,16 +9,22 @@
 // Behaviour: UI SDK Listbox with activation="manual" (Up and Down browse, Enter or Space chooses, typeahead). An option may
 // not hold buttons, so the switch is the pointer's way to what Left and Right do on the row, and is hidden from assistive
 // tech; the row's own name says which side it is on.
+// An AI editing this asset (D36) has one row on top, where a make being made stands: "Claude Code is editing from Version 2",
+// its last change and its newest look, and one action, Stop (closes the session without saving). It is not an option of the
+// list (it holds a button, and there is no version to pick yet): a group before it, with the kit Button. Hand-rolled: bencho
+// has nothing close (searched "live activity row: an agent working now with its last action, a picture and a stop button":
+// agent-run is a log of tool calls, the rest are other things).
 import { Listbox, ListboxItem } from "@ui-sdk/react/listbox";
 import { Undo2 } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
-import type { Version, VersionEntry } from "../../api/contract";
+import type { EditSession, Version, VersionEntry } from "../../api/contract";
 import { ignoreHeld } from "../held";
 import { PixelGrid } from "../pixel-loader/PixelLoader";
 import { keepInSight } from "../soft-scroll/keep";
 import { SoftScroll } from "../soft-scroll/SoftScroll";
 import { type Thumb, unfinished } from "../version-thumbs/thumbs";
-import { newestFirst, rowTime, stateWord } from "../words";
+import { Button } from "../button/Button";
+import { editedWords, editingWords, newestFirst, rowTime, stateWord } from "../words";
 import "./versions-column.css";
 
 export type Side = "before" | "now";
@@ -41,7 +47,36 @@ type Props = {
   reference?: { src: string; alt: string } | null;
   /** Lab only: force a row's look ("hover", "focus"). */
   force?: Record<number, string>;
+  /** AI edit sessions on this asset (D36): one row each on top. */
+  editing?: Editing[];
 };
+
+/** A session's row: its newest look as a URL the page can show (null: none yet), and Stop. */
+export type Editing = { session: EditSession; picture: string | null; stopping?: boolean; onStop: () => unknown };
+
+/** "Claude Code is editing from Version 2", what it did last, its newest look, and Stop. */
+function EditRow({ e }: { e: Editing }) {
+  const id = useId();
+  const s = e.session;
+  return (
+    <div className="vcol-row vcol-edit" role="group" aria-labelledby={`${id}-who`} data-state="editing">
+      <span className="vcol-words">
+        <span className="vcol-name" id={`${id}-who`}>
+          {editingWords(s)}
+        </span>
+        <span className="vcol-last" title={s.last ?? undefined}>
+          {s.last ?? "Looking at it"}
+        </span>
+        <Button className="vcol-stop" disabled={e.stopping} focusableWhenDisabled onClick={() => e.onStop()}>
+          {e.stopping ? "Stopping" : "Stop"}
+        </Button>
+      </span>
+      <span className="vcol-pic" data-empty={e.picture ? undefined : true}>
+        {e.picture ? <img src={e.picture} alt={`${s.by}'s newest look at it`} draggable={false} /> : <PixelGrid />}
+      </span>
+    </div>
+  );
+}
 
 /** What a row shows where its picture goes. A version with no picture says its state here, in words. */
 function Picture({ v, thumb }: { v: Row; thumb: Thumb }) {
@@ -77,7 +112,7 @@ function Picture({ v, thumb }: { v: Row; thumb: Thumb }) {
   );
 }
 
-export function VersionsColumn({ versions, thumbs, seen, before, now, onPut, reference, force }: Props) {
+export function VersionsColumn({ versions, thumbs, seen, before, now, onPut, reference, force, editing = [] }: Props) {
   const rows = newestFirst(versions);
   const id = useId();
   const list = useRef<HTMLDivElement>(null);
@@ -109,6 +144,9 @@ export function VersionsColumn({ versions, thumbs, seen, before, now, onPut, ref
         Versions · {versions.length}
       </p>
       <SoftScroll className="vcol-scroll">
+      {editing.map((e) => (
+        <EditRow key={e.session.session} e={e} />
+      ))}
       <Listbox
         ref={list}
         onKeyDownCapture={(e) => {
@@ -165,6 +203,7 @@ export function VersionsColumn({ versions, thumbs, seen, before, now, onPut, ref
                     </span>
                   </span>
                 )}
+                {editedWords(v) && <span className="vcol-edited">{editedWords(v)}</span>}
                 {v.accepted && <span className="vcol-tag mono">Accepted</span>}
                 {pair ? (
                   <>

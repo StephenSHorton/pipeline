@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { SetPiece } from "../api/contract";
-import { SAMPLE_CHECK_ITEMS, SAMPLE_LINE, SAMPLE_PIECES, SAMPLE_SHOW, SAMPLE_STEPS, SAMPLE_TROUBLE, SAMPLE_VERSIONS, SAMPLE_VERSIONS_RUNNING, SAMPLE_WENT_BACK } from "../api/samples";
+import { SAMPLE_CHECK_ITEMS, SAMPLE_LINE, SAMPLE_PIECES, SAMPLE_SHOW, SAMPLE_STEPS, SAMPLE_TROUBLE, SAMPLE_EDITED, SAMPLE_EDITING, SAMPLE_VERSIONS, SAMPLE_VERSIONS_RUNNING, SAMPLE_WENT_BACK } from "../api/samples";
 import { MakeLine } from "./make-line/MakeLine";
 import { Trouble } from "./trouble/Trouble";
 import type { Version } from "../api/contract";
@@ -296,6 +296,26 @@ describe("versions column", () => {
     // no buttons inside the rows
     expect(h.slice(h.indexOf('role="listbox"'))).not.toContain("<button");
   });
+  test("an AI editing it: one row on top, outside the list, with its last change and Stop (D36)", () => {
+    const h = renderToStaticMarkup(
+      <VersionsColumn thumbs={{}} versions={SAMPLE_VERSIONS} before={4} now={5} onPut={noop} editing={[{ session: SAMPLE_EDITING, picture: "data:look", onStop: noop }]} />,
+    );
+    const top = h.slice(0, h.indexOf('role="listbox"'));
+    expect(top).toContain("Claude Code is editing from Version 5");
+    expect(top).toContain("cut lower_jaw free; 0 open edges, 60 triangles added");
+    expect(top).toMatch(/<img src="data:look" alt="Claude Code&#x27;s newest look at it"/);
+    expect(top.match(/<button[^>]*>Stop<\/button>/g)?.length).toBe(1);
+    // still five versions to pick from, and no button inside them
+    expect(h.match(/role="option"/g)?.length).toBe(5);
+    expect(h.slice(h.indexOf('role="listbox"'))).not.toContain("<button");
+    const stopping = renderToStaticMarkup(<VersionsColumn thumbs={{}} versions={SAMPLE_VERSIONS} before={4} now={5} onPut={noop} editing={[{ session: { ...SAMPLE_EDITING, last: null }, picture: null, stopping: true, onStop: noop }]} />);
+    expect(stopping).toContain("Stopping");
+    expect(stopping).toContain("Looking at it");
+  });
+  test("a version an AI saved says who edited it from which version", () => {
+    const h = renderToStaticMarkup(<VersionsColumn thumbs={{}} versions={[...SAMPLE_VERSIONS, SAMPLE_EDITED]} before={5} now={6} onPut={noop} />);
+    expect(h.match(/class="vcol-edited">[^<]*</g)).toEqual(['class="vcol-edited">Edited from Version 5 by Claude Code<']);
+  });
   test("a row holds its picture and short marks; notes, settings and messages stay off it", () => {
     const h = renderToStaticMarkup(<VersionsColumn versions={SAMPLE_VERSIONS_RUNNING} thumbs={{ 1: "data:a", 2: "data:b", 3: null }} before={2} now={4} onPut={noop} />);
     const rows = h.split('<div class="vcol-row"').slice(1).map((r) => r.slice(r.indexOf(">") + 1).split("</span></div>")[0]!);
@@ -380,6 +400,9 @@ describe("decision bar", () => {
     expect(noFiles("running")).toBe("Game files are written when the version finishes");
     expect(noFiles("failed")).toBe("No game files: this version did not finish");
     expect(noFiles("done")).toBe("This version has no game files");
+    // a rigged version: the core's words, never a failure (D36)
+    expect(noFiles("done", "Game files: not made for rigged models yet")).toBe("Game files: not made for rigged models yet");
+    expect(noFiles("running", "Game files: not made for rigged models yet")).toBe("Game files are written when the version finishes");
   });
   test("a button for each engine that has files, and no Roblox note until it is pressed", () => {
     const files = { n: 4, at: null, after: { roblox: "After import, set ResampleMode to Pixelated." }, onOpen: async () => null };

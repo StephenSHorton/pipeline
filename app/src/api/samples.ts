@@ -1,6 +1,6 @@
 // SAMPLE DATA for the lab pages only. Every number, time and note here is made up to show the parts' states; none
 // of it is measured or read from an asset.
-import type { FilesSize, HardwareReport, Height, KnownSet, LicencesDue, ModelView, PendingShow, SetPiece, Trouble, Version, VersionEntry, Waiting } from "./contract";
+import type { EditSession, FilesSize, HardwareReport, Height, KnownSet, LicencesDue, ModelView, PendingShow, SetPiece, Trouble, Version, VersionEntry, Waiting } from "./contract";
 
 const at = (h: number, m: number) => new Date(2026, 11, 13, h, m).toISOString();
 
@@ -104,6 +104,29 @@ export const SAMPLE_VERSIONS_RUNNING: typeof SAMPLE_VERSIONS = SAMPLE_VERSIONS.m
     ? { ...v, state: "running", trouble: null, settings_change: [{ path: "bake.ao_strength", from: 1, to: 0.7, reason: "so the eye is not lost in shadow" }] }
     : v,
 );
+
+/** An AI's edit session on the hen (D36): its row on top of the versions list. */
+export const SAMPLE_EDITING: EditSession = {
+  session: "hen-1a2b3c",
+  asset: "/samples/hen",
+  name: "hen",
+  from: 5,
+  by: "Claude Code",
+  last: "cut lower_jaw free; 0 open edges, 60 triangles added",
+  picture: null,
+};
+
+/** Version 6, which that session saved: an edit of Version 5. */
+export const SAMPLE_EDITED: (typeof SAMPLE_VERSIONS)[number] = {
+  ...SAMPLE_VERSIONS[SAMPLE_VERSIONS.length - 1]!,
+  n: 6,
+  from: 5,
+  accepted: false,
+  note: null,
+  settings_change: [],
+  trouble: null,
+  why: { kind: "edit", text: "Opened the beak and keyed a Peck clip", by: "Claude Code", from: 5 },
+};
 
 export const SAMPLE_CHECK_ITEMS = [
   { level: "fail" as const, text: "Engine export: Roblox file over 10,000 triangles" },

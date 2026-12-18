@@ -336,6 +336,13 @@ fn changes_undo_checkpoints_and_refusals() {
         w.svc.read_asset_file(Some(&w.a()), rel).unwrap(),
         b"\x89PNG fake"
     );
+    // the app's session row: edit_list and the edit-event give the newest look (D38)
+    let listed = w.call("edit_list", json!({})).unwrap();
+    assert_eq!(listed[0]["picture"], json!(rel));
+    let (evs, _) = w.ctx.events.after(0, Duration::ZERO);
+    assert!(evs.iter().any(|e| e["channel"] == "edit-event"
+        && e["event"]["state"] == "looked"
+        && e["event"]["picture"] == json!(rel)));
     // checkpoint, more changes, rollback
     let c = w.call("checkpoint", s(json!({"tag": "jaw"}))).unwrap();
     assert_eq!(c["tag"], "jaw");

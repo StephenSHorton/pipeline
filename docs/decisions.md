@@ -657,6 +657,32 @@ These follow from the decisions above and the corrections below.
   the second `weights` call (the head on the palate cap) the mouth still opens, half as wide (2.0 cm, measured with
   the jaw cut free all round), with the palate stretched after the jaw; `weights` now says so in its answer. No sound is made.
 
+### D38. The app shows an AI's edit as one row in the versions list, and its saved version like any other
+
+- **Decision:** while an AI edits an asset (D36), its light table shows one more row on top of the versions list, where
+  a version being made stands: who is editing from which version, its last change and its newest look, with one action,
+  Stop, which closes the session without saving. The row comes from `edit-event` and, when the screen opens, from
+  `edit_list`. The version a session saves is a version like the others, marked "Edited from Version N by <who>", with
+  the AI's one-line why on the what-changed line. A rigged version's line under the decision bar says "Game files: not
+  made for rigged models yet", not a failure. No new screen, control or pop-up (D16 to D20).
+- **Reason:** the plan for D33 proposed this (its section 5), kept inside the Light Table. The owner's words for the
+  work: "this app is meant to be driven by ai, like people use blender", and "AI can interact with it any way it wants
+  to through curl commands": the person sees what an AI does without driving it.
+- **Picks of this piece's builder, not the owner's words:**
+  - The row is not an option of the list (it holds Stop, and there is no version to pick yet), and may grow taller than
+    a version's row so its last change is not cut mid-line (three lines at most, whole in its tooltip).
+  - The newest picture is the first view of the newest `look` or `frames` call; `edit_list` now gives it (`picture`,
+    and `stem`).
+  - The words are the worker's own ("cut lower_jaw free; 0 open edges, 60 triangles added"): the app does not rephrase
+    them.
+  - The plan's proposal to show the `frames` sheet with the saved version is not built: a 116 px row picture is too
+    small for an eight-frame sheet, and playing the clip comes in Slice 2. The owner's call where it goes.
+- **Measured (2026-12-18, a scratch copy of the farm set, dev bridge and Vite, headless Chrome):** every edit command
+  through HTTP (`stages/edit/tests/bridge_check.py`: 89 rows ok, refusals included, and a closed session saved nothing),
+  then the bark replay saved Version 3 (check_master 0 fail, check_motion 0 fail, all four maps byte for byte); the
+  row appeared by `edit-event` while the page was open, came back from `edit_list` after a reload, and Stop closed the
+  session with no version saved (`app/scripts/prove-edit.ts`). The app window's own listener was not started.
+
 ## Open (not decided)
 
 - **FBX for rigs.** sculta has no FBX export and BoneDry has none either. Keep a user-installed Blender for the

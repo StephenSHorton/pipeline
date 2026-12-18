@@ -138,6 +138,16 @@ export function assetWords(name: string): string {
  * What a version that is not finished is doing, or how it ended; a finished one needs no word. A note being read is told
  * apart from one nobody can read (D30): only the second has something to say (`trouble`).
  */
+/** The session row of an AI editing this asset (D36): "Claude Code is editing from Version 2". */
+export const editingWords = (s: { by: string; from: number }): string => `${s.by} is editing from Version ${s.from}`;
+
+/** The mark on a version an AI edited and saved: "Edited from Version 2 by Claude Code"; null for any other. */
+export function editedWords(v: Pick<VersionEntry, "why" | "from">): string | null {
+  if (v.why.kind !== "edit") return null;
+  const from = v.why.from ?? v.from;
+  return `Edited${from != null ? ` from Version ${from}` : ""} by ${v.why.by === "you" ? "you" : v.why.by}`;
+}
+
 export function stateWord(v: Pick<VersionEntry, "state" | "trouble">): string | null {
   if (v.state === "waiting_for_agent") return !v.trouble ? READING : v.trouble.get_claude ? "Needs Claude Code" : "Not started";
   return { running: "Making", failed: "Failed", stopped: "Stopped", done: null }[v.state];

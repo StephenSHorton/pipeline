@@ -52,6 +52,8 @@ type Props = {
   set?: { name: string; standing: number | null } | null;
   /** The shown version's game files; null when it has none. */
   files: FilesProps | null;
+  /** Why a finished version has none, in the core's words ("Game files: not made for rigged models yet"). */
+  noFilesWhy?: string | null;
   onTypingChange?: (typing: boolean) => void;
   /** Lab only. */
   sizeOpen?: boolean;
@@ -70,7 +72,7 @@ export function DecisionBar(p: Props) {
   const make = canMake(p.note, p.picked);
   const line = lineSays(p.note, p.picked, p.running ?? null, p.ahead ?? [], p.sent ?? []);
   const stands = p.set ? inTheSet(p.set.name, p.now, p.set.standing) : null;
-  const says = p.nowState === "done" && stands ? `${stands.words} · ${noFiles(p.nowState)}` : noFiles(p.nowState);
+  const says = p.nowState === "done" && stands ? `${stands.words} · ${noFiles(p.nowState, p.noFilesWhy)}` : noFiles(p.nowState, p.noFilesWhy);
   const accept = canAccept(p.nowState, p.nowAccepted);
   // Accept is spent once pressed and Undo is gone once pressed: focus goes to the other one, not to the page
   const acceptBtn = useRef<HTMLButtonElement>(null);

@@ -316,6 +316,24 @@ fn write_files(
     svc.write_files(&asset, n, sink(&app))
 }
 
+/// An AI's edit sessions, for the versions list's session row (D33, D36): through the command table, as over HTTP.
+fn table_call(app: &AppHandle, name: &str, args: serde_json::Value) -> Result<serde_json::Value, String> {
+    let events = app.state::<Arc<Events>>().inner().clone();
+    let ctx = Ctx::window(sink(app), events);
+    pipeline_app_core::api::dispatch(name, &args, app.state::<Service>().inner(), &ctx).map_err(|r| r.error)
+}
+
+#[tauri::command(async)]
+fn edit_list(app: AppHandle) -> Result<serde_json::Value, String> {
+    table_call(&app, "edit_list", serde_json::json!({}))
+}
+
+/// Stop on the session row: the session closes without saving.
+#[tauri::command(async)]
+fn edit_close(app: AppHandle, session: String) -> Result<serde_json::Value, String> {
+    table_call(&app, "edit_close", serde_json::json!({"session": session}))
+}
+
 #[tauri::command]
 fn read_set(svc: State<'_, Service>, set: String) -> Result<SetView, String> {
     svc.read_set(&set)
@@ -595,7 +613,9 @@ pub fn start() {
             pending_show,
             dismiss_show,
             set_typing,
-            open_files
+            open_files,
+            edit_list,
+            edit_close
         ])
         .build(tauri::generate_context!())
         .expect("error while starting the Pipeline app")
