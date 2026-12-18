@@ -48,6 +48,8 @@ pub struct Service {
     sizing: Arc<Mutex<Sizing>>,
     /// Made-up hardware for the dev bridge and tests (`with_pretend_hardware`); the app window never sets it.
     pretend: Arc<Mutex<Option<Pretend>>>,
+    /// The AI's edit sessions (D33, edit.rs).
+    pub edits: Arc<crate::edit::Edits>,
 }
 
 /// Which versions' game files still have to be looked at for their size.
@@ -58,6 +60,17 @@ struct Sizing {
     /// Assets begun since the app opened. Game files of theirs written before the guess came are written again; an older
     /// asset's are left as they are until the person asks for something.
     fresh: HashSet<PathBuf>,
+}
+
+/// What a rigged version's game files say (D33, Slice 1): no exporter takes a rig yet, and the master itself passed.
+pub const RIGGED: &str = "Game files: not made for rigged models yet";
+
+/// Is the master under `export` (`takes/<n>/export/<stem>`) rigged? Its asset.json says so (`rig` not null).
+pub fn rigged(export: &Path) -> bool {
+    std::fs::read(export.join("asset.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .is_some_and(|v| v["rig"].is_object())
 }
 
 /// One licence that still needs accepting, as the agreements screen lists it.
@@ -239,6 +252,7 @@ impl Service {
             files: Files::default(),
             sizing: Arc::default(),
             pretend: Arc::default(),
+            edits: Arc::default(),
         };
         let next = svc.clone();
         svc.maker.when_free(move || {
@@ -250,6 +264,7 @@ impl Service {
 
     /// The app is closing: stop the make going on and wait for it. What waits in line stays in its file.
     pub fn close(&self) {
+        self.edits.close();
         self.guesser.close();
         self.files.close();
         self.maker.close(&self.runner);
@@ -663,7 +678,7 @@ impl Service {
 
     // ---- versions (D20) ----
 
-    fn asset_dir(path: &str) -> crate::Result<PathBuf> {
+    pub(crate) fn asset_dir(path: &str) -> crate::Result<PathBuf> {
         let p = PathBuf::from(path);
         if !p.is_dir() {
             return Err(format!("no such asset folder: {path}"));
@@ -1416,6 +1431,10 @@ impl Service {
             a,
             &state::merged_settings_from(&settings_file, st.flow_json().as_deref()).0,
         );
+        let export = a.join(&e.dir).join("export").join(&stem);
+        if rigged(&export) {
+            return Err(RIGGED.into());
+        }
         Ok(Rewrite {
             asset: a.to_path_buf(),
             n,
@@ -1441,6 +1460,14 @@ impl Service {
         }
         let stem = state::stem_of(a, settings);
         let export = a.join(&e.dir).join("export").join(stem);
+        if rigged(&export) {
+            return Some(FilesSize {
+                height: None,
+                state: height::FilesState::Rigged,
+                problem: Some(RIGGED.into()),
+                details: None,
+            });
+        }
         self.files.size(a, e.version.n, &export)
     }
 

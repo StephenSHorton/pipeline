@@ -1,0 +1,1126 @@
+//! Edit sessions (D33): an AI opens a finished version, changes it through the edit commands, and saves the result as
+//! the asset's next version. The core keeps the session (its folder, snapshots after each change, undo, checkpoints, the
+//! log) and saves it; the Python edit worker holds the model. How the two talk is docs/edit-worker.md.
+//!
+//! ```text
+//! <asset>/edits/<id>/
+//!     session.json   who opened it, from which version, the snapshot history and checkpoints
+//!     edit.json      every call and its answer
+//!     model/         the worker's live model
+//!     snaps/<k>/     model/ after change k (0: as opened)
+//!     pictures/      what look and frames drew
+//!     worker.log     the worker's stderr
+//! ```
+//!
+//! A session survives the app closing: `edit_list` finds it in the known sets' assets, and the next call starts a worker on
+//! its newest snapshot. Nothing is saved without `edit_save`; nothing overwrites a version.
+use crate::api::{self, Ctx, Refusal};
+use crate::service::Service;
+use crate::state;
+use crate::versions::{self, Checks, Version, VersionState, Why, WhyKind};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// The protocol version this core speaks (docs/edit-worker.md).
+pub const PROTOCOL: u64 = 1;
+
+/// Sent on the `edit-event` channel whenever a session opens, changes, saves or closes.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EditEvent {
+    pub asset: String,
+    pub name: String,
+    pub session: String,
+    pub from: u32,
+    pub by: String,
+    /// `open`, `changed`, `looked`, `saved` or `closed`.
+    pub state: &'static str,
+    /// The last action in plain words ("cut lower_jaw free; 0 open edges").
+    pub last: Option<String>,
+    /// The newest picture, relative to the asset folder.
+    pub picture: Option<String>,
+    /// The version it was saved as.
+    pub n: Option<u32>,
+}
+
+/// `session.json`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Meta {
+    id: String,
+    asset: String,
+    name: String,
+    stem: String,
+    from: u32,
+    by: String,
+    opened: String,
+    /// The snapshots, oldest first; the last is the model now.
+    history: Vec<u32>,
+    tags: BTreeMap<String, u32>,
+    next_k: u32,
+    seq: u32,
+    kind: Option<String>,
+    budget: u64,
+    size: Option<u64>,
+    summary: Value,
+    last: Option<String>,
+    last_look: Option<String>,
+    last_frames: Option<String>,
+}
+
+/// A running worker process.
+struct Worker {
+    child: Child,
+    stdin: ChildStdin,
+    lines: Receiver<Option<String>>,
+    next: u64,
+    commands: HashSet<String>,
+    tail: Arc<Mutex<VecDeque<String>>>,
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+struct Session {
+    dir: PathBuf,
+    meta: Meta,
+    worker: Option<Worker>,
+}
+
+/// The open sessions this app holds, and the worker command (tests give their own).
+#[derive(Default)]
+pub struct Edits {
+    open: Mutex<HashMap<String, Arc<Mutex<Session>>>>,
+    worker: Mutex<Option<Vec<String>>>,
+}
+
+impl Edits {
+    /// Use this command for the worker in place of `<py> -u <checkout>/stages/edit/worker.py` (tests).
+    pub fn set_worker(&self, cmd: Vec<String>) {
+        *self.worker.lock().unwrap() = Some(cmd);
+    }
+
+    /// The app is closing: every worker is stopped; the sessions stay on disk.
+    pub fn close(&self) {
+        let all: Vec<_> = self.open.lock().unwrap().drain().map(|(_, s)| s).collect();
+        for s in all {
+            if let Ok(mut s) = s.lock() {
+                quit(&mut s);
+            }
+        }
+    }
+}
+
+/// What went wrong in one exchange with the worker.
+enum Trouble {
+    Refused(Refusal),
+    Died(String),
+}
+
+fn timeout_of(cmd: &str) -> Duration {
+    Duration::from_secs(match cmd {
+        "look" | "frames" => 120,
+        "open" | "save" | "load" => 180,
+        _ => 60,
+    })
+}
+
+fn tail_text(tail: &Arc<Mutex<VecDeque<String>>>) -> String {
+    let t = tail.lock().unwrap();
+    t.back()
+        .cloned()
+        .unwrap_or_else(|| "it said nothing".into())
+}
+
+impl Worker {
+    fn start(
+        cmd: &[String],
+        cwd: Option<&Path>,
+        env: &[(String, String)],
+        dir: &Path,
+    ) -> Result<Worker, String> {
+        let (prog, rest) = cmd.split_first().ok_or("no edit worker command")?;
+        let mut c = Command::new(prog);
+        c.args(rest)
+            .arg("--session")
+            .arg(dir)
+            .env("PYTHONUNBUFFERED", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        for (k, v) in env {
+            c.env(k, v);
+        }
+        if let Some(d) = cwd {
+            c.current_dir(d);
+        }
+        let mut child = c
+            .spawn()
+            .map_err(|e| format!("the edit worker could not start ({prog}): {e}"))?;
+        let stdin = child.stdin.take().unwrap();
+        let out = child.stdout.take().unwrap();
+        let err = child.stderr.take().unwrap();
+        let (tx, lines) = channel();
+        std::thread::spawn(move || {
+            for l in BufReader::new(out).lines() {
+                match l {
+                    Ok(l) => {
+                        if tx.send(Some(l)).is_err() {
+                            return;
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+            let _ = tx.send(None);
+        });
+        let tail: Arc<Mutex<VecDeque<String>>> = Arc::default();
+        let (t, log) = (tail.clone(), dir.join("worker.log"));
+        std::thread::spawn(move || {
+            let mut f = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(log)
+                .ok();
+            for l in BufReader::new(err).lines().map_while(Result::ok) {
+                if let Some(f) = f.as_mut() {
+                    let _ = writeln!(f, "{l}");
+                }
+                let mut q = t.lock().unwrap();
+                if !l.trim().is_empty() {
+                    q.push_back(l);
+                }
+                if q.len() > 20 {
+                    q.pop_front();
+                }
+            }
+        });
+        let mut w = Worker {
+            child,
+            stdin,
+            lines,
+            next: 1,
+            commands: HashSet::new(),
+            tail,
+        };
+        let hello = match w.lines.recv_timeout(Duration::from_secs(30)) {
+            Ok(Some(l)) => serde_json::from_str::<Value>(&l).ok(),
+            Ok(None) | Err(_) => None,
+        };
+        let Some(hello) = hello.filter(|h| h["hello"] == "pipeline-edit-worker") else {
+            return Err(format!(
+                "the edit worker did not start: {}",
+                tail_text(&w.tail)
+            ));
+        };
+        if hello["protocol"].as_u64() != Some(PROTOCOL) {
+            return Err(format!(
+                "the edit worker speaks protocol {}, this app {PROTOCOL}: the checkout and the app do not match",
+                hello["protocol"]
+            ));
+        }
+        w.commands = hello["commands"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(w)
+    }
+
+    /// One request, one answer: `(result, changed)`.
+    fn ask(&mut self, cmd: &str, args: &Value) -> Result<(Value, bool), Trouble> {
+        let id = self.next;
+        self.next += 1;
+        let line = json!({"id": id, "cmd": cmd, "args": args}).to_string();
+        let died = |w: &Worker, what: &str| {
+            Trouble::Died(format!(
+                "the edit worker {what}: {}; the session is as it was after the last change",
+                tail_text(&w.tail)
+            ))
+        };
+        if writeln!(self.stdin, "{line}")
+            .and_then(|()| self.stdin.flush())
+            .is_err()
+        {
+            return Err(died(self, "stopped"));
+        }
+        let answer = match self.lines.recv_timeout(timeout_of(cmd)) {
+            Ok(Some(l)) => l,
+            Ok(None) | Err(RecvTimeoutError::Disconnected) => {
+                // give stderr a moment to arrive, for the message
+                std::thread::sleep(Duration::from_millis(50));
+                return Err(died(self, "stopped"));
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                return Err(died(
+                    self,
+                    &format!("did not answer {cmd} in {} s", timeout_of(cmd).as_secs()),
+                ));
+            }
+        };
+        let Ok(v) = serde_json::from_str::<Value>(&answer) else {
+            return Err(died(self, "answered something that is not the protocol"));
+        };
+        if v["id"].as_u64() != Some(id) {
+            return Err(died(self, "answered something that is not the protocol"));
+        }
+        if v["ok"] == true {
+            Ok((v["result"].clone(), v["changed"] == true))
+        } else {
+            let valid = v["valid"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .map(|x| {
+                            x.as_str()
+                                .map(str::to_string)
+                                .unwrap_or_else(|| x.to_string())
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            Err(Trouble::Refused(Refusal::with(
+                v["error"]
+                    .as_str()
+                    .unwrap_or("the edit worker refused it")
+                    .to_string(),
+                valid,
+            )))
+        }
+    }
+}
+
+fn quit(s: &mut Session) {
+    if let Some(mut w) = s.worker.take() {
+        let _ = w.ask("quit", &json!({}));
+        drop(w.stdin.flush());
+        let t = std::time::Instant::now();
+        while t.elapsed() < Duration::from_secs(3) {
+            if let Ok(Some(_)) = w.child.try_wait() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+// ---- files ----
+
+fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for e in std::fs::read_dir(from)? {
+        let e = e?;
+        let (src, dst) = (e.path(), to.join(e.file_name()));
+        if e.file_type()?.is_dir() {
+            copy_dir(&src, &dst)?;
+        } else {
+            std::fs::copy(&src, &dst)?;
+        }
+    }
+    Ok(())
+}
+
+fn io(what: &Path) -> impl Fn(std::io::Error) -> Refusal + '_ {
+    move |e| Refusal::new(format!("{}: {e}", what.display()))
+}
+
+impl Session {
+    fn asset(&self) -> PathBuf {
+        PathBuf::from(&self.meta.asset)
+    }
+
+    fn save_meta(&self) -> Result<(), Refusal> {
+        versions::write_json(&self.dir.join("session.json"), &self.meta).map_err(Refusal::from)
+    }
+
+    /// Copy model/ to a new snapshot, the newest.
+    fn snapshot(&mut self) -> Result<(), Refusal> {
+        let k = self.meta.next_k;
+        let to = self.dir.join("snaps").join(k.to_string());
+        let _ = std::fs::remove_dir_all(&to);
+        copy_dir(&self.dir.join("model"), &to).map_err(io(&to))?;
+        self.meta.next_k += 1;
+        self.meta.history.push(k);
+        Ok(())
+    }
+
+    /// Put the newest snapshot back over model/.
+    fn restore(&self) -> Result<(), Refusal> {
+        let k = *self
+            .meta
+            .history
+            .last()
+            .ok_or("this session has no snapshot")?;
+        let (from, model) = (
+            self.dir.join("snaps").join(k.to_string()),
+            self.dir.join("model"),
+        );
+        let _ = std::fs::remove_dir_all(&model);
+        copy_dir(&from, &model).map_err(io(&from))
+    }
+
+    /// Append one call to edit.json.
+    fn log(&mut self, name: &str, args: &Value, answer: &Result<Value, Refusal>, changed: bool) {
+        self.meta.seq += 1;
+        let p = self.dir.join("edit.json");
+        let mut log: Value = std::fs::read(&p)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_else(|| json!({"calls": []}));
+        let mut entry = json!({"seq": self.meta.seq, "at": versions::now(), "name": name, "args": args, "ok": answer.is_ok(), "changed": changed});
+        match answer {
+            Ok(v) => entry["answer"] = v.clone(),
+            Err(r) => {
+                entry["error"] = json!(r.error);
+                entry["valid"] = json!(r.valid);
+            }
+        }
+        if let Some(calls) = log["calls"].as_array_mut() {
+            calls.push(entry);
+        }
+        for k in ["session", "asset", "from", "by", "opened"] {
+            log[k] = match k {
+                "session" => json!(self.meta.id),
+                "asset" => json!(self.meta.name),
+                "from" => json!(self.meta.from),
+                "by" => json!(self.meta.by),
+                _ => json!(self.meta.opened),
+            };
+        }
+        if let Err(e) = versions::write_json(&p, &log) {
+            eprintln!("edit.json: {e}");
+        }
+    }
+
+    fn event(&self, state: &'static str, n: Option<u32>) -> EditEvent {
+        EditEvent {
+            asset: self.meta.asset.clone(),
+            name: self.meta.name.clone(),
+            session: self.meta.id.clone(),
+            from: self.meta.from,
+            by: self.meta.by.clone(),
+            state,
+            last: self.meta.last.clone(),
+            picture: self
+                .meta
+                .last_frames
+                .clone()
+                .or(self.meta.last_look.clone()),
+            n,
+        }
+    }
+
+    fn listed(&self) -> Value {
+        json!({"session": self.meta.id, "asset": self.meta.asset, "name": self.meta.name, "from": self.meta.from,
+               "by": self.meta.by, "opened": self.meta.opened, "calls": self.meta.seq,
+               "changes": self.meta.history.len().saturating_sub(1), "last": self.meta.last,
+               "live": self.worker.is_some(), "summary": self.meta.summary})
+    }
+}
+
+/// The worker command for this service: the tests' own, else `<py> -u <checkout>/stages/edit/worker.py`.
+/// The worker's command line, the folder it runs in and its environment.
+type WorkerCmd = (Vec<String>, Option<PathBuf>, Vec<(String, String)>);
+
+fn worker_cmd(svc: &Service) -> Result<WorkerCmd, Refusal> {
+    let st = svc.get_settings();
+    let root = st.pipeline_root();
+    if let Some(c) = svc.edits.worker.lock().unwrap().clone() {
+        return Ok((c, root, st.tool_env()));
+    }
+    let root = root.ok_or("set the Pipeline checkout in Settings: the edit worker lives there")?;
+    let script = root.join("stages/edit/worker.py");
+    if !script.is_file() {
+        return Err(Refusal::new(format!(
+            "no edit worker in this checkout ({})",
+            script.display()
+        )));
+    }
+    Ok((
+        vec![st.python(), "-u".into(), script.display().to_string()],
+        Some(root),
+        st.tool_env(),
+    ))
+}
+
+/// Start a worker for this session if none runs, on its newest snapshot.
+fn ensure(svc: &Service, s: &mut Session) -> Result<(), Refusal> {
+    if s.worker.is_some() {
+        return Ok(());
+    }
+    s.restore()?;
+    let (cmd, cwd, env) = worker_cmd(svc)?;
+    let mut w = Worker::start(&cmd, cwd.as_deref(), &env, &s.dir)?;
+    match w.ask("load", &json!({})) {
+        Ok((summary, _)) => {
+            s.meta.summary = summary;
+            s.worker = Some(w);
+            Ok(())
+        }
+        Err(Trouble::Refused(r)) => Err(Refusal::new(format!(
+            "the edit worker could not load this session: {}",
+            r.error
+        ))),
+        Err(Trouble::Died(e)) => Err(Refusal::new(e)),
+    }
+}
+
+/// One exchange; a worker that died is dropped and the newest snapshot put back.
+fn ask(svc: &Service, s: &mut Session, cmd: &str, args: &Value) -> Result<(Value, bool), Refusal> {
+    ensure(svc, s)?;
+    let w = s.worker.as_mut().unwrap();
+    match w.ask(cmd, args) {
+        Ok(r) => Ok(r),
+        Err(Trouble::Refused(r)) => Err(r),
+        Err(Trouble::Died(e)) => {
+            s.worker = None;
+            let _ = s.restore();
+            Err(Refusal::new(e))
+        }
+    }
+}
+
+/// After a refused change: the newest snapshot back, and the worker told to read it.
+fn put_back(svc: &Service, s: &mut Session) {
+    if s.restore().is_ok()
+        && let Some(w) = s.worker.as_mut()
+        && w.ask("load", &json!({})).is_err()
+    {
+        s.worker = None;
+    }
+    let _ = svc;
+}
+
+// ---- finding sessions ----
+
+fn id_of(a: &Value) -> String {
+    a["session"].as_str().unwrap_or("").to_string()
+}
+
+/// Every session folder in the known sets' assets: (id, folder).
+fn on_disk(svc: &Service) -> Vec<(String, PathBuf)> {
+    let mut out = vec![];
+    for set in svc.list_sets() {
+        for asset in std::fs::read_dir(&set.path).into_iter().flatten().flatten() {
+            for s in std::fs::read_dir(asset.path().join("edits"))
+                .into_iter()
+                .flatten()
+                .flatten()
+            {
+                let p = s.path();
+                if p.join("session.json").is_file() {
+                    out.push((s.file_name().to_string_lossy().into_owned(), p));
+                }
+            }
+        }
+    }
+    out
+}
+
+fn load(dir: &Path) -> Option<Session> {
+    let meta: Meta = serde_json::from_slice(&std::fs::read(dir.join("session.json")).ok()?).ok()?;
+    Some(Session {
+        dir: dir.to_path_buf(),
+        meta,
+        worker: None,
+    })
+}
+
+fn session(svc: &Service, id: &str) -> Result<Arc<Mutex<Session>>, Refusal> {
+    if let Some(s) = svc.edits.open.lock().unwrap().get(id) {
+        return Ok(s.clone());
+    }
+    let found = on_disk(svc);
+    if let Some(s) = found
+        .iter()
+        .find(|(i, _)| i == id)
+        .and_then(|(_, d)| load(d))
+    {
+        let s = Arc::new(Mutex::new(s));
+        return Ok(svc
+            .edits
+            .open
+            .lock()
+            .unwrap()
+            .entry(id.to_string())
+            .or_insert(s)
+            .clone());
+    }
+    let mut valid: Vec<String> = svc.edits.open.lock().unwrap().keys().cloned().collect();
+    valid.extend(found.into_iter().map(|(i, _)| i));
+    valid.sort();
+    valid.dedup();
+    Err(Refusal::with(
+        format!("no open edit session \"{id}\"; edit_list lists them"),
+        valid,
+    ))
+}
+
+/// The kind's triangle budget when `faces` is null (D34): vehicle and building 2,000, plant 3,000, others 1,107.
+pub fn budget_of(faces: &Value, kind: Option<&str>) -> u64 {
+    faces.as_u64().filter(|f| *f >= 4).unwrap_or(match kind {
+        Some("vehicle") | Some("building") => 2000,
+        Some("plant") => 3000,
+        _ => 1107,
+    })
+}
+
+fn new_id(stem: &str) -> String {
+    let slug: String = stem
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .take(24)
+        .collect();
+    format!(
+        "{}-{:06x}",
+        if slug.is_empty() { "edit" } else { &slug },
+        crate::make::random_seed() & 0xff_ffff
+    )
+}
+
+fn url_of(asset: &str, rel: &str) -> String {
+    format!(
+        "/api/file?asset={}&rel={}",
+        crate::http::encode(asset),
+        crate::http::encode(rel)
+    )
+}
+
+// ---- the commands ----
+
+pub fn open(svc: &Service, a: &Value, ctx: &Ctx) -> Result<Value, Refusal> {
+    let asset = Service::asset_dir(a["asset"].as_str().unwrap_or(""))?;
+    let from = a["from"]
+        .as_u64()
+        .and_then(|n| u32::try_from(n).ok())
+        .ok_or("from must be a version number")?;
+    let by = a["by"]
+        .as_str()
+        .filter(|b| !b.trim().is_empty())
+        .unwrap_or("An agent")
+        .to_string();
+    // only sets this app knows (the plan's rule): open_set first
+    let sets: Vec<PathBuf> = svc
+        .list_sets()
+        .into_iter()
+        .map(|k| PathBuf::from(k.path))
+        .collect();
+    let parent = asset
+        .parent()
+        .map(|p| p.canonicalize().unwrap_or_else(|_| p.to_path_buf()));
+    if !parent.as_ref().is_some_and(|p| {
+        sets.iter()
+            .any(|k| k.canonicalize().unwrap_or_else(|_| k.clone()) == *p)
+    }) {
+        return Err(Refusal::with(
+            "Pipeline does not know this asset's set: open it first (open_set)",
+            sets.iter().map(|p| p.display().to_string()).collect(),
+        ));
+    }
+    if !state::looks_like_asset(&asset) && !asset.join("takes").is_dir() {
+        return Err(Refusal::new(format!(
+            "not an asset folder: {}",
+            asset.display()
+        )));
+    }
+    svc.maker.not_making(&svc.runner, &asset)?;
+    let e = svc
+        .maker
+        .finished(&svc.runner, &asset, from)
+        .map_err(|err| {
+            let done: Vec<String> = versions::list(&asset)
+                .into_iter()
+                .filter(|v| v.version.state == VersionState::Done)
+                .map(|v| v.version.n.to_string())
+                .collect();
+            Refusal::with(
+                format!("{err}: only a finished version can be edited"),
+                done,
+            )
+        })?;
+    let st = svc.get_settings();
+    let settings_file = versions::settings_file(&asset, &e);
+    let settings = state::merged_settings_from(&settings_file, st.flow_json().as_deref()).0;
+    let stem = state::stem_of(&asset, &settings);
+    let vdir = asset.join(&e.dir);
+    let export = vdir.join("export").join(&stem);
+    let master = [export.join("master.glb"), vdir.join(format!("{stem}.glb"))]
+        .into_iter()
+        .find(|p| p.is_file())
+        .ok_or_else(|| Refusal::new(format!("Version {from} has no finished model to edit")))?;
+    let kind = settings["kind"]
+        .as_str()
+        .map(str::to_string)
+        .or_else(|| crate::height::read(&asset).and_then(|h| h.kind));
+    let budget = budget_of(&settings["faces"], kind.as_deref());
+    let name = asset
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    let id = new_id(&stem);
+    let dir = asset.join("edits").join(&id);
+    for sub in ["model", "snaps", "pictures"] {
+        std::fs::create_dir_all(dir.join(sub)).map_err(io(&dir))?;
+    }
+    let meta = Meta {
+        id: id.clone(),
+        asset: asset.display().to_string(),
+        name,
+        stem: stem.clone(),
+        from,
+        by,
+        opened: versions::now(),
+        history: vec![],
+        tags: BTreeMap::new(),
+        next_k: 0,
+        seq: 0,
+        kind: kind.clone(),
+        budget,
+        size: settings["size"].as_u64(),
+        summary: Value::Null,
+        last: None,
+        last_look: None,
+        last_frames: None,
+    };
+    let mut s = Session {
+        dir: dir.clone(),
+        meta,
+        worker: None,
+    };
+    let opened = (|| {
+        let (cmd, cwd, env) = worker_cmd(svc)?;
+        let mut w = Worker::start(&cmd, cwd.as_deref(), &env, &dir)?;
+        let asset_json = export.join("asset.json");
+        let args = json!({"master": master, "asset_json": asset_json.is_file().then_some(&asset_json), "stem": stem,
+                          "kind": kind, "height_m": crate::height::metres(&asset), "budget": budget});
+        let summary = match w.ask("open", &args) {
+            Ok((v, _)) => v,
+            Err(Trouble::Refused(r)) => return Err(r),
+            Err(Trouble::Died(e)) => return Err(Refusal::new(e)),
+        };
+        s.meta.summary = summary;
+        s.worker = Some(w);
+        s.snapshot()?;
+        s.save_meta()
+    })();
+    if let Err(r) = opened {
+        quit(&mut s);
+        let _ = std::fs::remove_dir_all(&dir);
+        if std::fs::read_dir(asset.join("edits")).is_ok_and(|mut d| d.next().is_none()) {
+            let _ = std::fs::remove_dir(asset.join("edits"));
+        }
+        return Err(r);
+    }
+    let answer = json!({"session": id, "asset": s.meta.asset, "name": s.meta.name, "from": from, "by": s.meta.by, "summary": s.meta.summary});
+    s.log("edit_open", a, &Ok(answer.clone()), false);
+    let _ = s.save_meta();
+    ctx.sink.edit(&s.event("open", None));
+    svc.edits
+        .open
+        .lock()
+        .unwrap()
+        .insert(id, Arc::new(Mutex::new(s)));
+    Ok(answer)
+}
+
+pub fn list(svc: &Service) -> Result<Value, Refusal> {
+    let mut ids: Vec<String> = on_disk(svc).into_iter().map(|(i, _)| i).collect();
+    ids.extend(svc.edits.open.lock().unwrap().keys().cloned());
+    ids.sort();
+    ids.dedup();
+    let mut out = vec![];
+    for id in ids {
+        if let Ok(s) = session(svc, &id) {
+            let s = s.lock().unwrap();
+            if s.dir.join("session.json").is_file() {
+                out.push(s.listed());
+            }
+        }
+    }
+    Ok(Value::Array(out))
+}
+
+/// A worker-backed command (docs/edit-worker.md section 7).
+pub fn call_worker(svc: &Service, name: &str, a: &Value, ctx: &Ctx) -> Result<Value, Refusal> {
+    let changes = api::find(name).is_some_and(|c| c.changes_model);
+    let s = session(svc, &id_of(a))?;
+    let mut s = s.lock().unwrap();
+    let mut args = a.clone();
+    if let Some(o) = args.as_object_mut() {
+        o.remove("session");
+        o.retain(|_, v| !v.is_null());
+    }
+    let answer = (|| {
+        ensure(svc, &mut s)?;
+        if !s.worker.as_ref().unwrap().commands.contains(name) {
+            return Err(Refusal::new(format!(
+                "{name} is not built yet in the edit worker"
+            )));
+        }
+        let (mut result, changed) = ask(svc, &mut s, name, &args)?;
+        if changed {
+            s.snapshot()?;
+            if let Some(sum) = result.get("summary").filter(|v| v.is_object()) {
+                s.meta.summary = sum.clone();
+            }
+        }
+        let line = s.meta.summary["changed"].as_str().map(str::to_string);
+        if changed {
+            s.meta.last = line.or_else(|| Some(name.to_string()));
+        }
+        // pictures: a URL beside each, and the newest look and frames kept for the save
+        if let Some(pics) = result.get_mut("pictures").and_then(Value::as_array_mut) {
+            for p in pics.iter_mut() {
+                if let Some(rel) = p["rel"].as_str().map(str::to_string) {
+                    p["url"] = json!(url_of(&s.meta.asset, &rel));
+                    if name == "frames" {
+                        s.meta.last_frames = Some(rel);
+                    } else if name == "look" {
+                        s.meta.last_look = Some(rel);
+                    }
+                }
+            }
+        }
+        Ok((result, changed))
+    })();
+    let changed = answer.as_ref().is_ok_and(|(_, c)| *c);
+    let answer = answer.map(|(r, _)| r);
+    if answer.is_err() && changes {
+        put_back(svc, &mut s);
+    }
+    s.log(name, a, &answer, changed);
+    let _ = s.save_meta();
+    if answer.is_ok() {
+        let state = if changed { "changed" } else { "looked" };
+        ctx.sink.edit(&s.event(state, None));
+    }
+    answer
+}
+
+/// Go back to snapshot index `keep` in the history (dropping every later one), and have the worker read it.
+fn go_to(svc: &Service, s: &mut Session, keep: usize) -> Result<Value, Refusal> {
+    for k in s.meta.history.split_off(keep + 1) {
+        let _ = std::fs::remove_dir_all(s.dir.join("snaps").join(k.to_string()));
+    }
+    let history: HashSet<u32> = s.meta.history.iter().copied().collect();
+    s.meta.tags.retain(|_, k| history.contains(k));
+    s.restore()?;
+    match s.worker.as_mut().map(|w| w.ask("load", &json!({}))) {
+        Some(Ok((sum, _))) => s.meta.summary = sum,
+        Some(Err(_)) | None => {
+            s.worker = None;
+            ensure(svc, s)?;
+        }
+    }
+    Ok(s.meta.summary.clone())
+}
+
+pub fn undo(svc: &Service, a: &Value, ctx: &Ctx) -> Result<Value, Refusal> {
+    let s = session(svc, &id_of(a))?;
+    let mut s = s.lock().unwrap();
+    let r = if s.meta.history.len() < 2 {
+        Err(Refusal::new(
+            "nothing to undo: the model is as the session opened it",
+        ))
+    } else {
+        let keep = s.meta.history.len() - 2;
+        go_to(svc, &mut s, keep)
+    };
+    if r.is_ok() {
+        s.meta.last = Some("undid the last change".into());
+    }
+    s.log("undo", a, &r, r.is_ok());
+    let _ = s.save_meta();
+    if r.is_ok() {
+        ctx.sink.edit(&s.event("changed", None));
+    }
+    r
+}
+
+pub fn checkpoint(svc: &Service, a: &Value, _ctx: &Ctx) -> Result<Value, Refusal> {
+    let s = session(svc, &id_of(a))?;
+    let mut s = s.lock().unwrap();
+    let tag = a["tag"].as_str().unwrap_or("").trim().to_string();
+    let r = if tag.is_empty() {
+        Err(Refusal::new("a checkpoint needs a tag"))
+    } else {
+        let k = *s.meta.history.last().unwrap_or(&0);
+        s.meta.tags.insert(tag.clone(), k);
+        Ok(
+            json!({"tag": tag, "tags": s.meta.tags.keys().collect::<Vec<_>>(), "summary": s.meta.summary}),
+        )
+    };
+    s.log("checkpoint", a, &r, false);
+    let _ = s.save_meta();
+    r
+}
+
+pub fn rollback(svc: &Service, a: &Value, ctx: &Ctx) -> Result<Value, Refusal> {
+    let s = session(svc, &id_of(a))?;
+    let mut s = s.lock().unwrap();
+    let tag = a["tag"].as_str().unwrap_or("");
+    let r = match s.meta.tags.get(tag).copied() {
+        None => Err(Refusal::with(
+            format!("no checkpoint \"{tag}\""),
+            s.meta.tags.keys().cloned().collect(),
+        )),
+        Some(k) => match s.meta.history.iter().position(|h| *h == k) {
+            Some(i) => go_to(svc, &mut s, i),
+            None => Err(Refusal::new(format!("checkpoint \"{tag}\" was undone"))),
+        },
+    };
+    if r.is_ok() {
+        s.meta.last = Some(format!("rolled back to {tag}"));
+    }
+    s.log("rollback", a, &r, r.is_ok());
+    let _ = s.save_meta();
+    if r.is_ok() {
+        ctx.sink.edit(&s.event("changed", None));
+    }
+    r
+}
+
+pub fn close(svc: &Service, a: &Value, ctx: &Ctx) -> Result<Value, Refusal> {
+    let id = id_of(a);
+    let s = session(svc, &id)?;
+    let mut s = s.lock().unwrap();
+    quit(&mut s);
+    std::fs::remove_dir_all(&s.dir).map_err(io(&s.dir))?;
+    let edits = s.asset().join("edits");
+    if std::fs::read_dir(&edits).is_ok_and(|mut d| d.next().is_none()) {
+        let _ = std::fs::remove_dir(&edits);
+    }
+    svc.edits.open.lock().unwrap().remove(&id);
+    ctx.sink.edit(&s.event("closed", None));
+    Ok(Value::Null)
+}
+
+/// check_master on the new master: its rows, or why it could not run.
+fn check_master(
+    svc: &Service,
+    master: &Path,
+    size: Option<u64>,
+    limit: u64,
+) -> Result<Vec<Value>, Refusal> {
+    let st = svc.get_settings();
+    let root = st
+        .pipeline_root()
+        .ok_or("set the Pipeline checkout in Settings")?;
+    let script = root.join("stages/export/master/check_master.py");
+    let mut c = Command::new(st.python());
+    c.arg("-B")
+        .arg(&script)
+        .arg(master)
+        .arg("--max-tris")
+        .arg(limit.to_string())
+        .arg("--json");
+    if let Some(px) = size {
+        c.arg("--size").arg(px.to_string());
+    }
+    for (k, v) in st.tool_env() {
+        c.env(k, v);
+    }
+    let out = c
+        .current_dir(&root)
+        .output()
+        .map_err(|e| format!("check_master could not run: {e}"))?;
+    let v: Value = serde_json::from_slice(&out.stdout).map_err(|_| {
+        Refusal::new(format!(
+            "check_master gave no answer: {}",
+            String::from_utf8_lossy(&out.stderr)
+                .lines()
+                .last()
+                .unwrap_or("")
+        ))
+    })?;
+    Ok(v["rows"].as_array().cloned().unwrap_or_default())
+}
+
+pub fn save(svc: &Service, a: &Value, ctx: &Ctx) -> Result<Value, Refusal> {
+    let s = session(svc, &id_of(a))?;
+    let mut s = s.lock().unwrap();
+    let r = save_locked(svc, &mut s, a, ctx);
+    if r.is_err() {
+        s.log("edit_save", a, &r, false);
+        let _ = s.save_meta();
+    }
+    r
+}
+
+fn save_locked(svc: &Service, s: &mut Session, a: &Value, ctx: &Ctx) -> Result<Value, Refusal> {
+    let asset = s.asset();
+    let why = a["why"].as_str().unwrap_or("").trim().to_string();
+    if why.is_empty() {
+        return Err(Refusal::new("say why in one line: what changed"));
+    }
+    let by = a["by"]
+        .as_str()
+        .filter(|b| !b.trim().is_empty())
+        .map(str::to_string)
+        .unwrap_or(s.meta.by.clone());
+    svc.maker.not_making(&svc.runner, &asset)?;
+    if s.meta.history.len() < 2 {
+        return Err(Refusal::new(
+            "nothing has changed since the session opened: there is nothing to save",
+        ));
+    }
+    let tmp = versions::takes(&asset).join(format!(".edit-{}", s.meta.id));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let export = tmp.join("export").join(&s.meta.stem);
+    std::fs::create_dir_all(&export).map_err(io(&export))?;
+    let built = (|| -> Result<(Value, Vec<Value>, Checks), Refusal> {
+        let (saved, _) = ask(svc, s, "save", &json!({"dir": export}))?;
+        let master = export.join("master.glb");
+        if !master.is_file() || !export.join("asset.json").is_file() {
+            return Err(Refusal::new(
+                "the edit worker did not write master.glb and asset.json",
+            ));
+        }
+        std::fs::copy(&master, tmp.join(format!("{}.glb", s.meta.stem))).map_err(io(&master))?;
+        // from the version it was opened from: its settings (a later make starts from them) and its drawing
+        let from = versions::read(&asset, s.meta.from)?;
+        let settings = versions::settings_file(&asset, &from);
+        if settings.is_file() {
+            std::fs::copy(&settings, tmp.join("settings.json")).map_err(io(&settings))?;
+        }
+        let concept = asset.join(&from.dir).join("concept");
+        if concept.is_dir() {
+            copy_dir(&concept, &tmp.join("concept")).map_err(io(&concept))?;
+        }
+        for rel in [&s.meta.last_look, &s.meta.last_frames]
+            .into_iter()
+            .flatten()
+        {
+            let p = asset.join(rel);
+            if let Some(f) = p.file_name().filter(|_| p.is_file()) {
+                std::fs::create_dir_all(tmp.join("edit")).map_err(io(&tmp))?;
+                std::fs::copy(&p, tmp.join("edit").join(f)).map_err(io(&p))?;
+            }
+        }
+        let tris = std::fs::read(export.join("asset.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+            .and_then(|v| v["mesh"]["triangles"].as_u64())
+            .or_else(|| s.meta.summary["triangles"].as_u64())
+            .unwrap_or(0);
+        let mut rows = check_master(svc, &master, s.meta.size, s.meta.budget.max(tris))?;
+        if tris > s.meta.budget {
+            rows.push(json!({"status": "warn", "id": "budget", "text": format!(
+                "{tris} triangles, over the {} budget of {} (an edit may add triangles; a reduce comes later)",
+                s.meta.kind.as_deref().unwrap_or("asset's"), s.meta.budget)}));
+        }
+        let mut checks = Checks::default();
+        for r in &rows {
+            checks.count(&format!("{} x", r["status"].as_str().unwrap_or("")));
+        }
+        let fails: Vec<String> = rows
+            .iter()
+            .filter(|r| r["status"] == "FAIL")
+            .map(|r| {
+                format!(
+                    "[{}] {}",
+                    r["id"].as_str().unwrap_or(""),
+                    r["text"].as_str().unwrap_or("")
+                )
+            })
+            .collect();
+        if !fails.is_empty() {
+            return Err(Refusal::with(
+                format!(
+                    "the new master fails check_master, so nothing was saved: {}",
+                    fails.join("; ")
+                ),
+                vec![],
+            ));
+        }
+        Ok((saved, rows, checks))
+    })();
+    let (saved, rows, checks) = match built {
+        Ok(b) => b,
+        Err(r) => {
+            let _ = std::fs::remove_dir_all(&tmp);
+            return Err(r);
+        }
+    };
+    let rigged = crate::service::rigged(&export);
+    let (m_asset, m_name, m_from) = (s.meta.asset.clone(), s.meta.name.clone(), s.meta.from);
+    let answer_of = |n: u32| {
+        json!({"asset": m_asset, "name": m_name, "n": n, "from": m_from, "checks": checks, "rows": rows,
+               "rigged": rigged, "clips": saved["clips"], "files": if rigged { json!(crate::service::RIGGED) } else { json!("none written for an edited version yet: write_files makes none") }})
+    };
+    // the log goes with the version, its last entry the save itself
+    s.log("edit_save", a, &Ok(answer_of(0)), false);
+    let _ = std::fs::copy(s.dir.join("edit.json"), tmp.join("edit.json"));
+    let (meta, tmp_dir) = (s.meta.clone(), tmp.clone());
+    let placed = svc.maker.place(&svc.runner, &asset, &tmp, |n| {
+        // the log's last entry with the number it got
+        if let Ok(b) = std::fs::read(tmp_dir.join("edit.json"))
+            && let Ok(mut log) = serde_json::from_slice::<Value>(&b)
+        {
+            if let Some(last) = log["calls"].as_array_mut().and_then(|c| c.last_mut()) {
+                last["answer"]["n"] = json!(n);
+            }
+            let _ = versions::write_json(&tmp_dir.join("edit.json"), &log);
+        }
+        let v = Version {
+            n,
+            made: Some(versions::now()),
+            state: VersionState::Done,
+            why: Why {
+                kind: WhyKind::Edit,
+                text: why.clone(),
+                by: by.clone(),
+                from: Some(meta.from),
+            },
+            note: None,
+            pins: vec![],
+            settings_change: vec![],
+            accepted: false,
+            checks: Some(checks),
+            engine_files_at: None,
+            message: None,
+            agent: Some(by.clone()),
+            from: Some(meta.from),
+            started: Some(meta.opened.clone()),
+            went_back_to: None,
+        };
+        versions::write_json(&tmp_dir.join("version.json"), &v)
+    });
+    let n = match placed {
+        Ok(n) => n,
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&tmp);
+            return Err(Refusal::new(e));
+        }
+    };
+    if let Ok(e) = versions::read(&asset, n) {
+        crate::make::tell(&asset, &e.version, ctx.sink.as_ref());
+    }
+    let answer = answer_of(n);
+    quit(s);
+    let _ = std::fs::remove_dir_all(&s.dir);
+    let edits = asset.join("edits");
+    if std::fs::read_dir(&edits).is_ok_and(|mut d| d.next().is_none()) {
+        let _ = std::fs::remove_dir(&edits);
+    }
+    svc.edits.open.lock().unwrap().remove(&s.meta.id);
+    ctx.sink.edit(&s.event("saved", Some(n)));
+    Ok(answer)
+}
+
+#[cfg(test)]
+#[path = "edit_tests.rs"]
+mod tests;

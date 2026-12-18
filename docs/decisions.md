@@ -550,6 +550,50 @@ These follow from the decisions above and the corrections below.
 - **Not seen by it:** one wheel of a pair (the other fills the outline), small or thin parts, holes, anything extra,
   wheels lost by less than about half their height on every wheel at once.
 
+## 2026-12-18 (the owner)
+
+### D36. One command table, served by the app window over HTTP; AI edits are sessions saved as a version
+
+- **Decision:** every command the app serves is one row of one table in the app core (name, group, summary, arguments
+  as JSON Schema, what it returns, an example, whether it changes a model, its handler). The dev bridge and the app
+  window dispatch from it, `GET /api` and `GET /api/<name>` are made from it, and a test holds app/README.md's commands
+  list to it. The app window serves it on 127.0.0.1 while it is open and writes where in `server.json` beside its
+  settings; `pipeline api` prints that address. An AI edits a model in a session on a finished version (`edit_open`,
+  then any number of commands with `undo`, `checkpoint` and `rollback`), and `edit_save` makes the asset's next version
+  beside the old one; a session closed without saving leaves nothing. The model in a session is held by a Python edit
+  worker that speaks JSON lines with the core (docs/edit-worker.md).
+- **Reason:** the owner, 2026-12-18, said yes to Slice 1 of the editing plan (D33): "this app is meant to be driven by
+  ai, like people use blender. No one is even going to care about this app if they can't do at least as much as blender
+  can to a model", and "I don't even want people to have to install the MCP... AI can interact with it any way it wants to
+  through curl commands."
+- **Our picks, not the owner's words:**
+  - Port 7417, else the next free one of the 50 above it. Loopback only, no CORS, 403 for a Host or Origin that is not
+    loopback, as the bridge did.
+  - Every argument is checked against the schema before anything runs; a wrong type, a value outside its list, a missing
+    or unknown argument is refused as 400 `{error, valid}`. A null for an optional argument counts as left out (the app's
+    own front end sends nulls). A body that is not JSON is refused (the bridge used to read it as `{}`).
+  - The window does not serve `accept_licences` or `save_settings` over HTTP: accepting a licence is the person's own
+    click (D29), and the settings hold the note agent, a shell command the app runs. The dev bridge still serves both for
+    development (`accept_licences` only with `--allow-accept`). Commands that open a page or Finder are the window's
+    buttons only. The old stage runs (`run`, `plan_run`) are served: they only run make-asset steps.
+  - An asset may be edited only in a set the app knows (`open_set` first), and not while it is being made; saving is
+    refused then too. The version's number is taken at the save, so a make that finished meanwhile comes first.
+  - Sessions live in `<asset>/edits/<id>/`, with a copy of the model after each change; undo and a worker crash restore a
+    copy. A session left open when the app closed is listed and goes on at the next call.
+  - The saved version holds the worker's master (`export/<stem>/master.glb`, `asset.json`), the same file as `<stem>.glb`
+    (the model the app shows), the opened version's `settings.json` and `concept/` (so it shows its drawing, and a make
+    from it reuses the drawing), `edit.json` (every call and answer) and the last look and frames pictures.
+    `version.json` says `why: {kind: "edit", text, by, from}`. An app older than this drops a version of a kind it does
+    not know from its list.
+  - `check_master.py` runs on the new master and any FAIL refuses the save, quoting its rows. Its triangle limit is the
+    larger of the kind's budget (D34) and the model's own count, and going over the budget is a warn row, not a failure:
+    opening a mouth adds triangles, and no command reduces them until Slice 3. Whether an edit may stay over the budget
+    is the owner's call.
+  - A rigged version's game files read "Game files: not made for rigged models yet" (a state of its own, not failed),
+    and `write_files` refuses it in those words. An edited version that is not rigged has no game files yet either:
+    nothing writes them for an edit in Slice 1.
+- **Unchanged:** nothing overwrites a version (D16, D20); Go back is the undo after saving (D25).
+
 ## Open (not decided)
 
 - **FBX for rigs.** sculta has no FBX export and BoneDry has none either. Keep a user-installed Blender for the

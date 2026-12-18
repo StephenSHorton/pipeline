@@ -9,11 +9,18 @@
 //! `accept_licences` is here, behind the user's own click on "Accept all" (decisions.md D29); it is the only way a real accept
 //! record is written.
 //!
+//! While the window is open it also serves every command of the core's table over HTTP on 127.0.0.1 (D33): port 7417, or
+//! the next free one, written to `server.json` beside the settings; `pipeline api` prints that URL. The same loopback
+//! guard as the dev bridge; the person's own clicks (accepting licences, the settings) are not served there.
+//!
 //! `pipeline show <asset> [--before N] [--now M] [--by NAME]`: the single-instance plugin hands a second launch's
 //! arguments to the running app (a Unix socket under /tmp, named from the bundle identifier) and the second launch
 //! exits; with no app running, this launch becomes the app and reads its own arguments.
+use pipeline_app_core::api::Ctx;
+use pipeline_app_core::edit::EditEvent;
 use pipeline_app_core::files::Entry;
 use pipeline_app_core::height::{FilesSize, HeightEvent, HeightView};
+use pipeline_app_core::http::{self, Events};
 use pipeline_app_core::install::ModelEvent;
 use pipeline_app_core::licences::{AcceptRecord, Agreed};
 use pipeline_app_core::line::Waiting;
@@ -33,19 +40,42 @@ use std::path::Path;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State};
 
-/// Events go to the window; a show request that is not held brings the window forward.
+/// Events go to the window, and to the numbered queue its HTTP listener serves (`GET /api/events`); a show request that
+/// is not held brings the window forward.
 struct WindowSink(AppHandle);
+
+impl WindowSink {
+    fn queue(&self) -> Option<Arc<Events>> {
+        self.0.try_state::<Arc<Events>>().map(|e| e.inner().clone())
+    }
+}
 
 impl Sink for WindowSink {
     fn emit(&self, ev: RunEvent) {
+        if let Some(q) = self.queue() {
+            q.emit(ev.clone());
+        }
         let _ = self.0.emit("run-event", ev);
     }
 
     fn version(&self, ev: VersionEvent) {
+        if let Some(q) = self.queue() {
+            q.version(ev.clone());
+        }
         let _ = self.0.emit("version-event", ev);
     }
 
+    fn edit(&self, ev: &EditEvent) {
+        if let Some(q) = self.queue() {
+            q.edit(ev);
+        }
+        let _ = self.0.emit("edit-event", ev);
+    }
+
     fn show(&self, req: &ShowRequest) {
+        if let Some(q) = self.queue() {
+            q.show(req);
+        }
         if !req.held
             && let Some(w) = self.0.get_webview_window("main")
         {
@@ -57,14 +87,23 @@ impl Sink for WindowSink {
     }
 
     fn model(&self, ev: ModelEvent) {
+        if let Some(q) = self.queue() {
+            q.model(ev.clone());
+        }
         let _ = self.0.emit("model-event", ev);
     }
 
     fn height(&self, ev: HeightEvent) {
+        if let Some(q) = self.queue() {
+            q.height(ev.clone());
+        }
         let _ = self.0.emit("height-event", ev);
     }
 
     fn line(&self, waiting: &[Waiting]) {
+        if let Some(q) = self.queue() {
+            q.line(waiting);
+        }
         let _ = self.0.emit("line-event", waiting);
     }
 }
@@ -440,7 +479,53 @@ fn take_show(app: &AppHandle, argv: &[String], cwd: &Path) {
     }
 }
 
+/// The settings file the window uses (`app_config_dir`), for `pipeline api`, which runs before any window.
+fn settings_path() -> Option<std::path::PathBuf> {
+    let home = std::env::var_os("HOME")?;
+    Some(
+        std::path::PathBuf::from(home)
+            .join("Library/Application Support/dev.pipeline.app/settings.json"),
+    )
+}
+
+/// Serve the core's command table on 127.0.0.1 while the window is open (D33), and say where in `server.json`.
+fn listen(app: &AppHandle, settings: &Path) {
+    let (server, port) = match http::bind(http::DEFAULT_PORT, 50) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!(
+                "Pipeline's HTTP commands: no free port from {}: {e}",
+                http::DEFAULT_PORT
+            );
+            return;
+        }
+    };
+    let url = format!("http://127.0.0.1:{port}");
+    if let Err(e) = http::write_server_file(settings, &url) {
+        eprintln!("server.json: {e}");
+    }
+    let events = app.state::<Arc<Events>>().inner().clone();
+    let ctx = Arc::new(Ctx::window(sink(app), events));
+    let svc = Arc::new(app.state::<Service>().inner().clone());
+    std::thread::spawn(move || http::serve(server, svc, ctx));
+}
+
 pub fn start() {
+    // `pipeline api`: the URL of the open app's commands, from server.json; nothing else starts
+    if std::env::args().nth(1).as_deref() == Some("api") {
+        match settings_path().and_then(|p| http::running_url(&p)) {
+            Some(url) => {
+                println!("{url}");
+                std::process::exit(0)
+            }
+            None => {
+                eprintln!(
+                    "Pipeline is not open: open the app, then ask again (its commands are served only while it is open)"
+                );
+                std::process::exit(1)
+            }
+        }
+    }
     tauri::Builder::default()
         // first, so a second launch hands over its arguments before anything else starts
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
@@ -454,7 +539,10 @@ pub fn start() {
                 .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?
                 // new sets go where the person can find them
                 .with_sets_home(app.path().home_dir()?.join(sets::HOME_FOLDER));
+            let settings = svc.settings_path().to_path_buf();
             app.manage(svc);
+            app.manage(Arc::new(Events::default()));
+            listen(app.handle(), &settings);
             let argv: Vec<String> = std::env::args().collect();
             let cwd = std::env::current_dir().unwrap_or_default();
             take_show(app.handle(), &argv, &cwd);
@@ -514,7 +602,9 @@ pub fn start() {
         .run(|app, ev| {
             // a make runs in its own process group and would go on without the app
             if let tauri::RunEvent::Exit = ev {
-                app.state::<Service>().close();
+                let svc = app.state::<Service>();
+                http::remove_server_file(svc.settings_path());
+                svc.close();
             }
         });
 }

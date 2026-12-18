@@ -111,6 +111,8 @@ pub trait Sink: Send + Sync + 'static {
     fn show(&self, _req: &crate::show::ShowRequest) {}
     /// A model's install moved on (`model-event`).
     fn model(&self, _ev: crate::install::ModelEvent) {}
+    /// An AI's edit session opened, changed, saved or closed (`edit-event`, D33).
+    fn edit(&self, _ev: &crate::edit::EditEvent) {}
 }
 
 /// A `@progress {"step", "done", "what", "image", "part", "started", "usual", "note"}` line as a Detail event (without

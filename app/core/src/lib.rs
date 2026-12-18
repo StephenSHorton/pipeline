@@ -23,8 +23,13 @@
 //! - [`gate`]: which models and tools a run needs, refused in the core when one is not accepted or installed.
 //! - [`hardware`]: this Mac's chip, memory, macOS and free space against what the steps need, D32 (warns, never blocks).
 //! - [`service`]: the commands as the front end calls them, shared by the Tauri shell and the dev bridge.
+//! - [`api`]: the one command table: dispatch, `GET /api` and the README's commands list come from it (D33).
+//! - [`http`]: the commands over HTTP on loopback, for the dev bridge and the app window (D33).
+//! - [`edit`]: an AI's edit sessions on a finished version, saved as the next version (D33, docs/edit-worker.md).
 
 pub mod agent;
+pub mod api;
+pub mod edit;
 pub mod files;
 pub mod flow;
 pub mod gate;
@@ -33,6 +38,7 @@ pub mod hardware;
 pub mod height;
 #[cfg(test)]
 mod height_tests;
+pub mod http;
 pub mod install;
 pub mod licences;
 pub mod line;

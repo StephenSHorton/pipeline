@@ -382,6 +382,34 @@ impl Maker {
         }
     }
 
+    /// Refuse while this asset is being made, or a stage run writes into it (an edit session opens and saves only then).
+    pub fn not_making(&self, runner: &Runner, asset: &Path) -> crate::Result<()> {
+        let g = self.making.lock().unwrap();
+        self.writing(&g, runner, asset)
+            .map_err(|e| e.replace("go back once", "edit once"))
+    }
+
+    /// Put a finished version made elsewhere (`tmp`, a folder under takes/ whose name is not a number) in place as the
+    /// next version, its number taken now, under the gate: `write` gets that number and writes its version.json first.
+    /// An edit session's save (edit.rs). Refused while this asset is being made.
+    pub fn place(
+        &self,
+        runner: &Runner,
+        asset: &Path,
+        tmp: &Path,
+        write: impl FnOnce(u32) -> crate::Result<()>,
+    ) -> crate::Result<u32> {
+        let g = self.making.lock().unwrap();
+        self.writing(&g, runner, asset)
+            .map_err(|e| e.replace("go back once", "save once"))?;
+        versions::migrate_legacy(asset)?;
+        let n = versions::next_n(asset);
+        write(n)?;
+        let dir = versions::dir_of(asset, n);
+        std::fs::rename(tmp, &dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        Ok(n)
+    }
+
     /// A finished version whose files may be written in its own folder. One still in the old out/ is moved to takes/1 first, so
     /// nothing a stage run writes is ever touched; refused while one is going.
     pub fn finished(&self, runner: &Runner, asset: &Path, n: u32) -> crate::Result<VersionEntry> {
@@ -603,6 +631,7 @@ impl Maker {
         let why = match &note {
             _ if !changes.is_empty() => Why {
                 kind: WhyKind::Note,
+                from: None,
                 text: note.clone().unwrap_or_else(|| {
                     changes
                         .iter()
@@ -614,11 +643,13 @@ impl Maker {
             },
             Some(t) => Why {
                 kind: WhyKind::Note,
+                from: None,
                 text: t.clone(),
                 by: by.clone(),
             },
             None if all.is_empty() => Why {
                 kind: WhyKind::First,
+                from: None,
                 text: req.more.why.clone().unwrap_or_else(|| {
                     format!(
                         "First make, from {}",
@@ -629,6 +660,7 @@ impl Maker {
             },
             None => Why {
                 kind: WhyKind::Redo,
+                from: None,
                 text: req
                     .more
                     .why
@@ -1535,6 +1567,7 @@ echo "done: x"
             v.note = Some("comb too flat".into());
             v.why = Why {
                 kind: WhyKind::Note,
+                from: None,
                 text: "comb too flat".into(),
                 by: "you".into(),
             };

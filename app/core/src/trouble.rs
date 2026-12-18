@@ -435,6 +435,7 @@ mod tests {
             state,
             why: Why {
                 kind: WhyKind::Note,
+                from: None,
                 text: "x".into(),
                 by: "you".into(),
             },

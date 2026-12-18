@@ -26,6 +26,8 @@ pub enum WhyKind {
     First,
     Note,
     Redo,
+    /// An AI edited a finished version through the edit commands and saved it (D33). An app older than this drops such a version from its list.
+    Edit,
 }
 
 /// Why a version exists, in Stephen's words or the app's.
@@ -35,6 +37,9 @@ pub struct Why {
     pub text: String,
     /// "you", or an agent's name.
     pub by: String,
+    /// The version it was edited from (edits only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<u32>,
 }
 
 /// What Stephen was looking at when he pinned it to the note.
@@ -229,6 +234,7 @@ fn legacy_version(asset: &Path) -> Version {
         state: VersionState::Done,
         why: Why {
             kind: WhyKind::First,
+            from: None,
             text: "Made before versions were kept".into(),
             by: "you".into(),
         },
@@ -465,6 +471,7 @@ pub fn copy_back(asset: &Path, of: u32) -> crate::Result<Copied> {
         // a kind an older app knows: it would drop a version with one it does not
         why: Why {
             kind: WhyKind::Redo,
+            from: None,
             text: format!("Went back to Version {of}"),
             by: "you".into(),
         },
@@ -557,6 +564,7 @@ mod tests {
             state: VersionState::Running,
             why: Why {
                 kind: WhyKind::Note,
+                from: None,
                 text: "tail".into(),
                 by: "you".into(),
             },

@@ -115,6 +115,8 @@ pub enum FilesState {
     Writing,
     /// That went wrong: they have the size they had.
     Failed,
+    /// None are made: the master is rigged, and no exporter takes a rig yet (D33, Slice 1). Not a failure.
+    Rigged,
 }
 
 /// The size of one version's game files.

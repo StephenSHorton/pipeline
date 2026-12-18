@@ -1,0 +1,1250 @@
+//! The one command table (D33). Every command the app serves over HTTP is a row here: its name, group, summary, its
+//! arguments as JSON Schema, what it returns, an example, whether it changes a model, where it is served and its
+//! handler. The dev bridge and the app window's listener dispatch from it (`http.rs`), `GET /api` and `GET /api/<name>`
+//! are made from it, and the commands list in app/README.md is checked against it by a test, so the three cannot drift.
+//!
+//! Arguments are checked against the schema before the handler runs: a wrong type, a value outside its list or range
+//! and an unknown argument are refused with `{"error", "valid"}` (status 400), and a refused call changes nothing.
+//! A null for an optional argument is the same as leaving it out (the app's own front end sends nulls).
+use crate::edit::{self};
+use crate::http::{CHANNELS, Events};
+use crate::licences::Agreed;
+use crate::make::MakeRequest;
+use crate::runner::Sink;
+use crate::service::{RunRequest, Service};
+use crate::settings::Settings;
+use crate::show::ShowArgs;
+use serde_json::{Value, json};
+use std::path::PathBuf;
+use std::sync::{Arc, LazyLock};
+
+/// Who is serving: the dev bridge (with or without `--allow-accept`) or the app window's own listener.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Host {
+    Bridge { allow_accept: bool },
+    Window,
+}
+
+/// What a handler gets besides its arguments.
+pub struct Ctx {
+    /// Where events go: the bridge's queue, or the window and its queue.
+    pub sink: Arc<dyn Sink>,
+    /// The numbered events `GET /api/events` serves.
+    pub events: Arc<Events>,
+    pub host: Host,
+}
+
+impl Ctx {
+    /// The dev bridge: its event queue is its only sink.
+    pub fn bridge(events: Arc<Events>, allow_accept: bool) -> Ctx {
+        Ctx {
+            sink: events.clone(),
+            events,
+            host: Host::Bridge { allow_accept },
+        }
+    }
+
+    /// The app window: events go to the window (which also feeds `events`).
+    pub fn window(sink: Arc<dyn Sink>, events: Arc<Events>) -> Ctx {
+        Ctx {
+            sink,
+            events,
+            host: Host::Window,
+        }
+    }
+
+    pub fn is_bridge(&self) -> bool {
+        matches!(self.host, Host::Bridge { .. })
+    }
+}
+
+/// A refused call: one sentence that says what to do, and the names or values that would have been accepted.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Refusal {
+    pub error: String,
+    pub valid: Vec<String>,
+}
+
+impl Refusal {
+    pub fn new(error: impl Into<String>) -> Refusal {
+        Refusal {
+            error: error.into(),
+            valid: vec![],
+        }
+    }
+
+    pub fn with(error: impl Into<String>, valid: Vec<String>) -> Refusal {
+        Refusal {
+            error: error.into(),
+            valid,
+        }
+    }
+
+    pub fn to_json(&self) -> Value {
+        json!({"error": self.error, "valid": self.valid})
+    }
+}
+
+impl From<String> for Refusal {
+    fn from(e: String) -> Refusal {
+        Refusal::new(e)
+    }
+}
+
+impl From<&str> for Refusal {
+    fn from(e: &str) -> Refusal {
+        Refusal::new(e)
+    }
+}
+
+/// Where a command is served.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Served {
+    /// Over HTTP by the bridge and the app window, and in the window by `invoke`.
+    Everywhere,
+    /// Over HTTP by the dev bridge only (and in the window by `invoke`, behind the person's own click): it writes what only
+    /// the person may write (a licence accept, the settings with their shell command for the note agent).
+    BridgeOnly,
+    /// In the window by `invoke` only: it opens something on the person's screen.
+    WindowOnly,
+    /// Over HTTP as a GET route (`GET /api/file`), in the window by `invoke`.
+    Get,
+}
+
+impl Served {
+    fn word(self) -> &'static str {
+        match self {
+            Served::Everywhere => "everywhere",
+            Served::BridgeOnly => "dev bridge only",
+            Served::WindowOnly => "app window only (invoke)",
+            Served::Get => "GET route",
+        }
+    }
+}
+
+pub type Handler = fn(&Service, &str, &Value, &Ctx) -> Result<Value, Refusal>;
+
+/// One row of the table.
+pub struct Command {
+    pub name: &'static str,
+    pub group: &'static str,
+    pub summary: &'static str,
+    /// JSON Schema of the arguments (an object; unknown arguments refused).
+    pub args: Value,
+    pub returns: &'static str,
+    pub example: Value,
+    pub changes_model: bool,
+    pub served: Served,
+    /// Its long help, with its refusals (`GET /api/<name>`).
+    pub help: &'static str,
+    /// Run by the edit worker (docs/edit-worker.md), not by the core.
+    pub worker: bool,
+    pub run: Handler,
+}
+
+impl Command {
+    fn listed(&self) -> Value {
+        json!({"name": self.name, "group": self.group, "summary": self.summary, "args": self.args,
+               "returns": self.returns, "example": self.example, "changes_model": self.changes_model})
+    }
+
+    /// May this host serve it over HTTP? None: yes; else why not.
+    fn refused_on(&self, ctx: &Ctx) -> Option<String> {
+        match (self.served, ctx.host) {
+            (Served::Everywhere, _) | (Served::BridgeOnly, Host::Bridge { .. }) => None,
+            (Served::BridgeOnly, Host::Window) => Some(format!(
+                "{} is the person's own to do, by a click in the app window; it is not served over HTTP",
+                self.name
+            )),
+            (Served::WindowOnly, _) => Some(format!(
+                "{} opens something on the person's screen and is only for the app window's own buttons",
+                self.name
+            )),
+            (Served::Get, _) => Some(format!(
+                "{} is GET /api/file?rel=<path in the asset>&asset=<asset folder>",
+                self.name
+            )),
+        }
+    }
+}
+
+// ---- schema helpers ----
+
+fn props(p: Value, required: &[&str]) -> Value {
+    json!({"type": "object", "properties": p, "required": required, "additionalProperties": false})
+}
+
+fn none() -> Value {
+    props(json!({}), &[])
+}
+
+fn t(ty: &str, d: &str) -> Value {
+    json!({"type": ty, "description": d})
+}
+
+fn one_of(values: &[&str], d: &str) -> Value {
+    json!({"type": "string", "enum": values, "description": d})
+}
+
+fn point(d: &str) -> Value {
+    json!({"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": d})
+}
+
+fn version_n() -> Value {
+    json!({"type": "integer", "minimum": 1, "description": "a version number (Version N)"})
+}
+
+fn session() -> Value {
+    t("string", "the session id edit_open answered")
+}
+
+fn box_() -> Value {
+    json!({"type": "object", "properties": {"min": point("lowest corner, metres"), "max": point("highest corner, metres")},
+           "required": ["min", "max"], "additionalProperties": false, "description": "an axis-aligned box in metres"})
+}
+
+pub const VIEWS: [&str; 6] = ["front", "back", "left", "right", "top", "three_quarter"];
+pub const EASES: [&str; 8] = [
+    "linear", "in", "out", "inout", "hold", "step", "back", "spring",
+];
+pub const CHANNELS_KEYED: [&str; 6] = ["rx", "ry", "rz", "x", "y", "z"];
+
+fn where_() -> Value {
+    json!({"type": "object", "description": "which triangles: exactly one of box, sphere, plane, piece, selection, and, or, not",
+        "properties": {
+            "box": box_(),
+            "sphere": {"type": "object", "properties": {"centre": point("metres"), "radius": {"type": "number", "minimum": 0}},
+                       "required": ["centre", "radius"], "additionalProperties": false},
+            "plane": {"type": "object", "properties": {"point": point("a point on the plane"), "normal": point("its normal"),
+                      "side": {"type": "string", "enum": ["above", "below"], "description": "the side the normal points to (above, the default) or the other"}},
+                      "required": ["point", "normal"], "additionalProperties": false},
+            "piece": {"type": "integer", "minimum": 0, "description": "a separate piece, by its number in the summary"},
+            "selection": t("string", "a named selection"),
+            "and": {"type": "array", "items": {"type": "object"}, "minItems": 1, "description": "all of these (each a where)"},
+            "or": {"type": "array", "items": {"type": "object"}, "minItems": 1, "description": "any of these (each a where)"},
+            "not": {"type": "object", "description": "everything but this (a where)"}
+        }, "additionalProperties": false, "minProperties": 1, "maxProperties": 1})
+}
+
+fn colour() -> Value {
+    json!({"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 255}, "minItems": 3, "maxItems": 3,
+           "description": "[r, g, b], 0 to 255"})
+}
+
+// ---- small readers for handlers ----
+
+fn s(a: &Value, k: &str) -> String {
+    a[k].as_str().unwrap_or("").to_string()
+}
+
+fn n(a: &Value, k: &str) -> Result<u32, Refusal> {
+    a[k].as_u64()
+        .and_then(|n| u32::try_from(n).ok())
+        .ok_or_else(|| Refusal::new(format!("{k} must be a version number")))
+}
+
+fn to<T: serde::Serialize>(r: Result<T, String>) -> Result<Value, Refusal> {
+    r.and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
+        .map_err(Refusal::from)
+}
+
+fn worker(svc: &Service, name: &str, a: &Value, ctx: &Ctx) -> Result<Value, Refusal> {
+    edit::call_worker(svc, name, a, ctx)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn row(
+    name: &'static str,
+    group: &'static str,
+    summary: &'static str,
+    args: Value,
+    returns: &'static str,
+    example: Value,
+    run: Handler,
+) -> Command {
+    Command {
+        name,
+        group,
+        summary,
+        args,
+        returns,
+        example,
+        changes_model: false,
+        served: Served::Everywhere,
+        help: "",
+        worker: false,
+        run,
+    }
+}
+
+impl Command {
+    fn changes(mut self) -> Command {
+        self.changes_model = true;
+        self
+    }
+    fn served(mut self, s: Served) -> Command {
+        self.served = s;
+        self
+    }
+    fn help(mut self, h: &'static str) -> Command {
+        self.help = h;
+        self
+    }
+    fn by_worker(mut self) -> Command {
+        self.worker = true;
+        self
+    }
+}
+
+const ASSET: &str = "an asset folder (absolute path), as list_set answers it";
+
+/// Every command, in the order `GET /api` lists them.
+pub fn table() -> &'static [Command] {
+    static TABLE: LazyLock<Vec<Command>> = LazyLock::new(build);
+    &TABLE
+}
+
+pub fn find(name: &str) -> Option<&'static Command> {
+    table().iter().find(|c| c.name == name)
+}
+
+fn build() -> Vec<Command> {
+    let asset = || t("string", ASSET);
+    let asset_n = || props(json!({"asset": asset(), "n": version_n()}), &["asset", "n"]);
+    let set = || {
+        t(
+            "string",
+            "a set folder (absolute path), as list_sets answers it",
+        )
+    };
+    vec![
+        // ---- sets ----
+        row("list_sets", "Sets", "The sets this app knows, the one opened last first", none(),
+            "[{name, path}]", json!({}), |svc, _, _, _| to(Ok(svc.list_sets()))),
+        row("list_set", "Sets", "A set's pieces: each asset with its newest, accepted and shown versions",
+            props(json!({"set": set()}), &["set"]),
+            "[{asset, name, stem, accepted, accepted_model, latest, state, making, making_step, waiting, to_judge, failed, height, picture}]",
+            json!({"set": "/path/to/My set"}),
+            |svc, _, a, ctx| {
+                svc.guess_heights(&s(a, "set"), ctx.sink.clone());
+                to(svc.list_set(&s(a, "set")))
+            }),
+        row("read_set", "Sets", "A set's name, folder and style brief", props(json!({"set": set()}), &["set"]),
+            "{name, path, brief}", json!({"set": "/path/to/My set"}), |svc, _, a, _| to(svc.read_set(&s(a, "set")))),
+        row("set_brief", "Sets", "Write a set's style brief", props(json!({"set": set(), "text": t("string", "the brief, plain text")}), &["set", "text"]),
+            "{name, brief}", json!({"set": "/path/to/My set", "text": "farmyard, chalky reds"}),
+            |svc, _, a, _| to(svc.set_brief(&s(a, "set"), &s(a, "text")))),
+        row("create_set", "Sets", "A new, empty set in the sets folder", props(json!({"name": t("string", "default \"My set\"; the next free name is taken")}), &[]),
+            "{name, path, brief}", json!({"name": "Farm"}), |svc, _, a, _| to(svc.create_set(a["name"].as_str()))),
+        row("open_set", "Sets", "Open a set (or an asset in one) so the app knows it", props(json!({"path": t("string", "a set's folder, or an asset folder in one")}), &["path"]),
+            "{name, path, brief, asset}", json!({"path": "/path/to/My set"}), |svc, _, a, _| to(svc.open_set(&s(a, "path")))),
+        row("last_place", "Sets", "The last asset, else the last set", none(), "{asset, set}", json!({}),
+            |svc, _, _, _| to(Ok(svc.last_place()))),
+        // ---- versions ----
+        row("list_versions", "Versions", "An asset's versions, oldest first, with the model and drawing each shows",
+            props(json!({"asset": asset()}), &["asset"]), "Version[] (version.json + dir, legacy, model, drawing, source, trouble, files)",
+            json!({"asset": "/path/to/My set/dog"}), |svc, _, a, _| to(svc.list_versions(&s(a, "asset")))),
+        row("read_version", "Versions", "One version with what its folder holds", asset_n(),
+            "the version + outputs (an AssetState)", json!({"asset": "/path/to/My set/dog", "n": 2}),
+            |svc, _, a, _| to(svc.read_version(&s(a, "asset"), n(a, "n")?))),
+        row("accept_version", "Versions", "Accept a finished version: it stands in the set", asset_n(), "the version",
+            json!({"asset": "/path/to/My set/dog", "n": 2}),
+            |svc, _, a, ctx| to(svc.accept_version(&s(a, "asset"), n(a, "n")?, ctx.sink.clone()))),
+        row("unaccept_version", "Versions", "Take an accept back", asset_n(), "the version",
+            json!({"asset": "/path/to/My set/dog", "n": 2}),
+            |svc, _, a, ctx| to(svc.unaccept_version(&s(a, "asset"), n(a, "n")?, ctx.sink.clone()))),
+        row("go_back_to_version", "Versions", "Go back to a finished version: a new version that is a copy of it", asset_n(),
+            "the new version", json!({"asset": "/path/to/My set/dog", "n": 1}),
+            |svc, _, a, ctx| to(svc.go_back_to_version(&s(a, "asset"), n(a, "n")?, ctx.sink.clone()))),
+        // ---- making ----
+        row("make_version", "Make", "Make the next version, from a note (read by the note agent) or an agent's own settings changes",
+            props(json!({"asset": asset(), "note": t("string", "what is still wrong, in words"),
+                "pins": {"type": "array", "items": {"type": "object"}, "description": "[{light_deg, turn_deg, label}]"},
+                "from": version_n(), "by": t("string", "who asks (default \"you\")"),
+                "changes": {"type": "array", "items": {"type": "object", "properties": {"path": {"type": "string"}, "to": {}, "reason": {"type": "string"}},
+                            "required": ["path", "to", "reason"], "additionalProperties": false}},
+                "size": t("integer", "a texture size from texture-size.json"),
+                "instead": t("boolean", "in place of this asset's version being made now")}), &["asset"]),
+            "{n, asset, waits}", json!({"asset": "/path/to/My set/dog", "note": "the tail is too short", "by": "Claude Code"}),
+            |svc, _, a, ctx| {
+                let r: MakeRequest = serde_json::from_value(a.clone()).map_err(|e| e.to_string())?;
+                to(svc.make_version(&r, ctx.sink.clone()))
+            }),
+        row("stop_make", "Make", "Stop the make that runs", none(), "null", json!({}), |svc, _, _, _| to(svc.stop_make())),
+        row("making", "Make", "The make going on now, or null", none(),
+            "null | {asset, name, n, phase, run, step, started, steps, note, done, long, detail, stopping}", json!({}),
+            |svc, _, _, _| to(Ok(svc.making()))),
+        row("try_again", "Make", "Make a version that did not finish again, the way its trouble says", asset_n(),
+            "{n, asset, waits}", json!({"asset": "/path/to/My set/dog", "n": 3}),
+            |svc, _, a, ctx| to(svc.try_again(&s(a, "asset"), n(a, "n")?, ctx.sink.clone()))),
+        row("waiting_makes", "Make", "The makes waiting in line", none(), "[{id, asset, name, note, from, again, reads, size, by, since, held, problem}]",
+            json!({}), |svc, _, _, _| to(Ok(svc.waiting_makes()))),
+        row("remove_waiting", "Make", "Take a make out of the line", props(json!({"id": t("string", "its id in the line")}), &["id"]),
+            "null", json!({"id": "1"}), |svc, _, a, ctx| to(svc.remove_waiting(&s(a, "id"), ctx.sink.clone()))),
+        row("start_waiting", "Make", "Start a held make (or all of them)", props(json!({"id": t("string", "its id; none: all that are held")}), &[]),
+            "null", json!({}), |svc, _, a, ctx| to(svc.start_waiting(a["id"].as_str(), ctx.sink.clone()))),
+        row("start_make_from_file", "Make", "A new asset from a model file, a picture or words, and its Version 1",
+            props(json!({"path": t("string", "a .glb, a picture, or the words"), "set": set(), "size": t("integer", "texture size")}), &["path"]),
+            "{ok, message, asset, n, waits, needs}", json!({"path": "a rusty lantern"}),
+            |svc, _, a, ctx| to(svc.start_make_from_file(&s(a, "path"), a["set"].as_str(), a.get("size").filter(|v| !v.is_null()), ctx.sink.clone()))),
+        // ---- heights and game files ----
+        row("read_height", "Height", "An asset's real height (D31)", props(json!({"asset": asset()}), &["asset"]),
+            "{metres, by, said_by, asking}", json!({"asset": "/path/to/My set/dog"}), |svc, _, a, _| to(svc.read_height(&s(a, "asset")))),
+        row("set_height", "Height", "Set an asset's real height; its used game files follow",
+            props(json!({"asset": asset(), "metres": {"type": "number", "minimum": 0.01, "maximum": 1000}}), &["asset", "metres"]),
+            "{metres, by, said_by, asking}", json!({"asset": "/path/to/My set/dog", "metres": 0.6}),
+            |svc, _, a, ctx| to(svc.set_height(&s(a, "asset"), a["metres"].as_f64().unwrap_or(0.0), ctx.sink.clone()))),
+        row("write_files", "Height", "Have a finished version's game files at the asset's height", asset_n(),
+            "{height, state, problem, details}", json!({"asset": "/path/to/My set/dog", "n": 2}),
+            |svc, _, a, ctx| to(svc.write_files(&s(a, "asset"), n(a, "n")?, ctx.sink.clone()))),
+        row("open_files", "Height", "Where a version's game files are (the window's button also opens Finder)",
+            props(json!({"asset": asset(), "n": version_n(), "engine": one_of(&["sbox", "unreal", "roblox"], "none: all of them")}), &["asset", "n"]),
+            "{folder, opened}", json!({"asset": "/path/to/My set/dog", "n": 2, "engine": "roblox"}),
+            |svc, _, a, _| svc.files_folder(&s(a, "asset"), n(a, "n")?, a["engine"].as_str())
+                .map(|p| json!({"folder": p.display().to_string(), "opened": false})).map_err(Refusal::from)),
+        // ---- show (D19) ----
+        row("show", "App", "Ask to show the person two versions side by side (waits while they type a note)",
+            props(json!({"asset": asset(), "before": version_n(), "now": version_n(), "by": t("string", "who asks"),
+                "args": {"type": "array", "items": {"type": "string"}, "description": "a second launch's arguments (`show <asset> --before N`)"},
+                "cwd": t("string", "the folder those arguments were given in")}), &[]),
+            "{id, asset, name, before, now, by, at, held}", json!({"asset": "/path/to/My set/dog", "before": 2, "now": 3, "by": "Claude Code"}),
+            |svc, _, a, ctx| {
+                if let Some(args) = a["args"].as_array() {
+                    let argv: Vec<String> = std::iter::once("pipeline".to_string())
+                        .chain(args.iter().filter_map(|x| x.as_str().map(str::to_string)))
+                        .collect();
+                    let cwd = a["cwd"].as_str().map(PathBuf::from).unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+                    to(svc.show_argv(&argv, &cwd, ctx.sink.as_ref()).and_then(|r| r.ok_or_else(|| "not a show command".to_string())))
+                } else {
+                    let args: ShowArgs = serde_json::from_value(a.clone()).map_err(|e| e.to_string())?;
+                    to(svc.show(&args, ctx.sink.as_ref()))
+                }
+            }),
+        row("pending_show", "App", "Show requests not yet dismissed", none(), "ShowRequest[]", json!({}), |svc, _, _, _| to(Ok(svc.pending_show()))),
+        row("dismiss_show", "App", "Dismiss a show request", props(json!({"id": {"type": ["string", "integer"]}}), &["id"]),
+            "null", json!({"id": "1"}),
+            |svc, _, a, _| {
+                let id = match &a["id"] { Value::Number(n) => n.to_string(), v => v.as_str().unwrap_or("").to_string() };
+                to(svc.dismiss_show(&id))
+            }),
+        row("set_typing", "App", "The note field is being typed in (show requests wait)", props(json!({"typing": t("boolean", "")}), &["typing"]),
+            "null", json!({"typing": false}), |svc, _, a, _| { svc.set_typing(a["typing"].as_bool().unwrap_or(false)); to(Ok(())) }),
+        row("read_file", "App", "A file inside an asset folder, as bytes",
+            props(json!({"rel": t("string", "a path inside the asset folder"), "asset": asset()}), &["rel"]),
+            "bytes", json!({"rel": "takes/2/concept/sheet.png", "asset": "/path/to/My set/dog"}),
+            |_, _, _, _| Err(Refusal::new("GET /api/file?rel=<path>&asset=<asset folder>"))).served(Served::Get),
+        // ---- settings, stage runs ----
+        row("get_settings", "Settings", "The app settings", none(), "Settings", json!({}), |svc, _, _, _| to(Ok(svc.get_settings()))),
+        row("save_settings", "Settings", "Write the app settings", props(json!({"settings": t("object", "the whole Settings")}), &["settings"]),
+            "Settings", json!({"settings": {}}),
+            |svc, _, a, _| {
+                let st: Settings = serde_json::from_value(a["settings"].clone()).map_err(|e| e.to_string())?;
+                to(svc.save_settings(st))
+            }).served(Served::BridgeOnly),
+        row("open_asset", "Stage runs", "Open an asset folder for the stage runs", props(json!({"path": asset()}), &["path"]),
+            "AssetState", json!({"path": "/path/to/My set/dog"}), |svc, _, a, _| to(svc.open_asset(&s(a, "path")))),
+        row("asset_state", "Stage runs", "What the open asset folder holds", none(), "AssetState", json!({}), |svc, _, _, _| to(svc.asset_state())),
+        row("list_files", "Stage runs", "Files in the open asset folder", props(json!({"sub": t("string", "a folder inside it")}), &[]),
+            "[{rel, dir, bytes}]", json!({"sub": "takes/2"}), |svc, _, a, _| to(svc.list_files(&s(a, "sub")))),
+        row("plan_run", "Stage runs", "The make-asset lines a stage run would run", props(json!({"request": t("object", "{stage, start, stop, sets}")}), &["request"]),
+            "[line]", json!({"request": {"stage": "export"}}),
+            |svc, _, a, _| {
+                let r: RunRequest = serde_json::from_value(a["request"].clone()).map_err(|e| e.to_string())?;
+                to(svc.plan(&r).map(|p| p.iter().map(|c| c.line()).collect::<Vec<_>>()))
+            }),
+        row("run", "Stage runs", "Run make-asset steps on the open asset (writes its out/)", props(json!({"request": t("object", "{stage, start, stop, sets}")}), &["request"]),
+            "{run}", json!({"request": {"stage": "export"}}),
+            |svc, _, a, ctx| {
+                let r: RunRequest = serde_json::from_value(a["request"].clone()).map_err(|e| e.to_string())?;
+                to(svc.run(&r, ctx.sink.clone()))
+            }),
+        row("cancel_run", "Stage runs", "Stop a stage run", props(json!({"run": t("integer", "its id")}), &["run"]), "null", json!({"run": 1}),
+            |svc, _, a, _| to(svc.cancel_run(a["run"].as_u64().unwrap_or(0)))),
+        row("running", "Stage runs", "The stage run going on, or null", none(), "null | run id", json!({}), |svc, _, _, _| to(Ok(svc.runner.running()))),
+        // ---- models, licences, this Mac ----
+        row("list_models", "Models", "The models, their licences and whether they are here", none(), "ModelView[]", json!({}), |svc, _, _, _| to(svc.list_models())),
+        row("read_licence", "Models", "A model's licence text", props(json!({"id": t("string", "a model id")}), &["id"]),
+            "{id, name, url, text, sha256}", json!({"id": "dinov3"}), |svc, _, a, _| to(svc.read_licence(&s(a, "id")))),
+        row("licences_due", "Models", "The licences not validly accepted", none(), "{models, again}", json!({}), |svc, _, _, _| to(svc.licences_due())),
+        row("accept_licences", "Models", "Accept licences (the person's own click; the dev bridge only with --allow-accept)",
+            props(json!({"licences": {"type": "array", "items": {"type": "object"}, "description": "[{id, sha256}], exactly what the screen listed"}}), &["licences"]),
+            "[{model, licence_sha256, accepted_at}]", json!({"licences": [{"id": "dinov3", "sha256": "..."}]}),
+            |svc, _, a, ctx| {
+                if ctx.host != (Host::Bridge { allow_accept: true }) {
+                    return Err(Refusal::new("the dev bridge does not accept licences (start it with --allow-accept on a scratch settings folder)"));
+                }
+                let list: Vec<Agreed> = serde_json::from_value(a["licences"].clone()).map_err(|e| format!("licences: {e}"))?;
+                to(svc.accept_licences(&list, ctx.sink.clone()))
+            }).served(Served::BridgeOnly),
+        row("install_models", "Models", "Find or download accepted models", props(json!({"ids": {"type": "array", "items": {"type": "string"}}}), &["ids"]),
+            "null", json!({"ids": ["dinov3"]}),
+            |svc, _, a, ctx| {
+                let ids: Vec<String> = serde_json::from_value(a["ids"].clone()).map_err(|e| format!("ids: {e}"))?;
+                to(svc.install_models(&ids, ctx.sink.clone()))
+            }),
+        row("cancel_install", "Models", "Stop a download between chunks", props(json!({"id": t("string", "a model id")}), &["id"]),
+            "null", json!({"id": "dinov3"}), |svc, _, a, _| to(svc.cancel_install(&s(a, "id")))),
+        row("read_hardware", "Models", "This Mac against what the steps need (D32)", none(), "{facts, warnings, rows, models, models_need, key, dismissed, measured}",
+            json!({}), |svc, _, _, _| to(svc.read_hardware())),
+        row("dismiss_hardware", "Models", "Close the hardware banner", props(json!({"key": t("string", "from read_hardware")}), &["key"]),
+            "as read_hardware", json!({"key": "..."}), |svc, _, a, _| to(svc.dismiss_hardware(&s(a, "key")))),
+        row("open_licence_page", "Models", "Open a licence's source page in the browser", props(json!({"id": t("string", "a model id")}), &["id"]),
+            "null", json!({"id": "dinov3"}), |_, _, _, _| Err(Refusal::new("only the app window opens pages"))).served(Served::WindowOnly),
+        row("open_claude_page", "Models", "Open the page Claude Code is got from", none(), "null", json!({}),
+            |_, _, _, _| Err(Refusal::new("only the app window opens pages"))).served(Served::WindowOnly),
+        // ---- edit sessions (D33) ----
+        row("edit_open", "Session", "Open an edit session on a finished version; nothing is saved until edit_save",
+            props(json!({"asset": asset(), "from": version_n(), "by": t("string", "who edits, as the version will say (default \"An agent\")")}), &["asset", "from"]),
+            "{session, asset, from, summary}", json!({"asset": "/path/to/My set/dog", "from": 2, "by": "Claude Code"}),
+            |svc, _, a, ctx| edit::open(svc, a, ctx))
+            .help("Copies the version's master into edits/<id>/ inside the asset and starts the edit worker on it. Refused: a version that is \
+not finished; an asset being made now (try again once it is finished); an asset in a set this app does not know (open_set it first); a \
+version with no master. The summary gives triangles against the kind's budget, bounds and height in metres, pieces, open edges, the \
+paint maps, skin, joints and clips."),
+        row("edit_list", "Session", "The open edit sessions, also those left open when the app closed", none(),
+            "[{session, asset, name, from, by, opened, calls, changes, live}]", json!({}), |svc, _, _, _| edit::list(svc)),
+        row("undo", "Session", "Take back the last change", props(json!({"session": session()}), &["session"]),
+            "the summary", json!({"session": "dog-1a2b3c"}), |svc, _, a, ctx| edit::undo(svc, a, ctx))
+            .help("Refused when nothing has changed since the session opened (or since the last rollback took it there)."),
+        row("checkpoint", "Session", "Name this point, to roll back to", props(json!({"session": session(), "tag": t("string", "a name")}), &["session", "tag"]),
+            "{tag, summary}", json!({"session": "dog-1a2b3c", "tag": "before-cut"}), |svc, _, a, ctx| edit::checkpoint(svc, a, ctx)),
+        row("rollback", "Session", "Go back to a checkpoint; the changes after it are gone", props(json!({"session": session(), "tag": t("string", "a checkpoint's name")}), &["session", "tag"]),
+            "the summary", json!({"session": "dog-1a2b3c", "tag": "before-cut"}), |svc, _, a, ctx| edit::rollback(svc, a, ctx))
+            .help("An unknown tag is refused with the tags there are. A checkpoint taken back by undo is gone."),
+        row("edit_close", "Session", "Close a session without saving; its folder is removed", props(json!({"session": session()}), &["session"]),
+            "null", json!({"session": "dog-1a2b3c"}), |svc, _, a, ctx| edit::close(svc, a, ctx)),
+        row("edit_save", "Session", "Save the session as the asset's next version (Version N+1), beside the one it was opened from",
+            props(json!({"session": session(), "why": t("string", "one line: what changed and why"), "by": t("string", "who edited (default: as opened)")}), &["session", "why"]),
+            "{asset, n, checks, rows, rigged, files}", json!({"session": "dog-1a2b3c", "why": "Mouth opens; Bark clip", "by": "Claude Code"}),
+            |svc, _, a, ctx| edit::save(svc, a, ctx))
+            .help("Writes takes/<N+1>/ (the number is taken at this moment) with export/<stem>/master.glb and asset.json, <stem>.glb, \
+settings.json and concept/ from the version it was opened from, edit.json (every call and answer) and edit/ (the last look and frames \
+pictures). version.json says why: {kind: \"edit\", text, by, from}. Refused, with the session kept open: while the asset is being made; \
+with no change; when check_master fails the new master (its rows are given). Over the kind's triangle budget is a warn row, not a \
+refusal. A rigged version's game files read \"not made for rigged models yet\". The session is closed once saved."),
+        // ---- the edit worker's commands (docs/edit-worker.md) ----
+        row("look", "Look", "Pictures of the model in the PSX look, textured, nearest texels",
+            props(json!({"session": session(),
+                "views": {"type": "array", "minItems": 1, "items": {"anyOf": [one_of(&VIEWS, "a named view"),
+                    {"type": "object", "properties": {"from": point("camera position"), "at": point("where it looks")}, "required": ["from", "at"], "additionalProperties": false}]},
+                    "description": "default [\"three_quarter\"]"},
+                "size": {"type": "integer", "minimum": 64, "maximum": 2048, "description": "pixels, default 512"},
+                "highlight": t("string", "a selection to mark"),
+                "colour_by": {"type": "string", "pattern": "^(paint|part|bone|weight:.+)$", "description": "paint (default), part, bone, or weight:<bone>"},
+                "ticks": t("boolean", "a metric ruler on the picture"),
+                "clip": t("string", "pose it at a clip's time"), "time": {"type": "number", "minimum": 0}}), &["session"]),
+            "{pictures: [{name, rel, url}]}", json!({"session": "dog-1a2b3c", "views": ["front", "right"], "ticks": true}), worker).by_worker(),
+        row("measure", "Inspect", "Bounds, height, or the distance between two points, in metres",
+            props(json!({"session": session(), "what": one_of(&["bounds", "height", "distance"], ""), "a": point("for distance"), "b": point("for distance")}), &["session", "what"]),
+            "metres", json!({"session": "dog-1a2b3c", "what": "bounds"}), worker).by_worker(),
+        row("slice", "Inspect", "Triangle counts in bands along an axis, with gaps flagged: how a lip line or a hinge is found",
+            props(json!({"session": session(), "axis": one_of(&["x", "y", "z"], ""), "bins": {"type": "integer", "minimum": 2, "maximum": 1000}, "within": box_()}), &["session", "axis"]),
+            "{bands: [{from, to, triangles, gap}]}", json!({"session": "dog-1a2b3c", "axis": "y", "bins": 40}), worker).by_worker(),
+        row("paint_at", "Inspect", "The paint at a point, box or selection, and the darkest spot there",
+            props(json!({"session": session(), "point": point("metres"), "box": box_(), "select": t("string", "a selection")}), &["session"]),
+            "{colour, brightness, darkest: {point, colour}}", json!({"session": "dog-1a2b3c", "box": {"min": [-0.05, 0.4, 0.45], "max": [0.05, 0.5, 0.52]}}), worker).by_worker(),
+        row("select", "Select", "Name a set of triangles by place; later commands use the name",
+            props(json!({"session": session(), "name": t("string", "the selection's name"), "where": where_()}), &["session", "name", "where"]),
+            "{name, triangles, bounds, pictures, summary}", json!({"session": "dog-1a2b3c", "name": "lower_jaw", "where": {"box": {"min": [-0.05, 0.4, 0.45], "max": [0.05, 0.47, 0.53]}}}), worker)
+            .changes().by_worker(),
+        row("selections", "Select", "The named selections", props(json!({"session": session()}), &["session"]),
+            "[{name, triangles}]", json!({"session": "dog-1a2b3c"}), worker).by_worker(),
+        row("cut", "Mesh", "Cut a selection free (or along a plane) in place; split faces keep their UVs, caps take a painted texel",
+            props(json!({"session": session(),
+                "between": {"type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": 2, "description": "[selection, \"rest\"]"},
+                "plane": {"type": "object", "properties": {"point": point(""), "normal": point("")}, "required": ["point", "normal"], "additionalProperties": false},
+                "cap": {"type": "object", "properties": {"paint": {"anyOf": [one_of(&["darkest"], "the darkest texel near the cut"), colour()]}, "inside": t("boolean", "cap the inside (a mouth)")}, "additionalProperties": false},
+                "gap": {"type": "number", "minimum": 0, "description": "metres between the two sides"}}), &["session"]),
+            "{triangles_added, open_edges, caps, summary}", json!({"session": "dog-1a2b3c", "between": ["lower_jaw", "rest"], "cap": {"paint": "darkest", "inside": true}}), worker)
+            .changes().by_worker(),
+        row("rig_auto", "Rig", "A skeleton for the model's kind (four-legged animals in Slice 1)",
+            props(json!({"session": session(), "kind": one_of(&["animal", "character", "vehicle", "building", "plant", "prop"], "default: the asset's kind")}), &["session"]),
+            "{joints: [{name, parent, head, tail}], summary}", json!({"session": "dog-1a2b3c"}), worker).changes().by_worker(),
+        row("bone_add", "Rig", "Add a bone",
+            props(json!({"session": session(), "name": t("string", ""), "parent": t("string", "a bone, or none for a root"), "head": point("metres"), "tail": point("metres")}), &["session", "name", "head", "tail"]),
+            "the bone, summary", json!({"session": "dog-1a2b3c", "name": "jaw", "parent": "head", "head": [0, 0.47, 0.42], "tail": [0, 0.44, 0.52]}), worker).changes().by_worker(),
+        row("bone_set", "Rig", "Move or re-parent a bone",
+            props(json!({"session": session(), "name": t("string", ""), "parent": t("string", ""), "head": point("metres"), "tail": point("metres")}), &["session", "name"]),
+            "the bone, summary", json!({"session": "dog-1a2b3c", "name": "jaw", "head": [0, 0.465, 0.42]}), worker).changes().by_worker(),
+        row("skin_auto", "Rig", "Weight every corner to the skeleton", props(json!({"session": session()}), &["session"]),
+            "{corners_weighted, largest_jump, summary}", json!({"session": "dog-1a2b3c"}), worker).changes().by_worker(),
+        row("weights", "Rig", "Set a bone's weight on a selection",
+            props(json!({"session": session(), "bone": t("string", ""), "select": t("string", "a selection"),
+                "value": {"type": "number", "minimum": 0, "maximum": 1}, "blend": {"type": "number", "minimum": 0, "description": "metres to blend over at the edge"}}), &["session", "bone", "select", "value"]),
+            "{corners_changed, largest_jump, summary}", json!({"session": "dog-1a2b3c", "bone": "jaw", "select": "lower_jaw", "value": 1, "blend": 0.01}), worker).changes().by_worker(),
+        row("clip", "Animate", "Add a clip (the clips already there are kept)",
+            props(json!({"session": session(), "name": t("string", ""), "seconds": {"type": "number", "exclusiveMinimum": 0, "maximum": 600},
+                "fps": {"type": "integer", "minimum": 1, "maximum": 120, "description": "default 30"}, "loop": t("boolean", "")}), &["session", "name", "seconds"]),
+            "the clip, summary", json!({"session": "dog-1a2b3c", "name": "Bark", "seconds": 1.6, "loop": true}), worker).changes().by_worker(),
+        row("keys", "Animate", "Key one channel of one bone in a clip",
+            props(json!({"session": session(), "clip": t("string", ""), "bone": t("string", ""), "channel": one_of(&CHANNELS_KEYED, "rotations in degrees, moves in metres"),
+                "keys": {"type": "array", "minItems": 1, "items": {"type": "array", "minItems": 2, "maxItems": 3,
+                    "prefixItems": [{"type": "number", "minimum": 0, "description": "seconds"}, {"type": "number"}, one_of(&EASES, "into this key (default linear)")]},
+                    "description": "[[time, value, ease]]"}}), &["session", "clip", "bone", "channel", "keys"]),
+            "the keys, summary", json!({"session": "dog-1a2b3c", "clip": "Bark", "bone": "jaw", "channel": "rx", "keys": [[0.33, 0, "in"], [0.39, 30, "back"], [0.65, 0, "out"]]}), worker)
+            .changes().by_worker(),
+        row("frames", "Animate", "One sheet of the posed, textured model through a clip",
+            props(json!({"session": session(), "clip": t("string", ""), "count": {"type": "integer", "minimum": 1, "maximum": 64, "description": "default 8"},
+                "view": {"anyOf": [one_of(&VIEWS, "")]}}), &["session", "clip"]),
+            "{pictures}", json!({"session": "dog-1a2b3c", "clip": "Bark", "count": 8, "view": "right"}), worker).by_worker(),
+        row("check_motion", "Animate", "Tearing, stretch, foot slide, loop ends and joint ranges, each ok, warn or fail",
+            props(json!({"session": session(), "clip": t("string", "")}), &["session", "clip"]),
+            "{rows: [{check, value, status, text}]}", json!({"session": "dog-1a2b3c", "clip": "Bark"}), worker).by_worker(),
+    ]
+}
+
+// ---- argument checks ----
+
+fn type_ok(ty: &str, v: &Value) -> bool {
+    match ty {
+        "string" => v.is_string(),
+        "number" => v.is_number(),
+        "integer" => v.is_i64() || v.is_u64() || v.as_f64().is_some_and(|f| f.fract() == 0.0),
+        "boolean" => v.is_boolean(),
+        "object" => v.is_object(),
+        "array" => v.is_array(),
+        "null" => v.is_null(),
+        _ => true,
+    }
+}
+
+fn strings(v: &Value) -> Vec<String> {
+    v.as_array()
+        .map(|a| {
+            a.iter()
+                .map(|x| {
+                    x.as_str()
+                        .map(str::to_string)
+                        .unwrap_or_else(|| x.to_string())
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Check `v` against `schema` (the subset the table uses). `at` names the value in the refusal.
+pub fn check(schema: &Value, v: &Value, at: &str) -> Result<(), Refusal> {
+    if let Some(any) = schema["anyOf"].as_array() {
+        if any.iter().any(|s| check(s, v, at).is_ok()) {
+            return Ok(());
+        }
+        let valid: Vec<String> = any.iter().flat_map(|s| strings(&s["enum"])).collect();
+        return Err(Refusal::with(
+            format!("{at}: {v} is not one of the accepted forms"),
+            valid,
+        ));
+    }
+    if let Some(ty) = schema.get("type") {
+        let types: Vec<&str> = match ty {
+            Value::String(s) => vec![s.as_str()],
+            Value::Array(a) => a.iter().filter_map(Value::as_str).collect(),
+            _ => vec![],
+        };
+        if !types.is_empty() && !types.iter().any(|t| type_ok(t, v)) {
+            return Err(Refusal::new(format!(
+                "{at} must be {} (got {v})",
+                types.join(" or ")
+            )));
+        }
+    }
+    if let Some(e) = schema.get("enum")
+        && !e.as_array().is_some_and(|a| a.contains(v))
+    {
+        let shown = v
+            .as_str()
+            .map(str::to_string)
+            .unwrap_or_else(|| v.to_string());
+        return Err(Refusal::with(
+            format!("{at}: no such value \"{shown}\""),
+            strings(e),
+        ));
+    }
+    if let Some(x) = v.as_f64() {
+        if schema["minimum"].as_f64().is_some_and(|m| x < m) {
+            return Err(Refusal::new(format!(
+                "{at} must be at least {}",
+                schema["minimum"]
+            )));
+        }
+        if schema["maximum"].as_f64().is_some_and(|m| x > m) {
+            return Err(Refusal::new(format!(
+                "{at} must be at most {}",
+                schema["maximum"]
+            )));
+        }
+        if schema["exclusiveMinimum"].as_f64().is_some_and(|m| x <= m) {
+            return Err(Refusal::new(format!(
+                "{at} must be more than {}",
+                schema["exclusiveMinimum"]
+            )));
+        }
+    }
+    if let (Some(p), Some(text)) = (schema["pattern"].as_str(), v.as_str()) {
+        // the table's patterns are only `^(a|b|c:.+)$`: alternatives, each a word or a prefix with ":.+"
+        let inner = p.trim_start_matches("^(").trim_end_matches(")$");
+        let ok = inner.split('|').any(|alt| match alt.strip_suffix(".+") {
+            Some(prefix) => text.len() > prefix.len() && text.starts_with(prefix),
+            None => text == alt,
+        });
+        if !ok {
+            return Err(Refusal::with(
+                format!("{at}: no such value \"{text}\""),
+                inner
+                    .split('|')
+                    .map(|a| a.replace(".+", "<name>"))
+                    .collect(),
+            ));
+        }
+    }
+    if let Some(a) = v.as_array() {
+        if schema["minItems"]
+            .as_u64()
+            .is_some_and(|m| (a.len() as u64) < m)
+        {
+            return Err(Refusal::new(format!(
+                "{at} needs at least {} items",
+                schema["minItems"]
+            )));
+        }
+        if schema["maxItems"]
+            .as_u64()
+            .is_some_and(|m| (a.len() as u64) > m)
+        {
+            return Err(Refusal::new(format!(
+                "{at} takes at most {} items",
+                schema["maxItems"]
+            )));
+        }
+        let prefix = schema["prefixItems"].as_array();
+        for (i, x) in a.iter().enumerate() {
+            let s = prefix
+                .and_then(|p| p.get(i))
+                .or_else(|| schema.get("items"));
+            if let Some(s) = s {
+                check(s, x, &format!("{at}[{i}]"))?;
+            }
+        }
+    }
+    if let Some(o) = v.as_object() {
+        let known = schema["properties"].as_object();
+        let names = || {
+            known
+                .map(|k| k.keys().cloned().collect::<Vec<_>>())
+                .unwrap_or_default()
+        };
+        for r in strings(&schema["required"]) {
+            if o.get(&r).is_none_or(Value::is_null) {
+                return Err(Refusal::with(
+                    format!("{at}{}{r} is needed", if at.is_empty() { "" } else { "." }),
+                    vec![r],
+                ));
+            }
+        }
+        let present = o.iter().filter(|(_, x)| !x.is_null()).count() as u64;
+        if schema["minProperties"]
+            .as_u64()
+            .is_some_and(|m| present < m)
+            || schema["maxProperties"]
+                .as_u64()
+                .is_some_and(|m| present > m)
+        {
+            return Err(Refusal::with(
+                format!("{at} takes exactly one of these"),
+                names(),
+            ));
+        }
+        for (k, x) in o {
+            match known.and_then(|p| p.get(k)) {
+                Some(s) if !x.is_null() => check(
+                    s,
+                    x,
+                    &if at.is_empty() {
+                        k.clone()
+                    } else {
+                        format!("{at}.{k}")
+                    },
+                )?,
+                Some(_) => {}
+                None if schema["additionalProperties"] == false => {
+                    let whose = if at.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" in {at}")
+                    };
+                    return Err(Refusal::with(
+                        format!("unknown argument \"{k}\"{whose}"),
+                        names(),
+                    ));
+                }
+                None => {}
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Run a command from the table, as the HTTP listeners do: checked against where it is served and its schema first.
+pub fn dispatch(name: &str, args: &Value, svc: &Service, ctx: &Ctx) -> Result<Value, Refusal> {
+    let Some(c) = find(name) else {
+        return Err(Refusal::with(
+            format!("no such command: {name}; GET /api lists them"),
+            table()
+                .iter()
+                .filter(|c| c.refused_on(ctx).is_none())
+                .map(|c| c.name.to_string())
+                .collect(),
+        ));
+    };
+    if let Some(why) = c.refused_on(ctx) {
+        return Err(Refusal::new(why));
+    }
+    if !args.is_object() {
+        return Err(Refusal::new(format!(
+            "{name} takes one JSON object of arguments"
+        )));
+    }
+    check(&c.args, args, "")?;
+    (c.run)(svc, name, args, ctx)
+}
+
+/// Recipes: the order of calls for common asks, as data. They teach the order, not any one model's numbers.
+pub fn recipes() -> Value {
+    json!([
+        {"ask": "open a mouth", "calls": [
+            {"name": "edit_open", "why": "a session on the finished version"},
+            {"name": "look", "args": {"views": ["front", "right", "top"], "ticks": true}, "why": "see the head with a ruler; compare with the drawing (GET /api/file?rel=<version>/concept/...)"},
+            {"name": "slice", "args": {"axis": "y", "bins": 40, "within": "a box around the muzzle"}, "why": "a band with few triangles or a gap is where the lips meet"},
+            {"name": "paint_at", "args": {"box": "the muzzle's front"}, "why": "painted lips are the darkest line there"},
+            {"name": "select", "args": {"name": "lower_jaw", "where": {"and": ["a box around the muzzle", "a plane under the lip line"]}}, "why": "name the part that will move"},
+            {"name": "look", "args": {"highlight": "lower_jaw"}, "why": "check the selection before cutting"},
+            {"name": "cut", "args": {"between": ["lower_jaw", "rest"], "cap": {"paint": "darkest", "inside": true}}, "why": "free it; 0 open edges expected"},
+            {"name": "checkpoint", "args": {"tag": "cut"}}
+        ]},
+        {"ask": "find a hinge", "calls": [
+            {"name": "measure", "args": {"what": "bounds"}},
+            {"name": "slice", "args": {"axis": "z", "bins": 40}, "why": "a narrow band between two parts is where one turns on the other"},
+            {"name": "look", "args": {"views": ["left"], "ticks": true}}
+        ]},
+        {"ask": "rig a four-legged animal", "calls": [
+            {"name": "rig_auto"},
+            {"name": "bone_add", "args": {"name": "jaw", "parent": "head"}, "why": "when the animal needs a jaw the auto rig did not give"},
+            {"name": "skin_auto"},
+            {"name": "weights", "args": {"bone": "jaw", "select": "lower_jaw", "value": 1, "blend": 0.01}},
+            {"name": "look", "args": {"colour_by": "weight:jaw"}}
+        ]},
+        {"ask": "add a clip", "calls": [
+            {"name": "clip", "args": {"name": "Bark", "seconds": 1.6, "loop": true}},
+            {"name": "keys", "args": {"clip": "Bark", "bone": "jaw", "channel": "rx", "keys": [[0, 0, "linear"], [0.4, 25, "back"], [0.7, 0, "out"]]}},
+            {"name": "frames", "args": {"clip": "Bark", "count": 8, "view": "right"}},
+            {"name": "check_motion", "args": {"clip": "Bark"}}
+        ]},
+        {"ask": "save and show", "calls": [
+            {"name": "edit_save", "args": {"why": "one line: what changed", "by": "your name"}},
+            {"name": "show", "args": {"before": "the version opened", "now": "the saved one", "by": "your name"}}
+        ]}
+    ])
+}
+
+/// `GET /api`: everything a cold AI needs to start.
+pub fn index(url: &str, ctx: &Ctx) -> Value {
+    let commands: Vec<Value> = table()
+        .iter()
+        .filter(|c| c.refused_on(ctx).is_none())
+        .map(Command::listed)
+        .collect();
+    json!({
+        "app": "Pipeline",
+        "version": env!("CARGO_PKG_VERSION"),
+        "url": url,
+        "served_by": if ctx.is_bridge() { "dev bridge" } else { "app window" },
+        "how": format!("curl -s {url}/api/<name> -d '<json arguments>'. A refusal is status 400 {{\"error\", \"valid\"}} and changes nothing."),
+        "docs": "GET /api/<name> for one command's long help; app/README.md and docs/edit-worker.md in the Pipeline checkout",
+        "files": "GET /api/file?rel=<path inside the asset>&asset=<asset folder>: pictures, drawings and models",
+        "events": {"route": "GET /api/events?after=<seq>&channels=all", "channels": CHANNELS},
+        "address": format!("the app window listens on 127.0.0.1:{} or the next free port, and writes {{url, pid, started}} to server.json beside its settings; `pipeline api` prints the URL", crate::http::DEFAULT_PORT),
+        "commands": commands,
+        "recipes": recipes(),
+    })
+}
+
+/// `GET /api/<name>`: one command's long help.
+pub fn help(name: &str, ctx: &Ctx) -> Result<Value, Refusal> {
+    let route = |what: &str| Ok(json!({"name": name, "route": what}));
+    match name {
+        "file" => {
+            return route(
+                "GET /api/file?rel=<path inside the asset>&asset=<asset folder>: the file's bytes",
+            );
+        }
+        "events" => {
+            return route(
+                "GET /api/events?after=<seq>&channels=all: {events: [{seq, channel, event}], next}",
+            );
+        }
+        "upload" => {
+            return route(
+                "POST /api/upload?name=<file name> (dev bridge only): the body is kept beside the settings; answers {path}",
+            );
+        }
+        _ => {}
+    }
+    let c = find(name).ok_or_else(|| {
+        Refusal::with(
+            format!("no such command: {name}"),
+            table().iter().map(|c| c.name.to_string()).collect(),
+        )
+    })?;
+    let mut v = c.listed();
+    v["served"] = json!(c.served.word());
+    if let Some(why) = c.refused_on(ctx) {
+        v["not_here"] = json!(why);
+    }
+    v["help"] = json!(c.help);
+    v["by_worker"] = json!(c.worker);
+    v["refusals"] = json!(
+        "A wrong type, a value outside its list or range, a missing argument and an unknown argument are refused as 400 {error, valid}; valid lists what would have been accepted. A refused call changes nothing."
+    );
+    v["call"] = json!(format!("curl -s $URL/api/{name} -d '{}'", c.example));
+    Ok(v)
+}
+
+/// The commands list in app/README.md, made from the table (a test keeps the README's copy the same).
+pub fn readme_block() -> String {
+    let mut out = String::from(
+        "| Command | Group | Arguments (required in bold) | Served | Summary |\n|---|---|---|---|---|\n",
+    );
+    for c in table() {
+        let required = strings(&c.args["required"]);
+        let args: Vec<String> = c.args["properties"]
+            .as_object()
+            .map(|p| {
+                p.keys()
+                    .map(|k| {
+                        if required.contains(k) {
+                            format!("**`{k}`**")
+                        } else {
+                            format!("`{k}`")
+                        }
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        out.push_str(&format!(
+            "| `{}` | {} | {} | {} | {}{} |\n",
+            c.name,
+            c.group,
+            if args.is_empty() {
+                "none".to_string()
+            } else {
+                args.join(", ")
+            },
+            c.served.word(),
+            c.summary,
+            if c.changes_model {
+                " (changes the model)"
+            } else {
+                ""
+            },
+        ));
+    }
+    out
+}
+
+pub const README_START: &str = "<!-- commands table: made from app/core/src/api.rs; PIPELINE_WRITE_README=1 cargo test -p pipeline-app-core readme rewrites it -->";
+pub const README_END: &str = "<!-- end of the commands table -->";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    fn bridge() -> Ctx {
+        Ctx::bridge(Arc::new(Events::default()), false)
+    }
+
+    #[test]
+    fn names_are_unique_and_every_schema_is_an_object_that_refuses_unknowns() {
+        let mut seen = HashSet::new();
+        for c in table() {
+            assert!(seen.insert(c.name), "{} twice", c.name);
+            assert_eq!(c.args["type"], "object", "{}", c.name);
+            assert_eq!(c.args["additionalProperties"], false, "{}", c.name);
+            assert!(!c.summary.is_empty(), "{}", c.name);
+            assert!(
+                !crate::http::ROUTES.contains(&c.name),
+                "{} is a route",
+                c.name
+            );
+            // every required argument is a property, and the example passes its own schema
+            let props = c.args["properties"].as_object().unwrap();
+            for r in strings(&c.args["required"]) {
+                assert!(props.contains_key(&r), "{}: {r}", c.name);
+            }
+            check(&c.args, &c.example, "")
+                .unwrap_or_else(|r| panic!("{}'s example: {r:?}", c.name));
+            // the worker's commands all take a session; every command that changes a model is the worker's
+            if c.worker {
+                assert!(
+                    strings(&c.args["required"]).contains(&"session".to_string()),
+                    "{}",
+                    c.name
+                );
+            }
+            if c.changes_model {
+                assert!(c.worker, "{}", c.name);
+            }
+        }
+        // what the plan's P0 list needs is all here
+        for n in [
+            "edit_open",
+            "edit_list",
+            "undo",
+            "checkpoint",
+            "rollback",
+            "edit_close",
+            "edit_save",
+            "look",
+            "measure",
+            "slice",
+            "paint_at",
+            "select",
+            "selections",
+            "cut",
+            "rig_auto",
+            "bone_add",
+            "bone_set",
+            "skin_auto",
+            "weights",
+            "clip",
+            "keys",
+            "frames",
+            "check_motion",
+            "list_sets",
+            "list_set",
+            "list_versions",
+            "read_version",
+            "show",
+        ] {
+            assert!(find(n).is_some(), "{n}");
+        }
+    }
+
+    #[test]
+    fn arguments_are_checked() {
+        let keys = &find("keys").unwrap().args;
+        let ok = json!({"session": "s", "clip": "Bark", "bone": "jaw", "channel": "rx", "keys": [[0, 0], [0.4, 25, "back"]]});
+        check(keys, &ok, "").unwrap();
+        let mut bad = ok.clone();
+        bad["keys"][1][2] = json!("elastic");
+        let r = check(keys, &bad, "").unwrap_err();
+        assert!(r.error.contains("elastic"), "{r:?}");
+        assert_eq!(r.valid, EASES.map(String::from).to_vec());
+        let mut bad = ok.clone();
+        bad["channel"] = json!("roll");
+        assert_eq!(
+            check(keys, &bad, "").unwrap_err().valid,
+            CHANNELS_KEYED.map(String::from).to_vec()
+        );
+        let mut bad = ok.clone();
+        bad["speed"] = json!(2);
+        let r = check(keys, &bad, "").unwrap_err();
+        assert!(r.error.contains("unknown argument \"speed\""), "{r:?}");
+        assert!(r.valid.contains(&"channel".to_string()));
+        let r = check(keys, &json!({"session": "s"}), "").unwrap_err();
+        assert_eq!(r.valid, vec!["clip"]);
+        // a null optional argument is as if left out; a null required one is missing
+        check(
+            &find("look").unwrap().args,
+            &json!({"session": "s", "size": null}),
+            "",
+        )
+        .unwrap();
+        assert!(check(keys, &json!({"session": null}), "").is_err());
+        // the where of select: exactly one form, nested unknowns refused
+        let sel = &find("select").unwrap().args;
+        let w = |w: Value| check(sel, &json!({"session": "s", "name": "j", "where": w}), "");
+        w(json!({"box": {"min": [0, 0, 0], "max": [1, 1, 1]}})).unwrap();
+        assert!(w(json!({"box": {"min": [0, 0], "max": [1, 1, 1]}})).is_err());
+        assert!(
+            w(json!({"cube": {}}))
+                .unwrap_err()
+                .valid
+                .contains(&"sphere".to_string())
+        );
+        assert!(w(json!({})).is_err());
+        assert!(w(json!({"piece": 0, "selection": "a"})).is_err());
+        // views: a name or a camera; colour_by: the four forms
+        let look = &find("look").unwrap().args;
+        check(look, &json!({"session": "s", "views": ["front", {"from": [1, 1, 1], "at": [0, 0, 0]}], "colour_by": "weight:jaw"}), "").unwrap();
+        let r = check(look, &json!({"session": "s", "views": ["sideways"]}), "").unwrap_err();
+        assert!(r.valid.contains(&"three_quarter".to_string()), "{r:?}");
+        assert!(check(look, &json!({"session": "s", "colour_by": "weight:"}), "").is_err());
+        assert!(check(look, &json!({"session": "s", "colour_by": "texture"}), "").is_err());
+        // cap paint: darkest or a colour
+        let cut = &find("cut").unwrap().args;
+        check(
+            cut,
+            &json!({"session": "s", "cap": {"paint": [10, 5, 5]}}),
+            "",
+        )
+        .unwrap();
+        assert_eq!(
+            check(
+                cut,
+                &json!({"session": "s", "cap": {"paint": "lightest"}}),
+                ""
+            )
+            .unwrap_err()
+            .valid,
+            vec!["darkest"]
+        );
+    }
+
+    #[test]
+    fn dispatch_refuses_before_running() {
+        let d = tempfile::tempdir().unwrap();
+        let svc = Service::new(d.path().join("settings.json")).unwrap();
+        let ctx = bridge();
+        let r = dispatch("no_such", &json!({}), &svc, &ctx).unwrap_err();
+        assert!(r.valid.contains(&"edit_open".to_string()));
+        let r = dispatch(
+            "list_versions",
+            &json!({"asset": "/x", "colour": 1}),
+            &svc,
+            &ctx,
+        )
+        .unwrap_err();
+        assert!(r.error.contains("unknown argument"));
+        assert!(dispatch("list_versions", &json!([1]), &svc, &ctx).is_err());
+        assert!(
+            dispatch("read_version", &json!({"asset": "/x", "n": 0}), &svc, &ctx)
+                .unwrap_err()
+                .error
+                .contains("at least 1")
+        );
+        // the window serves neither the person's accept nor the settings over HTTP, and no command opens a page
+        let window = Ctx::window(Arc::new(Events::default()), Arc::new(Events::default()));
+        for c in [
+            "accept_licences",
+            "save_settings",
+            "open_licence_page",
+            "open_claude_page",
+        ] {
+            let r = dispatch(c, &json!({}), &svc, &window).unwrap_err();
+            assert!(
+                r.error.contains("not served over HTTP") || r.error.contains("app window"),
+                "{c}: {r:?}"
+            );
+            assert!(
+                index("http://127.0.0.1:7417", &window)["commands"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|x| x["name"] != c),
+                "{c}"
+            );
+        }
+        assert!(
+            dispatch("accept_licences", &json!({"licences": []}), &svc, &ctx)
+                .unwrap_err()
+                .error
+                .contains("--allow-accept")
+        );
+        assert!(
+            dispatch("read_file", &json!({"rel": "a"}), &svc, &ctx)
+                .unwrap_err()
+                .error
+                .contains("GET /api/file")
+        );
+        // GET /api and its help come from the same rows
+        let i = index("http://127.0.0.1:5600", &ctx);
+        let names: Vec<&str> = i["commands"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["name"].as_str().unwrap())
+            .collect();
+        assert!(
+            names.contains(&"edit_save")
+                && names.contains(&"save_settings")
+                && !names.contains(&"read_file")
+        );
+        assert_eq!(i["recipes"][0]["ask"], "open a mouth");
+        let h = help("keys", &ctx).unwrap();
+        assert_eq!(h["args"], find("keys").unwrap().args);
+        assert!(h["call"].as_str().unwrap().contains("/api/keys"));
+        assert!(
+            help("nope", &ctx)
+                .unwrap_err()
+                .valid
+                .contains(&"keys".to_string())
+        );
+        assert!(
+            help("file", &ctx).unwrap()["route"]
+                .as_str()
+                .unwrap()
+                .contains("rel=")
+        );
+    }
+
+    /// app/README.md's commands table is the table's own; and every command the hand-written versions table names is in
+    /// the table, with every argument it names. `PIPELINE_WRITE_README=1` writes it.
+    #[test]
+    fn readme_commands_table_matches() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../README.md");
+        let text = std::fs::read_to_string(&path).unwrap();
+        let (Some(a), Some(b)) = (text.find(README_START), text.find(README_END)) else {
+            panic!("app/README.md has no commands table between the markers");
+        };
+        let start = a + README_START.len() + 1;
+        let block = &text[start..b];
+        let want = readme_block();
+        if block != want {
+            if std::env::var("PIPELINE_WRITE_README").is_ok() {
+                std::fs::write(&path, format!("{}{}{}", &text[..start], want, &text[b..])).unwrap();
+            } else {
+                panic!(
+                    "app/README.md's commands table differs from api.rs; run PIPELINE_WRITE_README=1 cargo test -p pipeline-app-core readme"
+                );
+            }
+        }
+        // the hand-written table: | `name` | `arg` (...), `arg2` ... | returns |
+        let hand = text
+            .split("### Commands")
+            .nth(1)
+            .unwrap()
+            .split("\n## ")
+            .next()
+            .unwrap();
+        for line in hand.lines().filter(|l| l.starts_with("| `")) {
+            let cells: Vec<&str> = line.split(" | ").collect();
+            let name = cells[0].trim_start_matches("| `").trim_end_matches('`');
+            let c = find(name)
+                .unwrap_or_else(|| panic!("README names {name}, which is not in the table"));
+            let props = c.args["properties"].as_object().unwrap();
+            // the arguments cell: each backticked word that starts the cell or follows ", " is an argument
+            // (what is in brackets explains an argument: its values are not arguments)
+            let mut cell = String::new();
+            let mut depth = 0;
+            for ch in cells.get(1).copied().unwrap_or("").chars() {
+                match ch {
+                    '(' => depth += 1,
+                    ')' => depth -= 1,
+                    _ if depth == 0 => cell.push(ch),
+                    _ => {}
+                }
+            }
+            for part in cell.split(", ") {
+                if let Some(rest) = part.strip_prefix('`')
+                    && let Some(arg) = rest.split('`').next()
+                    && arg.chars().all(|ch| ch.is_ascii_lowercase() || ch == '_')
+                {
+                    assert!(
+                        props.contains_key(arg),
+                        "README: {name} takes `{arg}`, the table does not"
+                    );
+                }
+            }
+        }
+    }
+}

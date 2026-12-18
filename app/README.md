@@ -254,6 +254,113 @@ state change). A run event with `kind: "detail"` (`{run, n, step, done, what, im
 dev bridge's `GET /api/events` gives `{seq, channel, event}` with `channel` the Tauri event name; it sends only run
 events unless asked with `&channels=all` (or a comma list), as the lab's run-log page expects; the screens ask for `channels=all`.
 
+### Every command over HTTP (D33)
+
+Any AI on this Mac drives the app with plain `curl`: nothing to install. The app window listens on `127.0.0.1` while it is
+open, at port 7417 or the next free one, and writes `{url, pid, started}` to `server.json` beside its settings (removed
+when it quits); `pipeline api` prints that URL (exit 1 when the app is not open). The dev bridge serves the same commands
+on its `--port`. Both come from one command table, `core/src/api.rs` (`http.rs` serves it):
+
+- `GET /api`: every command with its arguments as JSON Schema, what it returns, an example and whether it changes a model;
+  the event channels; recipes (the order of calls for "open a mouth", "find a hinge", "rig a four-legged animal", "add a
+  clip", "save and show"). `GET /api/<name>`: one command's long help and refusals.
+- `POST /api/<name>` with a JSON object. A refusal is status 400 `{"error", "valid"}`: a wrong type, a value outside its
+  list or range, a missing or **unknown** argument, an unknown name; `valid` lists what would have been accepted. A refused
+  call changes nothing. A null for an optional argument is the same as leaving it out. A body that is not JSON is refused.
+- Loopback only, no CORS headers, 403 for a Host or Origin that is not loopback (as the bridge always did).
+- The window does not serve `accept_licences` or `save_settings` over HTTP (the person's own click; the bridge serves
+  them for development, `accept_licences` only with `--allow-accept`), nor anything that opens a page or Finder.
+
+**Edit sessions** (`core/src/edit.rs`; the worker protocol is [docs/edit-worker.md](../docs/edit-worker.md)).
+`edit_open {asset, from, by}` opens a finished version of an asset in a set the app knows (refused while the asset is
+being made) and starts the Python edit worker on a copy of its master in `<asset>/edits/<id>/`. Every command that changes
+the model is snapshotted (`snaps/<k>/`), so `undo`, `checkpoint {tag}` and `rollback {tag}` restore a copy, and a worker
+that crashes loses nothing: the next call starts a new one on the newest snapshot. Every call and answer goes to `edit.json`.
+A session left open when the app closed is listed by `edit_list` and goes on at the next call. `edit_close` drops it.
+`edit_save {session, why, by}` builds the next version in `takes/.edit-<id>/` (the worker's compacted `master.glb` and
+`asset.json` in `export/<stem>/`, the same master as `<stem>.glb`, the opened version's `settings.json` and `concept/`,
+`edit.json`, `edit/` with the last look and frames pictures), runs `check_master.py` on it (any FAIL refuses the save and
+keeps the session; over the kind's triangle budget is a warn), then takes the next number and renames it into place.
+`version.json` says `why: {kind: "edit", text, by, from}`. A rigged version's game files read
+"Game files: not made for rigged models yet" (`files.state` `rigged`), never failed; `write_files` refuses it in those
+words. Events: `edit-event` `{asset, name, session, from, by, state (open, changed, looked, saved, closed), last, picture, n}`.
+
+<!-- commands table: made from app/core/src/api.rs; PIPELINE_WRITE_README=1 cargo test -p pipeline-app-core readme rewrites it -->
+| Command | Group | Arguments (required in bold) | Served | Summary |
+|---|---|---|---|---|
+| `list_sets` | Sets | none | everywhere | The sets this app knows, the one opened last first |
+| `list_set` | Sets | **`set`** | everywhere | A set's pieces: each asset with its newest, accepted and shown versions |
+| `read_set` | Sets | **`set`** | everywhere | A set's name, folder and style brief |
+| `set_brief` | Sets | **`set`**, **`text`** | everywhere | Write a set's style brief |
+| `create_set` | Sets | `name` | everywhere | A new, empty set in the sets folder |
+| `open_set` | Sets | **`path`** | everywhere | Open a set (or an asset in one) so the app knows it |
+| `last_place` | Sets | none | everywhere | The last asset, else the last set |
+| `list_versions` | Versions | **`asset`** | everywhere | An asset's versions, oldest first, with the model and drawing each shows |
+| `read_version` | Versions | **`asset`**, **`n`** | everywhere | One version with what its folder holds |
+| `accept_version` | Versions | **`asset`**, **`n`** | everywhere | Accept a finished version: it stands in the set |
+| `unaccept_version` | Versions | **`asset`**, **`n`** | everywhere | Take an accept back |
+| `go_back_to_version` | Versions | **`asset`**, **`n`** | everywhere | Go back to a finished version: a new version that is a copy of it |
+| `make_version` | Make | **`asset`**, `by`, `changes`, `from`, `instead`, `note`, `pins`, `size` | everywhere | Make the next version, from a note (read by the note agent) or an agent's own settings changes |
+| `stop_make` | Make | none | everywhere | Stop the make that runs |
+| `making` | Make | none | everywhere | The make going on now, or null |
+| `try_again` | Make | **`asset`**, **`n`** | everywhere | Make a version that did not finish again, the way its trouble says |
+| `waiting_makes` | Make | none | everywhere | The makes waiting in line |
+| `remove_waiting` | Make | **`id`** | everywhere | Take a make out of the line |
+| `start_waiting` | Make | `id` | everywhere | Start a held make (or all of them) |
+| `start_make_from_file` | Make | **`path`**, `set`, `size` | everywhere | A new asset from a model file, a picture or words, and its Version 1 |
+| `read_height` | Height | **`asset`** | everywhere | An asset's real height (D31) |
+| `set_height` | Height | **`asset`**, **`metres`** | everywhere | Set an asset's real height; its used game files follow |
+| `write_files` | Height | **`asset`**, **`n`** | everywhere | Have a finished version's game files at the asset's height |
+| `open_files` | Height | **`asset`**, `engine`, **`n`** | everywhere | Where a version's game files are (the window's button also opens Finder) |
+| `show` | App | `args`, `asset`, `before`, `by`, `cwd`, `now` | everywhere | Ask to show the person two versions side by side (waits while they type a note) |
+| `pending_show` | App | none | everywhere | Show requests not yet dismissed |
+| `dismiss_show` | App | **`id`** | everywhere | Dismiss a show request |
+| `set_typing` | App | **`typing`** | everywhere | The note field is being typed in (show requests wait) |
+| `read_file` | App | `asset`, **`rel`** | GET route | A file inside an asset folder, as bytes |
+| `get_settings` | Settings | none | everywhere | The app settings |
+| `save_settings` | Settings | **`settings`** | dev bridge only | Write the app settings |
+| `open_asset` | Stage runs | **`path`** | everywhere | Open an asset folder for the stage runs |
+| `asset_state` | Stage runs | none | everywhere | What the open asset folder holds |
+| `list_files` | Stage runs | `sub` | everywhere | Files in the open asset folder |
+| `plan_run` | Stage runs | **`request`** | everywhere | The make-asset lines a stage run would run |
+| `run` | Stage runs | **`request`** | everywhere | Run make-asset steps on the open asset (writes its out/) |
+| `cancel_run` | Stage runs | **`run`** | everywhere | Stop a stage run |
+| `running` | Stage runs | none | everywhere | The stage run going on, or null |
+| `list_models` | Models | none | everywhere | The models, their licences and whether they are here |
+| `read_licence` | Models | **`id`** | everywhere | A model's licence text |
+| `licences_due` | Models | none | everywhere | The licences not validly accepted |
+| `accept_licences` | Models | **`licences`** | dev bridge only | Accept licences (the person's own click; the dev bridge only with --allow-accept) |
+| `install_models` | Models | **`ids`** | everywhere | Find or download accepted models |
+| `cancel_install` | Models | **`id`** | everywhere | Stop a download between chunks |
+| `read_hardware` | Models | none | everywhere | This Mac against what the steps need (D32) |
+| `dismiss_hardware` | Models | **`key`** | everywhere | Close the hardware banner |
+| `open_licence_page` | Models | **`id`** | app window only (invoke) | Open a licence's source page in the browser |
+| `open_claude_page` | Models | none | app window only (invoke) | Open the page Claude Code is got from |
+| `edit_open` | Session | **`asset`**, `by`, **`from`** | everywhere | Open an edit session on a finished version; nothing is saved until edit_save |
+| `edit_list` | Session | none | everywhere | The open edit sessions, also those left open when the app closed |
+| `undo` | Session | **`session`** | everywhere | Take back the last change |
+| `checkpoint` | Session | **`session`**, **`tag`** | everywhere | Name this point, to roll back to |
+| `rollback` | Session | **`session`**, **`tag`** | everywhere | Go back to a checkpoint; the changes after it are gone |
+| `edit_close` | Session | **`session`** | everywhere | Close a session without saving; its folder is removed |
+| `edit_save` | Session | `by`, **`session`**, **`why`** | everywhere | Save the session as the asset's next version (Version N+1), beside the one it was opened from |
+| `look` | Look | `clip`, `colour_by`, `highlight`, **`session`**, `size`, `ticks`, `time`, `views` | everywhere | Pictures of the model in the PSX look, textured, nearest texels |
+| `measure` | Inspect | `a`, `b`, **`session`**, **`what`** | everywhere | Bounds, height, or the distance between two points, in metres |
+| `slice` | Inspect | **`axis`**, `bins`, **`session`**, `within` | everywhere | Triangle counts in bands along an axis, with gaps flagged: how a lip line or a hinge is found |
+| `paint_at` | Inspect | `box`, `point`, `select`, **`session`** | everywhere | The paint at a point, box or selection, and the darkest spot there |
+| `select` | Select | **`name`**, **`session`**, **`where`** | everywhere | Name a set of triangles by place; later commands use the name (changes the model) |
+| `selections` | Select | **`session`** | everywhere | The named selections |
+| `cut` | Mesh | `between`, `cap`, `gap`, `plane`, **`session`** | everywhere | Cut a selection free (or along a plane) in place; split faces keep their UVs, caps take a painted texel (changes the model) |
+| `rig_auto` | Rig | `kind`, **`session`** | everywhere | A skeleton for the model's kind (four-legged animals in Slice 1) (changes the model) |
+| `bone_add` | Rig | **`head`**, **`name`**, `parent`, **`session`**, **`tail`** | everywhere | Add a bone (changes the model) |
+| `bone_set` | Rig | `head`, **`name`**, `parent`, **`session`**, `tail` | everywhere | Move or re-parent a bone (changes the model) |
+| `skin_auto` | Rig | **`session`** | everywhere | Weight every corner to the skeleton (changes the model) |
+| `weights` | Rig | `blend`, **`bone`**, **`select`**, **`session`**, **`value`** | everywhere | Set a bone's weight on a selection (changes the model) |
+| `clip` | Animate | `fps`, `loop`, **`name`**, **`seconds`**, **`session`** | everywhere | Add a clip (the clips already there are kept) (changes the model) |
+| `keys` | Animate | **`bone`**, **`channel`**, **`clip`**, **`keys`**, **`session`** | everywhere | Key one channel of one bone in a clip (changes the model) |
+| `frames` | Animate | **`clip`**, `count`, **`session`**, `view` | everywhere | One sheet of the posed, textured model through a clip |
+| `check_motion` | Animate | **`clip`**, **`session`** | everywhere | Tearing, stretch, foot slide, loop ends and joint ranges, each ok, warn or fail |
+<!-- end of the commands table -->
+
 ## Where sets live (D30)
 
 A set is a folder of asset folders, anywhere on the Mac. New sets are made in **`Pipeline sets` in the person's home

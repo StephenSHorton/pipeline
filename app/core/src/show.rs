@@ -245,6 +245,7 @@ mod tests {
                     state: VersionState::Done,
                     why: Why {
                         kind: WhyKind::First,
+                        from: None,
                         text: "x".into(),
                         by: "you".into(),
                     },

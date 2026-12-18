@@ -1,0 +1,637 @@
+//! Edit sessions against a stand-in worker (a small Python script that speaks docs/edit-worker.md) and a stand-in
+//! check_master. Nothing here runs the real worker or any model.
+use super::*;
+use crate::api::{Ctx, dispatch};
+use crate::http::Events;
+use crate::settings::Settings;
+use std::time::Duration;
+
+/// Speaks the protocol: holds `{triangles, selections, bones, clips}` in model/state.json. `crash` exits mid-request;
+/// `slow` never answers; `keys` refuses an unknown bone.
+const FAKE: &str = r#"
+import json, os, sys, shutil
+d = sys.argv[sys.argv.index("--session") + 1]
+model = os.path.join(d, "model")
+st = {}
+def save():
+    os.makedirs(model, exist_ok=True)
+    json.dump(st, open(os.path.join(model, "state.json"), "w"))
+def summary(changed=None):
+    return {"triangles": st["triangles"], "budget": st["budget"], "selections": sorted(st["selections"]),
+            "joints": st["bones"], "clips": st["clips"], "skinned": bool(st["bones"]), "changed": changed}
+print(json.dumps({"hello": "pipeline-edit-worker", "protocol": int(os.environ.get("FAKE_PROTOCOL", "1")),
+                  "commands": ["open", "load", "save", "summary", "look", "select", "selections", "keys", "bone_add", "clip", "cut"]}), flush=True)
+for line in sys.stdin:
+    q = json.loads(line); cmd, a = q["cmd"], q["args"]
+    out = {"id": q["id"], "ok": True, "changed": False, "result": None}
+    sys.stderr.write("got " + cmd + "\n"); sys.stderr.flush()
+    if cmd == "open":
+        shutil.copy(a["master"], os.path.join(model, "model.glb"))
+        st = {"triangles": 100, "budget": a["budget"], "selections": {}, "bones": [], "clips": []}
+        save(); out["result"] = summary()
+    elif cmd == "load":
+        st = json.load(open(os.path.join(model, "state.json"))); out["result"] = summary()
+    elif cmd == "select":
+        st["selections"][a["name"]] = 12; st["triangles"] += 2; save()
+        out.update(changed=True, result={"name": a["name"], "triangles": 12, "summary": summary("selected " + a["name"])})
+    elif cmd == "selections":
+        out["result"] = [{"name": k, "triangles": v} for k, v in st["selections"].items()]
+    elif cmd == "bone_add":
+        st["bones"].append(a["name"]); save(); out.update(changed=True, result={"summary": summary("added bone " + a["name"])})
+    elif cmd == "clip":
+        st["clips"].append(a["name"]); save(); out.update(changed=True, result={"summary": summary("added clip " + a["name"])})
+    elif cmd == "keys":
+        if a["bone"] not in st["bones"]:
+            # a half-done change the core must undo
+            st["triangles"] = -1; save()
+            out = {"id": q["id"], "ok": False, "error": "no bone named " + a["bone"], "valid": st["bones"]}
+        else:
+            out.update(changed=True, result={"summary": summary("keyed " + a["bone"])})
+    elif cmd == "look":
+        rel = os.path.join("edits", os.path.basename(d), "pictures", "%04d-look.png" % q["id"])
+        open(os.path.join(d, "pictures", "%04d-look.png" % q["id"]), "wb").write(b"\x89PNG fake")
+        out["result"] = {"pictures": [{"name": "front", "rel": rel}]}
+    elif cmd == "cut":
+        if a.get("gap") == 99:
+            sys.stderr.write("Traceback: boom\n"); sys.stderr.flush(); sys.exit(3)
+        if a.get("gap") == 98:
+            import time; time.sleep(1000)
+    elif cmd == "save":
+        shutil.copy(os.path.join(model, "model.glb"), os.path.join(a["dir"], "master.glb"))
+        rig = {"skins": 1, "joints": len(st["bones"]), "clips": st["clips"]} if st["clips"] else None
+        json.dump({"format": "pipeline-asset", "rig": rig, "mesh": {"triangles": st["triangles"]}, "size_m": {"y": 0.6}},
+                  open(os.path.join(a["dir"], "asset.json"), "w"))
+        out["result"] = {"files": ["master.glb", "asset.json"], "rigged": bool(rig), "clips": st["clips"], "summary": summary()}
+    elif cmd == "quit":
+        print(json.dumps(out), flush=True); break
+    print(json.dumps(out), flush=True)
+"#;
+
+/// Fails the master when the asset.json says more than 1,000 triangles; otherwise two ok rows and a note.
+const CHECK: &str = r#"
+import json, sys, os
+f = sys.argv[1]
+a = json.load(open(os.path.join(os.path.dirname(f), "asset.json")))
+t = a["mesh"]["triangles"]
+lim = int(sys.argv[sys.argv.index("--max-tris") + 1])
+rows = [{"status": "ok", "id": "one_mesh", "text": "one mesh"},
+        {"status": "FAIL" if t > 1000 else "ok", "id": "no_dense", "text": "%d triangles" % t},
+        {"status": "ok" if t <= lim else "FAIL", "id": "triangles", "text": "limit %d" % lim},
+        {"status": "note", "id": "rig", "text": "a note"}]
+print(json.dumps({"file": f, "passed": t <= 1000, "rows": rows}))
+"#;
+
+struct World {
+    _d: tempfile::TempDir,
+    root: PathBuf,
+    asset: PathBuf,
+    settings: PathBuf,
+    svc: Service,
+    ctx: Ctx,
+}
+
+/// The smallest GLB: a header and a JSON chunk with no mesh (enough for the versions list to show it).
+fn glb() -> Vec<u8> {
+    let mut j = br#"{"asset":{"version":"2.0"}}"#.to_vec();
+    while !j.len().is_multiple_of(4) {
+        j.push(b' ');
+    }
+    let mut b = b"glTF".to_vec();
+    b.extend(2u32.to_le_bytes());
+    b.extend((20 + j.len() as u32).to_le_bytes());
+    b.extend((j.len() as u32).to_le_bytes());
+    b.extend(b"JSON");
+    b.extend(j);
+    b
+}
+
+fn python() -> String {
+    "python3".into()
+}
+
+fn world() -> World {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().canonicalize().unwrap();
+    let repo = root.join("repo");
+    std::fs::create_dir_all(repo.join("bin")).unwrap();
+    std::fs::create_dir_all(repo.join("stages/export/master")).unwrap();
+    std::fs::write(repo.join("bin/make-asset"), "#!/bin/sh\n").unwrap();
+    std::fs::write(repo.join("stages/export/master/check_master.py"), CHECK).unwrap();
+    std::fs::write(root.join("fake_worker.py"), FAKE).unwrap();
+    let set = root.join("farm");
+    let asset = set.join("dog");
+    let v1 = asset.join("takes/1");
+    std::fs::create_dir_all(v1.join("export/dog")).unwrap();
+    std::fs::create_dir_all(v1.join("concept")).unwrap();
+    std::fs::write(set.join("set.json"), r#"{"name": "farm", "brief": ""}"#).unwrap();
+    std::fs::write(
+        asset.join("settings.json"),
+        r#"{"stem": "dog", "faces": null, "kind": "animal", "size": 512}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        v1.join("settings.json"),
+        r#"{"stem": "dog", "faces": null, "kind": "animal", "size": 512}"#,
+    )
+    .unwrap();
+    std::fs::write(v1.join("export/dog/master.glb"), glb()).unwrap();
+    std::fs::write(
+        v1.join("export/dog/asset.json"),
+        r#"{"format": "pipeline-asset", "rig": null}"#,
+    )
+    .unwrap();
+    std::fs::write(v1.join("dog.glb"), glb()).unwrap();
+    std::fs::write(v1.join("concept/sheet.png"), b"png").unwrap();
+    let v = Version {
+        n: 1,
+        made: Some(versions::now()),
+        state: VersionState::Done,
+        why: Why {
+            kind: WhyKind::First,
+            text: "first".into(),
+            by: "you".into(),
+            from: None,
+        },
+        note: None,
+        pins: vec![],
+        settings_change: vec![],
+        accepted: true,
+        checks: None,
+        engine_files_at: None,
+        message: None,
+        agent: None,
+        from: None,
+        started: None,
+        went_back_to: None,
+    };
+    versions::write(&asset, &v).unwrap();
+    let settings = root.join("cfg/settings.json");
+    let svc = service(&settings, &repo, &root);
+    let ctx = Ctx::bridge(Arc::new(Events::default()), false);
+    World {
+        _d: d,
+        root,
+        asset,
+        settings,
+        svc,
+        ctx,
+    }
+}
+
+fn service(settings: &Path, repo: &Path, root: &Path) -> Service {
+    let svc = Service::new(settings.to_path_buf()).unwrap();
+    svc.save_settings(Settings {
+        pipeline: Some(repo.display().to_string()),
+        py: Some(python()),
+        note_agent: Some("off".into()),
+        ..Default::default()
+    })
+    .unwrap();
+    svc.edits.set_worker(vec![
+        python(),
+        "-u".into(),
+        root.join("fake_worker.py").display().to_string(),
+    ]);
+    svc
+}
+
+impl World {
+    fn call(&self, name: &str, a: Value) -> Result<Value, Refusal> {
+        dispatch(name, &a, &self.svc, &self.ctx)
+    }
+    fn a(&self) -> String {
+        self.asset.display().to_string()
+    }
+    fn open(&self) -> String {
+        self.call("open_set", json!({"path": self.root.join("farm")}))
+            .unwrap();
+        let o = self
+            .call(
+                "edit_open",
+                json!({"asset": self.a(), "from": 1, "by": "Claude Code"}),
+            )
+            .unwrap();
+        o["session"].as_str().unwrap().to_string()
+    }
+}
+
+#[test]
+fn a_session_opens_only_on_a_known_finished_version() {
+    let w = world();
+    let r = w
+        .call("edit_open", json!({"asset": w.a(), "from": 1}))
+        .unwrap_err();
+    assert!(r.error.contains("open_set"), "{r:?}");
+    w.call("open_set", json!({"path": w.root.join("farm")}))
+        .unwrap();
+    let r = w
+        .call("edit_open", json!({"asset": w.a(), "from": 4}))
+        .unwrap_err();
+    assert_eq!(r.valid, vec!["1"], "{r:?}");
+    assert!(
+        w.call("edit_open", json!({"asset": w.a(), "from": 1, "colour": 2}))
+            .unwrap_err()
+            .error
+            .contains("unknown argument")
+    );
+    let o = w
+        .call(
+            "edit_open",
+            json!({"asset": w.a(), "from": 1, "by": "Claude Code"}),
+        )
+        .unwrap();
+    let id = o["session"].as_str().unwrap();
+    assert!(id.starts_with("dog-"));
+    assert_eq!(o["summary"]["triangles"], 100);
+    assert_eq!(o["summary"]["budget"], 1107, "the animal's budget (D34)");
+    let dir = w.asset.join("edits").join(id);
+    assert!(dir.join("snaps/0/model.glb").is_file());
+    assert!(dir.join("session.json").is_file());
+    let log: Value =
+        serde_json::from_slice(&std::fs::read(dir.join("edit.json")).unwrap()).unwrap();
+    assert_eq!(log["calls"][0]["name"], "edit_open");
+    assert_eq!(log["by"], "Claude Code");
+    let (evs, _) = w.ctx.events.after(0, Duration::ZERO);
+    assert!(
+        evs.iter()
+            .any(|e| e["channel"] == "edit-event" && e["event"]["state"] == "open")
+    );
+    // a worker that speaks another protocol is refused, and leaves nothing behind
+    let bad = world();
+    bad.svc.edits.set_worker(vec![
+        "/bin/sh".into(),
+        "-c".into(),
+        "echo '{\"hello\": \"pipeline-edit-worker\", \"protocol\": 9}'; cat".into(),
+    ]);
+    bad.call("open_set", json!({"path": bad.root.join("farm")}))
+        .unwrap();
+    let r = bad
+        .call("edit_open", json!({"asset": bad.a(), "from": 1}))
+        .unwrap_err();
+    assert!(r.error.contains("protocol 9"), "{r:?}");
+    assert!(!bad.asset.join("edits").exists());
+}
+
+#[test]
+fn changes_undo_checkpoints_and_refusals() {
+    let w = world();
+    let id = w.open();
+    let s = |extra: Value| {
+        let mut a = json!({"session": id});
+        a.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        a
+    };
+    let r = w
+        .call(
+            "select",
+            s(json!({"name": "lower_jaw", "where": {"box": {"min": [0, 0, 0], "max": [1, 1, 1]}}})),
+        )
+        .unwrap();
+    assert_eq!(r["summary"]["triangles"], 102);
+    assert_eq!(r["summary"]["changed"], "selected lower_jaw");
+    let dir = w.asset.join("edits").join(&id);
+    assert!(dir.join("snaps/1/state.json").is_file());
+    // an unknown name: 400 with the valid ones, and the worker's half-done change undone
+    w.call(
+        "bone_add",
+        s(json!({"name": "jaw", "head": [0, 0, 0], "tail": [0, 0, 1]})),
+    )
+    .unwrap();
+    let r = w
+        .call(
+            "keys",
+            s(json!({"clip": "Bark", "bone": "jaww", "channel": "rx", "keys": [[0, 0]]})),
+        )
+        .unwrap_err();
+    assert_eq!(
+        (r.error.as_str(), r.valid.clone()),
+        ("no bone named jaww", vec!["jaw".to_string()])
+    );
+    let state: Value =
+        serde_json::from_slice(&std::fs::read(dir.join("model/state.json")).unwrap()).unwrap();
+    assert_eq!(state["triangles"], 102, "the refused call changed nothing");
+    // the core's own checks come first: the worker never sees a bad ease
+    let r = w
+        .call(
+            "keys",
+            s(json!({"clip": "Bark", "bone": "jaw", "channel": "rx", "keys": [[0, 0, "elastic"]]})),
+        )
+        .unwrap_err();
+    assert!(r.valid.contains(&"spring".to_string()));
+    // a command the worker has not built
+    let r = w.call("frames", s(json!({"clip": "Bark"}))).unwrap_err();
+    assert!(r.error.contains("not built yet"), "{r:?}");
+    // look: pictures with a URL the listener serves
+    let l = w.call("look", s(json!({"views": ["front"]}))).unwrap();
+    let rel = l["pictures"][0]["rel"].as_str().unwrap();
+    assert!(
+        l["pictures"][0]["url"]
+            .as_str()
+            .unwrap()
+            .starts_with("/api/file?asset=")
+    );
+    assert_eq!(
+        w.svc.read_asset_file(Some(&w.a()), rel).unwrap(),
+        b"\x89PNG fake"
+    );
+    // checkpoint, more changes, rollback
+    let c = w.call("checkpoint", s(json!({"tag": "jaw"}))).unwrap();
+    assert_eq!(c["tag"], "jaw");
+    w.call("clip", s(json!({"name": "Bark", "seconds": 1.6})))
+        .unwrap();
+    w.call("select", s(json!({"name": "ear", "where": {"piece": 2}})))
+        .unwrap();
+    let r = w.call("rollback", s(json!({"tag": "nope"}))).unwrap_err();
+    assert_eq!(r.valid, vec!["jaw"]);
+    let back = w.call("rollback", s(json!({"tag": "jaw"}))).unwrap();
+    assert_eq!(back["clips"], json!([]));
+    assert_eq!(back["selections"], json!(["lower_jaw"]));
+    // undo: one change at a time, down to the model as opened, then refused
+    let u = w.call("undo", s(json!({}))).unwrap();
+    assert_eq!(u["joints"], json!([]));
+    let u = w.call("undo", s(json!({}))).unwrap();
+    assert_eq!(u["triangles"], 100);
+    assert!(
+        w.call("undo", s(json!({})))
+            .unwrap_err()
+            .error
+            .contains("nothing to undo")
+    );
+    assert!(
+        w.call("rollback", s(json!({"tag": "jaw"}))).is_err(),
+        "the checkpoint was undone"
+    );
+    let snaps: Vec<_> = std::fs::read_dir(dir.join("snaps"))
+        .unwrap()
+        .flatten()
+        .collect();
+    assert_eq!(snaps.len(), 1, "only the opened model is left");
+    // the log has every call, refusals too
+    let log: Value =
+        serde_json::from_slice(&std::fs::read(dir.join("edit.json")).unwrap()).unwrap();
+    let names: Vec<&str> = log["calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["name"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"keys") && names.contains(&"rollback") && names.contains(&"undo"));
+    assert!(
+        log["calls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["ok"] == false && c["valid"] == json!(["jaw"]))
+    );
+    // unknown session
+    assert!(
+        w.call("undo", json!({"session": "cat-000000"}))
+            .unwrap_err()
+            .valid
+            .contains(&id)
+    );
+}
+
+#[test]
+fn a_crash_or_a_hang_loses_nothing() {
+    let w = world();
+    let id = w.open();
+    w.call(
+        "select",
+        json!({"session": id, "name": "a", "where": {"piece": 0}}),
+    )
+    .unwrap();
+    let r = w
+        .call("cut", json!({"session": id, "gap": 99}))
+        .unwrap_err();
+    assert!(
+        r.error.contains("stopped") && r.error.contains("Traceback: boom"),
+        "{r:?}"
+    );
+    // the next call starts a new worker on the newest snapshot
+    let l = w.call("selections", json!({"session": id})).unwrap();
+    assert_eq!(l, json!([{"name": "a", "triangles": 12}]));
+    let dir = w.asset.join("edits").join(&id);
+    assert!(
+        std::fs::read_to_string(dir.join("worker.log"))
+            .unwrap()
+            .contains("Traceback: boom")
+    );
+    // the app closes and opens again: the session is listed, and goes on where it stopped
+    w.svc.close();
+    let again = service(&w.settings, &w.root.join("repo"), &w.root);
+    let list = dispatch("edit_list", &json!({}), &again, &w.ctx).unwrap();
+    assert_eq!(list[0]["session"], id);
+    assert_eq!(list[0]["live"], false);
+    assert_eq!(list[0]["changes"], 1);
+    let l = dispatch("selections", &json!({"session": id}), &again, &w.ctx).unwrap();
+    assert_eq!(l[0]["name"], "a");
+    assert_eq!(
+        dispatch("edit_list", &json!({}), &again, &w.ctx).unwrap()[0]["live"],
+        true
+    );
+    // close: nothing saved, the folder gone
+    dispatch("edit_close", &json!({"session": id}), &again, &w.ctx).unwrap();
+    assert!(!w.asset.join("edits").exists());
+    assert_eq!(versions::next_n(&w.asset), 2);
+    assert_eq!(
+        dispatch("edit_list", &json!({}), &again, &w.ctx).unwrap(),
+        json!([])
+    );
+}
+
+#[test]
+#[ignore = "waits out the worker's 60 s answer time"]
+fn a_hang_is_stopped() {
+    let w = world();
+    let id = w.open();
+    let r = w
+        .call("cut", json!({"session": id, "gap": 98}))
+        .unwrap_err();
+    assert!(r.error.contains("did not answer cut"), "{r:?}");
+}
+
+#[test]
+fn save_makes_the_next_version() {
+    let w = world();
+    let id = w.open();
+    assert!(
+        w.call("edit_save", json!({"session": id, "why": "x"}))
+            .unwrap_err()
+            .error
+            .contains("nothing has changed")
+    );
+    w.call(
+        "bone_add",
+        json!({"session": id, "name": "jaw", "head": [0, 0, 0], "tail": [0, 0, 1]}),
+    )
+    .unwrap();
+    w.call(
+        "clip",
+        json!({"session": id, "name": "Bark", "seconds": 1.6, "loop": true}),
+    )
+    .unwrap();
+    w.call("look", json!({"session": id})).unwrap();
+    // a make finished meanwhile: it came first, so the edit takes the number after it
+    let v2 = w.asset.join("takes/2");
+    std::fs::create_dir_all(&v2).unwrap();
+    let mut v = versions::read(&w.asset, 1).unwrap().version;
+    v.n = 2;
+    v.accepted = false;
+    versions::write(&w.asset, &v).unwrap();
+    let r = w
+        .call(
+            "edit_save",
+            json!({"session": id, "why": "Mouth opens; Bark clip"}),
+        )
+        .unwrap();
+    assert_eq!(r["n"], 3);
+    assert_eq!(r["rigged"], true);
+    assert_eq!(r["checks"], json!({"ok": 3, "warn": 0, "fail": 0}));
+    let e = versions::read(&w.asset, 3).unwrap();
+    assert_eq!(e.version.why.kind, WhyKind::Edit);
+    assert_eq!(
+        (
+            e.version.why.text.as_str(),
+            e.version.why.by.as_str(),
+            e.version.why.from
+        ),
+        ("Mouth opens; Bark clip", "Claude Code", Some(1))
+    );
+    assert_eq!(e.version.from, Some(1));
+    assert_eq!(e.version.state, VersionState::Done);
+    let json: Value =
+        serde_json::from_slice(&std::fs::read(w.asset.join("takes/3/version.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        json["why"],
+        json!({"kind": "edit", "text": "Mouth opens; Bark clip", "by": "Claude Code", "from": 1})
+    );
+    let t = w.asset.join("takes/3");
+    for f in [
+        "export/dog/master.glb",
+        "export/dog/asset.json",
+        "dog.glb",
+        "settings.json",
+        "concept/sheet.png",
+        "edit.json",
+    ] {
+        assert!(t.join(f).is_file(), "{f}");
+    }
+    assert_eq!(
+        std::fs::read_dir(t.join("edit")).unwrap().count(),
+        1,
+        "the last look"
+    );
+    let log: Value = serde_json::from_slice(&std::fs::read(t.join("edit.json")).unwrap()).unwrap();
+    let last = log["calls"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(
+        (last["name"].clone(), last["answer"]["n"].clone()),
+        (json!("edit_save"), json!(3))
+    );
+    // the session is over; the list shows its model; its game files say rigged, not failed
+    assert!(!w.asset.join("edits").exists());
+    assert!(w.call("undo", json!({"session": id})).is_err());
+    let l = w.call("list_versions", json!({"asset": w.a()})).unwrap();
+    let three = &l[2];
+    assert_eq!(three["model"]["rel"], "takes/3/dog.glb");
+    assert_eq!(three["files"]["state"], "rigged");
+    assert_eq!(three["files"]["problem"], crate::service::RIGGED);
+    let wf = w
+        .call("write_files", json!({"asset": w.a(), "n": 3}))
+        .unwrap_err();
+    assert_eq!(wf.error, crate::service::RIGGED);
+    let (evs, _) = w.ctx.events.after(0, Duration::ZERO);
+    assert!(evs.iter().any(|e| e["channel"] == "edit-event"
+        && e["event"]["state"] == "saved"
+        && e["event"]["n"] == 3));
+    assert!(
+        evs.iter()
+            .any(|e| e["channel"] == "version-event" && e["event"]["n"] == 3)
+    );
+    // Version 1 is as it was
+    assert_eq!(
+        std::fs::read(w.asset.join("takes/1/export/dog/master.glb")).unwrap(),
+        glb()
+    );
+}
+
+#[test]
+fn a_master_that_fails_is_not_saved() {
+    let w = world();
+    let id = w.open();
+    for i in 0..460 {
+        w.call(
+            "select",
+            json!({"session": id, "name": format!("s{i}"), "where": {"piece": 0}}),
+        )
+        .unwrap();
+    }
+    // 1,020 triangles: over 1,000 (the stand-in check's FAIL) but under the budget
+    let r = w
+        .call("edit_save", json!({"session": id, "why": "too dense"}))
+        .unwrap_err();
+    assert!(r.error.contains("[no_dense]"), "{r:?}");
+    assert_eq!(versions::next_n(&w.asset), 2);
+    assert!(
+        !w.asset
+            .join("takes")
+            .read_dir()
+            .unwrap()
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().starts_with(".edit"))
+    );
+    // the session is still open, and undo makes it pass
+    for _ in 0..20 {
+        w.call("undo", json!({"session": id})).unwrap();
+    }
+    let r = w
+        .call("edit_save", json!({"session": id, "why": "fewer"}))
+        .unwrap();
+    assert_eq!(r["n"], 2);
+    assert_eq!(r["rigged"], false);
+}
+
+#[test]
+fn over_the_budget_is_a_warn() {
+    let w = world();
+    std::fs::write(
+        w.asset.join("takes/1/settings.json"),
+        r#"{"stem": "dog", "faces": 104, "size": 512}"#,
+    )
+    .unwrap();
+    let id = w.open();
+    for i in 0..3 {
+        w.call(
+            "select",
+            json!({"session": id, "name": format!("s{i}"), "where": {"piece": 0}}),
+        )
+        .unwrap();
+    }
+    let r = w
+        .call(
+            "edit_save",
+            json!({"session": id, "why": "three selections"}),
+        )
+        .unwrap();
+    assert_eq!(r["checks"]["warn"], 1);
+    let row = r["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == "budget")
+        .unwrap()
+        .clone();
+    assert!(
+        row["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("106 triangles, over"),
+        "{row}"
+    );
+    assert_eq!(budget_of(&json!(null), Some("vehicle")), 2000);
+    assert_eq!(budget_of(&json!(null), Some("plant")), 3000);
+    assert_eq!(budget_of(&json!(null), None), 1107);
+}

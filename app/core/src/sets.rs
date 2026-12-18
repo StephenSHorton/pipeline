@@ -368,6 +368,7 @@ mod tests {
                 state,
                 why: Why {
                     kind: WhyKind::First,
+                    from: None,
                     text: "x".into(),
                     by: "you".into(),
                 },
