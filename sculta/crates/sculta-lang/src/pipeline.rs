@@ -3271,6 +3271,27 @@ impl<'a> Parser<'a> {
             let note = sculta_core::cap_paint::paint_faces(&mut res.0, &caps, paint)
                 .map_err(|e| format!("line {line}: | {op_name}(): {e}"))?;
             self.scene.push_warning(format!("line {line}: | {op_name}(): {}", note.line()));
+        } else if is_boolean_op(op_name) || op_name == "bisect" {
+            // Caps that landed in a textured material with no texture points of their own would
+            // sample the paint wherever a projection puts them: say so, and how to paint them.
+            let op = self.scene.last_op();
+            let m = &res.0;
+            let bare = m
+                .faces
+                .iter()
+                .filter(|f| {
+                    f.op_id == op
+                        && f.uvs.is_empty()
+                        && m.materials.get(f.mat_id as usize).is_some_and(|mat| mat.base_color_tex.is_some())
+                })
+                .count();
+            if bare > 0 {
+                self.scene.push_warning(format!(
+                    "line {line}: | {op_name}(): {bare} cap face(s) are in a textured material with no texture points, \
+                     so they would show whatever paint a projection lands on; give cap_color=(r,g,b), cap_texel=(x,y) \
+                     or cap_uv=(u,v), or a material on the cutter"
+                ));
+            }
         }
         if !events.is_empty() {
             let context = format!("line {line}: | {op_name}()");

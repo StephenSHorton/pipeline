@@ -749,13 +749,13 @@ pub(crate) fn read_glb_geometry(
         !(gen.starts_with("sculta-core 0.2") || gen.starts_with("sculta-core 0.4"))
     };
 
-    // The file's `asset.extras` other than sculta's own axis flag (a bake's note, say) ride on
-    // every material read from it, and go back into the GLB the material is written to.
+    // The file's `asset.extras` other than what sculta's writer stamps itself (a bake's note, say)
+    // ride on every material read from it, and go back into the GLB the material is written to.
     let asset_extras: Option<Arc<serde_json::Map<String, Value>>> = gltf
         .get("asset")
         .and_then(|a| a.get("extras"))
         .and_then(Value::as_object)
-        .map(|e| e.iter().filter(|(k, _)| k.as_str() != "sculta_yup").map(|(k, v)| (k.clone(), v.clone())).collect::<serde_json::Map<_, _>>())
+        .map(|e| e.iter().filter(|(k, _)| !matches!(k.as_str(), "sculta_yup" | "sculta_unit" | "sculta_version" | "sculta_decals")).map(|(k, v)| (k.clone(), v.clone())).collect::<serde_json::Map<_, _>>())
         .filter(|e| !e.is_empty())
         .map(Arc::new);
     let accessors = gltf.get("accessors").and_then(|v| v.as_array()).ok_or("GLB missing accessors")?;

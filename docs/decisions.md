@@ -811,9 +811,12 @@ These follow from the decisions above and the corrections below.
      `bisect`: a split face reads each corner's UV where it lies on its source face (barycentric), and a face the cut
      never touched keeps its UVs as they were. `cap_color=(r, g, b)`, `cap_texel=(x, y)` or `cap_uv=(u, v)` on a cut
      or bisect gives its caps one texel of the part's own base colour texture (a small UV triangle inside it, in the
-     textured material); without one, caps take the cutter's material as before.
+     textured material). Without one, caps take the cutter's material; a cutter with no material of its own leaves
+     them in the part's material with no texture points, and the op warns so (they would show whatever paint a
+     projection lands on; upstream did the same to every face).
   3. reads and writes all four maps (base colour, normal with its scale, occlusion with its strength,
-     metallic-roughness) and the file's `asset.extras` (the bake's `sculta_bake` note), and writes MikkTSpace tangents
+     metallic-roughness) and the file's `asset.extras` other than the keys sculta's writer stamps itself (so the bake's
+     `sculta_bake` note), and writes MikkTSpace tangents
      for a normal-mapped material. A GLB whose normals are all flat comes back flat.
   4. does not carry skins or clips: `load()` warns `dropped skins=N clips=N weighted_primitives=N morph_targets=N`,
      and a file written from that part has none.
@@ -839,10 +842,13 @@ These follow from the decisions above and the corrections below.
   export round trip used to keep the base colour only and fail check_master's normal, occlusion, metallicRoughness,
   tangents and mikktspace rows; now all four maps are byte for byte, the bake note is kept, and check_master passes
   everything but `delit` (no asset.json beside a scratch file; the master itself fails it the same way), MikkTSpace worst
-  0.000 degrees. A box cut through the hen's back with `cap_color=(0.55, 0.2, 0.15)` kept the paint on every split face
+  0.000 degrees; matched triangle by triangle, the written normals are within 0.024 degrees of the master's and the
+  tangents within 0.040 (also after a second round trip in millimetres). A box cut through the hen's back with `cap_color=(0.55, 0.2, 0.15)` kept the paint on every split face
   (before: no texture at all) and painted 154 cap faces texel (283, 336) #8c3430, 11 from the colour asked; a bisect at
   x = 0.12 likewise (106 cap faces, #f4f0e4). check_master on both: 0 fail but `delit`, MikkTSpace 0.000 degrees; a
-  `pieces` warn (5 and 2 pieces: the cuts leave small bits apart, such as the tail's tip above the box and a toe past the plane). `mat(..., faces="z>0.8 & y<-0.15")` now
+  `pieces` warn (5 and 2 pieces: the cuts leave small bits apart, such as the tail's tip above the box and a toe past the plane). Every
+  textured corner off the caps of both results has, within 5e-8, the UV of the master triangle it lies on (a texel is
+  2e-3). The same cut without `cap_color` warns that 154 caps have no texture points. `mat(..., faces="z>0.8 & y<-0.15")` now
   darkens the hen's head (before: nothing changed, OK); `faces="head"` is refused naming the hen's one tag. The farm
   dog's rigged Version 3 loads with `dropped skins=1 clips=1 weighted_primitives=1 morph_targets=0`.
 - **Not fixed:** the fork's `reduce` test `slits_cost_something_unless_turned_off` fails at the branch's head before

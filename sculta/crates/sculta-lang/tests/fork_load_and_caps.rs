@@ -55,3 +55,43 @@ fn cap_paint_arguments_are_read_and_refused_in_words() {
         .expect_err("two at once");
     assert!(e.contains("one of"), "{e}");
 }
+
+/// A 2 x 2 PNG: dark red at the top-left texel, light grey elsewhere.
+const PNG: &[u8] = &[
+    137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 2, 0, 0, 0, 2, 8, 2, 0, 0, 0, 253, 212, 154,
+    115, 0, 0, 0, 19, 73, 68, 65, 84, 120, 156, 99, 168, 16, 17, 57, 113, 226, 4, 195, 9, 48, 0, 0, 45, 114, 7, 169, 90,
+    57, 101, 159, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+];
+
+/// A painted box: every face's corners spread over the whole image.
+fn painted_box() -> Vec<u8> {
+    let mut m = make_box(2.0, 2.0, 2.0, 1);
+    for fi in 0..m.faces.len() {
+        let uvs = m.faces[fi].verts.iter().map(|&vi| {
+            let p = m.verts[vi];
+            [(0.5 + 0.45 * p.x) as f32, (0.5 + 0.45 * p.y) as f32]
+        }).collect();
+        m.faces[fi].uvs = uvs;
+    }
+    let tex = sculta_core::mesh::Texture { name: "base_color".into(), mime: "image/png", data: std::sync::Arc::from(PNG), sampler: [9728, 9728, 0, 0] };
+    m.materials = vec![sculta_core::Material { name: "paint".into(), base_color_tex: Some(tex), ..Default::default() }];
+    write_glb_bytes(&m, true).expect("glb")
+}
+
+#[test]
+fn caps_of_a_painted_part_are_painted_or_warned_about() {
+    let mut s = Scene::new();
+    s.insert_asset("painted.glb", painted_box());
+    let obs = eval_script(&mut s, Dialect::Pipe, r#"p = load("painted.glb") | cut(box(1, 1, 1, at=(1, 1, 1)))"#).expect("cut");
+    assert!(obs.warnings.iter().any(|w| w.contains("cap face(s) are in a textured material with no texture points")), "{:?}", obs.warnings);
+
+    let mut s = Scene::new();
+    s.insert_asset("painted.glb", painted_box());
+    let obs = eval_script(&mut s, Dialect::Pipe, r#"p = load("painted.glb") | cut(box(1, 1, 1, at=(1, 1, 1)), cap_color=(0.5, 0.1, 0.1))"#)
+        .expect("cut");
+    let w = obs.warnings.join(" | ");
+    assert!(w.contains("painted with texel (0, 0) #781414"), "{w}");
+    assert!(!w.contains("no texture points"), "{w}");
+    let p = s.get_part("p").expect("p");
+    assert!(p.faces.iter().all(|f| f.uvs.len() == f.verts.len()), "every face has texture points");
+}

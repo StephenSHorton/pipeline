@@ -97,6 +97,20 @@ fn a_cut_keeps_texture_points_on_split_faces() {
     });
     assert!(untouched.count() > s.faces.len() / 2);
 
+    // A second cut on the first one's result: its faces are many coplanar triangles, each its own
+    // source, which the cleanup must not merge across.
+    let mut b2 = make_box(0.6, 3.0, 0.6, 2);
+    b2.translate(Vec3::new(-0.7, 0.0, 0.7));
+    let first = boolean_op(&a, &{ let mut b = make_box(1.0, 1.0, 1.0, 2); b.translate(Vec3::new(0.8, 0.7, 0.9)); b }, BoolOp::Difference, None, 3).expect("cut");
+    let r2 = boolean_op(&first, &b2, BoolOp::Difference, None, 4).expect("second cut");
+    for (fi, face) in r2.faces.iter().enumerate() {
+        for (k, &vi) in face.verts.iter().enumerate().filter(|_| !face.uvs.is_empty()) {
+            let (w, g) = (f(r2.verts[vi]), face.uvs[k]);
+            assert!((w[0] - g[0]).abs() < 2e-6 && (w[1] - g[1]).abs() < 2e-6, "second cut, face {fi} corner {k}: {g:?} vs {w:?}");
+        }
+    }
+    assert!(r2.faces.iter().filter(|f| f.uvs.is_empty()).count() > 0);
+
     // A mesh without UVs comes out without them, as before.
     let plain = boolean_op(&make_box(2.0, 2.0, 2.0, 1), &b, BoolOp::Difference, None, 3).expect("cut");
     assert!(plain.faces.iter().all(|f| f.uvs.is_empty()));
