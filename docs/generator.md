@@ -492,7 +492,7 @@ default stays `null`; `metallic` stays `"source"`.
 | `hole_share` | `0.1` | generated sources only: how much of its skin a ball from outside may reach from inside the hollow body before that is a big hole (1: holes not checked; null: off, and the check for a missing end with it). Bad ones measured 0.19 and 0.54, the highest good one 0.01 |
 | `kind` | `null` | what kind of thing the asset is: `animal`, `character`, `vehicle`, `building`, `plant` or `prop` (7.11, D34). null: guessed, by the note agent with the height (`height.json` `kind`), else the setting `animal` 1, else from the words, else `prop` |
 | `faces` | `null` | the triangle budget. null: the kind's own (7.11): 1,107 for a prop, an animal or a character (the old default), 2,000 for a vehicle or a building, 3,000 for a plant. A number wins over the kind |
-| `missing_share` | `0.009` | generated sources with drawn views: how much of the drawn outline a part both opposite drawn views have, and the model lacks with nothing of it near, may be before the source FAILs (null: off). The truck without its rear wheels 0.0137, a dog with no back end 0.0228, good ones at most 0.0042 (7.6) |
+| `missing_share` | `0.005` | generated sources with drawn views: how much of the drawn outline a part both opposite drawn views have, and the model lacks with nothing of it near, may be before the source FAILs, underneath and with at least half of the part gone (null: off); elsewhere, or a part only shorter than drawn, a warn. The truck without its rear wheels 0.0137, one hen leg cut 0.0091, good ones underneath at most 0.0002 (7.6) |
 
 ### 7.4 Step `concept`
 
@@ -563,7 +563,7 @@ step of which pass the build is on, and which piece of the finishing runs (7.8).
 
 ```
 $PY stages/generate/source.py --shape SHAPE --paint PAINT --out OUT/source --report OUT/maps/source.json
-    --max-faces 200000 --flat-ratio 0.02 --sheet-share 0.03 --hole-share 0.1 --kind prop --missing-share 0.009
+    --max-faces 200000 --flat-ratio 0.02 --sheet-share 0.03 --hole-share 0.1 --kind prop --missing-share 0.005
     [--generated] [--ground] [--views OUT/generate/generate.json --front=+z]
 ```
 
@@ -659,39 +659,58 @@ Check lines (the run counts them, the app shows them):
 - A dropped model gets neither check nor a line about them: it has no known size, and how thick its walls are is its maker's choice.
 - **A part missing, generated sources with drawn views** (`stages/generate/missing.py`, setting `missing_share`). The
   fault: a pickup truck lost both rear wheels in the 3D step and every other check passed it. The model's outline from each
-  quarter turn is laid under the drawn cut-out of that view (scaled and stretched a little, moved, its lowest point on the
-  model's; placed by the outlines' bulk, so thin legs drawn in another stride do not pull it). Then from each side of the
-  picture (bottom, top, left, right), line by line, how far the drawing reaches and how far the model reaches on any line
-  within 0.3 of the height: a leg moved along the body still reaches the ground near where the drawn one does, a lost wheel
-  leaves nothing near. The largest stretch where the drawing reaches further by more than 0.025 of the height, as area over
-  the drawn outline, is the measure, and only with the opposite view seen mirrored (front with back, left with right):
-  the smaller of the two, at about the same place along the bottom or top, either height at the ends. Two measures, by
-  where: **underneath** (the bottom of the picture: wheels, legs, feet) FAILs over `missing_share`; **on top and at the
-  ends and sides** is only a `warn` over it, because a part built otherwise there (a hen's tail plume lower than drawn)
-  reads like a lost one. A view that fits the
-  model under 0.6 (shared over joined: the gate's sides, drawn at an angle) has no say. A model much longer or shorter
-  than drawn is laid as well as it goes, and what the drawings have past it can read as missing (a block animal a third
-  longer than drawn: its drawn head over the model's neck, 1.1%).
+  quarter turn is laid under the drawn cut-out of that view, placed by the outlines' bulk so thin legs drawn in another
+  stride do not pull it. First by height: as tall as the model (scaled and stretched a little), its lowest point on the
+  model's. In the views of the model's longest side also by width: as long as the model, its lowest point free to hang
+  below the model's. The width lay is taken when its bulk overlaps clearly better (by 0.12): that is a model shorter
+  than drawn, whose legs or wheels were lost evenly, which a lay by height would hide by shrinking the drawing onto the
+  stumps (the generator makes the longest side 1 m whatever is lost underneath). Then from each side of the picture
+  (bottom, top, left, right), line by line, how far the drawing reaches and how far the model reaches on any line within
+  0.3 of the height: a leg moved along the body still reaches the ground near where the drawn one does, a lost wheel
+  leaves nothing near. Every stretch where the drawing reaches further by more than 0.025 of the height, as area over the
+  drawn outline, is compared with the stretches of the opposite view seen mirrored (front with back, left with right) at
+  about the same place along the bottom or top (either height at the ends), and the smaller of a matched two is the
+  measure. Underneath, a stretch counts as a part missing only when the model lacks at least half of the drawn part's
+  length (from the drawn bulk down) in both views; less is a part shorter than drawn.
+  - **FAIL:** underneath (wheels, legs, feet), at least half gone, over `missing_share` (0.005).
+  - **warn:** on top, at the ends and sides, and a part underneath only shorter than drawn, over `missing_share`: a part
+    built otherwise there (a hen's tail plume lower than drawn, a bench's legs at one end 0.05 m short) reads like a lost
+    one. Also a warn: no pair of opposite views fits the model's outline at 0.6 or more (shared over joined): a model
+    that lost a big part (a horse with every leg gone, a bench with no backrest) or one built quite otherwise.
+  - **note:** a pair of views not compared, and why: one of them not drawn (the bench's left view), or it fits the model
+    under 0.6 (the gate's sides, drawn at an angle).
   `FAIL [source] a part is missing: underneath, at the back. Both drawn side views have it (1.4% of their outline, limit
-  0.9%) and the model has nothing there or near. Make it again: ...`, else `ok [source] nothing missing underneath that
-  the drawn views have: at most 0.2% of their outline ...`; and `warn [source] a part may be missing: at the back, high up.
-  ... It may only be built otherwise (a tail lower than drawn): look all round it before you use it`. It runs after the
-  hole check and takes 2 to 20 s a model.
-  - **Measured 2026-12-17** (the labelled sources, PIPELINE_ASSETS), underneath / elsewhere: must catch: the truck
-    0.0137 / 0 (underneath, at the back: FAIL). Dog Version 1: 0 / 0.0228 (at the back: a warn; the length check fails it,
-    0.82 m). The tail-less pig: 0 / 0.0002, not seen (its cut-outs have the tail, a small curl under the area that counts);
-    the length check fails it (0.91 m). Must pass: hen Version 10 0 / 0.0036, gate take 3 0 / 0 (sides drawn at an
-    angle: no say), cart take 4 0 / 0, horse Version 1 0 / 0.0007, pig Version 1 0 / 0, dog Version 2 0 / 0, the town trash
-    can 0 / 0, bench 0 / 0.0005, oak 0 / 0, house 0.0018 / 0.0018; the eleven "fresh" sources (new random starts from the
-    farm drawings) at most 0.0003 / 0.0005; the two other dog seeds 0 / 0.0004 and 0 / 0.0042. Underneath, the limit 0.009
-    sits 1.5 times under the truck and 5 times over the highest good one (the house). Elsewhere no limit separates: hen
-    Versions 1 and 2 (one mesh, not accepted, never labelled) read 0.0373, their tail plume standing lower than drawn,
-    above the dog Version 1 that lost its back end; so that measure only warns. The fresh sources were in every run while
-    the method was being found, so they are not a held-out test.
-  - **Not seen:** a part lost behind another in every view (one rear wheel of two: the other still fills the outline);
-    a part much thinner than 0.025 of the height (a pig's curly tail); a part moved by more than 0.3 of the height; a hole
-    inside the outline; anything extra. A leg drawn further out than the model's, past its ends, reads as missing (a block
-    animal's legs drawn 0.06 m further out: 0.011).
+  0.5%) and the model lacks at least half of it, with nothing near. Make it again: ...`, else `ok [source] nothing missing
+  underneath that the drawn views have: at most 0.0% of their outline ...`; `warn [source] a part may be missing:
+  underneath, on its right, shorter than drawn. ... look all round it before you use it`; `warn [source] missing parts not
+  checked: no two opposite drawn views fit the model's outline well enough ...`; `note [source] missing parts: the side
+  views were not compared: no left view drawn`. It runs after the hole check and takes 2 to 30 s a model.
+  - **Measured 2026-12-18** (the labelled sources, PIPELINE_ASSETS), underneath / elsewhere. Must catch: the truck 0.0137 /
+    0 (underneath, at the back: FAIL). Dog Version 1: 0 / 0.0228 (at the back: a warn; the length check fails it, 0.82 m).
+    The tail-less pig: 0 / 0.0002, not seen (its tail is a small curl); the length check fails it (0.91 m). Must pass: hen
+    Version 10 0 / 0.0036, gate take 3 0 / 0, cart take 4 0 / 0, horse Version 1 0 / 0.0007, pig Version 1 0 / 0, dog
+    Version 2 0 / 0, the town trash can 0 / 0, bench 0 / 0.0005, oak 0 / 0, house 0.0002 / 0.0018, street lamp Version 2
+    0 / 0, truck Version 2 0 / 0; the second town make's oak 0 / 0.0009 and bench 0 / 0.013 (its legs at one end stand
+    0.05 m short: "underneath, on its right, shorter than drawn", a warn); the eleven "fresh" sources at most 0 / 0.0005;
+    the two other dog seeds 0 / 0.0004 and 0 / 0.0042. Hen Versions 1 and 2 (one mesh, never labelled) 0 / 0.0373, their
+    tail plume lower than drawn: a warn.
+  - **Parts cut from good sources** (triangles removed, to stand for parts lost evenly, which no real make has shown yet),
+    all FAIL underneath: the horse's legs below their knees 0.0698, the hen's legs 0.0935, the cart's lower wheel halves
+    0.1421, the dog's legs 0.0496, the pig's lower legs 0.0099, one hen leg 0.0091, the horse's rear legs 0.0586, the
+    pig's rear legs 0.0206, the dog's rear legs 0.0557, the bench's legs at one end 0.0526. Before the width lay the
+    first five read 0. The horse with every leg gone at the body, and the bench with no backrest: no pair fits, a warn.
+  - **Margins underneath:** the limit 0.005 is 25 times the highest good source (the house, 0.0002) and under the lowest
+    catches by 1.8 times (one hen leg 0.0091), 2.0 (the pig's lower legs 0.0099) and 2.7 (the truck). The second bench
+    was found after the first version of this check (it read 0.0089 against 0.009, a part only shorter); the half rule and
+    the width lay were made with it in view, so it is not a held-out test, nor are the fresh sources.
+  - **Not seen:** a part lost behind another in every view (one rear wheel of two: the other still fills the outline); a
+    part much thinner than 0.025 of the height (a pig's curly tail, a lamp's pole broken in the middle); a part moved by
+    more than 0.3 of the height; a hole inside the outline (the second town house, torn open at a back corner, read 0;
+    the hole check fails it); anything extra. Wheels lost by less than about half their height on every wheel at once
+    (the truck's lower wheel halves cut: 0), because the width lay wins only by 0.12. A model turned well off a quarter
+    turn: the town house turned 45 degrees reads 0.0103 and would FAIL (turned 15: 0.0038); trellis builds line up with
+    the drawing, so this has not been seen in a make. A leg drawn further out than the model's, past its ends, reads as
+    missing (a block animal's legs drawn 0.06 m further out: 0.011).
 - **Try again after either FAIL keeps the drawing** (app/core/src/trouble.rs, `Again::Shape`): the new version keeps `seed`, so
   its drawing is reused, and gets a new `shape_seed`, so only the 3D shape is built again (7.7). Measured on the dog with no back
   end: from its same four drawings, 7 of 8 new random starts for the build came out with no big break. This holds also when the
@@ -881,14 +900,16 @@ has a kind, the setting `kind`:
 | `animal`, `character`, `prop` | 1,107 | as before | as before |
 | `vehicle` | 2,000 | as before | as before |
 | `building` | 2,000 | the ball stays above the lowest 0.05 m: open underneath is right | as before |
-| `plant` | 3,000 | a big hole is a `warn` | small chips (each under 2% of the surface) together up to 3% of it are leaves |
+| `plant` | 3,000 | a big hole is a `warn` | small chips (each under 2% of the surface) together up to 10% of it are leaves |
 
 - **Where the kind comes from**, when `kind` is null, read once a run just before the source step (after the drawing and
   the build, so the app's guess, made in the background after a make starts, is there for a first make): `height.json`'s `kind`, guessed by the note agent in the same question
   as the height (app/core/src/height.rs; a height the person sets keeps it); else the setting `animal` 1; else the words
-  (the prompt, or the reference picture's or the folder's name): the last word a list knows before "with", "on", "in" and
-  the like, so "a horse cart" is a vehicle and "a dog house" a building, and a few words name a prop whatever they hold
-  ("a flower pot", "a tree stump", "a fish tank"); else `prop`. make-asset prints
+  (the prompt, or the reference picture's or the folder's name): the thing's own name, the last word before "with", "on",
+  "in" and the like, so "a horse cart" is a vehicle and "a dog house" a building, and a few words name a prop whatever
+  they hold ("a flower pot", "a tree stump", "a fish tank"). A name the lists do not know says nothing, whatever the
+  words before it: "an oak table", "an office chair", "a dog collar" and "a car tire" are props, not a plant, a building,
+  an animal or a vehicle (a wrong plant would make a real hole only a warn); else `prop`. make-asset prints
   `note [kind] vehicle (from the words "a red pickup truck"; setting kind): 2,000 triangles, the vehicle's own`.
 - **The budgets, measured 2026-12-17** on the town sources, cut and baked with the asset's own settings and looked at in
   the PSX look (flat facets, nearest texels, three lights): the oak at 1,106 has a canopy of paper shards in grey, at 2,000
@@ -896,9 +917,22 @@ has a kind, the setting `kind`:
   1,106 and round enough at 2,000 (3,000 rounder still); the cart was liked at 2,000 (D23). The house never passed the source
   step: its shape alone cut at 1,107 crumples the porch posts and dormers, at 2,000 keeps them; nothing textured was looked
   at. Props, animals and characters keep 1,107: the hen, gate, pig, horse and dog were judged there.
+- **Seen finished, 2026-12-18:** the truck's Version 2 (its own drawing and 3D shape) made again from the source step
+  at 2,000: its wheels' outlines are a little rounder than at 1,106 but still lumpy crystals of uneven faces, not
+  cylinders, as at 1,106. The reducer spreads triangles evenly and does not keep a wheel round, so the budget alone does
+  not make round wheels. The town house's Version 1 made the same way at 2,000 finished (one piece; the hole warn through
+  its porch): porch posts, dormers and chimneys stand, windows are in the texture, flat walls show shallow dents in grey.
+  The second town house's 3D shape was torn open at a back corner and the hole check rightly failed it.
+- **Assets made before kinds** keep `faces` null in their settings, so their next version is cut at their kind's
+  budget: the accepted milk-churn cart reads as a vehicle ("cart") and goes from 1,107 to 2,000 (liked at 2,000 in D23).
+  Its drawing and 3D shape are reused (the reuse keys do not hold the kind). Set `faces` to 1107 to keep the old cut.
 - **The oak's loose pieces** were not leaf clumps: its source is one piece, and the cut at 1,106 had 19 chips of 2 to 6
-  triangles, 1.4% of the surface together (1.6% at 2,000 and 3,000). A tree keeps them; anything bigger cut loose still fails.
-- **Not done by kind:** the bench painted olive where it was drawn brown (the colour match only warns; not a kind matter);
+  triangles, 1.4% of the surface together (1.6% at 2,000 and 3,000). The second town oak (2026-12-18), a full leafy tree
+  to the eye, had 121 chips, 5.85% together (the largest 0.5%), and failed the first allowance, 3%; so 10%. A tree keeps
+  them; any piece over 2% of the surface cut loose still fails.
+- **Not done by kind:** the bench painted olive where it was drawn brown (the colour match only warns; not a kind matter;
+  the second bench's wood came out brown, its iron legs blue-grey where drawn black, the colour match finding no drawn
+  view that fits the mesh);
   the street lamp's "end missing" (0.91 m): its mesh stops 0.067 m above the box's floor and 0.022 m under its top and is 5%
   to 18% wider for its height than drawn, so it is a shorter lamp, not one with an end cut off; the missing-part check finds
   nothing missing (0). Whether a thin, tall thing is always built short is not known: one lamp.

@@ -4,7 +4,7 @@
     source.py --shape SHAPE --paint PAINT --out OUT/source --report OUT/maps/source.json
               [--max-faces 200000] [--flat-ratio 0.02] [--sheet-share 0.03] [--hole-share 0.1]
               [--generated] [--ground] [--views OUT/generate/generate.json] [--front +z] [--kind prop]
-              [--missing-share 0.009]
+              [--missing-share 0.005]
 
 Every source runs this: a generated one (--generated) and a dropped one. Check lines:
 
@@ -26,7 +26,9 @@ Every source runs this: a generated one (--generated) and a dropped one. Check l
              By --kind (stages/common/kinds.py): a building's open bottom is no hole (the ball stays above the lowest
              0.05 m); a plant's big hole is a warn (a canopy is all gaps).
   missing    generated sources with drawn views (missing.py): a part both opposite drawn views have and the model lacks,
-             a wheel or a leg, as a share of the drawn outline. FAIL over --missing-share, with where it is.
+             a wheel or a leg, as a share of the drawn outline. Underneath, with at least half of the part's length gone,
+             FAIL over --missing-share, with where it is; on top, at the ends, or a part only shorter than drawn: a warn.
+             No pair of opposite views fitting the model's outline at all is a warn; a pair not compared is a note.
   facing     generated sources with --views: the mesh's outline and colours against the drawn views at the four
              quarter turns (facing.py). An answer that is not --front already turns the mesh (below). `warn facing unclear`
              when the front and back views and the side views disagree, when only the side views can tell (the mesh is
@@ -317,22 +319,26 @@ def main(argv=None) -> int:
     elif a.generated and drawn:
         lack = missing.look(T, views)
         off = "setting missing_share, null turns it off"
-        if lack["share"] is None:
+        for words in lack["unchecked"]:
+            line("note", f"missing parts: {words}")
+        if lack["share"] is None and lack["poor"]:
+            line("warn", f"missing parts not checked: {lack['why']}. Look all round it before you use it ({off})")
+        elif lack["share"] is None:
             line("note", f"missing parts not checked: {lack['why']}")
         else:
             def views_of(az):
                 return "side" if az in (90, 270) else "front and back"
             if lack["share"] > a.missing_share:
                 line("FAIL", f"a part is missing: {lack['where']}. Both drawn {views_of(lack['view'])} views have it ({lack['share']:.1%} "
-                     f"of their outline, limit {a.missing_share:.1%}) and the model has nothing there or near. Make it again: a new "
-                     f"random start often comes out whole ({off})")
+                     f"of their outline, limit {a.missing_share:.1%}) and the model lacks at least half of it, with nothing near. Make "
+                     f"it again: a new random start often comes out whole ({off})")
             else:
                 line("ok", f"nothing missing underneath that the drawn views have: at most {lack['share']:.1%} of their outline (limit "
                      f"{a.missing_share:.1%}; {off}). A part hidden behind another one, or thin, is not seen")
             if lack["other"] > a.missing_share:
                 line("warn", f"a part may be missing: {lack['other_where']}. Both drawn {views_of(lack['other_view'])} views have it "
-                     f"({lack['other']:.1%} of their outline) and the model has nothing there or near. It may only be built otherwise "
-                     f"(a tail lower than drawn): look all round it before you use it ({off})")
+                     f"({lack['other']:.1%} of their outline) and the model has less of it or nothing there. It may only be built "
+                     f"otherwise (a tail lower than drawn, a leg a little short): look all round it before you use it ({off})")
     turn, seen = 0, None
     if a.views is None:
         line("note", f"facing not checked: longest axis {m['longest_axis']}")

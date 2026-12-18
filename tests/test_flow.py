@@ -374,10 +374,10 @@ def test_reuse_when_only_later_settings_change(tmp_path, tools):
 @pytest.mark.parametrize("settings, kind, faces, chips", [
     ({}, "prop", 1107, "0.0"),
     ({"prompt": "a red pickup truck"}, "vehicle", 2000, "0.0"),
-    ({"prompt": "an oak tree"}, "plant", 3000, "0.03"),
+    ({"prompt": "an oak tree"}, "plant", 3000, "0.1"),
     ({"prompt": "a small two-storey brick house"}, "building", 2000, "0.0"),
     ({"prompt": "a ps1 style graphics of a chicken 2"}, "animal", 1107, "0.0"),
-    ({"prompt": "an oak tree", "faces": 900}, "plant", 900, "0.03"),
+    ({"prompt": "an oak tree", "faces": 900}, "plant", 900, "0.1"),
     ({"prompt": "an oak tree", "kind": "prop"}, "prop", 1107, "0.0"),
 ])
 def test_the_kind_sets_the_budget_and_the_checks(tmp_path, tools, settings, kind, faces, chips):
@@ -385,7 +385,7 @@ def test_the_kind_sets_the_budget_and_the_checks(tmp_path, tools, settings, kind
     p, lines = run(asset(tmp_path, **settings), tools)
     assert p.returncode == 0, p.stdout + p.stderr
     by = {s: l for s, l in zip(steps(lines), lines)}
-    assert f"--faces {faces} " in by["reduce"] and f"--kind {kind} --missing-share 0.009" in by["source.py"]
+    assert f"--faces {faces} " in by["reduce"] and f"--kind {kind} --missing-share 0.005" in by["source.py"]
     assert all(f"--max-tris {faces} " in l and f"--chips {chips}" in l for l in lines if "inspect.py" in l)
     assert f"--max-tris {faces} " in by["check_master.py"]
     assert f"  note  [kind] {kind} (" in p.stdout and (f"{faces:,} triangles, as set" if "faces" in settings else f"the {kind}'s own") in p.stdout

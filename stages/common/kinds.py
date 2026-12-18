@@ -9,7 +9,7 @@ tree's canopy leaves a few loose chips when it is cut. So each asset has a kind:
   vehicle    a car, a truck, a cart, a bicycle: more triangles, so wheels stay round
   building   a house, a barn, a shed: more triangles; an open bottom is no hole (it stands on the ground)
   plant      a tree, a bush, a flower: more triangles for the canopy; a hole is only a warn (a canopy is all gaps); a few
-             small loose pieces are leaves, not damage
+             small loose pieces are leaves, not damage (two oaks: 1.4% and 5.85% of the surface together)
   prop       anything else (a bench, a barrel, a lamp): as before
 
 The setting `kind` says which; null (the default) guesses: the app's guess beside the height (height.json "kind", asked of
@@ -33,7 +33,7 @@ RULES = {
     "prop": {"faces": 1107, "ground": 0.0, "holes": "fail", "chips": 0.0},
     "vehicle": {"faces": 2000, "ground": 0.0, "holes": "fail", "chips": 0.0},
     "building": {"faces": 2000, "ground": 0.05, "holes": "fail", "chips": 0.0},
-    "plant": {"faces": 3000, "ground": 0.0, "holes": "warn", "chips": 0.03},
+    "plant": {"faces": 3000, "ground": 0.0, "holes": "warn", "chips": 0.10},
 }
 
 WORDS = {
@@ -61,14 +61,18 @@ WORDS["prop"] = """pot vase planter stump log tank bowl bucket barrel crate box 
     fence gate trough feeder"""
 _LOOKUP = {w: k for k, ws in WORDS.items() for w in ws.split()}
 # a part of the words that says what a thing has or where it is, not what it is: "a trash can with a lid"
-_AFTER = {"with", "on", "in", "under", "beside", "near", "holding", "carrying", "inside", "behind", "for", "from", "and"}
+_AFTER = {"with", "on", "in", "under", "beside", "near", "holding", "carrying", "inside", "behind", "for", "from", "and",
+          "painted", "made", "covered", "standing", "sitting", "wearing", "at", "by"}
 _STYLE = {"a", "an", "the", "ps1", "psx", "low", "poly", "style", "graphic", "graphics", "picture", "photo", "drawing",
           "render", "model", "of"}
 
 
 def by_words(words: str | None) -> str | None:
-    """The kind the words name ("prop" for a few things whose name holds another kind's word), or None. The thing is the last known word before a "with", "on", "in"...: a "horse
-    cart" is a cart, a "dog house" a house, "a ps1 style graphics of a chicken 2" a chicken."""
+    """The kind the thing's own name says, or None. The name is the last word before a "with", "on", "in"... (numbers
+    left out): a "horse cart" is a cart, a "dog house" a house, "a ps1 style graphics of a chicken 2" a chicken, "a trash
+    can with a lid" a can. When the list does not know that word, the words say nothing: the words before it only
+    describe the thing ("an oak table", "an office chair", "a dog collar", "a car tyre" are not a plant, a building, an
+    animal or a vehicle)."""
     if not words:
         return None
     w = re.sub(r"[^a-z0-9 ]+", " ", words.lower().replace("-", " ")).split()
@@ -78,10 +82,13 @@ def by_words(words: str | None) -> str | None:
         if x in _AFTER and i > 0:
             w = w[:i]
             break
-    for x in reversed(w):
-        for form in (x, x[:-1] if x.endswith("s") else None, x[:-2] if x.endswith("es") else None):
-            if form and form in _LOOKUP:
-                return _LOOKUP[form]
+    w = [x for x in w if not x.isdigit()]
+    if not w:
+        return None
+    x = w[-1]
+    for form in (x, x[:-1] if x.endswith("s") else None, x[:-2] if x.endswith("es") else None):
+        if form and form in _LOOKUP:
+            return _LOOKUP[form]
     return None
 
 

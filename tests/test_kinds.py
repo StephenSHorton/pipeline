@@ -19,9 +19,15 @@ import kinds  # noqa: E402
     ("a ps1 style graphics of a chicken 2", "animal"), ("an old wooden milk churn cart", "vehicle"),
     ("an old five-bar wooden farm gate", "prop"), ("a horse", "animal"), ("a horse cart", "vehicle"),
     ("a dog house", "building"), ("a farmer with a pitchfork", "character"), ("a cat on a fence", "animal"),
-    ("two pine trees", "plant"), ("Bushes", "plant"), ("", None), (None, None),
+    ("two pine trees", "plant"), ("Bushes", "plant"), ("", None), (None, None), ("Dog", "animal"),
+    ("a big red barn painted white", "building"),
+    # a describing word is not the thing: the name decides, and an unknown name says nothing (2026-12-18 review)
+    ("an oak table", None), ("a pine cabinet", None), ("a bamboo chair", None), ("a grass skirt", None),
+    ("an office chair", None), ("a school desk", None), ("a hospital bed", None), ("a barn door", None),
+    ("a house key", None), ("a church bell", None), ("a dog collar", None), ("a bird cage", None),
+    ("a bus stop", None), ("a car tire", None), ("a bike helmet", None),
 ])
-def test_the_thing_is_the_last_word_it_knows(words, kind):
+def test_the_thing_is_its_own_name(words, kind):
     assert kinds.by_words(words) == kind
 
 

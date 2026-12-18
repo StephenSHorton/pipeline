@@ -516,29 +516,39 @@ These follow from the decisions above and the corrections below.
   thing an asset is. The note agent guesses it in the same question as the height (kept in `height.json`); with no answer
   make-asset goes by the words, else prop; the person can set it. By kind: the triangle budget when `faces` is null
   (vehicle and building 2,000, plant 3,000, the others 1,107 as before); a building's open bottom is no hole; a plant's big
-  hole is a warn and its few small loose chips are leaves. Details and measurements: docs/generator.md 7.11.
+  hole is a warn and its small loose chips (each under 2% of the surface, up to 10% together) are leaves. From the words,
+  only the thing's own name counts ("an oak table" is a prop). Details and measurements: docs/generator.md 7.11.
 - **Reason:** the owner, 2026-12-17, said yes to "handle each kind of thing properly: triangle budget by kind, building
   and tree rules for the checks" after six town things: one budget (1,106) shredded an oak's canopy and made a truck's
   wheels prisms, the hole check failed a house with no floor, and the loose-pieces check failed the oak.
 - **Unchanged:** props and animals keep 1,107 (the farm set was judged there); a number in `faces` still wins. This
-  settles the open question "triangle count per asset class" for these six kinds.
+  settles the open question "triangle count per asset class" for these six kinds. An asset made before this with `faces`
+  null gets its kind's budget on its next version: the accepted milk-churn cart is a vehicle, so 2,000 (D23 liked the cart
+  at 2,000); its drawing and 3D shape are reused.
+- **Known not to be enough:** the truck's wheels at 2,000 are still lumpy, not round: the reducer spreads its triangles
+  evenly, so a rounder wheel needs the reducer to keep it, not only a bigger budget.
 - **Not decided by this:** the bench painted olive where it was drawn brown, and the street lamp built 0.91 m long: neither
   is a kind matter (generator.md 7.11).
 
 ### D35. A part the drawings have and the model lacks fails the source
 
 - **Decision:** the source step compares the model's outline from the four quarter turns with the four drawn cut-outs and
-  FAILs when both opposite views have a part underneath (a wheel, a leg, a foot) that the model lacks, with nothing of the
-  model near where it was drawn, over `missing_share` (0.009) of the drawn outline. The line says where ("underneath, at
-  the back"). Try again keeps the drawing and builds only the 3D shape again, as for a missing end. A part lacking on top
-  or at the ends is only a warn.
+  FAILs when both opposite views have a part underneath (a wheel, a leg, a foot) of which the model lacks at least half,
+  with nothing of the model near where it was drawn, over `missing_share` (0.005) of the drawn outline. In the views of the
+  model's longest side the drawing is also laid by its width, so legs or wheels lost evenly are seen, not shrunk away.
+  The line says where ("underneath, at the back"). Try again keeps the drawing and builds only the 3D shape again, as for
+  a missing end. A part lacking on top or at the ends, a part only shorter than drawn, and a model no pair of drawn views
+  fits are warns; a pair of views not compared is a note.
 - **Reason:** the owner, 2026-12-17, said yes to "a missing-parts check comparing the model with the four drawings, so
   lost wheels or legs are caught", after the truck lost both rear wheels and every check passed it. Measured on labelled
-  sources, underneath: the truck 0.0137, every good one 0.0018 or less (generator.md 7.6). On top and at the ends no
-  limit separates: a hen whose tail plume stood lower than drawn read 0.0373, the dog with no back end 0.0228.
+  sources, underneath: the truck 0.0137, every good one 0.0002 or less; legs and wheels cut from good sources 0.0091 and
+  up (generator.md 7.6). A whole bench whose legs at one end stand 0.05 m short read 0.0089 under the first version and
+  is now a warn. On top and at the ends no limit separates: a hen whose tail plume stood lower than drawn read 0.0373, the
+  dog with no back end 0.0228.
 - **Unchanged:** the length check still catches a lost end (the dog with no back end, the tail-less pig, whose small tail
   this check does not see).
-- **Not seen by it:** one wheel of a pair (the other fills the outline), small or thin parts, holes, anything extra.
+- **Not seen by it:** one wheel of a pair (the other fills the outline), small or thin parts, holes, anything extra,
+  wheels lost by less than about half their height on every wheel at once.
 
 ## Open (not decided)
 
