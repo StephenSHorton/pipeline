@@ -6,7 +6,7 @@ from PIL import Image
 HERE = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(HERE), str(HERE / "delight")]
 from lane import Mesh  # noqa: E402
-from match import CLOSE, FIT, NEAR, apply, fit, lab, linear, render  # noqa: E402
+from match import CLOSE, FIT, NEAR, apply, fit, fits, lab, linear, render  # noqa: E402
 from lane import srgb  # noqa: E402
 
 
@@ -122,7 +122,26 @@ def slats(shift):
 
 def test_thin_slats_fit_when_they_line_up():
     """2 px off, the slats share well under FIT of their area, yet lie on the drawn ones; a slat's width off they do not"""
-    iou, off, close = fit(slats(0), slats(2))
-    assert iou < FIT and off <= NEAR and close >= CLOSE
-    iou, off, close = fit(slats(0), slats(8))                                  # every slat on a drawn gap
-    assert iou < FIT and not (off <= NEAR and close >= CLOSE)
+    iou, gap, close = fit(slats(0), slats(2))
+    assert iou < FIT and gap <= NEAR and close >= CLOSE and fits(iou, gap, close, (1, 1))
+    iou, gap, close = fit(slats(0), slats(8))                                  # every slat on a drawn gap
+    assert iou < FIT and not fits(iou, gap, close, (1, 1))
+
+
+def test_a_quarter_turn_does_not_fit():
+    """the same slatted thing a quarter turn round, and a solid block on its side: neither has a say"""
+    assert not fits(*fit(slats(0), np.rot90(slats(0))), (1, 1))
+    block = np.zeros((160, 160), bool); block[30:130, 10:150] = True
+    tall = np.zeros((160, 160), bool); tall[10:150, 50:110] = True
+    assert not fits(*fit(block, tall), (1, 1))
+
+
+def test_which_views_have_a_say():
+    """shared area alone fits; a small gap fits only with most of both close; a box of another shape never fits"""
+    assert fits(FIT, 9., 0., (1, 1))                                           # shared area, however far the gap
+    assert fits(.5, NEAR, CLOSE, (1, 1))                                       # thin: a small gap, most of it close
+    assert not fits(.5, NEAR, CLOSE - .01, (1, 1))                             # a small gap, too little close
+    assert not fits(.5, NEAR + .01, 1., (1, 1))                                # close, but the gap too wide
+    assert not fits(.99, 0., 1., (1.7, 1))                                     # drawn much wider than the mesh
+    assert not fits(.99, 0., 1., (1, 1.7))                                     # or much narrower
+    assert fits(.99, 0., 1., (1.6, 1))

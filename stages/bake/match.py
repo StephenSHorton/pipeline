@@ -6,8 +6,11 @@
 TRELLIS.2 does not paint the hues of the views it was shown (mostly greener and duller, once pinker). This step measures that and takes it out:
 1. The paint is drawn square-on from each quarter view (the source step has already turned the mesh to its front) and
    stretched to the drawn view's outline. A view whose outline does not fit has no say: it fits when its outline shares
-   FIT of its area with the mesh's, or, for thin, open or slatted things, when the two outlines lie on average within
-   NEAR pixels of each other and CLOSE of both lies within 2 pixels of the other.
+   FIT of its area with the mesh's, or, for thin, open or slatted things, when the gap between the two outlines (the area
+   between them over their length, about half how far a solid outline is moved) is at most NEAR pixels and CLOSE of
+   both lies within 2 pixels of the other. Stretching to the outline takes out a shift or a change of size, so only a
+   turn shows: a bench turned 15 degrees (one 30) still fits, a quarter turn does not, and a front against its own back
+   cannot be told apart.
 2. Both pictures are blurred a little, and each pixel inside both gives a pair: this paint colour, that drawn colour.
 3. For every colour of a Lab grid, the drawn hue that pixels of about that paint colour (REACH) most agree on.
    "Most agree" is a weighted median, so parts that do not line up are outvoted.
@@ -35,9 +38,11 @@ M = np.array([[.4124564, .3575761, .1804375], [.2126729, .7151522, .0721750], [.
 WP = np.array([.95047, 1, 1.08883])
 FRONT_AZ = {"+z": 0, "+x": 90, "-z": 180, "-x": 270}  # as stages/generate/facing.py: where the asset's front lies
 FIT = .75      # a drawn view sharing less than this of its outline with the mesh has no say (hens' side views: .765 to .83)
-NEAR = 4.      # ... unless its outline lies on average within this many pixels (of 160) of the mesh's. Shared area undersells
-               # thin things: a slat or leg 2 px off loses half its overlap. Two drawn park benches 2.6 to 3.7 (shared .63 to
-               # .73); a drawing against another town or farm thing's mesh 4.2 at the nearest, 9.4 typical
+NEAR = 4.      # ... unless the gap between the outlines (area between them over their length, in pixels of 160; about half
+               # the shift for a solid shape moved) is at most this. Shared area undersells thin things: a slat or leg 2 px
+               # off loses half its overlap. Two drawn park benches 2.6 to 3.7 (shared .63 to .73); a drawing against
+               # another town or farm thing's mesh 4.2 at the nearest, 9.4 typical, but one bench's drawing against the
+               # other bench's mesh fits
 CLOSE = .85    # ... and this share of both outlines lies within 2 pixels of the other (benches .88 to .94), so a thin part
                # missed by more than its own width does not count as near
 REACH = 4.     # Lab distance over which paint colours count as about the same
@@ -86,14 +91,21 @@ def render(m, az, R=700):
 
 
 def fit(dm, pm):
-    """how well two outlines (160 x 160) agree: (shared share of their area, mean distance between them in pixels, share
-    of both within 2 pixels of the other)"""
+    """how well two outlines (160 x 160) agree: (shared share of their area, the gap between them in pixels, share of both
+    within 2 pixels of the other). The gap is the area between them over their mean length: a solid shape moved d pixels
+    gives about d/2 (a square) to 0.8 d (a tall bar), so it is not how far apart they are"""
     iou = float((dm & pm).sum() / max((dm | pm).sum(), 1))
     edge = lambda x: (x & ~binary_erosion(x)).sum()
-    off = float((dm ^ pm).sum() / max((edge(dm) + edge(pm)) / 2, 1))      # area between them over the outline's length
+    gap = float((dm ^ pm).sum() / max((edge(dm) + edge(pm)) / 2, 1))
     k = np.ones((5, 5), bool)
     close = float(((dm & binary_dilation(pm, k)).sum() + (pm & binary_dilation(dm, k)).sum()) / max(dm.sum() + pm.sum(), 1))
-    return iou, off, close
+    return iou, gap, close
+
+
+def fits(iou, gap, close, aspects):
+    """whether a drawn view has a say: its outline fits the mesh's (shared area, or a small gap with most of both close)
+    and its box has about the mesh's shape (width over height, drawn and painted)"""
+    return bool((iou >= FIT or (gap <= NEAR and close >= CLOSE)) and .6 < aspects[0] / aspects[1] < 1.67)
 
 
 def wmedian(v, w):
@@ -118,9 +130,9 @@ def pairs(m, doc, folder, front):
         far = [float(np.linalg.norm((x - pl)[y & pm], axis=1).mean()) if (y & pm).any() else 1e9 for x, y in both]
         turned = far[1] < .9 * far[0]
         dl, dm = both[turned]
-        iou, off, close = fit(dm, pm)
-        ok = bool((iou >= FIT or (off <= NEAR and close >= CLOSE)) and .6 < asp[0] / asp[1] < 1.67)
-        used[v["id"]] = dict(fit=round(iou, 3), off=round(off, 2), close=round(close, 3), shape=[round(float(x), 2) for x in asp], used=ok,
+        iou, gap, close = fit(dm, pm)
+        ok = fits(iou, gap, close, asp)
+        used[v["id"]] = dict(fit=round(iou, 3), gap=round(gap, 2), close=round(close, 3), shape=[round(float(x), 2) for x in asp], used=ok,
                              mirrored=bool(turned))
         if ok:
             s = dm & pm
@@ -178,11 +190,11 @@ def main():
     t0 = time.time()
     m = Mesh(o.src)
     P, Q, used = pairs(m, json.loads(o.views.read_text()), o.views.parent, o.front)
-    said = ", ".join(f"{k} {v['fit']:.2f} ({v['off']:.1f} px off)" + (" mirrored" if v["mirrored"] else "") for k, v in used.items())
+    said = ", ".join(f"{k} {v['fit']:.2f} (gap {v['gap']:.1f} px)" + (" mirrored" if v["mirrored"] else "") for k, v in used.items())
     rep = dict(matched=P is not None, views=used, strength=o.strength)
     if P is None:
         shutil.copyfile(o.src, o.out)
-        print(f"  warn  [match] no drawn view fits the mesh ({said or 'no views'}; {FIT} needed, or within {NEAR:g} px): the paint's colours stay as they are", flush=True)
+        print(f"  warn  [match] no drawn view fits the mesh ({said or 'no views'}; {FIT} needed, or a gap of {NEAR:g} px): the paint's colours stay as they are", flush=True)
     else:
         shift, gain = shifts(P, Q), light_gain(P, Q)
         m.write(o.out, apply(m.img, shift, gain, o.strength))
