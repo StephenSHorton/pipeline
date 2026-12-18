@@ -13,8 +13,8 @@ the union is then one of three things:
     under its middle;
   - the part's own outside: the one texel `add` picked, the weights of the nearest point of the old surface, and the
     part's selection.
-The fork keeps texture points through a union itself (D44); reading them back from the old triangle here gives the
-same points and needs no material in the file sculta reads. No model, CPU only.
+The fork can keep texture points through a union itself (D44); this reads them from the old triangles instead, so
+the file sculta reads needs no material or texture, and none of D44's paint fixes is used here. No model, CPU only.
 """
 from __future__ import annotations
 
@@ -79,8 +79,11 @@ def union(P: np.ndarray, F: np.ndarray, X: np.ndarray, G: np.ndarray) -> np.ndar
         try:
             r = subprocess.run([str(exe), "eval", "--json", "--strict", "--allow-import-dir", str(d),
                                 "--out", str(d / "out.glb"), str(d / "join.sculta")],
-                               capture_output=True, text=True, timeout=300, cwd=d)
-        except (OSError, subprocess.TimeoutExpired) as e:
+                               capture_output=True, text=True, timeout=50, cwd=d)
+        except subprocess.TimeoutExpired as e:      # under the core's 60 s for add, so this is a refusal in words
+            raise Refused("sculta did not finish the union in 50 s: join a part with fewer segments, or to a model "
+                          "with fewer triangles near it (reduce), or add it without join") from e
+        except OSError as e:
             raise Refused(f"sculta could not join the part: {e}") from e
         try:
             rep = json.loads(r.stdout)
