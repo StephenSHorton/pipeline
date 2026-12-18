@@ -486,6 +486,30 @@ These follow from the decisions above and the corrections below.
 - **Not known, so not said:** any time on any other Mac; what happens between 36 and 64 GB; each Mac's Metal working-set
   limit; the build's memory at its token cap; trellis.cpp below macOS 27 or on Intel.
 
+### D33. Any AI working with the person gets first-class tools to edit, rig and animate a model
+
+- **Decision:** Pipeline gives any AI the person works with, such as Claude Code or GPT, first-class tools to edit
+  a model: read assets and versions, look at them, change the mesh, add parts and moving parts, rig and animate, and
+  save the result as a new version. The app itself serves these tools over a local HTTP server while it is open, so
+  any AI can steer Pipeline at any point with plain `curl` calls: nothing to install, no MCP server or plugin to set
+  up. The server describes its own commands, answers only this Mac and refuses websites (as the development bridge
+  does today). An MCP wrapper may come later as an option, never a requirement. Generative
+  models make the first shape; a generalist agent using these tools makes the specific changes a generator can't
+  (Stephen's example: make the dog's mouth open so it can bark, where today it only stretches). sculta, a headless
+  engine built for AI agents, is the base for these tools; that is why it is in Pipeline.
+- **Reason:** Stephen, 2026-12-17: "The reason why I have Sculta even in this project is because I wanted to give
+  tools and MCP access to pipeline to any AI working with me to build 3D models, because it really does fill in the
+  gaps", "having that capability of using a mix of generative models and smart generalist models", and "That's why I
+  want first-class editing tools built into this, and Sculta just felt like a great choice." Then: "I don't even want people to have
+  to install the MCP to work with pipeline. I want it to just be able to be steered in any point", "you just put the
+  application on your computer, it runs, it has the HTTP server, and AI can interact with it any way it wants to through
+  curl commands." He had said it before but it was not written down. The same day, a test found that an agent writing motion through tools animated a gate and a
+  cart from one sentence, where no open generative model could.
+- **Unchanged:** an edit is a new version beside the old one (D16, D20); nothing downloads before its licence is
+  accepted (D29); everything runs on the Mac, in-house.
+- **Rules out:** a flow where only generative models change a model; editing that only a person in the app can do; and
+  making an MCP install the way in.
+
 ## Open (not decided)
 
 - **FBX for rigs.** sculta has no FBX export and BoneDry has none either. Keep a user-installed Blender for the

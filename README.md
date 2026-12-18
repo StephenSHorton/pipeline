@@ -33,6 +33,30 @@ Metallic only on metal. No IOR or specular maps.
 "PSX look" settings such as faceting, dither and colour depth are **tunable look settings**, not fixed PS1
 emulation rules.
 
+## Any AI can work on the model
+
+Generative models make the first version. They can't take an instruction like "make its mouth open so it can bark":
+today that stretches the face instead of opening a mouth. Pipeline is built so that any AI working with the person,
+a generalist such as Claude Code or GPT, can make that change itself, with first-class editing tools.
+
+- **Nothing to install.** The app runs a small HTTP server on the Mac while it is open. Any AI can steer Pipeline at any
+  point with plain `curl` calls: read an asset and its versions, look at it, edit the mesh, add parts and moving parts,
+  rig and animate it, and make a new version from the result. No MCP server or plugin to set up and no lasting
+  commitment: put the app on the computer, open it, and an AI can work with it. The server describes its own commands,
+  so an AI can find out what it can do by asking it. It answers only this Mac, and websites cannot reach it. An MCP
+  wrapper can come later as an option, never a requirement. A tool that only the app's screens can reach is a gap.
+- **Generative and generalist together.** Generators are good at a whole first shape; a generalist working through
+  exact tools is good at a specific change. A make uses both, and the person can ask for either.
+- **sculta is here for this.** sculta is a headless 3D engine built for AI agents (CLI and MCP server). Pipeline uses it
+  for the 3D core today (reduce, unwrap, bake). Editing through it is why it was chosen; its operations become
+  commands on the app's server.
+- **Every edit is a version.** An agent's edit lands as a new version beside the old one, with what it changed and
+  why, like any other make (D16, D20).
+
+Today only the flow's own steps use sculta. The app's commands are already served over HTTP by a development bridge
+(`pipeline-bridge`, app/README.md); making that server part of the app itself, with the editing commands, is the
+direction (D33).
+
 ## The stages
 
 Five stages and an export step. A make runs them all by itself; the app shows versions side by side, never the
