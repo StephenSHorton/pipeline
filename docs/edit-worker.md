@@ -105,8 +105,21 @@ The core sends these; callers never see them by these names.
 | `open` | `master` (absolute path of the version's `export/<stem>/master.glb`, else `<stem>.glb`), `asset_json` (its asset.json or null), `stem`, `kind` (D34, or null), `height_m` (the asset's real height, D31, or null), `budget` (the kind's triangle budget) | the summary (section 6). Reads the GLB with every map and extra, writes `model/`. A model it cannot hold is refused in words ("this model has 2 meshes; only one is supported") |
 | `load` | none | the summary, read back from `model/` |
 | `summary` | none | the summary |
-| `save` | `dir` (absolute, an empty folder the core made) | `{files: ["master.glb", "asset.json"], rigged, clips: [names], summary}`. Writes `dir/master.glb` **compacted** (no unused corners or bytes, so `check_master`'s `no_dense` and `no_extra_bytes` pass), with the material and all four maps kept, plus the skin and clips when there are any; and `dir/asset.json`: the opened asset.json with `master.bytes`, `master.sha256`, `size_m`, `triangles` updated, `master.from` naming the version it was opened from, and `rig: {joints, clips}` when skinned (null otherwise). It never runs check_master itself: the core does |
+| `save` | `dir` (absolute, an empty folder the core made: the new version's `export/<stem>/`) | `{files: ["master.glb", "asset.json"], rigged, clips: [names], summary}`. Writes `dir/master.glb` **compacted** (no unused corners or bytes, so `check_master`'s `no_dense` and `no_extra_bytes` pass), with the material and all four maps kept, plus the skin and clips when there are any; and `dir/asset.json`: the opened asset.json (or, with none, what `stages/export/master/master.py` writes) with these fields brought up to date, named as master.py names them: `master.bytes` and `master.sha256` (of the new file; `master.from` = `{path, bytes, sha256}` of the opened master, `master.changes` = `[]`, `master.proof` = null), `size_m {x, y, z}` (rounded to 4 places, as check_master compares them), `bounds_m {min, max}`, `mesh {meshes, primitives, triangles, vertices, attributes}`, `rig` = `{skins, joints (a count), clips: [names]}` when skinned else null, `static` = not skinned, `collider` (worked out again as master.py does), `engines` = `{}`. Everything else (material, delit, textures, bake) is kept as it was. It never runs check_master itself: the core does, and the core also copies `dir/master.glb` to the new version's `<stem>.glb`, the model the app shows |
 | `quit` | none | null |
+
+### How the core saves (for reference; the worker does not do this)
+
+1. Refused while the asset is being made, and when the session has no change.
+2. Makes `takes/.edit-<id>/` holding `export/<stem>/` (the worker's `save` writes there), `settings.json` and
+   `concept/` cloned from the opened version (so the version shows its drawing, and a later make from it reuses the
+   drawing), `edit.json`, and `edit/` with the session's last `look` and `frames` pictures.
+3. Runs `<py> -B stages/export/master/check_master.py <master.glb> --size <size> --max-tris <limit> --json`, with the
+   version's texture size and, as the limit, the larger of the kind's budget and the model's triangles (over the budget
+   is said as a `warn` row of the core's own, not a failure). Any `FAIL` row refuses the save, quoting the rows, and
+   the session stays open.
+4. Writes `version.json` (`why: {kind: "edit", text, by, from}`, state `done`, `checks` counted from the rows) and
+   renames the folder to `takes/<N+1>/`, N+1 taken at that moment.
 
 ## 5. The log (`edit.json`)
 
