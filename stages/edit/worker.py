@@ -1,0 +1,541 @@
+#!/usr/bin/env python3
+"""The edit worker (docs/edit-worker.md): holds one edit session's model and answers the app core's requests, one JSON
+line in, one JSON line out.
+
+    <py> -u stages/edit/worker.py --session <asset>/edits/<id>
+
+stdout carries protocol lines only (the hello, then one answer per request); everything else goes to stderr. A
+command that changes the model works on a copy and keeps it only when it succeeds, then writes the model to the
+session's model/ folder before answering, so a refusal changes nothing and a new worker carries on with `load`.
+Pictures go in the session's pictures/ folder. No model is loaded and nothing is downloaded: numpy on the CPU.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import traceback
+from pathlib import Path
+
+PROTO = sys.stdout            # protocol lines only
+sys.stdout = sys.stderr       # anything else printed goes to the log
+
+import numpy as np  # noqa: E402
+
+import paths  # noqa: E402,F401
+import carve  # noqa: E402
+import clips as CL  # noqa: E402
+import pack  # noqa: E402
+import paint as PT  # noqa: E402
+import raster as RA  # noqa: E402
+import rigging as RG  # noqa: E402
+import where as WH  # noqa: E402
+from model import Model, Refused, good_name  # noqa: E402
+from PIL import Image  # noqa: E402
+
+PROTOCOL = 1
+VIEWS = tuple(RA.VIEWS)
+
+
+def r4(v):
+    return [round(float(x), 4) for x in v] if np.ndim(v) else round(float(v), 4)
+
+
+class Worker:
+    def __init__(self, session: Path):
+        self.dir = Path(session)
+        self.asset = self.dir.parent.parent
+        self.m: Model | None = None
+        self.id = 0
+        self.changing = {"select", "cut", "rig_auto", "bone_add", "bone_set", "skin_auto", "weights", "clip", "keys"}
+        self.reading = {"look", "measure", "slice", "paint_at", "selections", "frames", "check_motion", "summary"}
+
+    @property
+    def commands(self) -> list[str]:
+        return ["open", "load", "save", "summary", "quit", *sorted(self.changing), *sorted(self.reading - {"summary"})]
+
+    # ---- the session ------------------------------------------------------------------------------------------------
+    def model(self) -> Model:
+        if self.m is None:
+            if (self.dir / "model" / "state.json").is_file():
+                self.m = Model.load(self.dir / "model")
+            else:
+                raise Refused("the session has no model yet: it was never opened")
+        return self.m
+
+    def keep(self, m: Model) -> None:
+        m.write(self.dir / "model")
+        self.m = m
+
+    def pic(self, what: str, im: Image.Image) -> dict:
+        d = self.dir / "pictures"
+        d.mkdir(parents=True, exist_ok=True)
+        base = f"{self.id:04d}-{what}"
+        p, k = d / f"{base}.png", 1
+        while p.exists():          # a worker started again counts ids from 1: never draw over an earlier picture
+            k += 1
+            p = d / f"{base}-{k}.png"
+        im.save(p)
+        return {"name": what, "rel": p.relative_to(self.asset).as_posix()}
+
+    # ---- the core's own requests ------------------------------------------------------------------------------------
+    def r_open(self, a):
+        aj = a.get("asset_json")
+        m = Model.from_master(Path(a["master"]), Path(aj) if aj else None, a.get("stem") or "model", a.get("kind"),
+                              a.get("height_m"), a.get("budget"))
+        m.write(self.dir / "model", source=Path(a["master"]))
+        self.m = m
+        return m.summary(), False
+
+    def r_load(self, a):
+        self.m = Model.load(self.dir / "model")
+        return self.m.summary(), False
+
+    def r_summary(self, a):
+        return self.model().summary(), False
+
+    def r_save(self, a):
+        m = self.model()
+        out = pack.save(m, Path(a["dir"]))
+        out["summary"] = m.summary()
+        return out, False
+
+    # ---- look -------------------------------------------------------------------------------------------------------
+    def _frame(self, m: Model, X=None):
+        lo, hi = np.array(m.meta["frame"]["min"]), np.array(m.meta["frame"]["max"])
+        if X is not None:
+            used = X[np.unique(m.F)]
+            lo, hi = np.minimum(lo, used.min(0)), np.maximum(hi, used.max(0))
+        return lo, hi
+
+    def _colour_by(self, m: Model, cb: str) -> str:
+        if cb in ("bone",) or cb.startswith("weight:"):
+            if m.W is None or not m.bones:
+                raise Refused(f"colour_by {cb} needs weights: skin_auto first", ["paint", "part"])
+            if cb.startswith("weight:") and cb.split(":", 1)[1] not in m.bone_names():
+                raise Refused(f"no bone named {cb.split(':', 1)[1]!r}", [f"weight:{n}" for n in m.bone_names()])
+        elif cb not in ("paint", "part"):
+            raise Refused(f"colour_by {cb!r} is not one of paint, part, bone, weight:<bone>", ["paint", "part", "bone", "weight:<bone>"])
+        return cb
+
+    def _bones_at(self, m: Model, clip=None, time=0.0):
+        if not m.bones:
+            return None
+        heads = np.array([b["head"] for b in m.bones], float)
+        tails = np.array([b["tail"] for b in m.bones], float)
+        if clip is not None:
+            c = CL.clip_of(m, clip)
+            _, rot, trans = CL.sample(m, c, [time])
+            Pw, Qw = CL.world(m, rot, trans)
+            tails = Pw[0] + CL.Q.rot(Qw[0], tails - heads)
+            heads = Pw[0]
+        return heads, tails, m.bone_names()
+
+    def _camera(self, v, lo, hi):
+        if isinstance(v, str):
+            if v not in RA.VIEWS:
+                raise Refused(f"no view named {v!r}", VIEWS)
+            return v, RA.named(v, lo, hi)
+        if isinstance(v, dict) and set(v) == {"from", "at"}:
+            try:
+                return "camera", RA.custom(v["from"], v["at"])
+            except ValueError as e:
+                raise Refused(str(e)) from e
+        raise Refused("a view is a name or {from, at}", [*VIEWS, "{from, at}"])
+
+    def r_look(self, a):
+        m = self.model()
+        views = a.get("views") or ["three_quarter"]
+        size = int(a.get("size") or 512)
+        cb = self._colour_by(m, a.get("colour_by") or "paint")
+        hl = None
+        if a.get("highlight"):
+            hl = m.selection(a["highlight"])
+        clip, time = a.get("clip"), float(a.get("time") or 0.0)
+        if clip is not None:
+            c = CL.clip_of(m, clip)
+            end = CL.frame_times(c)[-1]
+            if time > end + 1e-9:
+                raise Refused(f"time {time} s is past the end of {clip} ({end:.3f} s)")
+        elif a.get("time"):
+            raise Refused("time poses the model in a clip: give clip too", m.clip_names())
+        X = CL.posed(m, clip, [time])[0]
+        lo, hi = self._frame(m, X)
+        cams = [self._camera(v, lo, hi) for v in views]
+        bones = self._bones_at(m, clip, time) if cb == "bone" or cb.startswith("weight:") else None
+        pics = []
+        for k, (name, cam) in enumerate(cams):
+            label = name + (f"  {clip} t={time:.2f}s" if clip else "") + (f"  {cb}" if cb != "paint" else "")
+            im = RA.picture(m, X, cam, size, cb, hl, bool(a.get("ticks")), label,
+                            parts={n: s["tris"] for n, s in m.sel.items()} if cb == "part" else None, bones_at=bones)
+            pics.append(self.pic(f"look-{name}" + (f"{k}" if name == "camera" else ""), im))
+        return {"pictures": pics}, False
+
+    # ---- inspect ----------------------------------------------------------------------------------------------------
+    def r_measure(self, a):
+        m = self.model()
+        what = a["what"]
+        lo, hi = m.bounds()
+        if what == "bounds":
+            return {"min": r4(lo), "max": r4(hi), "size": r4(hi - lo), "centre": r4((lo + hi) / 2), "unit": "m"}, False
+        if what == "height":
+            return {"height_m": r4(hi[1] - lo[1]), "ground_y": r4(lo[1]), "real_height_m": m.meta.get("height_m"),
+                    "note": "height_m is the model's own; real_height_m is the asset's real height (D31), when set"}, False
+        if what == "distance":
+            if a.get("a") is None or a.get("b") is None:
+                raise Refused("distance needs two points, a and b", ["a", "b"])
+            pa, pb = np.asarray(a["a"], float), np.asarray(a["b"], float)
+            return {"distance_m": r4(np.linalg.norm(pb - pa)), "delta": r4(pb - pa)}, False
+        raise Refused(f"what {what!r} is not one of bounds, height, distance", ["bounds", "height", "distance"])
+
+    def r_slice(self, a):
+        m = self.model()
+        ax = "xyz".index(a["axis"])
+        bins = int(a.get("bins") or 40)
+        C = m.centroids()
+        Q = m.P[m.F]
+        mask = np.ones(len(m.F), bool)
+        lo, hi = m.bounds()
+        if a.get("within"):
+            blo, bhi = np.asarray(a["within"]["min"], float), np.asarray(a["within"]["max"], float)
+            mask = ((C >= blo) & (C <= bhi)).all(1)
+            lo, hi = np.maximum(lo, blo), np.minimum(hi, bhi)
+            if not mask.any():
+                raise Refused("no triangle has its middle inside `within`")
+        edges = np.linspace(lo[ax], hi[ax], bins + 1)
+        tmin, tmax = Q[:, :, ax].min(1), Q[:, :, ax].max(1)
+        T = PT.under(m, mask) if "baseColor" in m.tex else None
+        bands = []
+        for i in range(bins):
+            f, t = edges[i], edges[i + 1]
+            inb = mask & (C[:, ax] >= f) & ((C[:, ax] < t) | ((i == bins - 1) & (C[:, ax] <= t)))
+            span = mask & (tmax >= f) & (tmin <= t)
+            band = {"from": r4(f), "to": r4(t), "triangles": int(inb.sum()), "spanning": int(span.sum()),
+                    "gap": bool(not span.any())}
+            if T is not None:
+                k = (T["point"][:, ax] >= f) & (T["point"][:, ax] < t)
+                if k.any():
+                    band["brightness"] = round(float(T["lum"][k].mean()), 3)
+                    band["darkest"] = round(float(T["lum"][k].min()), 3)
+            bands.append(band)
+        return {"axis": a["axis"], "bands": bands,
+                "note": "triangles: middles in the band; spanning: triangles reaching into it; gap: none reaches it; "
+                        "brightness and darkest: the paint there, 0 black to 1 white"}, False
+
+    def r_paint_at(self, a):
+        m = self.model()
+        given = [k for k in ("point", "box", "select") if a.get(k) is not None]
+        if len(given) != 1:
+            raise Refused("paint_at takes one of point, box or select", ["point", "box", "select"])
+        T = PT.texels(m)
+        if given[0] == "point":
+            from scipy.spatial import cKDTree
+            p = np.asarray(a["point"], float)
+            dist, i = cKDTree(T["point"]).query(p)
+            k = np.array([i])
+            near = {"distance_m": r4(dist)}
+        elif given[0] == "box":
+            blo, bhi = np.asarray(a["box"]["min"], float), np.asarray(a["box"]["max"], float)
+            k = np.where(((T["point"] >= blo) & (T["point"] <= bhi)).all(1))[0]
+            near = {}
+            if not len(k):
+                raise Refused("no painted surface inside that box")
+        else:
+            mask = m.selection(a["select"])
+            k = np.where(mask[T["tri"]])[0]
+            near = {}
+        rgb = T["rgb"][k]
+        lum = T["lum"][k]
+        d = k[int(np.argmin(lum))]
+        l_ = k[int(np.argmax(lum))]
+        return {"colour": [int(round(x)) for x in rgb.mean(0)], "brightness": round(float(lum.mean()), 3),
+                "texels": int(len(k)),
+                "darkest": {"point": r4(T["point"][d]), "colour": T["rgb"][d].tolist(), "brightness": round(float(T["lum"][d]), 3)},
+                "lightest": {"point": r4(T["point"][l_]), "colour": T["rgb"][l_].tolist(), "brightness": round(float(T["lum"][l_]), 3)},
+                **near}, False
+
+    # ---- select -----------------------------------------------------------------------------------------------------
+    def _sel_picture(self, m: Model, mask: np.ndarray, name: str) -> dict:
+        C = m.P[m.F[mask]].reshape(-1, 3)
+        lo, hi = C.min(0), C.max(0)
+        mlo, mhi = m.bounds()
+        ctr = (lo + hi) / 2
+        half = max(float((hi - lo).max()) * 1.1, 0.06 * float((mhi - mlo).max()), 0.02)
+        tiles = []
+        for v in ("right", "front", "three_quarter"):
+            cam = RA.named(v, mlo, mhi)
+            cam.c, cam.half = ctr, half
+            tiles.append(RA.picture(m, m.P, cam, 320, "paint", mask, False, f"{name}: {v}"))
+        sheet = Image.new("RGB", (320 * len(tiles), 320))
+        for k, t in enumerate(tiles):
+            sheet.paste(t, (320 * k, 0))
+        return self.pic(f"select-{name}", sheet)
+
+    def c_select(self, m: Model, a):
+        name = a["name"]
+        if not good_name(name):
+            raise Refused(f"{name!r} is not a name: use letters, digits, _ and -")
+        if name == "rest":
+            raise Refused("\"rest\" means everything outside a selection; pick another name")
+        mask = WH.evaluate(m, a["where"])
+        if not mask.any():
+            raise Refused(f"no triangle has its middle in that where; nothing was named {name}")
+        again = name in m.sel
+        m.sel[name] = {"tris": mask, "where": a["where"]}
+        b = m.P[m.F[mask]].reshape(-1, 3)
+        res = {"name": name, "triangles": int(mask.sum()), "bounds": {"min": r4(b.min(0)), "max": r4(b.max(0))},
+               "pictures": [self._sel_picture(m, mask, name)]}
+        return res, f"selected {name}: {int(mask.sum())} triangles" + (" (named again)" if again else "")
+
+    def r_selections(self, a):
+        m = self.model()
+        return [{"name": k, "triangles": int(v["tris"].sum()), "where": v["where"]} for k, v in m.sel.items()], False
+
+    # ---- mesh, rig, animate -----------------------------------------------------------------------------------------
+    def c_cut(self, m: Model, a):
+        res = carve.run(m, a)
+        who = a["between"][0] if a.get("between") else "the model along the plane"
+        return res, f"cut {who} free; {res['open_edges']} open edges, {res['triangles_added']} triangles added"
+
+    def c_rig_auto(self, m, a):
+        res = RG.rig_auto(m, a)
+        return res, f"fitted a skeleton of {len(m.bones)} bones ({res['plan']})"
+
+    def c_bone_add(self, m, a):
+        res = RG.bone_add(m, a)
+        return res, f"added bone {a['name']}"
+
+    def c_bone_set(self, m, a):
+        res = RG.bone_set(m, a)
+        return res, f"moved bone {a['name']}"
+
+    def c_skin_auto(self, m, a):
+        res = RG.skin_auto(m, a)
+        return res, f"weighted {res['corners_weighted']} of {res['corners']} corners to {len(res['bones_used'])} bones"
+
+    def c_weights(self, m, a):
+        res = RG.weights(m, a)
+        return res, f"{a['bone']} weight {a['value']} on {a['select']}: {res['corners_changed']} corners changed"
+
+    def c_clip(self, m: Model, a):
+        name = a["name"]
+        if not m.bones:
+            raise Refused("no skeleton to animate: rig_auto or bone_add first")
+        if not good_name(name):
+            raise Refused(f"{name!r} is not a clip name: use letters, digits, _ and -")
+        if name in m.clip_names():
+            raise Refused(f"a clip named {name} is already there; key it with keys", m.clip_names())
+        sec = float(a["seconds"])
+        fps = int(a.get("fps") or 30)
+        if not 0 < sec <= 600 or not 1 <= fps <= 120:
+            raise Refused("seconds is above 0 and at most 600; fps from 1 to 120")
+        c = {"name": name, "seconds": sec, "fps": fps, "loop": bool(a.get("loop", False)), "channels": {}}
+        m.clips.append(c)
+        n = len(CL.frame_times(c)) - 1
+        return ({"clip": {k: c[k] for k in ("name", "seconds", "fps", "loop")}, "frames": n, "clips": m.clip_names()},
+                f"added clip {name} ({sec:g} s, {fps} fps{', looping' if c['loop'] else ''})")
+
+    def c_keys(self, m: Model, a):
+        c = CL.clip_of(m, a["clip"])
+        bone, ch = a["bone"], a["channel"]
+        if bone not in m.bone_names():
+            raise Refused(f"no bone named {bone!r}", m.bone_names())
+        if ch not in CL.CHANNELS:
+            raise Refused(f"no channel {ch!r}", CL.CHANNELS)
+        keys = []
+        for k in a["keys"]:
+            if not isinstance(k, list) or not 2 <= len(k) <= 3:
+                raise Refused("each key is [time, value] or [time, value, ease]")
+            t, v = float(k[0]), float(k[1])
+            e = k[2] if len(k) > 2 else "linear"
+            if e not in CL.EASES:
+                raise Refused(f"no ease {e!r}", CL.EASES)
+            if not -1e-9 <= t <= c["seconds"] + 1e-9:
+                raise Refused(f"key time {t} s is outside the clip (0 to {c['seconds']:g} s)")
+            if not np.isfinite(v):
+                raise Refused("a key's value must be a number")
+            keys.append([round(t, 6), v, e])
+        times = [k[0] for k in keys]
+        if len(set(times)) != len(times):
+            raise Refused("two keys at the same time; give each time once")
+        keys.sort(key=lambda k: k[0])
+        c["channels"].setdefault(bone, {})[ch] = keys
+        vals = CL.curve(keys, CL.frame_times(c))
+        unit = "degrees" if ch.startswith("r") else "metres"
+        return ({"clip": c["name"], "bone": bone, "channel": ch, "keys": keys, "unit": unit,
+                 "range": [r4(vals.min()), r4(vals.max())]},
+                f"keyed {bone} {ch} in {c['name']}: {len(keys)} keys")
+
+    def r_frames(self, a):
+        m = self.model()
+        if m.W is None or not m.bones:
+            raise Refused("frames poses a skinned model: skin_auto first")
+        c = CL.clip_of(m, a["clip"])
+        count = int(a.get("count") or 8)
+        view = a.get("view") or "right"
+        if view not in RA.VIEWS:
+            raise Refused(f"no view named {view!r}", VIEWS)
+        end = CL.frame_times(c)[-1]
+        times = np.linspace(0, end, count, endpoint=not c["loop"] or count == 1)
+        Xs = CL.posed(m, c["name"], times)
+        used = np.unique(m.F)
+        lo = np.minimum(np.array(m.meta["frame"]["min"]), Xs[:, used].min((0, 1)))
+        hi = np.maximum(np.array(m.meta["frame"]["max"]), Xs[:, used].max((0, 1)))
+        cam = RA.named(view, lo, hi)
+        # zoomed on what moves (a bark moves the head, not the whole dog), unless most of the model moves
+        all_t = CL.posed(m, c["name"], CL.frame_times(c))[:, used]
+        disp = np.linalg.norm(all_t - m.P[used][None], axis=2).max(0)
+        moved = disp > max(0.005 * float((hi - lo).max()), 0.3 * float(disp.max()))
+        zoom = moved.any() and moved.mean() < 0.6
+        if zoom:
+            mv = all_t[:, moved].reshape(-1, 3)
+            mlo, mhi = mv.min(0), mv.max(0)
+            ctr, ext = (mlo + mhi) / 2, float((mhi - mlo).max())
+            zcam = RA.named(view, mlo, mhi)
+            cam.c = ctr
+            cam.half = min(cam.half, max(zcam.half * 1.5, 0.12 * float((hi - lo).max())))
+        tile = 320
+        cols = min(count, 4)
+        rows = (count + cols - 1) // cols
+        sheet = Image.new("RGB", (cols * tile, rows * tile), (40, 40, 43))
+        for k, (t, X) in enumerate(zip(times, Xs)):
+            im = RA.picture(m, X, cam, tile, "paint", None, False, f"{c['name']} t={t:.2f}s" + ("  (zoomed on what moves)" if zoom and k == 0 else ""))
+            sheet.paste(im, ((k % cols) * tile, (k // cols) * tile))
+        return {"pictures": [self.pic(f"frames-{c['name']}", sheet)], "times": [r4(t) for t in times], "view": view,
+                "zoomed": bool(zoom)}, False
+
+    def r_check_motion(self, a):
+        import check as CK
+        m = self.model()
+        if m.W is None or not m.bones:
+            raise Refused("check_motion plays a skinned model: skin_auto first")
+        c = CL.clip_of(m, a["clip"])
+        if not any(c["channels"].values()):
+            raise Refused(f"the clip {c['name']} has no keys yet", m.clip_names())
+        tmp = self.dir / "tmp"
+        tmp.mkdir(exist_ok=True)
+        path = tmp / "check_motion.glb"
+        path.write_bytes(pack.glb_bytes(m, [c["name"]]))
+        rep = CK.check(path)
+        cc = rep["clips"][c["name"]]
+        H = rep["height_m"]
+        rows = []
+
+        def row(check, value, status, text):
+            rows.append({"check": check, "value": value, "status": status, "text": text})
+
+        bind = rep["rows"][0]
+        row("bind", None, "ok" if bind["status"] == "ok" else "fail", bind["text"])
+        if c["loop"]:
+            row("loop", cc["seam_mm"], "ok" if cc["seam_mm"] < 0.1 else "fail",
+                f"the loop's ends meet within {cc['seam_mm']:.3f} mm" if cc["seam_mm"] < 0.1 else
+                f"the loop's last frame is {cc['seam_mm']:.1f} mm from its first: key the end as the start, or loop false")
+        low = cc["lowest_cm"] / 100
+        row("ground", round(low, 4), "ok" if low > -CK.UNDER * H else "fail",
+            f"lowest point {low * 100:.2f} cm (ground at 0; {CK.UNDER * H * 100:.2f} cm under it is allowed)")
+        legs = bool(m.rig.get("legs"))
+        if legs:
+            body = cc["body_lowest_cm"] / 100
+            row("body_off_ground", round(body, 4), "ok" if body > 0 else "fail", f"the body's lowest point (all but legs and tail) {body * 100:.2f} cm")
+        for leg, f in cc["feet"].items():
+            mm = (f["slide_cm_s_max"] or 0) * 10 / c["fps"]
+            ok = f["contact_share"] >= 0.999 and (f["slide_cm_s_max"] or 0) <= CK.SLIDE_CM_S
+            row(f"foot_{leg}", round(mm, 3), "ok" if ok else "warn",
+                f"{leg} down {f['contact_share']:.0%} of the clip, slides up to {mm:.2f} mm a frame")
+        row("stretch", cc["stretch_max"], "ok" if cc["stretch_max"] < CK.STRETCH else "warn",
+            f"edges stretch up to {cc['stretch_max']:.2f}x their rest length (at {cc['stretch_at']}), shrink to {cc['squash_min']:.2f}x")
+        row("turned_over", cc["turned_over_max"], "ok" if cc["turned_over_max"] == 0 else "warn",
+            f"{cc['turned_over_max']} triangles turned inside out at worst")
+        # tearing: corners that are one spot at rest, apart in the clip
+        t = m.topo()
+        times = CL.frame_times(c)
+        Xs = CL.posed(m, c["name"], times)
+        co = t["corner_of"]
+        first = np.zeros(len(t["V"]), int)
+        first[co[::-1]] = np.arange(len(co))[::-1]
+        tear = float(np.linalg.norm(Xs - Xs[:, first[co]], axis=2).max()) if len(co) else 0.0
+        row("tear", round(tear / H, 5), "ok" if tear < 1e-4 else "fail",
+            f"corners joined at rest stay together (largest gap {tear * 1000:.3f} mm, {tear / H:.2%} of height)" if tear < 1e-4 else
+            f"the surface tears: corners joined at rest come {tear * 1000:.1f} mm apart ({tear / H:.2%} of height): weight a spot's corners alike")
+        _, rot, _ = CL.sample(m, c)
+        for j, b in enumerate(m.bones):
+            if not any(k in c["channels"].get(b["name"], {}) for k in ("rx", "ry", "rz")):
+                continue
+            ang = float(np.degrees(CL.Q.angle(rot[:, j])).max())
+            row(f"range_{b['name']}", round(ang, 1), "ok" if ang <= 100 else ("warn" if ang <= 170 else "fail"),
+                f"{b['name']} turns up to {ang:.1f} degrees from rest")
+        fails = sum(r["status"] == "fail" for r in rows)
+        warns = sum(r["status"] == "warn" for r in rows)
+        return {"clip": c["name"], "rows": rows, "fails": fails, "warns": warns, "frames": len(times),
+                "height_m": H}, False
+
+    # ---- the loop ---------------------------------------------------------------------------------------------------
+    def handle(self, req: dict) -> dict:
+        self.id = int(req.get("id", 0))
+        cmd = req.get("cmd")
+        args = req.get("args") or {}
+        try:
+            if cmd == "quit":
+                return {"id": self.id, "ok": True, "result": None}
+            if cmd in ("open", "load", "save", "summary") or cmd in self.reading:
+                fn = getattr(self, "r_" + cmd, None)
+                result, _ = fn(args)
+                return {"id": self.id, "ok": True, "changed": False, "result": result}
+            if cmd in self.changing:
+                m = self.model().clone()
+                result, line = getattr(self, "c_" + cmd)(m, args)
+                m.touched()
+                self.keep(m)
+                result = dict(result)
+                result["summary"] = m.summary(line)
+                return {"id": self.id, "ok": True, "changed": True, "result": result}
+            raise Refused(f"no command {cmd!r} in the edit worker", self.commands)
+        except Refused as e:
+            return {"id": self.id, "ok": False, "error": e.error, "valid": e.valid}
+        except Exception as e:  # noqa: BLE001
+            traceback.print_exc(file=sys.stderr)
+            msg = str(e).splitlines()[0] if str(e) else type(e).__name__
+            return {"id": self.id, "ok": False, "error": f"{cmd} failed: {type(e).__name__}: {msg}", "valid": []}
+
+
+def say(obj) -> None:
+    PROTO.write(json.dumps(obj, separators=(",", ":"), default=_plain) + "\n")
+    PROTO.flush()
+
+
+def _plain(o):
+    if isinstance(o, np.integer):
+        return int(o)
+    if isinstance(o, np.floating):
+        return float(o)
+    if isinstance(o, np.ndarray):
+        return o.tolist()
+    if isinstance(o, Path):
+        return str(o)
+    raise TypeError(type(o).__name__)
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--session", type=Path, required=True)
+    a = ap.parse_args(argv)
+    w = Worker(a.session)
+    say({"hello": "pipeline-edit-worker", "protocol": PROTOCOL, "commands": w.commands})
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            req = json.loads(line)
+        except ValueError:
+            say({"id": 0, "ok": False, "error": "the request is not one JSON object on one line", "valid": []})
+            continue
+        ans = w.handle(req)
+        say(ans)
+        if req.get("cmd") == "quit":
+            return 0
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

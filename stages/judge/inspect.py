@@ -34,7 +34,10 @@ else:
     p = prims[0]; A = p['attributes']; I = acc(p['indices']).ravel().astype(int); tris = sum(J['accessors'][q['indices']]['count'] for q in prims)//3
     check(p.get('mode', 4) == 4 and 0 < tris <= a.max_tris, f'{tris} triangles, limit {a.max_tris}')
     used = {i for q in prims for i in [*q['attributes'].values(), q['indices']]}; P = acc(A['POSITION'])
-    check(set(range(len(J['accessors']))) == used and len(P) <= 3*tris, f"no dense mesh inside: every accessor belongs to this primitive, {len(P)} vertices")
+    # a rigged master's skin and clips are not mesh data: their accessors count as used (the edit worker's saves, D36)
+    rig = {s['inverseBindMatrices'] for s in J.get('skins', []) if 'inverseBindMatrices' in s} | {x for an in J.get('animations', []) for sm in an['samplers'] for x in (sm['input'], sm['output'])}
+    check(set(range(len(J['accessors']))) == used | rig and not (rig & {q['indices'] for q in prims}) and len(P) <= 3*tris, f"no dense mesh inside: every accessor belongs to this primitive{' or its skin and clips' if rig else ''}, {len(P)} vertices")
+    used |= rig
     vs = {J['accessors'][i]['bufferView'] for i in used} | {x['bufferView'] for x in J.get('images', []) if 'bufferView' in x}; nb = sum(J['bufferViews'][v]['byteLength'] for v in vs)
     check(len(vs) == len(J['bufferViews']) and len(B)-nb < 4*len(vs)+4, f'no unexplained bytes ({len(B)-nb} of padding)')
     # pieces: weld by position, then join triangles that share a welded vertex / a welded edge

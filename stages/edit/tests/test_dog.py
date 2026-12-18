@@ -1,0 +1,73 @@
+"""The bark replay (tests/replay.py) on a scratch copy of the farm dog's Version 2, through the worker as the core
+drives it: the mouth is cut open in place with an inside, the dog is rigged and skinned, a Bark clip is keyed, and the
+saved master passes check_master (no_dense, no_extra_bytes, rig) and check_motion with all four maps kept byte for
+byte. The dog is not in git (its source is a generated model): it is read from PIPELINE_ASSETS (default: a
+pipeline-assets folder beside the repo), copied, never changed; without it this test skips."""
+from __future__ import annotations
+
+import hashlib
+import os
+import shutil
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+sys.path.insert(0, str(HERE))
+import paths  # noqa: E402,F401
+import clips as CL  # noqa: E402
+import replay as RP  # noqa: E402
+from driver import Worker, check_master  # noqa: E402
+from glb import GLB, material_maps  # noqa: E402
+
+ASSETS = Path(os.environ.get("PIPELINE_ASSETS") or Path(__file__).resolve().parents[3].parent / "pipeline-assets")
+DOG = ASSETS / "app" / "farm-gen" / "dog" / "takes" / "2" / "export" / "dog"
+if not (DOG / "master.glb").is_file():
+    pytest.skip(f"the farm dog is not under {ASSETS} (set PIPELINE_ASSETS)", allow_module_level=True)
+
+
+def maps(path: Path) -> dict:
+    g = GLB.load(path)
+    out = {}
+    for name, info in material_maps(g.J["materials"][0]).items():
+        img = g.J["images"][g.J["textures"][info["index"]]["source"]]
+        out[name] = hashlib.sha256(g.view_bytes(img["bufferView"])).hexdigest()
+    return out
+
+
+def test_the_dog_opens_its_mouth_and_barks(tmp_path):
+    src = tmp_path / "v2"
+    src.mkdir()
+    for f in ("master.glb", "asset.json"):
+        shutil.copyfile(DOG / f, src / f)
+    w = Worker(tmp_path / "dog" / "edits" / "bark")
+    ans = RP.run_worker(w, {"master": str(src / "master.glb"), "asset_json": str(src / "asset.json"), "stem": "dog",
+                            "kind": "animal", "height_m": 0.7, "budget": 1107})
+    cut = ans["05-cut"]
+    assert cut["open_edges"] == 0 and cut["cap_triangles"] > 0 and cut["cap_paint"]["rgb"][0] < 40
+    assert ans["07-rig_auto"]["plan"] == "digitigrade"
+    assert ans["09-skin_auto"]["corners_weighted"] == ans["09-skin_auto"]["corners"]
+    rows = ans["18-check_motion"]["rows"]
+    assert not [r for r in rows if r["status"] == "fail"], rows
+    # lips together at rest, apart at the first bark (as the animate work's test measured its own cut)
+    import model as MD
+    m = MD.Model.load(w.session / "model")
+    jaw = np.isin(np.arange(len(m.P)), np.unique(m.F[m.sel["lower_jaw"]["tris"]]))
+    front = (m.P[:, 2] > 0.455) & (m.P[:, 2] < 0.49) & (np.abs(m.P[:, 0]) < 0.03)
+    lower = front & jaw
+    upper = front & ~jaw & (m.P[:, 1] > m.P[lower, 1].max() - 0.002) & (m.P[:, 1] < 0.53)
+    X = CL.posed(m, "Bark", [0.0, 0.42])
+    gap = lambda X_: float(X_[upper, 1].min() - X_[lower, 1].max())
+    assert gap(X[0]) < 0.005 and gap(X[1]) > 0.02, (gap(X[0]), gap(X[1]))
+    out = tmp_path / "v3"
+    saved = w.ok("save", dir=str(out))
+    assert saved["rigged"] and saved["clips"] == ["Bark"]
+    rep = check_master(out / "master.glb", 512, max(1107, saved["summary"]["triangles"]))
+    assert rep["passed"], [r for r in rep["rows"] if r["status"] == "FAIL"]
+    ids = {r["id"]: r["status"] for r in rep["rows"]}
+    assert ids["no_dense"] == ids["no_extra_bytes"] == ids["rig"] == ids["tangents"] == "ok"
+    assert maps(out / "master.glb") == maps(DOG / "master.glb"), "all four maps kept byte for byte"
+    assert w.close() == 0

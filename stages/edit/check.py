@@ -1,0 +1,226 @@
+"""Check an animated GLB from the file alone: a small glTF player (it reads only what write.py wrote, by the glTF
+rules) plays every clip and measures what went wrong in earlier rounds of moving animals.
+
+  - bind:     the skin at rest puts every corner where the mesh has it
+  - joints:   every joint of the body, legs and head lies inside the closed mesh at rest
+  - seam:     a looping clip's last key is its first
+  - ground:   no part of the skin goes under the ground, and the body (all but the feet) never touches it
+  - feet:     in a walking clip, each foot touches the ground for part of every cycle and does not slide while it
+              does (the clip's speed added, as the game moves the model)
+  - skin:     how far any edge stretches or shrinks, and how many triangles turn over (inside out)
+  - speed:    a walking clip says its speed in extras
+
+    $PY stages/animate/check.py ANIMATED.glb [--report check.json]
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent / "export" / "master"))
+import quat as Q  # noqa: E402
+from glb import GLB, node_matrix  # noqa: E402
+from mesh import inside, weld  # noqa: E402,F401
+
+# limits, from the second round of judged clips (a sliding paw read as wrong at
+# about 5 cm/s at the dog's size; a triangle turned over showed as a red fold)
+SLIDE_CM_S = 4.0          # a planted foot may creep this fast (the 90th percentile of its contact frames)
+TOUCH = 0.012             # share of height: a foot under this is on the ground
+UNDER = 0.004             # share of height a foot may sink (the PSX mesh's sole is not flat)
+RESTING = 0.0015          # share of height: a paw point this close to where it stands planted is on the ground (a paw
+                          # rolling off its toes lifts its heel points past this at once)
+STRETCH = 1.8             # an edge longer than this many times its rest length is a warn
+
+
+class Player:
+    def __init__(self, path):
+        g = self.g = GLB.load(path)
+        J = g.J
+        self.nodes = J["nodes"]
+        self.parent = {c: i for i, n in enumerate(self.nodes) for c in n.get("children", [])}
+        mi = next(i for i, n in enumerate(self.nodes) if "mesh" in n)
+        prim = J["meshes"][self.nodes[mi]["mesh"]]["primitives"][0]
+        self.P = g.accessor(prim["attributes"]["POSITION"]).astype(float)
+        self.F = g.accessor(prim["indices"]).reshape(-1, 3).astype(int)
+        self.Jn = g.accessor(prim["attributes"]["JOINTS_0"]).astype(int)
+        self.Wt = g.accessor(prim["attributes"]["WEIGHTS_0"]).astype(float)
+        skin = J["skins"][self.nodes[mi]["skin"]]
+        self.joints = skin["joints"]
+        self.ibm = g.accessor(skin["inverseBindMatrices"]).reshape(-1, 4, 4).transpose(0, 2, 1)
+        self.names = [n.get("name", "") for n in self.nodes]
+
+    def world(self, over: dict) -> dict:
+        out = {}
+
+        def w(i):
+            if i not in out:
+                n = dict(self.nodes[i], **over.get(i, {}))
+                M = node_matrix(n)
+                out[i] = w(self.parent[i]) @ M if i in self.parent else M
+            return out[i]
+
+        for i in range(len(self.nodes)):
+            w(i)
+        return out
+
+    def skin(self, Wd):
+        M = np.stack([Wd[j] @ self.ibm[k] for k, j in enumerate(self.joints)])
+        Ph = np.c_[self.P, np.ones(len(self.P))]
+        X = np.zeros((len(self.P), 3))
+        for c in range(4):
+            X += self.Wt[:, c:c + 1] * np.einsum("nij,nj->ni", M[self.Jn[:, c]], Ph)[:, :3]
+        return X
+
+    def frames(self, anim):
+        """Every key of a clip: (times, list of node overrides)."""
+        g = self.g
+        tracks = []
+        for ch in anim["channels"]:
+            s = anim["samplers"][ch["sampler"]]
+            tracks.append((ch["target"]["node"], ch["target"]["path"], g.accessor(s["input"])[:, 0], g.accessor(s["output"]).astype(float)))
+        times = tracks[0][2]
+        out = []
+        for f in range(len(times)):
+            ov = {}
+            for node, path, ti, v in tracks:
+                ov.setdefault(node, {})[path] = list(v[f])
+            out.append(ov)
+        return times, out
+
+
+def check(path) -> dict:
+    pl = Player(path)
+    P, Fc = pl.P, pl.F
+    V, T, corner_of = weld(P, Fc)
+    first = np.zeros(len(V), int)
+    first[corner_of[::-1]] = np.arange(len(P))[::-1]
+    H = float(P[:, 1].max() - P[:, 1].min())
+    rows = []
+
+    def row(status, tag, text):
+        rows.append({"status": status, "tag": tag, "text": text})
+
+    rest = pl.skin(pl.world({}))
+    err = float(np.abs(rest - P).max())
+    row("ok" if err < 1e-4 else "FAIL", "bind", f"the skin at rest is the mesh (largest gap {err * 1000:.3f} mm)")
+    Wr = pl.world({})
+    names = {j: pl.names[j] for j in pl.joints}
+    body_joints = [j for j in pl.joints if not names[j].startswith(("ear", "tail", "jaw"))]
+    ins = inside(rest, Fc, [Wr[j][:3, 3] for j in body_joints])
+    out_names = [names[j] for j, ok in zip(body_joints, ins) if not ok]
+    row("ok" if not out_names else "warn", "joints", "every body, leg and head joint is inside the mesh at rest" if not out_names
+        else f"outside the mesh at rest: {', '.join(out_names)}")
+    # which leg each corner belongs to: its strongest bone's name
+    dom = np.array([pl.names[pl.joints[pl.Jn[i, pl.Wt[i].argmax()]]] for i in range(len(P))])
+    legs = sorted({n.split("_")[0] + "_" + n.split("_")[-1] for n in dom if n.startswith(("front_", "back_"))})
+    paws = {}
+    for leg in legs:
+        e, s = leg.split("_")
+        m = np.array([n.startswith(e + "_") and n.endswith("_" + s) and ("toe" in n or "foot" in n) for n in dom])
+        m &= P[:, 1] < P[m, 1].min() + 0.03 * H if m.any() else m
+        paws[leg] = np.where(m)[0]
+    # a paw is down when its lowest point is within TOUCH of where it stood at rest (a PSX paw may stand a few mm up)
+    rest_low = {leg: float(P[ix, 1].min()) if len(ix) else 0.0 for leg, ix in paws.items()}
+    is_leg = np.array([n.startswith(("front_", "back_")) for n in dom])
+    is_tail = np.array([n.startswith("tail") for n in dom])
+    edges = np.unique(np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1), axis=0)
+    edges = edges[edges[:, 0] != edges[:, 1]]
+    L0 = np.linalg.norm(V[edges[:, 0]] - V[edges[:, 1]], axis=1)
+    n0 = np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]])
+    a0 = np.linalg.norm(n0, axis=1)
+    big = a0 > np.percentile(a0, 10)
+    clips = {}
+    for anim in pl.g.J.get("animations", []):
+        ex = anim.get("extras", {})
+        times, ovs = pl.frames(anim)
+        speed = float(ex.get("speed_m_per_s", 0.0))
+        moving = ex.get("locomotion") == "in_place"
+        Xs = np.stack([pl.skin(pl.world(o)) for o in ovs])
+        Xs[:, :, 2] += speed * times[:, None]
+        seam = float(np.abs((Xs[-1] - Xs[0]) - np.array([0, 0, speed * times[-1]])).max())
+        low_all = float(Xs[:, :, 1].min())
+        body = ~is_leg & ~is_tail
+        body_low = float(Xs[:, body, 1].min())
+        c = {"frames": len(times), "speed_m_per_s": speed, "seam_mm": round(seam * 1000, 3),
+             "lowest_cm": round(low_all * 100, 2), "body_lowest_cm": round(body_low * 100, 2), "feet": {}}
+        name = anim["name"]
+        row("ok" if seam < 1e-4 else "FAIL", name, f"loop seam {seam * 1000:.3f} mm")
+        if moving and "speed_m_per_s" not in ex:
+            row("FAIL", name, "a walking clip with no speed in its extras")
+        fl, il = np.unravel_index(np.argmin(Xs[:, :, 1]), Xs.shape[:2])
+        row("ok" if low_all > -UNDER * H else "FAIL", name, f"lowest point {low_all * 100:.2f} cm (ground at 0), on {dom[il]} at key {fl}")
+        row("ok" if body_low > 0.0 else "FAIL", name, f"the body's lowest point {body_low * 100:.2f} cm")
+        dt = np.diff(times)
+        for leg, ix in paws.items():
+            if not len(ix):
+                continue
+            y = Xs[:, ix, 1].min(1)
+            on = y < rest_low[leg] + TOUCH * H
+            # slide: how fast the paw's points that are down in two keys in a row move over the ground between them
+            # (a paw rolling off its toes lifts its heel, and those points are no longer down)
+            sole = ix[P[ix, 1] < rest_low[leg] + 0.004 * H]   # the points the paw stands on
+            # planted is the point's lowest over the clip, not where it stood at rest: a paw that floats a few mm in
+            # the mesh is set down on the ground, and on the way down it is still in the air at its rest height
+            down = Xs[:, sole, 1] < Xs[:, sole, 1].min(0) + RESTING * H
+            sl = []
+            for k in range(len(times) - 1):
+                both = down[k] & down[k + 1]
+                if both.any():
+                    d = Xs[k + 1, sole[both]][:, [0, 2]] - Xs[k, sole[both]][:, [0, 2]]
+                    sl.append(float(np.linalg.norm(d, axis=1).mean() / dt[k] * 100))
+            sl = np.array(sl)
+            f = {"contact_share": round(float(on[:-1].mean()), 3), "lift_cm": round(float((y.max() - rest_low[leg]) * 100), 2),
+                 "slide_cm_s_p90": round(float(np.percentile(sl, 90)), 2) if len(sl) else None,
+                 "slide_cm_s_max": round(float(sl.max()), 2) if len(sl) else None, "slide_keys": len(sl)}
+            c["feet"][leg] = f
+            if moving:
+                if f["contact_share"] < 0.2:
+                    row("FAIL", name, f"{leg} touches the ground in only {f['contact_share']:.0%} of the cycle")
+                elif f["slide_cm_s_p90"] is not None and f["slide_cm_s_p90"] > SLIDE_CM_S:
+                    row("FAIL", name, f"{leg} slides {f['slide_cm_s_p90']:.1f} cm/s while planted (90th percentile)")
+                if f["lift_cm"] < 0.02 * H * 100:
+                    row("warn", name, f"{leg} lifts only {f['lift_cm']:.1f} cm")
+            elif f["contact_share"] < 0.999 or (f["slide_cm_s_max"] or 0) > SLIDE_CM_S:
+                row("warn", name, f"{leg} leaves or slides on the ground in a standing clip "
+                                   f"(down {f['contact_share']:.0%}, slide up to {f['slide_cm_s_max']} cm/s)")
+        Xw = Xs[:, first]
+        Ls = np.linalg.norm(Xw[:, edges[:, 0]] - Xw[:, edges[:, 1]], axis=2) / np.maximum(L0, 1e-9)
+        nf = np.cross(Xw[:, T[:, 1]] - Xw[:, T[:, 0]], Xw[:, T[:, 2]] - Xw[:, T[:, 0]])
+        # a triangle turns over when its normal swings more than 120 degrees from where its bones turned it
+        dirs = np.einsum("fti,ti->ft", nf, n0) / np.maximum(np.linalg.norm(nf, axis=2) * a0, 1e-12)
+        flips = (dirs < -0.5) & big
+        real = L0 > 0.01 * H   # edges under 1% of the height are slivers: any change is a large ratio of nothing
+        c["stretch_max"] = round(float(Ls[:, real].max()), 3)
+        c["squash_min"] = round(float(Ls[:, real].min()), 3)
+        worst = int(np.argmax(Ls[:, real].max(0)))
+        c["stretch_at"] = str(dom[first[edges[real][worst, 0]]])
+        c["turned_over_max"] = int(flips.sum(1).max())
+        row("ok" if c["stretch_max"] < STRETCH else "warn", name, f"edges stretch up to {c['stretch_max']:.2f}x (at {c['stretch_at']}), shrink to {c['squash_min']:.2f}x")
+        row("ok" if c["turned_over_max"] == 0 else "warn", name, f"{c['turned_over_max']} triangles turned over at worst")
+        clips[name] = c
+    fails = sum(r["status"] == "FAIL" for r in rows)
+    return {"file": Path(path).name, "height_m": round(H, 4), "rows": rows, "clips": clips,
+            "joints_outside": out_names, "fails": fails}
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("glb", type=Path)
+    ap.add_argument("--report", type=Path)
+    a = ap.parse_args(argv)
+    rep = check(a.glb)
+    for r in rep["rows"]:
+        print(f"  {r['status']:<5} [{r['tag']}] {r['text']}")
+    if a.report:
+        a.report.write_text(json.dumps(rep, indent=1) + "\n")
+    return 1 if rep["fails"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

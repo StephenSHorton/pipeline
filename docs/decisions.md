@@ -594,6 +594,63 @@ These follow from the decisions above and the corrections below.
     nothing writes them for an edit in Slice 1.
 - **Unchanged:** nothing overwrites a version (D16, D20); Go back is the undo after saving (D25).
 
+### D37. The edit worker edits the shipped mesh in place and keeps its paint, rig and clips
+
+- **Decision:** the model in an edit session (D36) is held by a Python worker in `stages/edit/`, built from the animate
+  work's library (its body reader, skeleton, heat skin, cut, motion checks and writer, brought over with their tests,
+  not as a flow step; that work's `animal` drawing setting was not taken). It edits the shipped low-poly mesh and its
+  texture, never the dense source: a cut splits faces in place with their texture points, closes each opening with a
+  cap painted from a texel the model already has, keeps all four maps byte for byte, and the saved master is written
+  new and compact so `check_master` passes it, skin and clips included. It serves `look`, `measure`, `slice`,
+  `paint_at`, `select`, `selections`, `cut`, `rig_auto`, `bone_add`, `bone_set`, `skin_auto`, `weights`, `clip`,
+  `keys`, `frames` and `check_motion`. A name it does not know is refused with the names it would take.
+- **Reason:** Slice 1 of the editing plan for D33. The owner: "this app is meant to be driven by ai, like people use
+  blender. No one is even going to care about this app if they can't do at least as much as blender can to a model",
+  and "I don't even want people to have to install the MCP", "AI can interact with it any way it wants to through
+  curl commands." The proof of 2026-12-18 showed sculta loses UVs, three of four maps, skins and clips on any such
+  edit, and the animate code already kept them.
+- **Picks of the worker's builder, not the owner's words:**
+  - A selection made with a plane is cut along that plane exactly (the triangles it crosses are split); its other
+    borders follow its triangles. A cut copies the border corners 5e-5 m into the selection, so `between: [selection,
+    "rest"]` frees it all round (a jaw becomes its own piece: a `pieces` warn, outside the master contract); with a
+    second selection it cuts only where the two touch and the two sides share one middle point, so the surface stays
+    closed.
+  - Caps take a small texture triangle inside one existing texel: "darkest" (the darkest under the cut's two sides),
+    or the texel nearest a given colour; none within 90 (sum of R, G, B differences) is refused until the paint
+    commands come. With `inside`, a cap's middle sinks into its own side (a hollow tongue and palate). The caps are
+    named selections, `<name>_cap` (also in the selection) and `<name>_cap_rest`.
+  - Selections follow their triangles through a cut. `weights` gives `value` to every spot of the selection and fades
+    over `blend` metres of surface, never across a cut. A spot's corners always share one set of weights.
+  - Keys: `rx`, `ry`, `rz` are degrees about the model's own axes at rest (every rest turn is zero), turned x, then y,
+    then z; `x`, `y`, `z` are metres added to the bone's rest place. Each key's ease says how the value comes into it;
+    `hold` keeps the last value until the key, `step` jumps just after the last key, `back` overshoots about 10% of the
+    change and settles, `spring` rings and settles.
+  - Views: `right` and `left` are the model's own sides (its right is -X as it faces +Z), so `right` shows it facing
+    right as the drawn right view does. A camera `{from, at}` is orthographic and shows a square of side |from - at|.
+    The ruler is labelled only on views square to an axis. `frames` zooms on what moves most, and a looping clip's
+    sheet leaves out its last frame (it is the first).
+  - `check_motion` fails a looping clip whose ends are over 0.1 mm apart, a tear (corners joined at rest more than
+    0.1 mm apart), anything under the ground or a body on it; it warns at joint turns over 100 degrees, edges stretched
+    1.8 times, a turned-over triangle or a planted foot that slides. Its foot, ground and stretch limits are the animate
+    work's.
+  - The saved master has one corner per triangle corner; its tangents come from the MikkTSpace library when
+    `PIPELINE_MIKK` names one (so the check's comparison holds after a cut), else from each triangle. Bones are nodes
+    with a translation only, every bone a joint of one skin; each clip is sampled on its frames with LINEAR keys.
+    `stages/judge/inspect.py` now counts a skin's and its clips' accessors as used, so `no_dense` passes a rigged
+    master (a dense mesh still fails it).
+  - `rig_auto` fits four-legged animals only and refuses other kinds by name. A rigged version cannot yet be opened
+    for editing again (refused in words).
+- **Measured (2026-12-18, a scratch copy of the farm dog's Version 2, through the dev bridge, fixed numbers):** the
+  replay of the bark (the plan's parity section 1, without `show`) saved Version 3: 1,168 triangles (62 added, over
+  the 1,107 budget: the D36 warn row), 0 open edges, 2 pieces, `check_master` 27 ok, 3 warn, 0 fail with the MikkTSpace
+  comparison, all four maps byte for byte. `check_motion` on Bark: 14 rows, all ok; the jaw turns 29.5 degrees and the
+  lips part 4.0 cm at the front at the first bark, 0 at rest. `write_files` refuses Version 3 with "Game files: not
+  made for rigged models yet".
+- **Known not to be enough:** the dog's lower jaw is a thin sliver (about 1 to 2 cm, as the plan expected). `skin_auto`
+  gave the palate cap jaw weight, so the replay sets the head's weight on `lower_jaw_cap_rest`; a cold agent has to
+  see that too (`look` with `colour_by: weight:jaw` shows it). The throat behind the jaw takes some jaw weight. A jaw
+  cut free all round shows the background through the side of the open mouth (no cheeks). No sound is made.
+
 ## Open (not decided)
 
 - **FBX for rigs.** sculta has no FBX export and BoneDry has none either. Keep a user-installed Blender for the

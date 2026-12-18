@@ -1,0 +1,90 @@
+"""Which triangles a `where` names (the `select` command): a box, a sphere, a plane's side, a piece, a named selection,
+or `and`, `or` and `not` of those. A triangle is in when its middle (the mean of its corners) is.
+
+A plane {point, normal, side} keeps the side the normal points to (`above`, the default) or the other (`below`).
+Pieces are numbered by size, the largest first (0), as the summary counts them. Unknown keys and names are refused
+with the valid ones, never ignored. No model, CPU only.
+"""
+from __future__ import annotations
+
+import numpy as np
+
+from model import Model, Refused
+
+KEYS = ("box", "sphere", "plane", "piece", "selection", "and", "or", "not")
+
+
+def _vec(v, what):
+    a = np.asarray(v, float)
+    if a.shape != (3,) or not np.isfinite(a).all():
+        raise Refused(f"{what} must be three numbers [x, y, z] in metres")
+    return a
+
+
+def evaluate(m: Model, w, C: np.ndarray | None = None, planes: dict | None = None) -> np.ndarray:
+    """Mask over m.F. C: the triangles' middles (worked out when not given). planes: id(plane dict) -> the plane's
+    offset moved by a cut (cut.py moves a plane a hair off any corner lying on it)."""
+    if C is None:
+        C = m.centroids()
+    if not isinstance(w, dict) or len(w) != 1:
+        raise Refused("a where is one object with exactly one of: " + ", ".join(KEYS), KEYS)
+    (k, v), = w.items()
+    if k == "box":
+        lo, hi = _vec(v.get("min"), "box.min"), _vec(v.get("max"), "box.max")
+        if (hi < lo).any():
+            raise Refused("box.max must be at least box.min on every axis")
+        return ((C >= lo) & (C <= hi)).all(1)
+    if k == "sphere":
+        c = _vec(v.get("centre"), "sphere.centre")
+        return np.linalg.norm(C - c, axis=1) <= float(v.get("radius", 0))
+    if k == "plane":
+        n = _vec(v.get("normal"), "plane.normal")
+        if np.linalg.norm(n) < 1e-9:
+            raise Refused("plane.normal must not be zero")
+        n = n / np.linalg.norm(n)
+        p = _vec(v.get("point"), "plane.point")
+        d = float(n @ p) + (planes or {}).get(id(v), 0.0)
+        side = v.get("side", "above")
+        if side not in ("above", "below"):
+            raise Refused(f"plane.side {side!r} is not one of above, below", ["above", "below"])
+        s = C @ n - d
+        return s > 0 if side == "above" else s < 0
+    if k == "piece":
+        t = m.topo()
+        if not isinstance(v, int) or not 0 <= v < t["pieces"]:
+            raise Refused(f"no piece {v}; the model has {t['pieces']} (0 is the largest)", list(range(t["pieces"])))
+        return t["piece_of"] == v
+    if k == "selection":
+        return m.selection(v).copy()
+    if k in ("and", "or"):
+        if not isinstance(v, list) or not v:
+            raise Refused(f"{k} takes a list of wheres")
+        parts = [evaluate(m, x, C, planes) for x in v]
+        return np.logical_and.reduce(parts) if k == "and" else np.logical_or.reduce(parts)
+    if k == "not":
+        return ~evaluate(m, v, C, planes)
+    raise Refused(f"{k!r} is not a where; use one of " + ", ".join(KEYS), KEYS)
+
+
+def planes_in(w) -> list[dict]:
+    """The planes a where keeps a side of at its top (alone, or as a term of a top-level `and`): a cut along such a
+    selection's border splits the triangles those planes cross, so that border follows the plane exactly."""
+    if not isinstance(w, dict) or len(w) != 1:
+        return []
+    (k, v), = w.items()
+    if k == "plane":
+        return [v]
+    if k == "and":
+        return [x["plane"] for x in v if isinstance(x, dict) and set(x) == {"plane"}]
+    return []
+
+
+def without_planes(w):
+    """The where with its top-level planes left out (everything, for a plane alone)."""
+    (k, v), = w.items()
+    if k == "plane":
+        return None
+    if k == "and":
+        rest = [x for x in v if not (isinstance(x, dict) and set(x) == {"plane"})]
+        return {"and": rest} if rest else None
+    return w

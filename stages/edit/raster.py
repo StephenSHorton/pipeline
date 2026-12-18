@@ -1,0 +1,248 @@
+"""The edit worker's eyes: pictures of the model in the PSX look, textured with nearest texels, drawn on the CPU.
+
+Started from the proof's tools/texquad.py (a numpy rasteriser that drew base colour with nearest filtering and one
+light). Here each picture is drawn in two passes: the triangles are rasterised once into a triangle-and-barycentric
+buffer, then the colours come from that buffer: base colour (nearest texel) times the occlusion map, lit by two
+lights from the face's own normal (flat shading), or a colour per part, bone or weight. Orthographic cameras.
+
+Named views, for a model facing +Z with +Y up (the master contract):
+  front          from in front (+Z), looking back along -Z
+  back           from behind (-Z)
+  right, left    from the model's own right (-X) and left (+X); the right view shows it facing right, as the drawn
+                 right view does
+  top            from above, its front at the bottom of the picture
+  three_quarter  from in front, above and to its left
+A camera {from, at} looks from `from` toward `at` and shows a square of side |from - at| around `at`.
+No model, CPU only.
+"""
+from __future__ import annotations
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+VIEWS = {
+    "front": ((0, 0, 1), (0, 1, 0)),
+    "back": ((0, 0, -1), (0, 1, 0)),
+    "right": ((-1, 0, 0), (0, 1, 0)),
+    "left": ((1, 0, 0), (0, 1, 0)),
+    "top": ((0, 1, 0), (0, 0, -1)),
+    "three_quarter": ((0.75, 0.55, 1.0), (0, 1, 0)),
+}
+BG = np.array([0.16, 0.16, 0.17])          # graphite
+ACID = np.array([0.83, 1.0, 0.23])         # the one accent
+PALETTE = np.array([[0.90, 0.33, 0.25], [0.25, 0.55, 0.95], [0.95, 0.75, 0.20], [0.35, 0.80, 0.45],
+                    [0.75, 0.40, 0.90], [0.20, 0.80, 0.85], [0.95, 0.50, 0.70], [0.60, 0.60, 0.30],
+                    [0.55, 0.35, 0.20], [0.85, 0.85, 0.85], [0.40, 0.40, 0.75], [0.95, 0.60, 0.35]])
+L1 = np.array([0.45, 0.8, 0.55]) / np.linalg.norm([0.45, 0.8, 0.55])
+L2 = np.array([-0.6, 0.2, -0.5]) / np.linalg.norm([-0.6, 0.2, -0.5])
+
+
+class Camera:
+    def __init__(self, d, up, centre, half):
+        d = np.asarray(d, float)
+        d = d / np.linalg.norm(d)
+        up = np.asarray(up, float)
+        if abs(np.dot(up / np.linalg.norm(up), d)) > 0.999:
+            up = np.array([0.0, 0.0, -1.0]) if abs(d[1]) > 0.9 else np.array([0.0, 1.0, 0.0])
+        r = np.cross(up, d)
+        r /= np.linalg.norm(r)
+        self.r, self.u, self.d = r, np.cross(d, r), d
+        self.c = np.asarray(centre, float)
+        self.half = float(half)
+
+    def project(self, X, size):
+        q = X - self.c
+        sx = (q @ self.r / self.half * 0.5 + 0.5) * size
+        sy = (0.5 - q @ self.u / self.half * 0.5) * size
+        return sx, sy, q @ self.d
+
+    def axis_of(self, v) -> str | None:
+        """The model axis a screen direction runs along (e.g. '+z'), or None."""
+        for i, n in enumerate("xyz"):
+            if abs(abs(v[i]) - 1) < 1e-6:
+                return ("+" if v[i] > 0 else "-") + n
+        return None
+
+
+def named(view: str, lo, hi) -> Camera:
+    d, up = VIEWS[view]
+    c = (np.asarray(lo) + np.asarray(hi)) / 2
+    cam = Camera(d, up, c, 1.0)
+    box = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+    q = box - c
+    cam.half = max(np.abs(q @ cam.r).max(), np.abs(q @ cam.u).max(), 1e-3) * 1.12
+    return cam
+
+
+def custom(frm, at) -> Camera:
+    frm, at = np.asarray(frm, float), np.asarray(at, float)
+    dist = np.linalg.norm(frm - at)
+    if dist < 1e-6:
+        raise ValueError("the camera's from and at are the same point")
+    return Camera(frm - at, (0, 1, 0), at, dist / 2)
+
+
+def rasterise(X: np.ndarray, F: np.ndarray, cam: Camera, size: int):
+    """(tri id (H, W) or -1, barycentrics (H, W, 3)) for the corners X (n, 3) and triangles F."""
+    sx, sy, sz = cam.project(X, size)
+    tid = np.full((size, size), -1, np.int64)
+    bary = np.zeros((size, size, 3))
+    zb = np.full((size, size), -np.inf)
+    TX, TY, TZ = sx[F], sy[F], sz[F]
+    x0s = np.floor(TX.min(1)).clip(0, size - 1).astype(int)
+    x1s = np.ceil(TX.max(1)).clip(0, size - 1).astype(int)
+    y0s = np.floor(TY.min(1)).clip(0, size - 1).astype(int)
+    y1s = np.ceil(TY.max(1)).clip(0, size - 1).astype(int)
+    vis = (TX.max(1) >= 0) & (TX.min(1) < size) & (TY.max(1) >= 0) & (TY.min(1) < size)
+    for t in np.where(vis)[0]:
+        x0, x1, y0, y1 = x0s[t], x1s[t], y0s[t], y1s[t]
+        (ax, bx, cx), (ay, by, cy) = TX[t], TY[t]
+        den = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
+        if abs(den) < 1e-12:
+            continue
+        xs, ys = np.meshgrid(np.arange(x0, x1 + 1) + 0.5, np.arange(y0, y1 + 1) + 0.5)
+        w0 = ((by - cy) * (xs - cx) + (cx - bx) * (ys - cy)) / den
+        w1 = ((cy - ay) * (xs - cx) + (ax - cx) * (ys - cy)) / den
+        w2 = 1 - w0 - w1
+        ins = (w0 >= -1e-6) & (w1 >= -1e-6) & (w2 >= -1e-6)
+        if not ins.any():
+            continue
+        z = w0 * TZ[t, 0] + w1 * TZ[t, 1] + w2 * TZ[t, 2]
+        sub = zb[y0:y1 + 1, x0:x1 + 1]
+        mk = ins & (z > sub)
+        if not mk.any():
+            continue
+        sub[mk] = z[mk]
+        tid[y0:y1 + 1, x0:x1 + 1][mk] = t
+        bary[y0:y1 + 1, x0:x1 + 1][mk] = np.stack([w0, w1, w2], -1)[mk]
+    return tid, bary
+
+
+def texel(tex: np.ndarray, uv: np.ndarray) -> np.ndarray:
+    """Nearest texel (0..1 floats, RGB) at texture points uv (..., 2)."""
+    h, w = tex.shape[:2]
+    tx = np.clip((uv[..., 0] * w).astype(int), 0, w - 1)
+    ty = np.clip((uv[..., 1] * h).astype(int), 0, h - 1)
+    return tex[ty, tx, :3].astype(float) / 255
+
+
+def shade(X, F, cam) -> np.ndarray:
+    """Flat light per triangle: two lights and some ambient, both faces lit (an opened mouth shows its inside)."""
+    n = np.cross(X[F[:, 1]] - X[F[:, 0]], X[F[:, 2]] - X[F[:, 0]])
+    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+    facing = (n @ cam.d) < 0
+    n[facing] *= -1
+    return np.clip(0.38 + 0.62 * np.maximum(n @ L1, 0) + 0.22 * np.maximum(n @ L2, 0), 0, 1.15)
+
+
+def picture(m, X: np.ndarray, cam: Camera, size: int, colour_by: str = "paint", highlight: np.ndarray | None = None,
+            ticks: bool = False, label: str = "", parts: dict | None = None, bones_at=None) -> Image.Image:
+    """One picture of the corners X (the model at rest or posed). parts: name -> triangle mask (colour_by part);
+    bones_at: (heads, tails, names) to draw the skeleton over the picture."""
+    F = m.F
+    tid, bary = rasterise(X, F, cam, size)
+    hit = tid >= 0
+    img = np.broadcast_to(BG, (size, size, 3)).copy()
+    t = tid[hit]
+    b = bary[hit]
+    sh = shade(X, F, cam)[t][:, None]
+    UV = m.A["TEXCOORD_0"]
+    uv = np.einsum("pk,pkj->pj", b, UV[F[t]])
+    tex = m.tex
+    if colour_by == "paint" or colour_by == "part":
+        if "baseColor" in tex:
+            col = texel(tex["baseColor"], uv)
+            if "occlusion" in tex:
+                col = col * (0.55 + 0.45 * texel(tex["occlusion"], uv)[:, :1])
+        else:
+            mat = (m.g.J.get("materials") or [{}])[0]
+            col = np.broadcast_to(np.array(mat.get("pbrMetallicRoughness", {}).get("baseColorFactor", [0.8, 0.8, 0.8, 1])[:3]),
+                                  (len(t), 3)).copy()
+        if colour_by == "part":
+            col = 0.35 * col + 0.65 * 0.55
+            for k, (name, mask) in enumerate((parts or {}).items()):
+                on = mask[t]
+                col[on] = PALETTE[k % len(PALETTE)]
+    elif colour_by == "bone":
+        Wc = np.einsum("pk,pkj->pj", b, m.W[F[t]])
+        col = PALETTE[np.argmax(Wc, 1) % len(PALETTE)]
+    elif colour_by.startswith("weight:"):
+        j = m.bone_names().index(colour_by.split(":", 1)[1])
+        wv = np.clip(np.einsum("pk,pk->p", b, m.W[F[t], j]), 0, 1)[:, None]
+        cold, hot = np.array([0.10, 0.12, 0.45]), np.array([1.0, 0.25, 0.10])
+        col = np.where(wv > 0.999, ACID, cold + (hot - cold) * wv)
+    else:
+        raise ValueError(colour_by)
+    out = np.clip(col * sh, 0, 1)
+    if highlight is not None:
+        on = highlight[t]
+        out[on] = 0.45 * out[on] + 0.55 * ACID
+    img[hit] = out
+    im = Image.fromarray((np.clip(img, 0, 1) * 255).astype(np.uint8))
+    dr = ImageDraw.Draw(im)
+    if highlight is not None:   # the selection's outline: pixels where it meets anything else
+        sel = np.zeros((size, size), bool)
+        sel[hit] = highlight[t]
+        edge = sel & ~(np.roll(sel, 1, 0) & np.roll(sel, -1, 0) & np.roll(sel, 1, 1) & np.roll(sel, -1, 1))
+        arr = np.asarray(im).copy()
+        arr[edge] = (ACID * 255).astype(np.uint8)
+        im = Image.fromarray(arr)
+        dr = ImageDraw.Draw(im)
+    if bones_at is not None:
+        heads, tails, names = bones_at
+        hx, hy, _ = cam.project(np.asarray(heads, float), size)
+        tx, ty, _ = cam.project(np.asarray(tails, float), size)
+        for k in range(len(names)):
+            dr.line([(hx[k], hy[k]), (tx[k], ty[k])], fill=(240, 240, 240), width=2)
+            dr.ellipse([hx[k] - 3, hy[k] - 3, hx[k] + 3, hy[k] + 3], fill=tuple(int(255 * v) for v in ACID))
+            if colour_by == "bone":
+                dr.text((hx[k] + 4, hy[k] - 10), names[k], fill=(240, 240, 240))
+    if colour_by == "part" and parts:
+        for k, name in enumerate(parts):
+            c = tuple(int(255 * v) for v in PALETTE[k % len(PALETTE)])
+            dr.rectangle([6, 22 + 14 * k, 16, 32 + 14 * k], fill=c)
+            dr.text((20, 21 + 14 * k), name, fill=(235, 235, 235))
+    if ticks:
+        ruler(dr, cam, size)
+    if label:
+        dr.text((6, 5), label, fill=(235, 235, 235))
+    return im
+
+
+def ruler(dr: ImageDraw.ImageDraw, cam: Camera, size: int) -> None:
+    """A metric ruler on the bottom and left edges, labelled in the model's own metres where the picture is square to
+    an axis, with faint lines across at each labelled step."""
+    span = 2 * cam.half
+    step = next(s for s in (0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0) if span / s <= 14)
+    minor = step / 5
+    for axis_v, along_x in ((cam.r, True), (cam.u, False)):
+        name = cam.axis_of(axis_v)
+        c = float(cam.c @ axis_v)
+        lo, hi = c - cam.half, c + cam.half
+        k0 = int(np.ceil(lo / minor - 1e-9))
+        k1 = int(np.floor(hi / minor + 1e-9))
+        for k in range(k0, k1 + 1):
+            v = k * minor
+            frac = (v - lo) / span
+            major = abs(v / step - round(v / step)) < 1e-6
+            ln = 10 if major else 4
+            if along_x:
+                x = frac * size
+                dr.line([(x, size - 1), (x, size - 1 - ln)], fill=(235, 235, 235))
+                if major:
+                    dr.line([(x, 0), (x, size - 12)], fill=(70, 70, 74))
+                    if name:
+                        dr.text((x + 2, size - 22), f"{v:.2f}", fill=(235, 235, 235))
+            else:
+                y = (1 - frac) * size
+                dr.line([(0, y), (ln, y)], fill=(235, 235, 235))
+                if major:
+                    dr.line([(12, y), (size, y)], fill=(70, 70, 74))
+                    if name:
+                        dr.text((12, y - 11), f"{v:.2f}", fill=(235, 235, 235))
+        if name:
+            n = name[1]
+            if along_x:
+                dr.text((size - 70, size - 36), f"{n} (m) ->" if name[0] == "+" else f"<- {n} (m)", fill=(212, 255, 58))
+            else:
+                dr.text((14, 18), f"{n} (m) up" if name[0] == "+" else f"{n} (m) down", fill=(212, 255, 58))

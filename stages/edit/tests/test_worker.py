@@ -1,0 +1,333 @@
+"""The edit worker (stages/edit/worker.py) driven over its JSON lines as the app core drives it (docs/edit-worker.md),
+on a made-up textured animal (tests/textured.py). Every command, its refusals (unknown names refused with the valid
+ones; a refusal changes nothing), and a save that check_master passes with all four maps kept byte for byte. No
+asset, no model, no window."""
+from __future__ import annotations
+
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PIL import Image
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+sys.path.insert(0, str(HERE))
+import paths  # noqa: E402,F401
+import clips as CL  # noqa: E402
+import textured as TX  # noqa: E402
+from driver import Worker, check_master  # noqa: E402
+from glb import GLB, material_maps  # noqa: E402
+
+JAW = {"and": [{"box": {"min": [-0.06, 0.49, 0.37], "max": [0.06, 0.6, 0.55]}},
+               {"plane": {"point": [0, 0.54, 0.45], "normal": [0, 1, 0], "side": "below"}}]}
+
+
+@pytest.fixture(scope="module")
+def made(tmp_path_factory):
+    return TX.master(tmp_path_factory.mktemp("made"))
+
+
+def start(made: Path, tmp: Path, name="s1") -> Worker:
+    w = Worker(tmp / "asset" / "edits" / name)
+    w.ok("open", master=str(made / "master.glb"), asset_json=str(made / "asset.json"), stem="animal", kind="animal",
+         height_m=0.75, budget=1107)
+    return w
+
+
+def image_bytes(path: Path) -> dict:
+    g = GLB.load(path)
+    out = {}
+    for name, info in material_maps(g.J["materials"][0]).items():
+        img = g.J["images"][g.J["textures"][info["index"]]["source"]]
+        out[name] = hashlib.sha256(g.view_bytes(img["bufferView"])).hexdigest()
+    return out
+
+
+def state(w: Worker) -> bytes:
+    return (w.session / "model" / "state.json").read_bytes() + (w.session / "model" / "mesh.npz").read_bytes()
+
+
+def fails(rep: dict) -> list:
+    return [(r["id"], r["text"]) for r in rep["rows"] if r["status"] == "FAIL"]
+
+
+def test_hello_and_unknown_commands(made, tmp_path):
+    w = start(made, tmp_path)
+    assert w.hello["hello"] == "pipeline-edit-worker" and w.hello["protocol"] == 1
+    for c in ("look", "measure", "slice", "paint_at", "select", "selections", "cut", "rig_auto", "bone_add", "bone_set",
+              "skin_auto", "weights", "clip", "keys", "frames", "check_motion", "open", "load", "save", "summary", "quit"):
+        assert c in w.hello["commands"], c
+    ans = w.ask("sculpt")
+    assert not ans["ok"] and "look" in ans["valid"]
+    assert w.close() == 0
+
+
+def test_open_summary_and_unchanged_save_passes(made, tmp_path):
+    w = start(made, tmp_path)
+    s = w.ok("summary")
+    assert s["open_edges"] == 0 and s["pieces"] == 1 and s["maps"] == ["baseColor", "metallicRoughness", "normal", "occlusion"]
+    assert s["skinned"] is False and s["kind"] == "animal" and s["changed"] is None
+    out = tmp_path / "out"
+    res = w.ok("save", dir=str(out))
+    assert res["files"] == ["master.glb", "asset.json"] and res["rigged"] is False
+    rep = check_master(out / "master.glb", 64, 5000)
+    assert rep["passed"], fails(rep)
+    assert image_bytes(out / "master.glb") == image_bytes(made / "master.glb")
+    doc = json.loads((out / "asset.json").read_text())
+    assert doc["master"]["from"]["sha256"] == hashlib.sha256((made / "master.glb").read_bytes()).hexdigest()
+    assert doc["rig"] is None and doc["static"] is True and doc["engines"] == {}
+
+
+def test_look_views_and_refusals(made, tmp_path):
+    w = start(made, tmp_path)
+    r = w.ok("look", views=["front", "right", {"from": [-1, 0.5, 0.4], "at": [0, 0.5, 0.4]}], ticks=True, size=128)
+    assert [p["name"] for p in r["pictures"]] == ["look-front", "look-right", "look-camera2"]
+    for p in r["pictures"]:
+        im = Image.open(tmp_path / "asset" / p["rel"])
+        assert im.size == (128, 128)
+        assert p["rel"].startswith("edits/s1/pictures/")
+    bad = w.ask("look", views=["side"])
+    assert not bad["ok"] and "three_quarter" in bad["valid"]
+    bad = w.ask("look", colour_by="weight:jaw")
+    assert not bad["ok"] and "skin_auto" in bad["error"]
+    bad = w.ask("look", highlight="nothing")
+    assert not bad["ok"] and bad["valid"] == []
+    # a picture is never drawn over: the same id twice (a new worker counts from 1 again) gets a new name
+    w2 = Worker(w.session)
+    w2.ok("load")
+    r2 = w2.ok("look", views=["front"], size=64)
+    assert r2["pictures"][0]["rel"] == "edits/s1/pictures/0002-look-front-2.png", r2
+
+
+def test_measure_slice_paint(made, tmp_path):
+    w = start(made, tmp_path)
+    b = w.ok("measure", what="bounds")
+    assert b["size"] == [0.2, 0.75, 1.075]
+    assert w.ok("measure", what="height")["real_height_m"] == 0.75
+    assert w.ok("measure", what="distance", a=[0, 0, 0], b=[0, 0.3, 0.4])["distance_m"] == 0.5
+    assert not w.ask("measure", what="distance", a=[0, 0, 0])["ok"]
+    sl = w.ok("slice", axis="y", bins=30)
+    assert len(sl["bands"]) == 30 and not any(b["gap"] for b in sl["bands"])
+    # between the legs there is nothing: a box across that gap has empty bands
+    sl = w.ok("slice", axis="x", bins=8, within={"min": [-0.1, 0.0, 0.17], "max": [0.1, 0.2, 0.26]})
+    assert any(b["gap"] for b in sl["bands"])
+    p = w.ok("paint_at", box={"min": [-0.06, 0.5, 0.37], "max": [0.06, 0.6, 0.55]})
+    assert p["darkest"]["colour"] == list(TX.LIPS) and p["darkest"]["brightness"] < 0.1
+    assert w.ok("paint_at", point=[0, 0.3, -0.2])["colour"] == list(TX.COAT)
+    assert not w.ask("paint_at", point=[0, 0, 0], box={"min": [0, 0, 0], "max": [1, 1, 1]})["ok"]
+
+
+def test_select_forms_and_refusals(made, tmp_path):
+    w = start(made, tmp_path)
+    before = state(w)
+    r = w.ok("select", name="head", where={"box": {"min": [-0.1, 0.5, 0.3], "max": [0.1, 0.8, 0.6]}})
+    assert r["triangles"] > 0 and r["summary"]["selections"] == ["head"] and r["pictures"]
+    assert state(w) != before
+    n_head = r["triangles"]
+    r = w.ok("select", name="not_head", where={"not": {"selection": "head"}})
+    assert r["triangles"] == r["summary"]["triangles"] - n_head
+    r = w.ok("select", name="ball", where={"sphere": {"centre": [0, 0.6, 0.45], "radius": 0.06}})
+    both = w.ok("select", name="both", where={"and": [{"selection": "head"}, {"selection": "ball"}]})
+    either = w.ok("select", name="either", where={"or": [{"selection": "head"}, {"selection": "ball"}]})
+    assert both["triangles"] <= r["triangles"] <= either["triangles"]
+    assert w.ok("select", name="all", where={"piece": 0})["triangles"] == r["summary"]["triangles"]
+    up = w.ok("select", name="up", where={"plane": {"point": [0, 0.4, 0], "normal": [0, 1, 0]}})
+    down = w.ok("select", name="down", where={"plane": {"point": [0, 0.4, 0], "normal": [0, 1, 0], "side": "below"}})
+    assert up["triangles"] + down["triangles"] == up["summary"]["triangles"]
+    before = state(w)
+    for where, valid in (({"selection": "nope"}, "head"), ({"piece": 3}, "0"), ({"cube": {}}, "box")):
+        ans = w.ask("select", name="x", where=where)
+        assert not ans["ok"] and valid in ans["valid"], ans
+    assert not w.ask("select", name="rest", where={"piece": 0})["ok"]
+    assert not w.ask("select", name="empty", where={"sphere": {"centre": [5, 5, 5], "radius": 0.1}})["ok"]
+    assert state(w) == before, "a refusal changes nothing"
+    names = [s["name"] for s in w.ok("selections")]
+    assert names == ["head", "not_head", "ball", "both", "either", "all", "up", "down"]
+
+
+def cut_jaw(w: Worker) -> dict:
+    w.ok("select", name="lower_jaw", where=JAW)
+    return w.ok("cut", between=["lower_jaw", "rest"], cap={"paint": "darkest", "inside": True})
+
+
+def test_cut_in_place_keeps_paint_and_closes(made, tmp_path):
+    w = start(made, tmp_path)
+    s0 = w.ok("summary")
+    w.ok("select", name="lower_jaw", where=JAW)
+    before = state(w)
+    bad = w.ask("cut", between=["lower_jaw", "rest"], cap={"paint": [0, 255, 0]})
+    assert not bad["ok"] and "no texel near" in bad["error"]
+    assert state(w) == before
+    r = cut_jaw(w)
+    assert r["open_edges"] == 0 and r["summary"]["open_edges"] == 0
+    assert r["caps"] == ["lower_jaw_cap", "lower_jaw_cap_rest"] and r["cap_triangles"] > 0
+    assert r["cap_paint"]["rgb"] == list(TX.LIPS)
+    assert r["summary"]["triangles"] == s0["triangles"] + r["triangles_added"]
+    assert r["summary"]["pieces"] == 2, "the jaw is cut free all round"
+    # the cap triangles show the lips' texel, and every other triangle's paint is where it was
+    out = tmp_path / "out"
+    w.ok("save", dir=str(out))
+    rep = check_master(out / "master.glb", 64, 5000)
+    assert rep["passed"], fails(rep)
+    assert image_bytes(out / "master.glb") == image_bytes(made / "master.glb"), "all four maps kept byte for byte"
+    g = GLB.load(out / "master.glb")
+    prim = g.J["meshes"][0]["primitives"][0]
+    uv = g.accessor(prim["attributes"]["TEXCOORD_0"])
+    tex = np.asarray(Image.open(__import__("io").BytesIO(g.view_bytes(g.J["images"][0]["bufferView"]))).convert("RGB"))
+    px = tex[(uv[:, 1] * 64).astype(int), (uv[:, 0] * 64).astype(int)]
+    lips = (px == TX.LIPS).all(1)
+    assert lips.sum() >= 3 * r["cap_triangles"], "every cap corner sits in a lips texel"
+    # a cut through the plane: no triangle of the jaw has a corner above the lip plane, none of the rest below it
+    # inside the box (the border follows the plane)
+    sel = {s["name"]: s for s in w.ok("selections")}
+    assert sel["lower_jaw"]["triangles"] > sel["lower_jaw_cap"]["triangles"]
+    bad = w.ask("cut", between=["lower_jaw", "lower_jaw"])
+    assert not bad["ok"] and "rest" in bad["valid"]
+    bad = w.ask("cut", between=["mouth", "rest"])
+    assert not bad["ok"] and "lower_jaw" in bad["valid"]
+    bad = w.ask("cut", between=["lower_jaw", "rest"])
+    assert not bad["ok"] and "do not touch" in bad["error"], "cut free already"
+
+
+def test_cut_along_a_plane_alone(made, tmp_path):
+    w = start(made, tmp_path)
+    r = w.ok("cut", plane={"point": [0, 0.3, 0], "normal": [0, 1, 0]})
+    assert r["open_edges"] == 0 and r["pieces"] >= 2
+    assert {"above", "below"} <= set(r["summary"]["selections"])
+
+
+def test_rig_refusals_and_bones(made, tmp_path):
+    w = start(made, tmp_path)
+    bad = w.ask("rig_auto", kind="vehicle")
+    assert not bad["ok"] and bad["valid"] == ["animal"] and "vehicle" in bad["error"]
+    bad = w.ask("clip", name="Bark", seconds=1)
+    assert not bad["ok"] and "skeleton" in bad["error"]
+    r = w.ok("rig_auto")
+    names = [j["name"] for j in r["joints"]]
+    assert {"root", "hips", "head", "jaw", "tail_1", "front_upper_l", "back_toe_r"} <= set(names)
+    assert not w.ask("rig_auto")["ok"]
+    bad = w.ask("bone_add", name="jaw", parent="head", head=[0, 0.5, 0.4], tail=[0, 0.5, 0.5])
+    assert not bad["ok"] and "jaw" in bad["valid"]
+    bad = w.ask("bone_add", name="tongue", parent="mouth", head=[0, 0.5, 0.4], tail=[0, 0.5, 0.5])
+    assert not bad["ok"] and "head" in bad["valid"]
+    r = w.ok("bone_add", name="tongue", parent="jaw", head=[0, 0.53, 0.4], tail=[0, 0.53, 0.5])
+    assert r["bone"]["parent"] == "jaw"
+    bad = w.ask("bone_set", name="head", parent="tongue")
+    assert not bad["ok"] and "cannot hang from itself" in bad["error"]
+    r = w.ok("bone_set", name="jaw", head=[0, 0.55, 0.375], tail=[0, 0.52, 0.52])
+    assert r["bone"]["head"] == [0, 0.55, 0.375]
+
+
+def rig_and_bark(w: Worker, loop_end: float = 0.0) -> None:
+    cut_jaw(w)
+    w.ok("rig_auto")
+    w.ok("bone_set", name="jaw", head=[0, 0.55, 0.375], tail=[0, 0.52, 0.52])
+    r = w.ok("skin_auto")
+    assert r["corners_weighted"] == r["corners"]
+    w.ok("weights", bone="jaw", select="lower_jaw", value=1, blend=0.02)
+    w.ok("weights", bone="head", select="lower_jaw_cap_rest", value=1)
+    w.ok("clip", name="Bark", seconds=1.0, fps=30, loop=True)
+    w.ok("keys", clip="Bark", bone="jaw", channel="rx", keys=[[0, 0], [0.3, 0, "hold"], [0.45, 30, "back"], [0.8, 0, "inout"], [1.0, loop_end]])
+    w.ok("keys", clip="Bark", bone="head", channel="rx", keys=[[0, 0], [0.25, 6, "out"], [0.45, -8, "back"], [1.0, 0, "inout"]])
+
+
+def test_skin_weights_and_motion(made, tmp_path):
+    w = start(made, tmp_path)
+    rig_and_bark(w)
+    import model as MD
+    m = MD.Model.load(w.session / "model")
+    j = m.bone_names().index("jaw")
+    jaw = np.unique(m.F[m.sel["lower_jaw"]["tris"]])
+    assert np.allclose(m.W[jaw, j], 1), "the cut-free jaw goes with the jaw bone alone"
+    pal = np.unique(m.F[m.sel["lower_jaw_cap_rest"]["tris"]])
+    assert np.allclose(m.W[pal, m.bone_names().index("head")], 1)
+    # the mouth opens: lips together at rest, apart with the jaw open (as the animate work's test measured it)
+    top = (m.P[:, 2] > 0.47) & (np.abs(m.P[:, 0]) < 0.06)
+    lower = top & np.isin(np.arange(len(m.P)), jaw) & (m.P[:, 1] > 0.53)
+    upper = top & ~np.isin(np.arange(len(m.P)), jaw) & (m.P[:, 1] < 0.56) & (m.P[:, 1] > 0.535)
+    X = CL.posed(m, "Bark", [0.0, 0.45])
+    gap = lambda X_: float(X_[upper, 1].min() - X_[lower, 1].max())
+    assert gap(X[0]) < 0.005 and gap(X[1]) > 0.02, (gap(X[0]), gap(X[1]))
+    rows = {r["check"]: r for r in w.ok("check_motion", clip="Bark")["rows"]}
+    assert all(r["status"] != "fail" for r in rows.values()), rows
+    assert rows["loop"]["status"] == "ok" and rows["tear"]["status"] == "ok" and rows["bind"]["status"] == "ok"
+    assert 25 <= rows["range_jaw"]["value"] <= 40
+    fr = w.ok("frames", clip="Bark", count=6, view="right")
+    assert len(fr["times"]) == 6 and fr["times"][-1] < 1.0, "a looping clip's sheet leaves out the end (it is the start)"
+    assert Image.open(tmp_path / "asset" / fr["pictures"][0]["rel"]).size == (4 * 320, 2 * 320)
+    assert w.ok("look", colour_by="weight:jaw", size=96)["pictures"]
+    assert w.ok("look", colour_by="bone", clip="Bark", time=0.45, size=96)["pictures"]
+    # saved: rigged, one clip, passes check_master with all four maps kept
+    out = tmp_path / "out"
+    res = w.ok("save", dir=str(out))
+    assert res["rigged"] and res["clips"] == ["Bark"]
+    rep = check_master(out / "master.glb", 64, 5000)
+    assert rep["passed"], fails(rep)
+    ids = {r["id"]: r for r in rep["rows"]}
+    assert ids["no_dense"]["status"] == "ok" and ids["no_extra_bytes"]["status"] == "ok" and ids["rig"]["status"] == "ok"
+    assert image_bytes(out / "master.glb") == image_bytes(made / "master.glb")
+    doc = json.loads((out / "asset.json").read_text())
+    assert doc["rig"]["clips"] == ["Bark"] and doc["static"] is False and doc["mesh"]["triangles"] == res["summary"]["triangles"]
+
+
+def test_a_loop_that_does_not_close_fails_its_check(made, tmp_path):
+    w = start(made, tmp_path)
+    rig_and_bark(w, loop_end=12)
+    rows = {r["check"]: r for r in w.ok("check_motion", clip="Bark")["rows"]}
+    assert rows["loop"]["status"] == "fail"
+
+
+def test_keys_eases_and_refusals(made, tmp_path):
+    w = start(made, tmp_path)
+    w.ok("rig_auto")
+    w.ok("clip", name="Nod", seconds=1.0)
+    assert not w.ask("clip", name="Nod", seconds=1.0)["ok"]
+    before = state(w)
+    for args, valid in ((dict(bone="snout", channel="rx", keys=[[0, 0]]), "head"),
+                        (dict(bone="head", channel="rw", keys=[[0, 0]]), "rx"),
+                        (dict(bone="head", channel="rx", keys=[[0, 0, "elastic"]]), "spring")):
+        ans = w.ask("keys", clip="Nod", **args)
+        assert not ans["ok"] and valid in ans["valid"], ans
+    ans = w.ask("keys", clip="Walk", bone="head", channel="rx", keys=[[0, 0]])
+    assert not ans["ok"] and ans["valid"] == ["Nod"]
+    assert not w.ask("keys", clip="Nod", bone="head", channel="rx", keys=[[0, 0], [2, 5]])["ok"]
+    assert not w.ask("keys", clip="Nod", bone="head", channel="rx", keys=[[0.5, 0], [0.5, 5]])["ok"]
+    assert state(w) == before, "a refusal changes nothing"
+    t = np.linspace(0, 1, 101)
+    back = CL.curve([[0, 0], [1, 10, "back"]], t)
+    assert back.max() > 10.5 and abs(back[-1] - 10) < 1e-9, "back goes past its key and settles on it"
+    hold = CL.curve([[0, 0], [1, 10, "hold"]], t)
+    assert hold[99] == 0 and hold[100] == 10
+    step = CL.curve([[0, 0], [1, 10, "step"]], t)
+    assert step[1] == 10
+    spring = CL.curve([[0, 0], [1, 10, "spring"]], t)
+    assert spring.max() > 10 and abs(spring[-1] - 10) < 1e-9
+    inn, out = CL.curve([[0, 0], [1, 10, "in"]], [0.5]), CL.curve([[0, 0], [1, 10, "out"]], [0.5])
+    assert inn[0] < 5 < out[0]
+    r = w.ok("keys", clip="Nod", bone="head", channel="y", keys=[[0, 0], [0.5, 0.02, "inout"], [1, 0]])
+    assert r["unit"] == "metres" and r["range"] == [0.0, 0.02]
+
+
+def test_a_new_worker_carries_on_with_load(made, tmp_path):
+    w = start(made, tmp_path)
+    w.ok("select", name="head", where={"box": {"min": [-0.1, 0.5, 0.3], "max": [0.1, 0.8, 0.6]}})
+    w.ok("rig_auto")
+    w.p.kill()
+    w2 = Worker(w.session)
+    s = w2.ok("load")
+    assert s["selections"] == ["head"] and "jaw" in s["joints"]
+    assert w2.ok("look", highlight="head", size=64)["pictures"]
+
+
+def test_a_rigged_master_is_refused_on_open(made, tmp_path):
+    w = start(made, tmp_path)
+    rig_and_bark(w)
+    out = tmp_path / "v3"
+    w.ok("save", dir=str(out))
+    w2 = Worker(tmp_path / "asset" / "edits" / "s2")
+    ans = w2.ask("open", master=str(out / "master.glb"), asset_json=None, stem="animal", kind="animal", height_m=None, budget=1107)
+    assert not ans["ok"] and "already rigged" in ans["error"]
