@@ -920,6 +920,49 @@ These follow from the decisions above and the corrections below.
 - **Not done:** joining after a cut (it needs the hinge edge made manifold first); a subtract (carving a part out
   with a shape); moving a joined part as a whole.
 
+### D46. Slice 3's review and its two cold agents: a jaw with depth and no ledge, and what the agents tripped on
+
+- **Decision:**
+  - The "give a part depth" recipe moves a cut jaw's skin less its rim along the cut (`transform`, 1 cm down), not
+    `thicken`: thicken's side faces along the lip show as a ledge and a pale strip whenever the mouth is closed. The
+    "open a mouth" recipe starts the jaw's box in front of the throat (a box reaching the throat leaves the tongue
+    cap showing under the chin).
+  - `where` takes `next_to` (a selection's triangles and every triangle with a corner on one of their spots; a cut's
+    two sides do not touch, so next_to a cut part's cap is its rim) and `paint {colour, within}` (the texel under a
+    triangle's middle within `within`, default 60, of the colour).
+  - The named views turn with the model's declared front (asset.json `axes.front`), which the summary gives as
+    `front`: on the hen (-z) `front` shows her face. Points, cameras and the ruler stay in the model's own axes.
+  - A fold refused by `transform` names the smallest falloff radius it measured to fold nothing.
+  - `undo` and `rollback` answer `{changed, summary}` (rollback also `tag`), like the other editing commands.
+  - `edit_save` keeps every picture the session drew in the version's `edit/` and says where; check_master's
+    triangles row reads "N triangles; M when the session opened (information: an edit has no triangle budget)",
+    never "limit".
+  - `GET /api` carries each command's long help; the rig recipe and `rig_auto`'s help read the jaw's place from the
+    answer's joints and look by bone after `skin_auto` (that look is refused before it); `rig_auto` says the mouth was
+    cut open when the session cut it; `weights` names a cap only when it follows the wrong side's bone.
+  - `bin/test` points `SCULTA` at a built fork (`target/release/sculta`, or `CARGO_TARGET_DIR`'s) and says loudly when
+    there is none; the no-sculta refusal is tested in every run, and a join after a cut is refused in a test.
+- **Reason:** the owner said yes to Slice 3 ("sure") after seeing the dog's jaw come out as a thin plate. The review
+  of Slice 3 found the closed mouth's ledge (the cold dog agent's Version 3, its "minor" lip line) and join tests that
+  skipped in the normal run. The cold agents' pains: the dog agent (127 calls) lost its pictures on save and replayed
+  32 calls to draw them again, was sent to a refused look by the recipe, and was warned about a tongue cap that was
+  right; the hen agent (36 calls) found `front` showed her tail, needed three tries to select her comb, found the fold
+  radius by trial, and read "1360 triangles, limit 1360" after the owner had said "there should be no budget limits"
+  (D41).
+- **Picks of this fix's builder, not the owner's words:** moving the jaw rather than growing walls (thicken stays for
+  parts that are not a cut lip); the rim is whatever touches the cap, so a coarse jaw moves few spots (4 on the dog);
+  paint is read under the triangle's middle, as every other `where` reads a triangle; `within` defaults to 60; the fold
+  hint tries radii from 1 cm to twice the part's size and names none for a mirror; every picture goes with the version,
+  however many; the help is in `GET /api` whole (about 70 kB with it).
+- **Measured (2026-12-18, a `cp -c` copy of the farm set, this fix's dev bridge over HTTP, 40 calls; the cold dog
+  agent's calls with the two recipe changes, not a cold run):** the dog's Version 3 from Version 2: check_master 0 fail,
+  28 ok, 2 warn (7 pieces: the jaw, tongue and four fangs; the flat roughness Version 2 already had); the triangles row
+  "1254 triangles; 1106 when the session opened"; check_motion on Bark 0 fail, 0 warn; 18 pictures kept in
+  `takes/3/edit/`. Closed, from the side, three-quarter and front: no ledge, no pale strip, no cap under the chin; open,
+  the jaw reads solid from the side. The hen's Version 4 (the cold hen agent's): `front` shows her face.
+- **Not done:** opening a rigged version to edit it again; painting a new texel (the tongue is the rust the dog's
+  texture has, Slice 4); joining after a cut (D45); the hen's hat placement (the cold agent's, left as it saved it).
+
 ## Open (not decided)
 
 - **FBX for rigs.** sculta has no FBX export and BoneDry has none either. Keep a user-installed Blender for the

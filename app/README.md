@@ -279,9 +279,10 @@ that crashes loses nothing: the next call starts a new one on the newest snapsho
 A session left open when the app closed is listed by `edit_list` and goes on at the next call. `edit_close` drops it.
 `edit_save {session, why, by}` builds the next version in `takes/.edit-<id>/` (the worker's compacted `master.glb` and
 `asset.json` in `export/<stem>/`, the same master as `<stem>.glb`, the opened version's `settings.json` and `concept/`,
-`edit.json`, `edit/` with the last look and frames pictures), runs `check_master.py` on it (any FAIL refuses the save and
+`edit.json`, `edit/` with every picture the session drew), runs `check_master.py` on it (any FAIL refuses the save and
 keeps the session; an edit has no triangle budget, D41: the answer gives `triangles` and `triangles_from` as
-information), then takes the next number and renames it into place.
+information, and the triangles row gives the two counts with no limit, D46), then takes the next number and renames it
+into place. `undo` and `rollback` answer `{changed, summary}` like every editing command.
 `version.json` says `why: {kind: "edit", text, by, from}`. A rigged version's game files read
 "Game files: not made for rigged models yet" (`files.state` `rigged`), never failed; `write_files` refuses it in those
 words. Events: `edit-event` `{asset, name, session, from, by, state (open, changed, looked, saved, closed), last, picture, n}`.

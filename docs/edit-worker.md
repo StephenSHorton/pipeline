@@ -118,11 +118,14 @@ The core sends these; callers never see them by these names.
 1. Refused while the asset is being made, and when the session has no change.
 2. Makes `takes/.edit-<id>/` holding `export/<stem>/` (the worker's `save` writes there), `settings.json` and
    `concept/` cloned from the opened version (so the version shows its drawing, and a later make from it reuses the
-   drawing), `edit.json`, and `edit/` with the session's last `look` and `frames` pictures.
+   drawing), `edit.json`, and `edit/` with every picture the session drew (its `pictures/`; a rigged version cannot be
+   opened again to draw more). The answer's `pictures` gives `{kept, folder}`.
 3. Runs `<py> -B stages/export/master/check_master.py <master.glb> --size <size> --max-tris <limit> --json`, with the
    version's texture size and, as the limit, the larger of the kind's budget and the model's triangles, so the count is
-   never a failure; an edit has no triangle budget and no row says anything about one (D41). The answer gives
-   `triangles` and `triangles_from` as information. Any `FAIL` row refuses the save, quoting the rows, and the session
+   never a failure; an edit has no triangle budget and no row says anything about one (D41). check_master's own
+   `triangles` row ("N triangles, limit M") is rewritten to the two counts with no limit ("1254 triangles; 1106 when
+   the session opened (information: an edit has no triangle budget)", D46). The answer gives `triangles` and
+   `triangles_from` as information. Any `FAIL` row refuses the save, quoting the rows, and the session
    stays open.
 4. Writes `version.json` (`why: {kind: "edit", text, by, from}`, state `done`, `checks` counted from the rows) and
    renames the folder to `takes/<N+1>/`, N+1 taken at that moment.
@@ -141,8 +144,8 @@ The core writes it, never the worker:
 
 ## 6. The summary
 
-Every command that changes the model answers its own result plus `summary`; `edit_open`, `undo` and `rollback` answer
-the summary itself. All lengths are metres in the model's own glTF axes (y up, the ground at its lowest point).
+Every command that changes the model answers its own result plus `summary`, and so do `undo` (`{changed, summary}`) and
+`rollback` (`{tag, changed, summary}`, D46); `edit_open` answers `{session, asset, from, summary}`. All lengths are metres in the model's own glTF axes (y up, the ground at its lowest point).
 
 ```json
 {"triangles": 1106, "triangles_from": 1106, "kind": "animal",
@@ -150,13 +153,14 @@ the summary itself. All lengths are metres in the model's own glTF axes (y up, t
  "pieces": 1, "open_edges": 0, "holes": [],
  "maps": ["baseColor", "metallicRoughness", "normal", "occlusion"],
  "skinned": false, "joints": [], "clips": [],
- "selections": ["lower_jaw"],
+ "selections": ["lower_jaw"], "front": "+z",
  "changed": "cut lower_jaw free; 0 open edges"}
 ```
 
 `triangles_from` is the count the session opened with. Both counts are information, never a limit: an edit has no
 triangle budget (D41, the owner: "there should be no budget limits"), so the summary no longer gives the kind's. `holes`
-lists the openings when `open_edges` is above 0, `{hole, edges, centre, across}`, the longest first; `fill` takes
+lists the openings when `open_edges` is above 0, `front` is the way the model faces (asset.json's `axes.front` when it
+says `-z`, `+x` or `-x`, else `+z`; the named views turn with it, so `front` shows the face and `right` its right side, D46), `{hole, edges, centre, across}`, the longest first; `fill` takes
 `hole` by that number. A session opened before `triangles_from` was kept reads it from the opened file.
 
 `changed` is one plain line for this command (null for `open`, `load` and `summary`); the app shows it on the open
@@ -169,11 +173,11 @@ The arguments are the table's (`GET /api/<name>`), which is the source of truth 
 
 | cmd | changes | args (besides `session`) | result |
 |---|---|---|---|
-| `look` | no | `views` (front, back, left, right, top, three_quarter, or `{from, at}` cameras), `size`, `highlight` (a selection), `colour_by` (`paint`, `part`, `bone`, `weight:<bone>`), `ticks` (labelled in the model's own coordinates, also along a negative axis), `wire` (the visible triangles' edges), `sheet` (every view in one picture), `clip`+`time` (a pose) | `pictures`, one per view (or one sheet), textured in the PSX look with nearest texels; each `{name, rel, path}`, `path` the absolute file |
+| `look` | no | `views` (front, back, left, right, top, three_quarter, turned to the summary's `front`; or `{from, at}` cameras in the model's own axes), `size`, `highlight` (a selection), `colour_by` (`paint`, `part`, `bone`, `weight:<bone>`), `ticks` (labelled in the model's own coordinates, also along a negative axis), `wire` (the visible triangles' edges), `sheet` (every view in one picture), `clip`+`time` (a pose) | `pictures`, one per view (or one sheet), textured in the PSX look with nearest texels; each `{name, rel, path}`, `path` the absolute file |
 | `measure` | no | `what` (`bounds`, `height`, `distance`), `a`, `b` (points, for distance) | metres |
 | `slice` | no | `axis`, `bins`, `within` (`{min, max}`) | `bands: [{from, to, triangles, gap}]` |
 | `paint_at` | no | one of `point`, `box`, `select` | `{colour, brightness, darkest: {point, colour}}` |
-| `select` | yes | `name`, `where` (`box`, `sphere`, `plane {point, normal, side}`, `piece`, `selection`, `and`, `or`, `not`) | `{name, triangles, bounds, pictures}` |
+| `select` | yes | `name`, `where` (`box`, `sphere`, `plane {point, normal, side}`, `piece`, `selection`, `next_to` (a selection and every triangle with a corner on one of its spots: a cut part's rim along the cut), `paint {colour, within}` (the texel under a triangle's middle within `within`, default 60, of the colour), `and`, `or`, `not`) | `{name, triangles, bounds, pictures}` |
 | `selections` | no | none | `[{name, triangles}]` |
 | `cut` | yes | `between` (`[selection, "rest"]`) or `plane`, `cap` (`{paint: "darkest" or [r, g, b], inside}`), `gap` | `{triangles_added, open_edges, caps: [names]}` |
 | `rig_auto` | yes | `kind` | `{joints: [{name, parent, head, tail}]}`, or a refusal naming why ("four-legged animals only in Slice 1") |
@@ -195,7 +199,7 @@ skinned model new corners take weights as D42 says, and every spot's corners end
 
 | cmd | args (besides `session`) | result |
 |---|---|---|
-| `transform` | `select`, `move`, `rotate` (degrees, x then y then z), `scale` (number or [x, y, z]), `pivot` (default the selection's bounds middle), `falloff {radius (metres along the surface), curve: smooth, sharp, linear}` | `{spots_moved, spots_whole, spots_partly, corners_moved, pivot, largest_stretch, most_squash, turned_over}` |
+| `transform` | `select`, `move`, `rotate` (degrees, x then y then z), `scale` (number or [x, y, z]), `pivot` (default the selection's bounds middle), `falloff {radius (metres along the surface), curve: smooth, sharp, linear}` | `{spots_moved, spots_whole, spots_partly, corners_moved, pivot, largest_stretch, most_squash, turned_over}`; a fold is refused naming the smallest falloff radius it measured to fold nothing (in `valid`, as JSON), D46 |
 | `thicken` | `select`, `depth`, `side` (out, in, both: open sheets only), `direction`, `paint` | `{walls, back, sheet, rim, back_selection, open_edges, triangles_added}`; selections `<select>_rim`, `<select>_back` |
 | `extrude` | `select`, `distance` or `along`, `paint` | `{walls, sides, open_edges, triangles_added}`; selection `<select>_sides` |
 | `inset` | `select`, `by`, `depth` | `{walls, ring, triangles_added}`; selection `<select>_ring` |
