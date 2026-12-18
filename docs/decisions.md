@@ -970,6 +970,20 @@ These follow from the decisions above and the corrections below.
   and each clip's samplers back into keys, whose eases are lost; the session's selections are not in the file); painting a new texel (the tongue is the rust the dog's
   texture has, Slice 4); joining after a cut (D45); the hen's hat placement (the cold agent's, left as it saved it).
 
+### D47. Thin, open and slatted things get their colours matched too
+
+- **Decision:** the colour match (generator.md 7.10) also takes a drawn view whose outline lies close to the mesh's, on
+  average within 4 px of 160 and 0.85 of it within 2 px, not only one sharing 0.75 of its area. Views that fit before
+  still fit; a drawing of something else still does not.
+- **Reason:** the owner, 2026-12-18, said yes ("both") to fixing the second park bench's iron legs, painted teal where they
+  were drawn near-black: the match quit with "no drawn view fits the mesh" though its front lined up with the drawing. A
+  slat or leg a couple of pixels off loses half its shared area, so both benches shared 0.63 to 0.73. Our own picks, not
+  the owner's words: measuring the distance between the outlines, and the 4 px and 0.85, set on 13 town and farm sources
+  (true views of both benches 2.6 to 3.7 px off; drawings against another thing's mesh 4.2 px at the nearest).
+- **Not done by this:** the match moves hue only, never darker, so the iron is now a plain grey at the lightness the
+  generator painted (Lab 34 to 51; drawn 14 to 25), not near-black. Darkening dark paint to the drawing is a change to the
+  rule (the drawing's shade must not be copied) and would be its own decision.
+
 ## Open (not decided)
 
 - **FBX for rigs.** sculta has no FBX export and BoneDry has none either. Keep a user-installed Blender for the

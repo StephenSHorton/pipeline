@@ -6,7 +6,7 @@ from PIL import Image
 HERE = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(HERE), str(HERE / "delight")]
 from lane import Mesh  # noqa: E402
-from match import apply, lab, linear, render  # noqa: E402
+from match import CLOSE, FIT, NEAR, apply, fit, lab, linear, render  # noqa: E402
 from lane import srgb  # noqa: E402
 
 
@@ -109,3 +109,20 @@ def test_only_the_light_end_is_raised():
     still = lambda L: np.zeros((len(L), 2))
     before, after = lab(grey / 255.)[0, :, 0], lab(apply(grey, still, 1.3, 1.) / 255.)[0, :, 0]
     assert np.abs(after[:2] - before[:2]).max() < .6 and after[3] > before[3] + 6 and np.all(np.diff(after) > 0)
+
+
+def slats(shift):
+    """a slatted thing at 160 px: five slats 6 px deep with 10 px gaps on two legs, moved down by shift pixels"""
+    m = np.zeros((160, 160), bool)
+    for y in range(10, 90, 16):
+        m[y + shift:y + 6 + shift, 8:152] = True
+    m[10 + shift:150, 20:26] = m[10 + shift:150, 134:140] = True
+    return m
+
+
+def test_thin_slats_fit_when_they_line_up():
+    """2 px off, the slats share well under FIT of their area, yet lie on the drawn ones; a slat's width off they do not"""
+    iou, off, close = fit(slats(0), slats(2))
+    assert iou < FIT and off <= NEAR and close >= CLOSE
+    iou, off, close = fit(slats(0), slats(8))                                  # every slat on a drawn gap
+    assert iou < FIT and not (off <= NEAR and close >= CLOSE)

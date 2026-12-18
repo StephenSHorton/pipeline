@@ -882,9 +882,16 @@ the drawing's, never lowered, and dark paint stays as dark as it is.
 - It runs only for a generated asset with its drawing. With `concept` 0 the view is the person's own picture, which never
   colours the paint, so the step does not run.
 - No model, no licence, no lock: about a minute on a busy Mac. Unwrap's lines, the parts and the bake read its paint.
-- A drawn view sharing under 0.75 of its outline with the mesh has no say; one drawn the wrong way round is mirrored first. None
-  fits: the paint is copied as it is, with `warn [match] no drawn view fits the mesh`. Otherwise `ok [match] hues matched to the
-  drawing: off by 6.0 before, 3.8 after (fit: front 0.90, left 0.77, ...)`.
+- A drawn view fits when it shares 0.75 of its outline's area with the mesh, or when the two outlines lie on average within
+  4 px of each other (in 160) and 0.85 of both lies within 2 px of the other. The second is for thin, open or slatted things:
+  a slat or leg 2 px off loses half its shared area, so two drawn park benches that lined up shared only 0.63 to 0.73, yet
+  lay 2.6 to 3.7 px off; a drawing against another town or farm thing's mesh lies 4.2 px off at the nearest, 9.4 typically.
+  A view that fits neither way has no say; one drawn the wrong way round is mirrored first. None fits: the paint is copied
+  as it is, with `warn [match] no drawn view fits the mesh`. Otherwise `ok [match] hues matched to the drawing: off by 6.0
+  before, 3.8 after (fit: front 0.90 (1.6 px off), left 0.77 (3.1 px off), ...)`.
+- **Hue only, so dark stays as light as it was painted.** The second bench's iron, drawn near-black (Lab lightness 14 to 25),
+  was painted teal at 34 to 51; matched, it turns a plain grey at the same lightness. The first bench's paint gave its iron
+  and its wood one olive, so both turn the drawing's greige brown together: a rule from colour to colour cannot part them.
 - **What it cannot bring back:** detail the generator never painted (an eye's rim, feather stripes, a patch of red).
   - An eye is kept or lost in the drawing. A pupil about 6 px wide in a 356 px tall view (one patch of the generator's image
     encoder) came back as a smudge, from two builds. Drawn larger and sharper (9 x 12 px in a 527 px view, a wide orange rim round it; the words asked for
@@ -933,9 +940,8 @@ has a kind, the setting `kind`:
   triangles, 1.4% of the surface together (1.6% at 2,000 and 3,000). The second town oak (2026-12-18), a full leafy tree
   to the eye, had 121 chips, 5.85% together (the largest 0.5%), and failed the first allowance, 3%; so 10%. A tree keeps
   them; any piece over 2% of the surface cut loose still fails.
-- **Not done by kind:** the bench painted olive where it was drawn brown (the colour match only warns; not a kind matter;
-  the second bench's wood came out brown, its iron legs blue-grey where drawn black, the colour match finding no drawn
-  view that fits the mesh);
+- **Not done by kind:** the bench painted olive where it was drawn brown, and the second bench's iron legs blue-grey where
+  drawn black (not a kind matter; the colour match found no drawn view that fits the mesh; since D47 it does, see 7.10);
   the street lamp's "end missing" (0.91 m): its mesh stops 0.067 m above the box's floor and 0.022 m under its top and is 5%
   to 18% wider for its height than drawn, so it is a shorter lamp, not one with an end cut off; the missing-part check finds
   nothing missing (0). Whether a thin, tall thing is always built short is not known: one lamp.
