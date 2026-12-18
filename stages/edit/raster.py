@@ -200,8 +200,9 @@ def picture(m, X: np.ndarray, cam: Camera, size: int, colour_by: str = "paint", 
     if colour_by == "part" and parts:
         for k, name in enumerate(parts):
             c = tuple(int(255 * v) for v in PALETTE[k % len(PALETTE)])
-            dr.rectangle([6, 22 + 14 * k, 16, 32 + 14 * k], fill=c)
-            dr.text((20, 21 + 14 * k), name, fill=(235, 235, 235))
+            y0 = (36 if ticks else 22) + 14 * k
+            dr.rectangle([6, y0, 16, y0 + 10], fill=c)
+            dr.text((20, y0 - 1), name, fill=(235, 235, 235))
     if ticks:
         ruler(dr, cam, size)
     if label:

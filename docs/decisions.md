@@ -611,16 +611,19 @@ These follow from the decisions above and the corrections below.
   edit, and the animate code already kept them.
 - **Picks of the worker's builder, not the owner's words:**
   - A selection made with a plane is cut along that plane exactly (the triangles it crosses are split); its other
-    borders follow its triangles. A cut copies the border corners 5e-5 m into the selection, so `between: [selection,
-    "rest"]` frees it all round (a jaw becomes its own piece: a `pieces` warn, outside the master contract); with a
-    second selection it cuts only where the two touch and the two sides share one middle point, so the surface stays
-    closed.
+    borders follow its triangles. A cut copies the border corners 5e-5 m into the selection. `between: [selection,
+    "rest"]` frees it all round (a jaw becomes its own piece: a `pieces` warn, outside the master contract, and the
+    open mouth shows the background through its sides); `between: [selection, selection]` cuts only where the two
+    touch, and the two sides' caps share one middle point, so the model stays one closed piece. The bark replay cuts
+    between the lower jaw and the upper lip for that reason.
   - Caps take a small texture triangle inside one existing texel: "darkest" (the darkest under the cut's two sides),
     or the texel nearest a given colour; none within 90 (sum of R, G, B differences) is refused until the paint
     commands come. With `inside`, a cap's middle sinks into its own side (a hollow tongue and palate). The caps are
     named selections, `<name>_cap` (also in the selection) and `<name>_cap_rest`.
   - Selections follow their triangles through a cut. `weights` gives `value` to every spot of the selection and fades
-    over `blend` metres of surface, never across a cut. A spot's corners always share one set of weights.
+    over `blend` metres of surface, never across a cut. A spot's corners always share one set of weights. When a cap on
+    the other side of a cut still follows the bone (skin_auto weighs by nearness, and a palate lies a hair from its
+    jaw), the answer says so and names the cap to set (`across_cut`).
   - Keys: `rx`, `ry`, `rz` are degrees about the model's own axes at rest (every rest turn is zero), turned x, then y,
     then z; `x`, `y`, `z` are metres added to the bone's rest place. Each key's ease says how the value comes into it;
     `hold` keeps the last value until the key, `step` jumps just after the last key, `back` overshoots about 10% of the
@@ -641,15 +644,18 @@ These follow from the decisions above and the corrections below.
   - `rig_auto` fits four-legged animals only and refuses other kinds by name. A rigged version cannot yet be opened
     for editing again (refused in words).
 - **Measured (2026-12-18, a scratch copy of the farm dog's Version 2, through the dev bridge, fixed numbers):** the
-  replay of the bark (the plan's parity section 1, without `show`) saved Version 3: 1,168 triangles (62 added, over
-  the 1,107 budget: the D36 warn row), 0 open edges, 2 pieces, `check_master` 27 ok, 3 warn, 0 fail with the MikkTSpace
-  comparison, all four maps byte for byte. `check_motion` on Bark: 14 rows, all ok; the jaw turns 29.5 degrees and the
-  lips part 4.0 cm at the front at the first bark, 0 at rest. `write_files` refuses Version 3 with "Game files: not
-  made for rigged models yet".
-- **Known not to be enough:** the dog's lower jaw is a thin sliver (about 1 to 2 cm, as the plan expected). `skin_auto`
-  gave the palate cap jaw weight, so the replay sets the head's weight on `lower_jaw_cap_rest`; a cold agent has to
-  see that too (`look` with `colour_by: weight:jaw` shows it). The throat behind the jaw takes some jaw weight. A jaw
-  cut free all round shows the background through the side of the open mouth (no cheeks). No sound is made.
+  replay of the bark (the plan's parity section 1, 26 HTTP calls, without `show`) saved Version 3: 1,166 triangles
+  (60 added, over the 1,107 budget: the D36 warn row), 0 open edges, one piece, `check_master` 0 fail with the
+  MikkTSpace comparison (worst 0.000 degrees), all four maps byte for byte. `check_motion` on Bark: 13 rows ok, one
+  warn (an edge at the mouth's corner stretches 2.45 times as the jaw opens); the jaw turns 29.5 degrees and the lips
+  part 4.0 cm at the front at the first bark, 0 at rest. The saved file, played by a glTF player that reads only the
+  file, puts every corner within 0.1 mm of where the session posed it (at 0.4 s, the frame the test compares). `write_files` refuses Version 3 with "Game
+  files: not made for rigged models yet".
+- **Known not to be enough:** the dog's lower jaw is a thin sliver (about 1 to 2 cm, as the plan expected). The cut
+  leaves one edge shared by four cap triangles (a `closed` warn, outside the contract), and hairline gaps along the
+  lip line show as specks in close pictures. The throat behind the jaw takes some jaw weight from `skin_auto`. Without
+  the second `weights` call (the head on the palate cap) the mouth still opens, half as wide (2.0 cm, measured with
+  the jaw cut free all round), with the palate stretched after the jaw; `weights` now says so in its answer. No sound is made.
 
 ## Open (not decided)
 

@@ -21,9 +21,12 @@ import urllib.request
 from pathlib import Path
 
 # the lower jaw: below a plane along the painted lips (rising a little towards the nose), inside a box round the
-# muzzle (behind it the throat, which stays)
-JAW = {"and": [{"box": {"min": [-0.07, 0.46, 0.395], "max": [0.07, 0.53, 0.52]}},
-               {"plane": {"point": [0, 0.507, 0.43], "normal": [0, 1, -0.15], "side": "below"}}]}
+# muzzle (behind it the throat, which stays); the upper lip: the same box above that plane. The cut runs only where
+# the two meet (the lip line), so the jaw stays joined at its hinge and the dog stays one piece.
+LIP = {"point": [0, 0.507, 0.43], "normal": [0, 1, -0.15]}
+BOX = {"min": [-0.07, 0.46, 0.395], "max": [0.07, 0.53, 0.52]}
+JAW = {"and": [{"box": BOX}, {"plane": {**LIP, "side": "below"}}]}
+UPPER = {"and": [{"box": BOX}, {"plane": {**LIP, "side": "above"}}]}
 HINGE, CHIN = [0, 0.505, 0.395], [0, 0.49, 0.48]
 MUZZLE = {"min": [-0.07, 0.46, 0.38], "max": [0.07, 0.58, 0.52]}
 SIDE_CAM = {"from": [-0.3, 0.5, 0.44], "at": [0, 0.5, 0.44]}
@@ -40,6 +43,8 @@ def bark_keys():
         neck += [[tb - 0.2, 0], [tb - 0.05, 4, "out"], [tb + 0.09, -6, "back"], [tb + 0.38, 0, "inout"]]
     for k in (jaw, head, neck):
         k.append([1.6, 0])
+        for key in k:
+            key[0] = round(key[0], 3)
     return jaw, head, neck
 
 
@@ -52,19 +57,21 @@ def calls():
         ("slice", {"axis": "y", "bins": 24, "within": MUZZLE}),
         ("paint_at", {"box": {"min": [-0.07, 0.47, 0.40], "max": [0.07, 0.52, 0.47]}}),
         ("select", {"name": "lower_jaw", "where": JAW}),
-        ("cut", {"between": ["lower_jaw", "rest"], "cap": {"paint": "darkest", "inside": True}}),
+        ("select", {"name": "upper_lip", "where": UPPER}),
+        ("cut", {"between": ["lower_jaw", "upper_lip"], "cap": {"paint": "darkest", "inside": True}}),
         ("look", {"views": [SIDE_CAM, LOW_CAM], "highlight": "lower_jaw", "ticks": True}),
         ("rig_auto", {}),
         ("bone_set", {"name": "jaw", "head": HINGE, "tail": CHIN}),
         ("skin_auto", {}),
         ("weights", {"bone": "jaw", "select": "lower_jaw", "value": 1, "blend": 0.01}),
-        ("weights", {"bone": "head", "select": "lower_jaw_cap_rest", "value": 1}),
+        ("weights", {"bone": "head", "select": "upper_lip_cap", "value": 1}),
         ("clip", {"name": "Bark", "seconds": 1.6, "fps": 30, "loop": True}),
         ("keys", {"clip": "Bark", "bone": "jaw", "channel": "rx", "keys": jaw}),
         ("keys", {"clip": "Bark", "bone": "head", "channel": "rx", "keys": head}),
         ("keys", {"clip": "Bark", "bone": "neck_1", "channel": "rx", "keys": neck}),
         ("frames", {"clip": "Bark", "count": 8, "view": "right"}),
         ("look", {"views": [LOW_CAM, SIDE_CAM], "clip": "Bark", "time": 0.42}),
+        ("look", {"views": [SIDE_CAM], "colour_by": "part", "ticks": True}),
         ("check_motion", {"clip": "Bark"}),
     ]
 

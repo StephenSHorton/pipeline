@@ -331,3 +331,53 @@ def test_a_rigged_master_is_refused_on_open(made, tmp_path):
     w2 = Worker(tmp_path / "asset" / "edits" / "s2")
     ans = w2.ask("open", master=str(out / "master.glb"), asset_json=None, stem="animal", kind="animal", height_m=None, budget=1107)
     assert not ans["ok"] and "already rigged" in ans["error"]
+
+
+def test_a_cut_between_two_selections_stays_one_closed_piece(made, tmp_path):
+    w = start(made, tmp_path)
+    w.ok("select", name="lower_jaw", where=JAW)
+    up = {"and": [JAW["and"][0], {"plane": {**JAW["and"][1]["plane"], "side": "above"}}]}
+    w.ok("select", name="upper_lip", where=up)
+    r = w.ok("cut", between=["lower_jaw", "upper_lip"], cap={"paint": "darkest", "inside": True})
+    assert r["open_edges"] == 0 and r["pieces"] == 1 and r["loops"] == 0
+    assert r["caps"] == ["lower_jaw_cap", "upper_lip_cap"]
+    pics = w.ok("look", colour_by="part", size=96)["pictures"]
+    assert pics
+    out = tmp_path / "out"
+    w.ok("save", dir=str(out))
+    rep = check_master(out / "master.glb", 64, 5000)
+    assert rep["passed"], fails(rep)
+
+
+def test_a_rig_made_by_hand_plays_from_the_file_as_posed(made, tmp_path):
+    """bone_add from no skeleton, skin_auto with every bone allowed, keys on turns and moves, a two-bone skeleton
+    (fewer than glTF's four weights a corner) saved and played back from the file alone."""
+    import check as CK
+    import model as MD
+    w = start(made, tmp_path)
+    bad = w.ask("bone_add", name="body", head=[0, 0.3, 0], tail=[0, 0.3, 0])
+    assert not bad["ok"] and "length" in bad["error"]
+    w.ok("bone_add", name="body", head=[0, 0.3, -0.3], tail=[0, 0.3, 0.2])
+    bad = w.ask("bone_add", name="nose", head=[0, 0.6, 0.3], tail=[0, 0.6, 0.5])
+    assert not bad["ok"] and "body" in bad["valid"]
+    w.ok("bone_add", name="nose", parent="body", head=[0, 0.6, 0.3], tail=[0, 0.6, 0.5])
+    r = w.ok("skin_auto")
+    assert r["corners_weighted"] == r["corners"] and set(r["bones_used"]) == {"body", "nose"} and "every bone" in r["how"]
+    w.ok("clip", name="Bob", seconds=1.0, fps=24, loop=True)
+    w.ok("keys", clip="Bob", bone="body", channel="y", keys=[[0, 0], [0.5, 0.03, "inout"], [1, 0, "inout"]])
+    w.ok("keys", clip="Bob", bone="nose", channel="ry", keys=[[0, 0], [0.5, 25, "spring"], [1, 0]])
+    w.ok("keys", clip="Bob", bone="nose", channel="rx", keys=[[0, 0], [0.25, -10, "back"], [1, 0]])
+    rows = {x["check"]: x for x in w.ok("check_motion", clip="Bob")["rows"]}
+    assert rows["bind"]["status"] == "ok" and rows["loop"]["status"] == "ok" and rows["tear"]["status"] == "ok"
+    assert "body_off_ground" not in rows, "no legs, no body-on-the-ground row"
+    out = tmp_path / "out"
+    w.ok("save", dir=str(out))
+    rep = check_master(out / "master.glb", 64, 5000)
+    assert rep["passed"], fails(rep)
+    m = MD.Model.load(w.session / "model")
+    pl = CK.Player(out / "master.glb")
+    times, ovs = pl.frames(pl.g.J["animations"][0])
+    for f in (6, 12, 18):
+        Xf = pl.skin(pl.world(ovs[f]))
+        Xs = CL.posed(m, "Bob", [times[f]])[0][m.F.ravel()]
+        assert np.abs(Xf - Xs).max() < 1e-4, (f, np.abs(Xf - Xs).max())

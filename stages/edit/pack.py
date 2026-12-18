@@ -61,10 +61,12 @@ class Writer:
 
 
 def _weights4(W: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    order = np.argsort(-W, 1)[:, :4]
-    if order.shape[1] < 4:
-        order = np.pad(order, ((0, 0), (0, 4 - order.shape[1])))
-    ww = np.take_along_axis(np.pad(W, ((0, 0), (0, max(0, 4 - W.shape[1])))), order, 1)
+    """The four largest weights of each corner (zero columns added for a skeleton of fewer than four bones), summing
+    to one, and their bones."""
+    if W.shape[1] < 4:
+        W = np.pad(W, ((0, 0), (0, 4 - W.shape[1])))
+    order = np.argsort(-W, 1, kind="stable")[:, :4]
+    ww = np.take_along_axis(W, order, 1)
     ww = np.where(ww > 1e-6, ww, 0.0)
     ww = ww / np.maximum(ww.sum(1, keepdims=True), 1e-12)
     jj = np.where(ww > 0, order, 0).astype(np.uint16)

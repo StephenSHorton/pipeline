@@ -46,11 +46,13 @@ def test_the_dog_opens_its_mouth_and_barks(tmp_path):
     w = Worker(tmp_path / "dog" / "edits" / "bark")
     ans = RP.run_worker(w, {"master": str(src / "master.glb"), "asset_json": str(src / "asset.json"), "stem": "dog",
                             "kind": "animal", "height_m": 0.7, "budget": 1107})
-    cut = ans["05-cut"]
+    by = {k.split("-", 1)[1] if "-" in k else k: v for k, v in ans.items()}
+    cut = by["cut"]
     assert cut["open_edges"] == 0 and cut["cap_triangles"] > 0 and cut["cap_paint"]["rgb"][0] < 40
-    assert ans["07-rig_auto"]["plan"] == "digitigrade"
-    assert ans["09-skin_auto"]["corners_weighted"] == ans["09-skin_auto"]["corners"]
-    rows = ans["18-check_motion"]["rows"]
+    assert cut["pieces"] == 1, "cut only along the lip line: the jaw stays joined at its hinge"
+    assert by["rig_auto"]["plan"] == "digitigrade"
+    assert by["skin_auto"]["corners_weighted"] == by["skin_auto"]["corners"]
+    rows = by["check_motion"]["rows"]
     assert not [r for r in rows if r["status"] == "fail"], rows
     # lips together at rest, apart at the first bark (as the animate work's test measured its own cut)
     import model as MD
@@ -70,4 +72,13 @@ def test_the_dog_opens_its_mouth_and_barks(tmp_path):
     ids = {r["id"]: r["status"] for r in rep["rows"]}
     assert ids["no_dense"] == ids["no_extra_bytes"] == ids["rig"] == ids["tangents"] == "ok"
     assert maps(out / "master.glb") == maps(DOG / "master.glb"), "all four maps kept byte for byte"
+    # the file plays as the session posed it (a glTF player reading only the file, as an engine would)
+    import check as CK
+    pl = CK.Player(out / "master.glb")
+    anim = next(a for a in pl.g.J["animations"] if a["name"] == "Bark")
+    times, ovs = pl.frames(anim)
+    f = 12
+    Xf = pl.skin(pl.world(ovs[f]))
+    Xs = CL.posed(m, "Bark", [times[f]])[0][m.F.ravel()]
+    assert np.abs(Xf - Xs).max() < 1e-4, np.abs(Xf - Xs).max()
     assert w.close() == 0

@@ -275,7 +275,19 @@ def weights(m: Model, args: dict) -> dict:
     changed_c = np.isin(t["corner_of"], np.where(change)[0])
     if before is not None:
         changed_c &= np.abs(before - W).max(1) > 1e-9
-    return {"corners_changed": int(changed_c.sum()), "spots_changed": int(change.sum()),
+    # a cap on the other side of a cut that still follows this bone (skin_auto weighs by nearness, and a palate lies a
+    # hair from the jaw it was cut from): say so, naming the selection to set
+    across = []
+    for nm, sl in m.sel.items():
+        if (nm.endswith("_cap") or nm.endswith("_cap_rest")) and not (sl["tris"] & mask).any():
+            own = ~inside[t["corner_of"][np.unique(m.F[sl["tris"]])]]      # leave out spots it shares with the selection
+            if not own.any():
+                continue
+            wm = float(W[np.unique(m.F[sl["tris"]])[own], j].mean())
+            if wm > 0.2 and value > 0.5:
+                across.append(f"{nm}, a cap on the other side of a cut, still follows {bone} ({wm:.2f}): set its own "
+                              f"side's bone on it with weights, or it moves with {bone}")
+    return {"corners_changed": int(changed_c.sum()), "spots_changed": int(change.sum()), "across_cut": across,
             "largest_jump": largest_jump(m, W, np.where(change)[0]),
             "note": None if before is not None else "the model had no weights: corners outside the selection still have "
                                                     "none (skin_auto weights every corner)"}
