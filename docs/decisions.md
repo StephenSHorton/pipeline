@@ -801,6 +801,53 @@ These follow from the decisions above and the corrections below.
   fan to its middle, which folds on a hole that is not roughly flat; `reduce` cannot fold a model whose every face is
   its own texture island (it stops at once and says so); new colours need Slice 4's paint.
 
+### D44. The sculta fork keeps paint, all four maps and the bake note through an edit, and says what it drops
+
+- **Decision:** the sculta fork (D6) now:
+  1. refuses a face selector it cannot read, and a tag no face has, naming the forms it takes and the tags there are;
+     selectors join with `&` (`and`), `|` (`or`), `!` (`not`) and parentheses, and a comparison may have spaces
+     (`z < 0.51 & y < -0.37`). This holds for `mat`, `color`, `vcolor`, `extrude`, `inset` and `bevel`.
+  2. keeps texture points (UVs) through booleans (`cut`, `add`, `intersect`, the box path and the localized path) and
+     `bisect`: a split face reads each corner's UV where it lies on its source face (barycentric), and a face the cut
+     never touched keeps its UVs as they were. `cap_color=(r, g, b)`, `cap_texel=(x, y)` or `cap_uv=(u, v)` on a cut
+     or bisect gives its caps one texel of the part's own base colour texture (a small UV triangle inside it, in the
+     textured material); without one, caps take the cutter's material as before.
+  3. reads and writes all four maps (base colour, normal with its scale, occlusion with its strength,
+     metallic-roughness) and the file's `asset.extras` (the bake's `sculta_bake` note), and writes MikkTSpace tangents
+     for a normal-mapped material. A GLB whose normals are all flat comes back flat.
+  4. does not carry skins or clips: `load()` warns `dropped skins=N clips=N weighted_primitives=N morph_targets=N`,
+     and a file written from that part has none.
+- **Reason:** the owner said yes to Slice 3 ("sure") after seeing the dog's jaw come out as a thin plate; the plan for
+  D33 puts these fork fixes in it, from the proof of 2026-12-18 (sculta dropped UVs on every cut, three of four maps,
+  the skins and clips, and took `faces="z<0.51&y<-0.37"` as OK while changing nothing). His words for the editing
+  work: "this app is meant to be driven by ai, like people use blender".
+- **Picks of this fork work's builder, not the owner's words:**
+  - Skins and clips are reported, not carried. Import welds and repacks the corners, so carrying them would hold only
+    when nothing was edited, which is never why sculta is called; the edit worker already carries weights across each
+    edit (D42). The warn is one line with counts, so a program can read it.
+  - A bare word is still a tag name (old scripts keep working), but only when it could be one; `tag:<name>` takes any
+    name. `<=` and `>=` select as `<` and `>` (a face's centre is never exactly on the value).
+  - The caps a `cap_*` paints are the faces the op added that have no texture point. `cap_color` takes the nearest
+    texel among those the model's own faces cover and reports its distance (sum of R, G, B differences); it refuses
+    nothing by distance (the worker's `cut` keeps its own 90 limit).
+  - The bake note rides on the material that holds the maps, so it goes wherever they go.
+  - Flat is decided by every normal lying within about 1 degree of its triangle's own; a softly shaded file is
+    written with sculta's own smoothing, as before (its normal map would then read slightly off).
+  - No textured preview in `sculta render`: the edit worker draws textured pictures already (plan section 3 allowed
+    dropping it). Nothing in the worker calls sculta yet (D42).
+- **Measured (2026-12-18, a `cp -c` copy of the hen's Version 10 master, the fork's CLI before and after):** a load and
+  export round trip used to keep the base colour only and fail check_master's normal, occlusion, metallicRoughness,
+  tangents and mikktspace rows; now all four maps are byte for byte, the bake note is kept, and check_master passes
+  everything but `delit` (no asset.json beside a scratch file; the master itself fails it the same way), MikkTSpace worst
+  0.000 degrees. A box cut through the hen's back with `cap_color=(0.55, 0.2, 0.15)` kept the paint on every split face
+  (before: no texture at all) and painted 154 cap faces texel (283, 336) #8c3430, 11 from the colour asked; a bisect at
+  x = 0.12 likewise (106 cap faces, #f4f0e4). check_master on both: 0 fail but `delit`, MikkTSpace 0.000 degrees; a
+  `pieces` warn (5 and 2 pieces: the cuts leave small bits apart, such as the tail's tip above the box and a toe past the plane). `mat(..., faces="z>0.8 & y<-0.15")` now
+  darkens the hen's head (before: nothing changed, OK); `faces="head"` is refused naming the hen's one tag. The farm
+  dog's rigged Version 3 loads with `dropped skins=1 clips=1 weighted_primitives=1 morph_targets=0`.
+- **Not fixed:** the fork's `reduce` test `slits_cost_something_unless_turned_off` fails at the branch's head before
+  these changes too (1.93 against 1.07).
+
 ## Open (not decided)
 
 - **FBX for rigs.** sculta has no FBX export and BoneDry has none either. Keep a user-installed Blender for the

@@ -235,7 +235,8 @@ pub fn spec_topic(topic: &str) -> Result<&'static str, String> {
             "Sculta-Pipe // Remesh, Bisect & Import:\n\
              - `remesh(voxel_size=0.0)` — Surface Nets voxel remesh (0 = auto diag/28; heals dirty/multi-shell meshes to watertight)\n\
              - `bisect(normal=(0,0,1), offset=0.0, clear_inner=false)` — plane cut with a planar cap unless an existing opening survives\n\
-             - `load(\"path.glb|obj|stl\")` — import external 3D asset (or uploaded key in sculta-server)\n\
+             - Cuts, bisects and booleans keep each split face's UVs; `cap_color=(r,g,b)`, `cap_texel=(x,y)` or `cap_uv=(u,v)` on `cut`/`intersect`/`add`/`bisect` paints the caps with one texel of the part's own texture\n\
+             - `load(\"path.glb|obj|stl\")` — import external 3D asset (or uploaded key in sculta-server); keeps all four PBR maps and `asset.extras`, warns `dropped skins=N clips=N ...` for what it cannot keep\n\
              - `features(part)` — compile & cache compact CAD facts (planes, bores/bosses, symmetry, wall thickness)"
         ),
         "scene" => Ok(

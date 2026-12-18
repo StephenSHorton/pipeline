@@ -410,6 +410,18 @@ impl Scene {
         Ok(mesh)
     }
 
+    /// [`crate::import::glb_dropped_note`] for an asset or file [`Self::load_asset_mesh_with_opts`]
+    /// reads: what of it a loaded part does not keep.
+    pub fn asset_dropped_note(&self, path_or_key: &str) -> Option<String> {
+        match self.assets.get(path_or_key) {
+            Some(bytes) => crate::import::glb_dropped_note(bytes),
+            None => {
+                let path = self.resolve_import_path(path_or_key).ok()?;
+                crate::import::glb_dropped_note(&std::fs::read(path).ok()?)
+            }
+        }
+    }
+
     fn resolve_import_path(&self, path_or_key: &str) -> Result<std::path::PathBuf, String> {
         let target = Path::new(path_or_key);
         if !self.allow_fs_import {
@@ -1299,6 +1311,11 @@ impl Scene {
         self.query_notes.clear();
         self.eval_warnings.clear();
         Ok(())
+    }
+
+    /// The id the last [`Self::next_op`] gave: faces an operation adds carry it.
+    pub fn last_op(&self) -> u32 {
+        self.op_counter
     }
 
     pub fn next_op(&mut self) -> u32 {

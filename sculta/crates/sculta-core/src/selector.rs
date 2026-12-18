@@ -55,63 +55,270 @@ pub enum EdgeSelector {
     Not(Box<EdgeSelector>),
 }
 
-impl FaceSelector {
-    pub fn parse_simple(s: &str) -> Result<Self, String> {
-        let s = s.trim();
-        match s.to_lowercase().as_str() {
-            "all" | "*" => Ok(Self::All),
-            "top" | "+z" => Ok(Self::Top),
-            "bottom" | "bot" | "-z" => Ok(Self::Bottom),
-            "front" | "-y" => Ok(Self::Front),
-            "back" | "+y" => Ok(Self::Back),
-            "left" | "-x" => Ok(Self::Left),
-            "right" | "+x" => Ok(Self::Right),
-            "sides" | "side" => Ok(Self::Sides),
-            "max_z" => Ok(Self::MaxZ),
-            "min_z" => Ok(Self::MinZ),
-            "max_x" => Ok(Self::MaxX),
-            "min_x" => Ok(Self::MinX),
-            "max_y" => Ok(Self::MaxY),
-            "min_y" => Ok(Self::MinY),
-            _ => {
-                if let Some(t) = s.strip_prefix("tag:") {
-                    Ok(Self::Tag(t.to_string()))
-                } else if let Some(rest) = s.strip_prefix("z>") {
-                    rest.trim()
-                        .parse::<f64>()
-                        .map(|val| Self::CoordGt { axis: 'z', val })
-                        .map_err(|e| e.to_string())
-                } else if let Some(rest) = s.strip_prefix("z<") {
-                    rest.trim()
-                        .parse::<f64>()
-                        .map(|val| Self::CoordLt { axis: 'z', val })
-                        .map_err(|e| e.to_string())
-                } else if let Some(rest) = s.strip_prefix("x>") {
-                    rest.trim()
-                        .parse::<f64>()
-                        .map(|val| Self::CoordGt { axis: 'x', val })
-                        .map_err(|e| e.to_string())
-                } else if let Some(rest) = s.strip_prefix("x<") {
-                    rest.trim()
-                        .parse::<f64>()
-                        .map(|val| Self::CoordLt { axis: 'x', val })
-                        .map_err(|e| e.to_string())
-                } else if let Some(rest) = s.strip_prefix("y>") {
-                    rest.trim()
-                        .parse::<f64>()
-                        .map(|val| Self::CoordGt { axis: 'y', val })
-                        .map_err(|e| e.to_string())
-                } else if let Some(rest) = s.strip_prefix("y<") {
-                    rest.trim()
-                        .parse::<f64>()
-                        .map(|val| Self::CoordLt { axis: 'y', val })
-                        .map_err(|e| e.to_string())
-                } else {
-                    // Fallback: treat bare identifier as a semantic tag
-                    Ok(Self::Tag(s.to_string()))
+/// The face selector words and forms `FaceSelector::parse_simple` takes, for error messages.
+pub const FACE_SELECTOR_FORMS: &str = "all, top, bottom, front, back, left, right, sides, max_z, min_z, max_x, \
+min_x, max_y, min_y, x<v, x>v, x<=v, x>=v (and y, z), tag:<name> or a bare tag name; joined with & (and), | (or), \
+! (not) and parentheses, e.g. \"z<0.51 & y<-0.37\"";
+
+/// One token of a compound face selector.
+#[derive(Debug, Clone, PartialEq)]
+enum SelTok {
+    And,
+    Or,
+    Not,
+    Open,
+    Close,
+    Term(String),
+}
+
+fn sel_tokens(s: &str) -> Vec<SelTok> {
+    // A comparison may be written with spaces ("z < 0.51"): join it into one term first.
+    let mut joined = String::with_capacity(s.len());
+    let chars: Vec<char> = s.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '<' || c == '>' {
+            while joined.ends_with(char::is_whitespace) {
+                joined.pop();
+            }
+            joined.push(c);
+            i += 1;
+            if i < chars.len() && chars[i] == '=' {
+                joined.push('=');
+                i += 1;
+            }
+            while i < chars.len() && chars[i].is_whitespace() {
+                i += 1;
+            }
+            continue;
+        }
+        joined.push(c);
+        i += 1;
+    }
+    let mut out = Vec::new();
+    let mut word = String::new();
+    let flush = |word: &mut String, out: &mut Vec<SelTok>| {
+        if word.is_empty() {
+            return;
+        }
+        let w = std::mem::take(word);
+        out.push(match w.to_ascii_lowercase().as_str() {
+            "and" => SelTok::And,
+            "or" => SelTok::Or,
+            "not" => SelTok::Not,
+            _ => SelTok::Term(w),
+        });
+    };
+    let mut it = joined.chars().peekable();
+    while let Some(c) = it.next() {
+        let tok = match c {
+            '&' => {
+                if it.peek() == Some(&'&') {
+                    it.next();
                 }
+                Some(SelTok::And)
+            }
+            '|' => {
+                if it.peek() == Some(&'|') {
+                    it.next();
+                }
+                Some(SelTok::Or)
+            }
+            '!' => Some(SelTok::Not),
+            '(' => Some(SelTok::Open),
+            ')' => Some(SelTok::Close),
+            c if c.is_whitespace() => {
+                flush(&mut word, &mut out);
+                None
+            }
+            c => {
+                word.push(c);
+                None
+            }
+        };
+        if let Some(t) = tok {
+            flush(&mut word, &mut out);
+            out.push(t);
+        }
+    }
+    flush(&mut word, &mut out);
+    out
+}
+
+struct SelParser<'a> {
+    toks: &'a [SelTok],
+    at: usize,
+    src: &'a str,
+}
+
+impl SelParser<'_> {
+    fn err(&self, what: &str) -> String {
+        format!("face selector '{}': {what} (valid: {FACE_SELECTOR_FORMS})", self.src)
+    }
+
+    fn or(&mut self) -> Result<FaceSelector, String> {
+        let mut a = self.and()?;
+        while self.toks.get(self.at) == Some(&SelTok::Or) {
+            self.at += 1;
+            a = FaceSelector::Or(Box::new(a), Box::new(self.and()?));
+        }
+        Ok(a)
+    }
+
+    fn and(&mut self) -> Result<FaceSelector, String> {
+        let mut a = self.unary()?;
+        while self.toks.get(self.at) == Some(&SelTok::And) {
+            self.at += 1;
+            a = FaceSelector::And(Box::new(a), Box::new(self.unary()?));
+        }
+        Ok(a)
+    }
+
+    fn unary(&mut self) -> Result<FaceSelector, String> {
+        match self.toks.get(self.at) {
+            Some(SelTok::Not) => {
+                self.at += 1;
+                Ok(FaceSelector::Not(Box::new(self.unary()?)))
+            }
+            Some(SelTok::Open) => {
+                self.at += 1;
+                let inner = self.or()?;
+                if self.toks.get(self.at) != Some(&SelTok::Close) {
+                    return Err(self.err("a '(' is not closed"));
+                }
+                self.at += 1;
+                Ok(inner)
+            }
+            Some(SelTok::Term(w)) => {
+                self.at += 1;
+                FaceSelector::parse_term(w).map_err(|e| self.err(&e))
+            }
+            Some(SelTok::Close) => Err(self.err("a ')' with no '(' before it")),
+            Some(SelTok::And | SelTok::Or) => Err(self.err("an operator with nothing before it")),
+            None => Err(self.err("an operator with nothing after it")),
+        }
+    }
+}
+
+impl FaceSelector {
+    /// Parse a face selector: one term (`top`, `z<0.5`, `tag:jaw`, a bare tag name), or terms
+    /// joined with `&`/`and`, `|`/`or`, `!`/`not` and parentheses (`!` binds tightest, then `&`,
+    /// then `|`). Anything else is an error naming the forms it takes; a bare word is a tag name
+    /// only when it could be one (letters, digits, `_`, `-`, `.`). `tag:<name>` alone takes any name.
+    pub fn parse_simple(s: &str) -> Result<Self, String> {
+        let src = s.trim();
+        // `tag:` with no operator after it takes the rest as the name, spaces included (as before).
+        if let Some(t) = src.strip_prefix("tag:") {
+            if !t.is_empty() && !t.contains(['&', '|', '!', '(', ')']) {
+                return Ok(Self::Tag(t.to_string()));
             }
         }
+        let toks = sel_tokens(src);
+        if toks.is_empty() {
+            return Err(format!("face selector is empty (valid: {FACE_SELECTOR_FORMS})"));
+        }
+        let mut p = SelParser { toks: &toks, at: 0, src };
+        let sel = p.or()?;
+        if p.at != toks.len() {
+            return Err(p.err("two terms with no & or | between them"));
+        }
+        Ok(sel)
+    }
+
+    /// One term of a selector, with no operators.
+    fn parse_term(s: &str) -> Result<Self, String> {
+        match s.to_lowercase().as_str() {
+            "all" | "*" => return Ok(Self::All),
+            "top" | "+z" => return Ok(Self::Top),
+            "bottom" | "bot" | "-z" => return Ok(Self::Bottom),
+            "front" | "-y" => return Ok(Self::Front),
+            "back" | "+y" => return Ok(Self::Back),
+            "left" | "-x" => return Ok(Self::Left),
+            "right" | "+x" => return Ok(Self::Right),
+            "sides" | "side" => return Ok(Self::Sides),
+            "max_z" => return Ok(Self::MaxZ),
+            "min_z" => return Ok(Self::MinZ),
+            "max_x" => return Ok(Self::MaxX),
+            "min_x" => return Ok(Self::MinX),
+            "max_y" => return Ok(Self::MaxY),
+            "min_y" => return Ok(Self::MinY),
+            _ => {}
+        }
+        if let Some(t) = s.strip_prefix("tag:") {
+            if t.is_empty() {
+                return Err("'tag:' needs a name".into());
+            }
+            return Ok(Self::Tag(t.to_string()));
+        }
+        let lower = s.to_ascii_lowercase();
+        let mut cs = lower.chars();
+        if let (Some(axis @ ('x' | 'y' | 'z')), Some(op @ ('<' | '>'))) = (cs.next(), cs.next()) {
+            let rest = &lower[2..];
+            // `<=` and `>=` select the same faces as `<` and `>`: a face centroid is never exactly on v.
+            let num = rest.strip_prefix('=').unwrap_or(rest);
+            let val = num
+                .trim()
+                .parse::<f64>()
+                .ok()
+                .filter(|v| v.is_finite())
+                .ok_or_else(|| format!("'{s}' compares {axis} with '{num}', which is not a number"))?;
+            return Ok(if op == '<' { Self::CoordLt { axis, val } } else { Self::CoordGt { axis, val } });
+        }
+        if !s.is_empty()
+            && s.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.'))
+            && s.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
+        {
+            return Ok(Self::Tag(s.to_string()));
+        }
+        Err(format!("'{s}' is not a selector or a tag name"))
+    }
+
+    /// The tag names this selector reads.
+    pub fn tags(&self) -> Vec<&str> {
+        let mut out = Vec::new();
+        self.collect_tags(&mut out);
+        out
+    }
+
+    fn collect_tags<'a>(&'a self, out: &mut Vec<&'a str>) {
+        match self {
+            Self::Tag(t) => out.push(t),
+            Self::And(a, b) | Self::Or(a, b) => {
+                a.collect_tags(out);
+                b.collect_tags(out);
+            }
+            Self::Not(a) => a.collect_tags(out),
+            _ => {}
+        }
+    }
+
+    /// An error naming each tag this selector reads that no face of `mesh` has, with the tags
+    /// the mesh does have: a misspelt tag would otherwise select nothing and change nothing.
+    pub fn check_tags(&self, mesh: &PolyMesh) -> Result<(), String> {
+        let missing: Vec<&str> = self
+            .tags()
+            .into_iter()
+            .filter(|t| !mesh.faces.iter().any(|f| f.has_tag(t)))
+            .collect();
+        if missing.is_empty() {
+            return Ok(());
+        }
+        let mut have: Vec<&str> = mesh.faces.iter().flat_map(|f| f.tags.iter().map(|t| t.as_str())).collect();
+        have.sort_unstable();
+        have.dedup();
+        let have = if have.is_empty() { "none".to_string() } else { have.join(", ") };
+        Err(format!(
+            "no face has the tag{} '{}' (tags here: {have}; selectors: {FACE_SELECTOR_FORMS})",
+            if missing.len() == 1 { "" } else { "s" },
+            missing.join("', '")
+        ))
+    }
+
+    /// [`Self::select`] after [`Self::check_tags`].
+    pub fn select_checked(&self, mesh: &PolyMesh) -> Result<Vec<usize>, String> {
+        self.check_tags(mesh)?;
+        Ok(self.select(mesh))
     }
 
     pub fn select(&self, mesh: &PolyMesh) -> Vec<usize> {
@@ -357,6 +564,25 @@ impl EdgeSelector {
                     || b.matches(mesh, u, v, faces, bmin, bmax, eps, seam_op)
             }
             Self::Not(a) => !a.matches(mesh, u, v, faces, bmin, bmax, eps, seam_op),
+        }
+    }
+}
+
+impl EdgeSelector {
+    /// [`FaceSelector::check_tags`] for every face selector inside this edge selector.
+    pub fn check_tags(&self, mesh: &PolyMesh) -> Result<(), String> {
+        match self {
+            Self::OnFaces(f) => f.check_tags(mesh),
+            Self::Between(a, b) => {
+                a.check_tags(mesh)?;
+                b.check_tags(mesh)
+            }
+            Self::And(a, b) | Self::Or(a, b) => {
+                a.check_tags(mesh)?;
+                b.check_tags(mesh)
+            }
+            Self::Not(a) => a.check_tags(mesh),
+            _ => Ok(()),
         }
     }
 }

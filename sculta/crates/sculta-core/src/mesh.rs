@@ -157,6 +157,32 @@ pub struct Material {
     /// glTF `emissiveTexture`, sampled with the faces' `uvs` (`TEXCOORD_0`).
     #[serde(skip)]
     pub emissive_tex: Option<Texture>,
+    /// glTF `normalTexture` (tangent space), sampled with the faces' `uvs`. A GLB written with it
+    /// carries MikkTSpace tangents.
+    #[serde(skip)]
+    pub normal_tex: Option<Texture>,
+    /// glTF `normalTexture.scale` (default `1.0`).
+    #[serde(default = "default_one")]
+    pub normal_scale: f32,
+    /// glTF `occlusionTexture`, sampled with the faces' `uvs`.
+    #[serde(skip)]
+    pub occlusion_tex: Option<Texture>,
+    /// glTF `occlusionTexture.strength` (default `1.0`).
+    #[serde(default = "default_one")]
+    pub occlusion_strength: f32,
+    /// glTF `metallicRoughnessTexture` (roughness in G, metal in B), sampled with the faces' `uvs`.
+    #[serde(skip)]
+    pub metallic_roughness_tex: Option<Texture>,
+    /// The `asset.extras` of the GLB this material was read from (such as a bake's `sculta_bake`
+    /// note), written back into `asset.extras` of any GLB that uses the material. They describe
+    /// its maps, so they travel with it.
+    #[serde(skip)]
+    pub asset_extras: Option<Arc<serde_json::Map<String, serde_json::Value>>>,
+}
+
+#[inline]
+fn default_one() -> f32 {
+    1.0
 }
 
 impl Default for Material {
@@ -173,6 +199,12 @@ impl Default for Material {
             double_sided: false,
             base_color_tex: None,
             emissive_tex: None,
+            normal_tex: None,
+            normal_scale: 1.0,
+            occlusion_tex: None,
+            occlusion_strength: 1.0,
+            metallic_roughness_tex: None,
+            asset_extras: None,
         }
     }
 }
@@ -1228,24 +1260,22 @@ impl PolyMesh {
 
     /// Assign a PBR material to all faces, or only faces matching `tag_filter`
     /// (parsed as a [`crate::selector::FaceSelector`] so semantic selectors like `"sides"`,
-    /// `"all"`, `"top"`, `"z>0"`, as well as arbitrary face tags, all work uniformly).
+    /// `"all"`, `"top"`, `"z>0"`, compound ones like `"z<0.5 & y<0"`, and face tags all work
+    /// uniformly). A filter that does not parse, or names a tag no face has, assigns nothing;
+    /// [`Self::try_assign_material`] says why.
     pub fn assign_material(&mut self, mat: Material, tag_filter: Option<&str>) {
-        if let Some(filter) = tag_filter {
-            if let Ok(sel) = crate::selector::FaceSelector::parse_simple(filter) {
-                self.assign_material_selector(mat, &sel);
-                return;
-            }
-        }
-        // Ensure slot 0 exists if we're assigning a subset of faces so untagged faces keep default
-        if tag_filter.is_some() && self.materials.is_empty() {
-            self.materials.push(Material::default());
-        }
-        let id = self.add_material(mat);
-        for f in &mut self.faces {
-            if tag_filter.is_none_or(|t| f.has_tag(t)) {
-                f.mat_id = id;
-            }
-        }
+        let _ = self.try_assign_material(mat, tag_filter);
+    }
+
+    /// [`Self::assign_material`], refusing a filter that does not parse or names a tag no face has.
+    pub fn try_assign_material(&mut self, mat: Material, tag_filter: Option<&str>) -> Result<(), String> {
+        let sel = match tag_filter {
+            Some(filter) => crate::selector::FaceSelector::parse_simple(filter)?,
+            None => crate::selector::FaceSelector::All,
+        };
+        sel.check_tags(self)?;
+        self.assign_material_selector(mat, &sel);
+        Ok(())
     }
 
     pub fn alloc_lineage(&mut self) -> LineageId {

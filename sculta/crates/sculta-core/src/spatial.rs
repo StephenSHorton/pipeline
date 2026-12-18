@@ -170,21 +170,6 @@ fn mix_corner_colors(w: [f64; 3], c: &CornerColors) -> [f32; 4] {
     [mix(0), mix(1), mix(2), mix(3)]
 }
 
-/// The color at `p` of the triangle of `tris` nearest to it, interpolated from its corner colors.
-pub(crate) fn nearest_corner_color<'a>(
-    p: Vec3,
-    tris: impl IntoIterator<Item = (&'a [Vec3; 3], &'a CornerColors)>,
-) -> Option<[f32; 4]> {
-    let mut best: Option<(f64, [f32; 4])> = None;
-    for (t, c) in tris {
-        let Some((d, w)) = closest_barycentric_on_tri(p, t) else { continue };
-        if best.is_none_or(|(bd, _)| d < bd) {
-            best = Some((d, mix_corner_colors(w, c)));
-        }
-    }
-    best.map(|(_, c)| c)
-}
-
 /// The corner colors of a mesh, to read the color of its surface nearest to a point: how an
 /// operation that rebuilds the faces, such as `decimate()`, carries the colors over.
 pub(crate) struct CornerColorField {

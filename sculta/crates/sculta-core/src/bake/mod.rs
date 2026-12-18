@@ -14,7 +14,7 @@
 mod glb;
 pub(crate) mod lines;
 pub mod mikktspace;
-mod png;
+pub(crate) mod png;
 mod surface;
 #[cfg(test)]
 mod tests;

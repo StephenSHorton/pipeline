@@ -542,6 +542,8 @@ fn bisect_plane_direct(
 
     let mut out = PolyMesh::new();
     out.materials = mesh.materials.clone();
+    out.smooth_angle_deg = mesh.smooth_angle_deg;
+    out.weighted_normals = mesh.weighted_normals;
     let mut vert_map: Vec<Option<usize>> = vec![None; mesh.verts.len()];
     let mut edge_cut: std::collections::BTreeMap<(usize, usize), usize> =
         std::collections::BTreeMap::new();
@@ -593,14 +595,57 @@ fn bisect_plane_direct(
         let mat_id = mesh.faces[fi].mat_id;
         let tags = mesh.faces[fi].tags.clone();
         let face_op = mesh.faces[fi].op_id;
-        let emit = |out: &mut PolyMesh, a: usize, b: usize, c: usize| {
-            if a != b && b != c && c != a {
-                let id = out.add_face(smallvec![a, b, c], face_op, None);
-                out.faces[id].mat_id = mat_id;
-                out.faces[id].tags = tags.clone();
-            }
-        };
-        for tri in mesh.triangulate_face(fi) {
+        let src = &mesh.faces[fi];
+        let has_uvs = !src.uvs.is_empty() && src.uvs.len() == src.verts.len();
+        let has_colors = !src.colors.is_empty() && src.colors.len() == src.verts.len();
+        for corners in mesh.triangulate_face_corners(fi) {
+            let tri = corners.map(|c| src.verts[c]);
+            let tri_p = tri.map(|vi| mesh.verts[vi]);
+            // Pipeline fork: a clipped face keeps its texture points and colors, read where each
+            // new corner lies on the source triangle (upstream dropped both).
+            let emit = |out: &mut PolyMesh, a: usize, b: usize, c: usize| {
+                if a != b && b != c && c != a {
+                    let id = out.add_face(smallvec![a, b, c], face_op, None);
+                    let w: Vec<[f64; 3]> = [a, b, c]
+                        .iter()
+                        .map(|&vi| {
+                            let p = out.verts[vi];
+                            (0..3)
+                                .find(|&k| tri_p[k] == p)
+                                .map(|k| {
+                                    let mut e = [0.0; 3];
+                                    e[k] = 1.0;
+                                    e
+                                })
+                                .or_else(|| crate::spatial::closest_barycentric_on_tri(p, &tri_p).map(|(_, w)| w))
+                                .unwrap_or([1.0, 0.0, 0.0])
+                        })
+                        .collect();
+                    let f = &mut out.faces[id];
+                    f.mat_id = mat_id;
+                    f.tags = tags.clone();
+                    if has_uvs {
+                        let uv = corners.map(|c| src.uvs[c]);
+                        f.uvs = w
+                            .iter()
+                            .map(|w| {
+                                let m = |k: usize| (w[0] * uv[0][k] as f64 + w[1] * uv[1][k] as f64 + w[2] * uv[2][k] as f64) as f32;
+                                if w.contains(&1.0) { uv[w.iter().position(|&x| x == 1.0).unwrap_or(0)] } else { [m(0), m(1)] }
+                            })
+                            .collect();
+                    }
+                    if has_colors {
+                        let col = corners.map(|c| src.colors[c]);
+                        f.colors = w
+                            .iter()
+                            .map(|w| {
+                                let m = |k: usize| (w[0] * col[0][k] as f64 + w[1] * col[1][k] as f64 + w[2] * col[2][k] as f64) as f32;
+                                [m(0), m(1), m(2), m(3)]
+                            })
+                            .collect();
+                    }
+                }
+            };
             let kept = [sd[tri[0]] <= eps, sd[tri[1]] <= eps, sd[tri[2]] <= eps];
             let n_kept = kept.iter().filter(|&&k| k).count();
             match n_kept {

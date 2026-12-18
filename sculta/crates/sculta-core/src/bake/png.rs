@@ -9,7 +9,7 @@ const MAX_PNG_DIM: u32 = 8192;
 const MAX_PNG_BYTES: usize = 8192 * (8192 * 4 + 1);
 
 /// An image as RGBA8 rows, top row first.
-pub(super) struct Image {
+pub(crate) struct Image {
     pub width: usize,
     pub height: usize,
     pub rgba: Vec<u8>,
@@ -29,7 +29,7 @@ impl Image {
 }
 
 /// Decode a standard 8-bit PNG (Gray, RGB, Indexed/PLTE, GrayAlpha, RGBA; non-interlaced) to RGBA8.
-pub(super) fn decode(bytes: &[u8]) -> Result<Image, String> {
+pub(crate) fn decode(bytes: &[u8]) -> Result<Image, String> {
     if bytes.len() < 33 || bytes[0..8] != [137, 80, 78, 71, 13, 10, 26, 10] {
         return Err("invalid PNG signature".into());
     }

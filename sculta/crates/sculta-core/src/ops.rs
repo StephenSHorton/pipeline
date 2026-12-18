@@ -28,7 +28,7 @@ pub fn extrude_faces(
     dir: Option<Vec3>,
     op_id: u32,
 ) -> Result<PolyMesh, String> {
-    let mut sorted_selected: Vec<usize> = sel.select(mesh);
+    let mut sorted_selected: Vec<usize> = sel.select_checked(mesh).map_err(|e| format!("extrude: {e}"))?;
     sorted_selected.sort_unstable();
     sorted_selected.dedup();
     if sorted_selected.is_empty() {
@@ -215,7 +215,7 @@ pub fn inset_faces(
     depth: f64,
     op_id: u32,
 ) -> Result<PolyMesh, String> {
-    let selected: Vec<usize> = sel.select(mesh);
+    let selected: Vec<usize> = sel.select_checked(mesh).map_err(|e| format!("inset: {e}"))?;
     if selected.is_empty() {
         return Err("inset: face selector matched 0 faces".into());
     }
@@ -405,6 +405,7 @@ fn bevel_edges_unchecked(
         ));
     }
     let segments = clamped_segs;
+    sel.check_tags(mesh).map_err(|e| format!("bevel: {e}"))?;
     let edges = sel.select(mesh);
     if edges.is_empty() {
         return Err("bevel: edge selector matched 0 edges".into());
@@ -3731,7 +3732,7 @@ pub fn op_vcolor(mesh: &PolyMesh, params: &VColorParams) -> Result<PolyMesh, Str
     let selected: Vec<bool> = match &params.selector {
         Some(sel) => {
             let mut flags = vec![false; out.faces.len()];
-            for fi in sel.select(&out) {
+            for fi in sel.select_checked(&out).map_err(|e| format!("vcolor: {e}"))? {
                 if fi < flags.len() {
                     flags[fi] = true;
                 }

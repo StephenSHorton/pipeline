@@ -957,7 +957,7 @@ fn allowed_call_kwargs(name: &str) -> Option<&'static [&'static str]> {
 
 fn allowed_pipe_kwargs(op_name: &str) -> Option<&'static [&'static str]> {
     Some(match op_name {
-        "add" | "union" | "cut" | "sub" | "diff" | "intersect" => &["other", "at"],
+        "add" | "union" | "cut" | "sub" | "diff" | "intersect" => &["other", "at", "cap_uv", "cap_texel", "cap_color"],
         "bevel" => &["edges", "w", "width", "r", "radius", "segs", "segments"],
         "shell" => &["t", "thickness", "wall", "open_top"],
         "extrude" => &["faces", "dist", "d"],
@@ -1003,7 +1003,7 @@ fn allowed_pipe_kwargs(op_name: &str) -> Option<&'static [&'static str]> {
             "multiply",
         ],
         "remesh" => &["voxel_size", "size"],
-        "bisect" => &["normal", "offset", "clear_inner"],
+        "bisect" => &["normal", "offset", "clear_inner", "cap_uv", "cap_texel", "cap_color"],
         "group" => &["path", "name", "pivot"],
         _ => return None,
     })
@@ -1049,6 +1049,37 @@ struct Parser<'a> {
     invariant_err: Option<crate::LangError>,
     /// First name-only assignment for each material in this evaluation.
     name_only_mats: HashMap<String, NameOnlyMaterial>,
+}
+
+/// `cap_uv=(u, v)`, `cap_texel=(x, y)` or `cap_color=(r, g, b)` on a cut: the texel its caps take
+/// (Pipeline fork; see `sculta_core::cap_paint`). At most one.
+fn parse_cap_paint(kw: &HashMap<String, Val>, ctx: &str) -> Result<Option<sculta_core::cap_paint::CapPaint>, String> {
+    use sculta_core::cap_paint::CapPaint;
+    let pair = |v: &Val, what: &str| -> Result<[f64; 2], String> {
+        match v {
+            Val::List(p) if p.len() == 2 => Ok([p[0].as_num(ctx)?, p[1].as_num(ctx)?]),
+            _ => Err(format!("{ctx}: {what} expects a pair, e.g. {what}=(0.5, 0.5)")),
+        }
+    };
+    let mut out = Vec::new();
+    if let Some(v) = kw.get("cap_uv") {
+        out.push(CapPaint::Uv(pair(v, "cap_uv")?));
+    }
+    if let Some(v) = kw.get("cap_texel") {
+        let [x, y] = pair(v, "cap_texel")?;
+        if x < 0.0 || y < 0.0 || x.fract() != 0.0 || y.fract() != 0.0 {
+            return Err(format!("{ctx}: cap_texel takes whole pixels from the image's top-left, got ({x}, {y})"));
+        }
+        out.push(CapPaint::Texel([x as u32, y as u32]));
+    }
+    if let Some(v) = kw.get("cap_color") {
+        let c = v.as_rgba(ctx)?;
+        out.push(CapPaint::Color([c[0] as f64, c[1] as f64, c[2] as f64]));
+    }
+    if out.len() > 1 {
+        return Err(format!("{ctx}: give one of cap_uv, cap_texel and cap_color"));
+    }
+    Ok(out.pop())
 }
 
 #[inline]
@@ -3076,9 +3107,14 @@ impl<'a> Parser<'a> {
                     .or_else(|| pos.get(1))
                     .map(|v| v.as_bool(&ctx))
                     .transpose()?;
-                self.scene
+                let m = self
+                    .scene
                     .load_asset_mesh_with_opts(path_or_key, yup)
-                    .map_err(|e| format!("{ctx}: {e}"))?
+                    .map_err(|e| format!("{ctx}: {e}"))?;
+                if let Some(note) = self.scene.asset_dropped_note(path_or_key) {
+                    self.scene.push_warning(format!("{ctx}: '{path_or_key}' {note}"));
+                }
+                m
             }
             _ => {
                 // Some names are both a call and a pipe op (group, anchor): list each once.
@@ -3211,6 +3247,7 @@ impl<'a> Parser<'a> {
         kw: HashMap<String, Val>,
         line: usize,
     ) -> Result<(PolyMesh, Option<(bool, bool)>), String> {
+        let cap_paint = parse_cap_paint(&kw, &format!("line {line}: | {op_name}()"))?;
         let (res, events) = sculta_core::boolean::with_tool_nudge_report(|| {
             if is_boolean_op(op_name) {
                 self.apply_boolean_op_certified(mesh, known_certs, op_name, pos, kw, line)
@@ -3221,6 +3258,20 @@ impl<'a> Parser<'a> {
             }
         })
         .map_err(|err| attach_topic_usage_hint(op_name, err))?;
+        let mut res = res;
+        if let Some(paint) = cap_paint {
+            // The faces this op added that carry no texture point are its caps.
+            let op = self.scene.last_op();
+            let caps: Vec<usize> = (0..res.0.faces.len())
+                .filter(|&fi| res.0.faces[fi].op_id == op && res.0.faces[fi].uvs.is_empty())
+                .collect();
+            if caps.is_empty() {
+                return Err(format!("line {line}: | {op_name}(): made no cap faces to paint"));
+            }
+            let note = sculta_core::cap_paint::paint_faces(&mut res.0, &caps, paint)
+                .map_err(|e| format!("line {line}: | {op_name}(): {e}"))?;
+            self.scene.push_warning(format!("line {line}: | {op_name}(): {}", note.line()));
+        }
         if !events.is_empty() {
             let context = format!("line {line}: | {op_name}()");
             let target = self.current_target.as_deref().unwrap_or("result");
@@ -3730,7 +3781,7 @@ impl<'a> Parser<'a> {
                             other_owner: None,
                         });
                 }
-                mesh.assign_material(mat, tag_filter);
+                mesh.try_assign_material(mat, tag_filter).map_err(|e| format!("{ctx}: {e}"))?;
                 Ok(mesh)
             }
             "color" => {
@@ -3789,7 +3840,7 @@ impl<'a> Parser<'a> {
                     roughness: 0.5,
                     ..Default::default()
                 };
-                mesh.assign_material(mat, tag_filter);
+                mesh.try_assign_material(mat, tag_filter).map_err(|e| format!("{ctx}: {e}"))?;
                 Ok(mesh)
             }
             "mirror" => {

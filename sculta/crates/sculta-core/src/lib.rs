@@ -12,10 +12,13 @@
 
 pub mod analytic;
 pub mod bake;
+pub mod cap_paint;
 pub mod boolean;
 #[doc(hidden)]
 pub mod bvh4;
 mod cdt;
+#[cfg(test)]
+mod fork_tests;
 pub mod curves;
 pub mod deform;
 pub mod export;

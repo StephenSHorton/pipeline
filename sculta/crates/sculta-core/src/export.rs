@@ -140,6 +140,23 @@ impl<'a> GlbTextures<'a> {
         if let Some(t) = &mat.emissive_tex {
             obj["emissiveTexture"] = serde_json::json!({ "index": self.index(t) });
         }
+        if let Some(t) = &mat.metallic_roughness_tex {
+            obj["pbrMetallicRoughness"]["metallicRoughnessTexture"] = serde_json::json!({ "index": self.index(t) });
+        }
+        if let Some(t) = &mat.normal_tex {
+            let mut info = serde_json::json!({ "index": self.index(t) });
+            if (mat.normal_scale - 1.0).abs() > 1e-6 {
+                info["scale"] = serde_json::json!(mat.normal_scale);
+            }
+            obj["normalTexture"] = info;
+        }
+        if let Some(t) = &mat.occlusion_tex {
+            let mut info = serde_json::json!({ "index": self.index(t) });
+            if (mat.occlusion_strength - 1.0).abs() > 1e-6 {
+                info["strength"] = serde_json::json!(mat.occlusion_strength);
+            }
+            obj["occlusionTexture"] = info;
+        }
     }
 
     fn index(&mut self, t: &'a Texture) -> usize {
@@ -199,6 +216,21 @@ impl<'a> GlbTextures<'a> {
             samplers.collect::<Vec<_>>().into(),
             textures.collect::<Vec<_>>().into(),
         ]
+    }
+}
+
+/// The `asset.extras` entries carried by `mats` (see [`Material::asset_extras`]), the first
+/// material's value winning where two give one key. `sculta_yup` is the writer's own.
+fn merge_asset_extras<'a>(
+    into: &mut serde_json::Map<String, serde_json::Value>,
+    mats: impl IntoIterator<Item = &'a Material>,
+) {
+    for m in mats {
+        for (k, v) in m.asset_extras.iter().flat_map(|e| e.iter()) {
+            if k != "sculta_yup" && k != "sculta_decals" && !into.contains_key(k) {
+                into.insert(k.clone(), v.clone());
+            }
+        }
     }
 }
 
@@ -774,11 +806,26 @@ fn pack_glb_primitives(mesh: &PolyMesh, yup: bool, scale: f64) -> Vec<PackedGlbP
         .into_iter()
         .enumerate()
         .filter(|(_, g)| !g.indices.is_empty() && !g.positions.is_empty())
-        .map(|(gid, g)| {
-            let tangents = if !g.uvs.is_empty() {
-                compute_group_tangents(&g.positions, &g.normals, &g.uvs, &g.indices, tm, yup, scale)
-            } else {
+        .map(|(gid, mut g)| {
+            let normal_mapped = tm.is_none()
+                && has_mats
+                && mesh.materials.get(gid).is_some_and(|m| m.normal_tex.is_some());
+            let tangents = if g.uvs.is_empty() {
                 Vec::new()
+            } else if normal_mapped {
+                // A normal map is read in MikkTSpace, so its tangents must be MikkTSpace's.
+                let (mut positions, mut normals, mut uvs, mut colors, mut indices) = (
+                    std::mem::take(&mut g.positions),
+                    std::mem::take(&mut g.normals),
+                    std::mem::take(&mut g.uvs),
+                    std::mem::take(&mut g.colors),
+                    std::mem::take(&mut g.indices),
+                );
+                let t = mikk_tangents(&mut positions, &mut normals, &mut uvs, &mut colors, &mut indices);
+                (g.positions, g.normals, g.uvs, g.colors, g.indices) = (positions, normals, uvs, colors, indices);
+                t
+            } else {
+                compute_group_tangents(&g.positions, &g.normals, &g.uvs, &g.indices, tm, yup, scale)
             };
             PackedGlbPrim {
                 gid,
@@ -793,6 +840,64 @@ fn pack_glb_primitives(mesh: &PolyMesh, yup: bool, scale: f64) -> Vec<PackedGlbP
             }
         })
         .collect()
+}
+
+/// MikkTSpace tangents for one primitive (glTF space: V down), as the bake writes them: one per
+/// corner from the reference algorithm, `w` negated for glTF's downward V, and a vertex whose
+/// corners get different tangents split so each keeps its own. A tangent the library cannot
+/// give (a degenerate corner) is any unit vector square to the normal.
+fn mikk_tangents(
+    positions: &mut Vec<[f32; 3]>,
+    normals: &mut Vec<[f32; 3]>,
+    uvs: &mut Vec<[f32; 2]>,
+    colors: &mut Vec<[u16; 4]>,
+    indices: &mut [u32],
+) -> Vec<[f32; 4]> {
+    let corner = |k: usize| indices[k] as usize;
+    let p: Vec<[f32; 3]> = (0..indices.len()).map(|k| positions[corner(k)]).collect();
+    let n: Vec<[f32; 3]> = (0..indices.len()).map(|k| normals[corner(k)]).collect();
+    let t: Vec<[f32; 2]> = (0..indices.len()).map(|k| uvs[corner(k)]).collect();
+    let Some(ct) = crate::bake::mikktspace::corner_tangents(&p, &n, &t) else {
+        return Vec::new();
+    };
+    let nv = positions.len();
+    let mut tangents: Vec<Option<[f32; 4]>> = vec![None; nv];
+    let mut split: std::collections::HashMap<(u32, [u32; 4]), u32> = std::collections::HashMap::new();
+    for (k, raw) in ct.into_iter().enumerate() {
+        let mut tan = [raw[0], raw[1], raw[2], -raw[3]];
+        let nn = n[k].map(f64::from);
+        let l = nn.iter().map(|x| x * x).sum::<f64>().sqrt().max(1e-30);
+        let along = (0..3).map(|i| nn[i] * f64::from(tan[i])).sum::<f64>() / l;
+        let len2 = (0..3).map(|i| f64::from(tan[i]).powi(2)).sum::<f64>();
+        if !len2.is_finite() || (len2 - 1.0).abs() > 1e-3 || along.abs() > 0.999 {
+            let axis = if nn[0].abs() < 0.9 * l { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
+            let d = (0..3).map(|i| nn[i] * axis[i]).sum::<f64>() / (l * l);
+            let v = [axis[0] - nn[0] * d, axis[1] - nn[1] * d, axis[2] - nn[2] * d];
+            let sl = v.iter().map(|x| x * x).sum::<f64>().sqrt().max(1e-30);
+            tan = [(v[0] / sl) as f32, (v[1] / sl) as f32, (v[2] / sl) as f32, 1.0];
+        }
+        let vi = indices[k];
+        match tangents[vi as usize] {
+            None => tangents[vi as usize] = Some(tan),
+            Some(have) if have == tan => {}
+            Some(_) => {
+                let key = (vi, tan.map(f32::to_bits));
+                let new = *split.entry(key).or_insert_with(|| {
+                    let at = vi as usize;
+                    positions.push(positions[at]);
+                    normals.push(normals[at]);
+                    uvs.push(uvs[at]);
+                    if !colors.is_empty() {
+                        colors.push(colors[at]);
+                    }
+                    tangents.push(Some(tan));
+                    (positions.len() - 1) as u32
+                });
+                indices[k] = new;
+            }
+        }
+    }
+    tangents.into_iter().map(|t| t.unwrap_or([1.0, 0.0, 0.0, 1.0])).collect()
 }
 
 /// Serialize a PolyMesh to binary glTF 2.0 (.glb) bytes in memory (zero disk I/O),
@@ -1059,6 +1164,11 @@ pub(crate) fn write_named_glb_bytes(
         format!(r#","extensionsUsed":{}"#, serde_json::json!(list))
     };
 
+    let mut carried = serde_json::Map::new();
+    if has_mats {
+        merge_asset_extras(&mut carried, &mesh.materials);
+    }
+    let carried_json: String = carried.iter().map(|(k, v)| format!(",{}:{v}", serde_json::json!(k))).collect();
     let yup_flag = if yup { "true" } else { "false" };
     let name_json = serde_json::json!(name);
     let mpu = unit.meters_per_unit();
@@ -1086,9 +1196,10 @@ pub(crate) fn write_named_glb_bytes(
         )
     };
     let mut json_bytes = format!(
-        r#"{{"asset":{{"version":"2.0","generator":"sculta-core 0.4","extras":{{"sculta_yup":{}{}}}}},"scene":0,"scenes":[{{"nodes":[0]}}],"nodes":[{{"mesh":0,"name":{name_json}{}}}],"meshes":[{{"name":{name_json},"primitives":[{}]}}]{}{},"buffers":[{{"byteLength":{}}}],"bufferViews":[{}],"accessors":[{}]}}"#,
+        r#"{{"asset":{{"version":"2.0","generator":"sculta-core 0.4","extras":{{"sculta_yup":{}{}{}}}}},"scene":0,"scenes":[{{"nodes":[0]}}],"nodes":[{{"mesh":0,"name":{name_json}{}}}],"meshes":[{{"name":{name_json},"primitives":[{}]}}]{}{},"buffers":[{{"byteLength":{}}}],"bufferViews":[{}],"accessors":[{}]}}"#,
         yup_flag,
         asset_decals_json,
+        carried_json,
         node_extras_json,
         prims_json,
         mats_json,
@@ -1218,6 +1329,7 @@ pub(crate) fn write_grouped_scene_glb(
     let mut accessors: Vec<serde_json::Value> = Vec::new();
     let mut gltf_materials: Vec<serde_json::Value> = Vec::new();
     let mut mat_dedup: HashMap<String, usize> = HashMap::new();
+    let mut asset_extras: serde_json::Map<String, serde_json::Value> = serde_json::Map::new();
     let mut textures = GlbTextures::default();
     let mut used_extensions: BTreeSet<&'static str> = BTreeSet::new();
     let mut gltf_meshes: Vec<serde_json::Value> = Vec::new();
@@ -1337,12 +1449,8 @@ pub(crate) fn write_grouped_scene_glb(
                 let mut obj = build_gltf_material(mat, &mut used_extensions);
                 textures.attach(&mut obj, mat, !p.uvs.is_empty());
                 // Same factors but different images (or none) must stay separate materials.
-                let key = format!(
-                    "{}:{}:{}",
-                    gltf_material_dedup_key(mat),
-                    obj["pbrMetallicRoughness"]["baseColorTexture"],
-                    obj["emissiveTexture"]
-                );
+                merge_asset_extras(&mut asset_extras, [mat]);
+                let key = format!("{}:{}", gltf_material_dedup_key(mat), obj);
                 let mslot = *mat_dedup.entry(key).or_insert_with(|| {
                     let idx = gltf_materials.len();
                     gltf_materials.push(obj);
@@ -1696,6 +1804,9 @@ pub(crate) fn write_grouped_scene_glb(
         "bufferViews": bviews,
         "buffers": [{"byteLength": bin.len()}]
     });
+    for (k, v) in asset_extras {
+        root["asset"]["extras"][k] = v;
+    }
     if !gltf_materials.is_empty() {
         root["materials"] = serde_json::json!(gltf_materials);
     }

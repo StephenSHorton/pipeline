@@ -71,7 +71,7 @@ apples = sphere(0.04, at=[(0.3 * rand(i, 1), 0.2 * rand(i, 2), 0.04) for i in ra
 
 | Category | Operators |
 | --- | --- |
-| Booleans | `add(b, at=)`, `cut(b, at=)`, `intersect(b)` (`at` accepts `(x,y,z)` or `[(x,y,z), ...]`) |
+| Booleans | `add(b, at=)`, `cut(b, at=)`, `intersect(b)` (`at` accepts `(x,y,z)` or `[(x,y,z), ...]`). Split faces keep their UVs; `cap_color=(r,g,b)`, `cap_texel=(x,y)` or `cap_uv=(u,v)` (also on `bisect`) paints the caps with one texel of the part's texture |
 | Patterns and symmetry | `mirror(x\|y\|z)`, `array(n, step)` / `pattern_linear(n, step)`, `radial(n, r=, axis=z)` / `pattern_radial(n, r=, axis=z)` |
 | Topology modifiers | `shell(t, open_top=true)`, `subsurf(levels=1, crease=false)`, `bevel(edges, w, segs=1)`, `extrude(faces, d)`, `inset(faces, amt, depth=0)` |
 | Transforms and placement | `move(x, y, z)`, `rot(rx, ry, rz)`, `scale(sx, sy, sz)`, `align(x\|y\|z, min\|center\|max, val)`, `on(base, gap=0)`, `align_z0(z)` |
@@ -121,7 +121,7 @@ Mesh origins and animation are not preserved.
 | Selector kind | Built-in selectors |
 | --- | --- |
 | Edge selectors (`bevel`) | `vertical`, `horizontal`, `top_rim`, `bottom_rim`, `outer_rim`, `sharp`, `sharp:<deg>`, `boundary`, `all` |
-| Face selectors (`extrude`, `inset`, `mat`) | `top`, `bottom`, `front`, `back`, `left`, `right`, `sides`, `all` |
+| Face selectors (`extrude`, `inset`, `mat`, `color`, `vcolor`) | `top`, `bottom`, `front`, `back`, `left`, `right`, `sides`, `all`, `max_z`/`min_z` (and x, y), `x<v`, `x>v`, `x<=v`, `x>=v` (and y, z), `tag:<name>` or a bare tag name, joined with `&` (`and`), `\|` (`or`), `!` (`not`) and parentheses, e.g. `"z<0.51 & y<-0.37"`. A selector that does not parse, or a tag no face has, is an error naming what it takes |
 
 ## Progressive `spec_topic` domains
 

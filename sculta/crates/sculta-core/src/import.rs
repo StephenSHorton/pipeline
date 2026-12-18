@@ -425,6 +425,38 @@ fn gpu_instance_matrices(
 /// Import a glTF 2.0 binary `.glb` mesh from bytes (positions, triangle indices, node transforms, PBR materials).
 /// By default (`yup_override = None`), converts glTF 2.0 Y-up coordinates into Sculta's Z-up convention
 /// `(x, y, z) -> (x, -z, y)`, while auto-detecting legacy `sculta-core 0.2`/`0.4` Z-up exports.
+/// What of a GLB the importer does not keep (Pipeline fork): its skins, animation clips and
+/// morph targets. `None` when it has none of them, or is not a GLB. A part loaded from it has
+/// no rig and no motion, so a GLB written from that part has none either; the caller has to
+/// carry them across itself (Pipeline's edit worker does) or knowingly drop them.
+pub fn glb_dropped_note(bytes: &[u8]) -> Option<String> {
+    if bytes.len() < 20 || &bytes[0..4] != b"glTF" {
+        return None;
+    }
+    let len = u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) as usize;
+    let json = bytes.get(20..20usize.checked_add(len)?)?;
+    let gltf: Value = serde_json::from_slice(json).ok()?;
+    let count = |k: &str| gltf.get(k).and_then(Value::as_array).map_or(0, Vec::len);
+    let (skins, clips) = (count("skins"), count("animations"));
+    let prims = || {
+        gltf.get("meshes")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|m| m.get("primitives").and_then(Value::as_array))
+            .flatten()
+    };
+    let weighted = prims().filter(|p| p.get("attributes").and_then(|a| a.get("JOINTS_0")).is_some()).count();
+    let morphs = prims().filter_map(|p| p.get("targets").and_then(Value::as_array)).map(Vec::len).sum::<usize>();
+    if skins == 0 && clips == 0 && weighted == 0 && morphs == 0 {
+        return None;
+    }
+    Some(format!(
+        "dropped skins={skins} clips={clips} weighted_primitives={weighted} morph_targets={morphs}: \
+         sculta keeps no rig, skin weights, animation or morph targets, so a file written from this part has none"
+    ))
+}
+
 pub fn read_glb_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
     read_glb_bytes_with_opts(bytes, None)
 }
@@ -535,6 +567,36 @@ type ImageBytes = (&'static str, Arc<[u8]>);
 struct ImageCache {
     images: HashMap<usize, Option<ImageBytes>>,
     budget: usize,
+}
+
+/// A float VEC3 accessor with `count` elements (a primitive's NORMAL), or None when it is not
+/// one this reader takes.
+fn read_vec3_f32(
+    acc_ref: Option<&Value>,
+    accessors: &[Value],
+    buffer_views: &[Value],
+    bin: &[u8],
+    count: usize,
+) -> Option<Vec<[f64; 3]>> {
+    let acc = accessors.get(usize::try_from(acc_ref?.as_u64()?).ok()?)?;
+    if acc.get("componentType")?.as_u64()? != 5126 || acc.get("type")?.as_str()? != "VEC3" {
+        return None;
+    }
+    if usize::try_from(acc.get("count")?.as_u64()?).ok()? != count {
+        return None;
+    }
+    let bv = buffer_views.get(usize::try_from(acc.get("bufferView")?.as_u64()?).ok()?)?;
+    let off = usize::try_from(bv.get("byteOffset").and_then(Value::as_u64).unwrap_or(0)).ok()?
+        .checked_add(usize::try_from(acc.get("byteOffset").and_then(Value::as_u64).unwrap_or(0)).ok()?)?;
+    let stride = usize::try_from(bv.get("byteStride").and_then(Value::as_u64).unwrap_or(12)).ok()?.max(12);
+    let mut out = Vec::with_capacity(count);
+    for i in 0..count {
+        let o = off.checked_add(i.checked_mul(stride)?)?;
+        let raw = bin.get(o..o.checked_add(12)?)?;
+        let f = |k: usize| f64::from(f32::from_le_bytes([raw[k * 4], raw[k * 4 + 1], raw[k * 4 + 2], raw[k * 4 + 3]]));
+        out.push([f(0), f(1), f(2)]);
+    }
+    Some(out)
 }
 
 /// The image a glTF `textureInfo` points at, kept as its PNG or JPEG bytes with its sampler.
@@ -687,6 +749,15 @@ pub(crate) fn read_glb_geometry(
         !(gen.starts_with("sculta-core 0.2") || gen.starts_with("sculta-core 0.4"))
     };
 
+    // The file's `asset.extras` other than sculta's own axis flag (a bake's note, say) ride on
+    // every material read from it, and go back into the GLB the material is written to.
+    let asset_extras: Option<Arc<serde_json::Map<String, Value>>> = gltf
+        .get("asset")
+        .and_then(|a| a.get("extras"))
+        .and_then(Value::as_object)
+        .map(|e| e.iter().filter(|(k, _)| k.as_str() != "sculta_yup").map(|(k, v)| (k.clone(), v.clone())).collect::<serde_json::Map<_, _>>())
+        .filter(|e| !e.is_empty())
+        .map(Arc::new);
     let accessors = gltf.get("accessors").and_then(|v| v.as_array()).ok_or("GLB missing accessors")?;
     let buffer_views = gltf.get("bufferViews").and_then(|v| v.as_array()).ok_or("GLB missing bufferViews")?;
     let meshes_arr = gltf.get("meshes").and_then(|v| v.as_array()).ok_or("GLB missing meshes")?;
@@ -833,6 +904,9 @@ pub(crate) fn read_glb_geometry(
     let mut images = ImageCache { images: HashMap::new(), budget: bin.len() };
 
     let mut parts = Vec::new();
+    // Whether every NORMAL the file has is its triangle's own (flat, faceted shading): then the
+    // mesh is written back flat, so a normal map baked against those normals still reads right.
+    let (mut normals_seen, mut normals_flat) = (false, true);
     let mut names = HashSet::new();
     let mut face_count = 0;
     let mut vertex_count = 0;
@@ -894,6 +968,7 @@ pub(crate) fn read_glb_geometry(
             }
 
             let mut world_pts: Vec<Vec3> = Vec::with_capacity(pos_count);
+            let mut local_pts: Vec<[f64; 3]> = Vec::with_capacity(pos_count);
             let mut prim_bb = Aabb::empty();
             for i in 0..pos_count {
                 let p_off = pos_off + i * pos_stride;
@@ -920,7 +995,9 @@ pub(crate) fn read_glb_geometry(
                 };
                 prim_bb.include(wp);
                 world_pts.push(wp);
+                local_pts.push([x, y, z]);
             }
+            let local_normals = read_vec3_f32(prim.get("attributes").and_then(|a| a.get("NORMAL")), accessors, buffer_views, bin, pos_count);
             let quant = *weld_quant.get_or_insert_with(|| weld_quant_from_aabb(&prim_bb));
             let mut local_v: Vec<usize> = Vec::with_capacity(pos_count);
             for wp in world_pts {
@@ -1064,6 +1141,25 @@ pub(crate) fn read_glb_geometry(
                     let base_color_tex =
                         read_texture(pbr.and_then(|p| p.get("baseColorTexture")), &gltf, buffer_views, bin, &mut images);
                     let emissive_tex = read_texture(mval.get("emissiveTexture"), &gltf, buffer_views, bin, &mut images);
+                    let normal_info = mval.get("normalTexture");
+                    let normal_tex = read_texture(normal_info, &gltf, buffer_views, bin, &mut images);
+                    let normal_scale = normal_info
+                        .and_then(|i| i.get("scale"))
+                        .and_then(Value::as_f64)
+                        .unwrap_or(1.0) as f32;
+                    let occlusion_info = mval.get("occlusionTexture");
+                    let occlusion_tex = read_texture(occlusion_info, &gltf, buffer_views, bin, &mut images);
+                    let occlusion_strength = occlusion_info
+                        .and_then(|i| i.get("strength"))
+                        .and_then(Value::as_f64)
+                        .unwrap_or(1.0) as f32;
+                    let metallic_roughness_tex = read_texture(
+                        pbr.and_then(|p| p.get("metallicRoughnessTexture")),
+                        &gltf,
+                        buffer_views,
+                        bin,
+                        &mut images,
+                    );
                     let slot = out.materials.len() as u16;
                     out.materials.push(Material {
                         name,
@@ -1077,6 +1173,12 @@ pub(crate) fn read_glb_geometry(
                         double_sided,
                         base_color_tex,
                         emissive_tex,
+                        normal_tex,
+                        normal_scale,
+                        occlusion_tex,
+                        occlusion_strength,
+                        metallic_roughness_tex,
+                        asset_extras: asset_extras.clone(),
                     });
                     mat_map.insert(mi, slot);
                     Some(slot)
@@ -1134,6 +1236,26 @@ pub(crate) fn read_glb_geometry(
                     return Err(format!("GLB exceeds max face budget ({MAX_IMPORT_FACES})"));
                 }
                 let tri = [local_v[tri_local[0]], local_v[tri_local[1]], local_v[tri_local[2]]];
+                if let Some(ns) = &local_normals {
+                    normals_seen = true;
+                    if normals_flat {
+                        let [a, b, c] = [0, 1, 2].map(|k| local_pts[tri_local[k]]);
+                        let e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+                        let e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+                        let fnrm = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+                        let fl = (fnrm[0] * fnrm[0] + fnrm[1] * fnrm[1] + fnrm[2] * fnrm[2]).sqrt();
+                        if fl > 1e-14 {
+                            for k in 0..3 {
+                                let n = ns[tri_local[k]];
+                                let nl = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-30);
+                                // Within about 1 degree of the triangle's own normal.
+                                if (n[0] * fnrm[0] + n[1] * fnrm[1] + n[2] * fnrm[2]) / (nl * fl) < 0.9998 {
+                                    normals_flat = false;
+                                }
+                            }
+                        }
+                    }
+                }
                 if tri[0] != tri[1] && tri[1] != tri[2] && tri[2] != tri[0] {
                     let (ordered, col_ord) = if flip_winding ^ (mode == 5 && i % 2 != 0) {
                         ([tri[0], tri[2], tri[1]], [tri_local[0], tri_local[2], tri_local[1]])
@@ -1189,6 +1311,11 @@ pub(crate) fn read_glb_geometry(
         drop_unused_default_slot(&mut out);
         ensure_outward_winding_if_closed(&mut out);
         parts.push((String::new(), String::new(), out));
+    }
+    if normals_seen && normals_flat {
+        for (_, _, m) in &mut parts {
+            m.smooth_angle_deg = None;
+        }
     }
     if parts.is_empty() {
         return Err(if separate_parts { "GLB contained no visual triangle meshes" } else { "GLB contained no triangle meshes" }.into());
