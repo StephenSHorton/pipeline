@@ -680,8 +680,9 @@ These follow from the decisions above and the corrections below.
 - **Measured (2026-12-18, a scratch copy of the farm set, dev bridge and Vite, headless Chrome):** every edit command
   through HTTP (`stages/edit/tests/bridge_check.py`: 89 rows ok, refusals included, and a closed session saved nothing),
   then the bark replay saved Version 3 (check_master 0 fail, check_motion 0 fail, all four maps byte for byte); the
-  row appeared by `edit-event` while the page was open, came back from `edit_list` after a reload, and Stop closed the
-  session with no version saved (`app/scripts/prove-edit.ts`). The app window's own listener was not started.
+  row appeared by `edit-event` while the page was open, came back from `edit_list` after a reload, Stop closed the
+  session with no version saved, and a save made with the page open took the row away and put the new version, marked,
+  in its place with no reload (`app/scripts/prove-edit.ts`). The app window's own listener was not started.
 
 ## Open (not decided)
 

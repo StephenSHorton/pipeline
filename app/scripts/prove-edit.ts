@@ -104,6 +104,21 @@ try {
   must((await call<unknown[]>("list_versions", { asset })).length === count, "and nothing was saved");
   session = null;
   await shot("edit-stopped");
+
+  // a save while the page is open: the row goes, and the saved version stands in its place, marked, with no reload
+  session = (await call<{ session: string }>("edit_open", { asset, from, by: "Claude Code" })).session;
+  must(await says(".vcol-edit", "Claude Code is editing", 15_000), "a second session's row appears");
+  await call("look", { session, views: [SIDE_CAM] });
+  await call("select", { session, name: "lower_jaw", where: { and: [{ box: BOX }, { plane: { ...LIP, side: "below" } }] } });
+  await call("select", { session, name: "upper_lip", where: { and: [{ box: BOX }, { plane: { ...LIP, side: "above" } }] } });
+  await call("cut", { session, between: ["lower_jaw", "upper_lip"], cap: { paint: "darkest", inside: true } });
+  const { n } = await call<{ n: number }>("edit_save", { session, why: "Cut the mouth open along the lip line", by: "Claude Code" });
+  session = null;
+  must(await page.waitForFunction(() => !document.querySelector(".vcol-edit"), { timeout: 15_000 }).then(() => true, () => false), "saving takes the row away");
+  must(await says(".vcol", `Version ${n}`, 15_000) && (await says(".vcol-edited", `Edited from Version ${from} by Claude Code`, 15_000)), `Version ${n} stands in its place, marked as edited by Claude Code`);
+  await page.evaluate((k) => (location.hash = k), `#/asset?${new URLSearchParams({ asset, before: String(from), now: String(n) })}`);
+  must(await says(".asc-main", "Claude Code: Cut the mouth open along the lip line.", 15_000), "the what-changed line gives its why with its name");
+  await shot("edit-saved-live");
 } finally {
   if (session) await call("edit_close", { session }).catch(() => undefined);
   await browser.close();
