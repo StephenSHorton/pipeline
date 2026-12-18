@@ -222,7 +222,7 @@ fn where_() -> Value {
             "selection": t("string", "a named selection"),
             "next_to": t("string", "a named selection: its triangles and every triangle with a corner on one of theirs (a cut's two sides do not touch, so next_to a cut part's cap is that part's rim along the cut)"),
             "paint": {"type": "object", "properties": {"colour": colour(), "within": {"type": "integer", "minimum": 0, "maximum": 765,
-                      "description": "how far from the colour the texel under a triangle's middle may be: the sum of the R, G and B differences, default 60"}},
+                      "description": "how far from the colour a triangle's paint (the mean over its texture: a pixel texture is speckled) may be: the sum of the R, G and B differences, default 90"}},
                       "required": ["colour"], "additionalProperties": false, "description": "the triangles painted near this colour (paint_at finds the model's colours); with and/box for \"the red triangles above the head\""},
             "and": {"type": "array", "items": {"$where": true}, "minItems": 1, "description": "all of these (each a where)"},
             "or": {"type": "array", "items": {"$where": true}, "minItems": 1, "description": "any of these (each a where)"},
@@ -1307,6 +1307,13 @@ mod tests {
         assert!(w(json!({})).is_err());
         assert!(w(json!({"piece": 0, "selection": "a"})).is_err());
         w(json!({"and": [{"piece": 0}, {"not": {"selection": "a"}}]})).unwrap();
+        // select by paint and by a selection's rim (D46)
+        w(json!({"and": [{"paint": {"colour": [216, 54, 62], "within": 90}}, {"not": {"next_to": "lower_jaw_cap"}}]})).unwrap();
+        w(json!({"paint": {"colour": [216, 54, 62]}})).unwrap();
+        assert!(w(json!({"paint": {"colour": [216, 54]}})).is_err());
+        assert!(w(json!({"paint": {"colour": [216, 54, 62], "near": 3}})).is_err());
+        assert!(w(json!({"paint": {"colour": [216, 54, 62], "within": 2000}})).is_err());
+        assert!(w(json!({"next_to": 3})).is_err());
         let r = w(json!({"and": [{"piece": 0}, {"not": {"cube": 1}}]})).unwrap_err();
         assert!(
             r.valid.contains(&"plane".to_string()),

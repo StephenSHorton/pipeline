@@ -177,7 +177,7 @@ The arguments are the table's (`GET /api/<name>`), which is the source of truth 
 | `measure` | no | `what` (`bounds`, `height`, `distance`), `a`, `b` (points, for distance) | metres |
 | `slice` | no | `axis`, `bins`, `within` (`{min, max}`) | `bands: [{from, to, triangles, gap}]` |
 | `paint_at` | no | one of `point`, `box`, `select` | `{colour, brightness, darkest: {point, colour}}` |
-| `select` | yes | `name`, `where` (`box`, `sphere`, `plane {point, normal, side}`, `piece`, `selection`, `next_to` (a selection and every triangle with a corner on one of its spots: a cut part's rim along the cut), `paint {colour, within}` (the texel under a triangle's middle within `within`, default 60, of the colour), `and`, `or`, `not`) | `{name, triangles, bounds, pictures}` |
+| `select` | yes | `name`, `where` (`box`, `sphere`, `plane {point, normal, side}`, `piece`, `selection`, `next_to` (a selection and every triangle with a corner on one of its spots: a cut part's rim along the cut), `paint {colour, within}` (a triangle's paint, the mean of 28 points over its texture, within `within`, default 90, of the colour; paint_at on a part gives its mean), `and`, `or`, `not`) | `{name, triangles, bounds, pictures}` |
 | `selections` | no | none | `[{name, triangles}]` |
 | `cut` | yes | `between` (`[selection, "rest"]`) or `plane`, `cap` (`{paint: "darkest" or [r, g, b], inside}`), `gap` | `{triangles_added, open_edges, caps: [names]}` |
 | `rig_auto` | yes | `kind` | `{joints: [{name, parent, head, tail}]}`, or a refusal naming why ("four-legged animals only in Slice 1") |

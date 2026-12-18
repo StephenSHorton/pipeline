@@ -1,8 +1,9 @@
 """Which triangles a `where` names (the `select` command): a box, a sphere, a plane's side, a piece, a named selection,
 a paint colour, or `and`, `or` and `not` of those. A triangle is in when its middle (the mean of its corners) is.
 
-A paint {colour: [r, g, b], within} takes the triangles whose base colour texel under their middle is within `within`
-(the sum of the R, G and B differences, default 60) of the colour: "the red triangles" is
+A paint {colour: [r, g, b], within} takes the triangles whose paint (the mean of 28 points spread over each triangle's
+texture: a pixel texture is speckled) is within `within` (the sum of the R, G and B differences, default 90, as
+a colour asked for new faces) of the colour; paint_at on a part gives its mean colour to ask for: "the red triangles" is
 {"and": [{"paint": {"colour": [156, 56, 64]}}, {"box": ...}]}.
 
 next_to: a selection's name; the triangles with a corner on a spot of that selection's triangles (theirs included).
@@ -82,11 +83,17 @@ def evaluate(m: Model, w, C: np.ndarray | None = None, planes: dict | None = Non
             raise Refused("the model has no base colour texture to select by paint")
         tex = m.tex["baseColor"]
         H, W = tex.shape[:2]
-        uv = m.A["TEXCOORD_0"][m.F].mean(1)
-        i = np.clip((uv[:, 1] * H).astype(int), 0, H - 1)
-        j = np.clip((uv[:, 0] * W).astype(int), 0, W - 1)
-        off = np.abs(tex[i, j, :3].astype(float) - col).sum(1)
-        return off <= float(v.get("within", 60))
+        # a pixel texture is speckled: a triangle's paint is the mean of 28 points spread over its texture
+        k = np.arange(7)
+        a, b = np.meshgrid(k, k, indexing="ij")
+        keep = a + b <= 6
+        bary = np.c_[a[keep], b[keep], 6 - a[keep] - b[keep]] / 6.0
+        bary = (bary + 1 / 3) / 2                       # pulled halfway to the middle: off the triangle's edges
+        uv = np.einsum("pk,tkc->tpc", bary, m.A["TEXCOORD_0"][m.F])
+        i = np.clip((uv[..., 1] * H).astype(int), 0, H - 1)
+        j = np.clip((uv[..., 0] * W).astype(int), 0, W - 1)
+        off = np.abs(tex[i, j, :3].astype(float).mean(1) - col).sum(-1)
+        return off <= float(v.get("within", 90))
     if k in ("and", "or"):
         if not isinstance(v, list) or not v:
             raise Refused(f"{k} takes a list of wheres")

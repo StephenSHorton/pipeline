@@ -527,18 +527,22 @@ def test_named_views_follow_the_declared_front(made, tmp_path):
 
 
 def test_select_by_paint(made, tmp_path):
-    # "the red triangles above the head": select by the texel under each triangle's middle, with a box
+    # "the red triangles above the head": a triangle's paint is the mean over its texture (a pixel texture is speckled)
+    import where as WH
     w = start(made, tmp_path)
     r = w.ok("select", name="lips", where={"paint": {"colour": list(TX.LIPS), "within": 30}})
     m = model(w)
+    assert 0 < r["triangles"] < len(m.F) // 4
     tex = m.tex["baseColor"]
     H, W_ = tex.shape[:2]
     uv = m.A["TEXCOORD_0"][m.F].mean(1)
-    col = tex[np.clip((uv[:, 1] * H).astype(int), 0, H - 1), np.clip((uv[:, 0] * W_).astype(int), 0, W_ - 1), :3]
-    want = np.abs(col.astype(int) - TX.LIPS).sum(1) <= 30
-    assert want.any() and r["triangles"] == int(want.sum()) and (m.sel["lips"]["tris"] == want).all()
+    mid = tex[np.clip((uv[:, 1] * H).astype(int), 0, H - 1), np.clip((uv[:, 0] * W_).astype(int), 0, W_ - 1), :3]
+    on_lips = np.abs(mid.astype(int) - TX.LIPS).sum(1) <= 30
+    sel = m.sel["lips"]["tris"]
+    assert (sel & on_lips).sum() >= 0.8 * sel.sum(), "the lips' triangles, read over their texture"
+    assert (WH.evaluate(m, {"paint": {"colour": list(TX.LIPS), "within": 30}}) == sel).all()
     both = w.ok("select", name="some", where={"and": [{"paint": {"colour": list(TX.COAT)}}, TOP]})
-    assert 0 < both["triangles"] < r["triangles"] + 10_000
+    assert 0 < both["triangles"]
     ans = w.ask("select", name="none", where={"paint": {"colour": [0, 255, 0], "within": 0}})
     assert not ans["ok"], ans
 

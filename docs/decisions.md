@@ -928,8 +928,8 @@ These follow from the decisions above and the corrections below.
     "open a mouth" recipe starts the jaw's box in front of the throat (a box reaching the throat leaves the tongue
     cap showing under the chin).
   - `where` takes `next_to` (a selection's triangles and every triangle with a corner on one of their spots; a cut's
-    two sides do not touch, so next_to a cut part's cap is its rim) and `paint {colour, within}` (the texel under a
-    triangle's middle within `within`, default 60, of the colour).
+    two sides do not touch, so next_to a cut part's cap is its rim) and `paint {colour, within}` (a triangle's paint,
+    the mean of 28 points over its texture, within `within`, default 90, of the colour).
   - The named views turn with the model's declared front (asset.json `axes.front`), which the summary gives as
     `front`: on the hen (-z) `front` shows her face. Points, cameras and the ruler stay in the model's own axes.
   - A fold refused by `transform` names the smallest falloff radius it measured to fold nothing.
@@ -951,7 +951,8 @@ These follow from the decisions above and the corrections below.
   (D41).
 - **Picks of this fix's builder, not the owner's words:** moving the jaw rather than growing walls (thicken stays for
   parts that are not a cut lip); the rim is whatever touches the cap, so a coarse jaw moves few spots (4 on the dog);
-  paint is read under the triangle's middle, as every other `where` reads a triangle; `within` defaults to 60; the fold
+  paint is the mean of 28 points over each triangle's texture (the hen's comb is speckled red: a share of single
+  texels took only 16 of its triangles at 60); `within` defaults to 90, the distance `add` and `cut` accept for a colour; the fold
   hint tries radii from 1 cm to twice the part's size and names none for a mirror; every picture goes with the version,
   however many; the help is in `GET /api` whole (about 70 kB with it).
 - **Measured (2026-12-18, a `cp -c` copy of the farm set, this fix's dev bridge over HTTP, 40 calls; the cold dog
@@ -959,8 +960,14 @@ These follow from the decisions above and the corrections below.
   28 ok, 2 warn (7 pieces: the jaw, tongue and four fangs; the flat roughness Version 2 already had); the triangles row
   "1254 triangles; 1106 when the session opened"; check_motion on Bark 0 fail, 0 warn; 18 pictures kept in
   `takes/3/edit/`. Closed, from the side, three-quarter and front: no ledge, no pale strip, no cap under the chin; open,
-  the jaw reads solid from the side. The hen's Version 4 (the cold hen agent's): `front` shows her face.
-- **Not done:** opening a rigged version to edit it again; painting a new texel (the tongue is the rust the dog's
+  the jaw reads solid from the side. The jaw is 3.64 cm deep at the chin at rest (2.64 cm with the same cut and no
+  move; the move added 1 cm, as the cold agent's thicken did). The hen's Version 4 (the cold hen agent's): `front`
+  shows her face. On a copy of the hen's Version 2, `paint` with the comb's mean colour from `paint_at`
+  ([216, 54, 62]) and a box round the head took 49 triangles, 35 of the 39 the cold agent's two boxes took (the rest
+  red triangles at the comb's base); at `within` 60, 30 triangles (25 of the 39).
+- **Not done:** opening a rigged version to edit it again (`model.py` refuses a master with a skin: it needs the
+  skin's joints and inverse binds read back into bones with heads and tails, JOINTS_0 and WEIGHTS_0 into the weights,
+  and each clip's samplers back into keys, whose eases are lost; the session's selections are not in the file); painting a new texel (the tongue is the rust the dog's
   texture has, Slice 4); joining after a cut (D45); the hen's hat placement (the cold agent's, left as it saved it).
 
 ## Open (not decided)
