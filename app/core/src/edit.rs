@@ -1032,6 +1032,8 @@ pub fn undo(svc: &Service, a: &Value, ctx: &Ctx) -> Result<Value, Refusal> {
         let keep = s.meta.history.len() - 2;
         go_to(svc, &mut s, keep)
     };
+    // answered as every editing command answers: what this call did, and the summary
+    let r = r.map(|sum| json!({"changed": "undid the last change", "summary": sum}));
     if r.is_ok() {
         s.meta.last = Some("undid the last change".into());
     }
@@ -1075,6 +1077,8 @@ pub fn rollback(svc: &Service, a: &Value, ctx: &Ctx) -> Result<Value, Refusal> {
             None => Err(Refusal::new(format!("checkpoint \"{tag}\" was undone"))),
         },
     };
+    let r = r
+        .map(|sum| json!({"tag": tag, "changed": format!("rolled back to {tag}"), "summary": sum}));
     if r.is_ok() {
         s.meta.last = Some(format!("rolled back to {tag}"));
     }
@@ -1225,14 +1229,21 @@ fn save_locked(svc: &Service, s: &mut Session, a: &Value, ctx: &Ctx) -> Result<V
         if concept.is_dir() {
             copy_dir(&concept, &tmp.join("concept")).map_err(io(&concept))?;
         }
-        for rel in [&s.meta.last_look, &s.meta.last_frames]
-            .into_iter()
-            .flatten()
-        {
-            let p = asset.join(rel);
-            if let Some(f) = p.file_name().filter(|_| p.is_file()) {
+        // every picture the session drew goes with the version (a rigged version cannot be opened again to draw more)
+        let pics = s.dir.join("pictures");
+        let mut drawn: Vec<PathBuf> = std::fs::read_dir(&pics)
+            .map(|d| {
+                d.flatten()
+                    .map(|e| e.path())
+                    .filter(|p| p.is_file())
+                    .collect()
+            })
+            .unwrap_or_default();
+        drawn.sort();
+        for p in &drawn {
+            if let Some(f) = p.file_name() {
                 std::fs::create_dir_all(tmp.join("edit")).map_err(io(&tmp))?;
-                std::fs::copy(&p, tmp.join("edit").join(f)).map_err(io(&p))?;
+                std::fs::copy(p, tmp.join("edit").join(f)).map_err(io(p))?;
             }
         }
         let tris = std::fs::read(export.join("asset.json"))
@@ -1243,7 +1254,18 @@ fn save_locked(svc: &Service, s: &mut Session, a: &Value, ctx: &Ctx) -> Result<V
             .unwrap_or(0);
         // no triangle budget for an edit (D41, the owner: "there should be no budget limits"): check_master's own limit
         // is never below the model's count, and nothing is said about the kind's budget
-        let rows = check_master(svc, &master, s.meta.size, s.meta.budget.max(tris))?;
+        let mut rows = check_master(svc, &master, s.meta.size, s.meta.budget.max(tris))?;
+        // its triangles row says "N triangles, limit M": for an edit it gives the two counts and no limit
+        let from = s.meta.summary["triangles_from"].as_u64();
+        for r in rows.iter_mut().filter(|r| r["id"] == "triangles") {
+            r["status"] = json!("ok");
+            r["text"] = json!(match from {
+                Some(f) => format!(
+                    "{tris} triangles; {f} when the session opened (information: an edit has no triangle budget)"
+                ),
+                None => format!("{tris} triangles (information: an edit has no triangle budget)"),
+            });
+        }
         let mut checks = Checks::default();
         for r in &rows {
             checks.count(&format!("{} x", r["status"].as_str().unwrap_or("")));
@@ -1279,8 +1301,12 @@ fn save_locked(svc: &Service, s: &mut Session, a: &Value, ctx: &Ctx) -> Result<V
     };
     let rigged = crate::service::rigged(&export);
     let (m_asset, m_name, m_from) = (s.meta.asset.clone(), s.meta.name.clone(), s.meta.from);
+    let kept = std::fs::read_dir(tmp.join("edit"))
+        .map(|d| d.count())
+        .unwrap_or(0);
     let answer_of = |n: u32| {
-        json!({"asset": m_asset, "name": m_name, "n": n, "from": m_from, "checks": checks, "rows": rows,
+        json!({"pictures": {"kept": kept, "folder": format!("takes/{n}/edit"), "how": "GET /api/file?asset=<asset>&rel=<folder>/<name>: every picture the session drew"},
+               "asset": m_asset, "name": m_name, "n": n, "from": m_from, "checks": checks, "rows": rows,
                "triangles": saved["summary"]["triangles"], "triangles_from": saved["summary"]["triangles_from"],
                "rigged": rigged, "clips": saved["clips"], "files": if rigged { json!(crate::service::RIGGED) } else { json!("none written for an edited version yet: write_files makes none") }})
     };
@@ -1295,6 +1321,7 @@ fn save_locked(svc: &Service, s: &mut Session, a: &Value, ctx: &Ctx) -> Result<V
         {
             if let Some(last) = log["calls"].as_array_mut().and_then(|c| c.last_mut()) {
                 last["answer"]["n"] = json!(n);
+                last["answer"]["pictures"]["folder"] = json!(format!("takes/{n}/edit"));
             }
             let _ = versions::write_json(&tmp_dir.join("edit.json"), &log);
         }

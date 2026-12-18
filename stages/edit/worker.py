@@ -160,7 +160,7 @@ class Worker:
         if isinstance(v, str):
             if v not in RA.VIEWS:
                 raise Refused(f"no view named {v!r}", VIEWS)
-            return v, RA.named(v, lo, hi)
+            return v, RA.named(v, lo, hi, self.model().front())
         if isinstance(v, dict) and set(v) == {"from", "at"}:
             try:
                 return "camera", RA.custom(v["from"], v["at"])
@@ -294,7 +294,7 @@ class Worker:
         half = max(float((hi - lo).max()) * 1.1, 0.06 * float((mhi - mlo).max()), 0.02)
         tiles = []
         for v in ("right", "front", "three_quarter"):
-            cam = RA.named(v, mlo, mhi)
+            cam = RA.named(v, mlo, mhi, m.front())
             cam.c, cam.half = ctr, half
             tiles.append(RA.picture(m, m.P, cam, 320, "paint", mask, False, f"{name}: {v}"))
         sheet = Image.new("RGB", (320 * len(tiles), 320))
@@ -482,7 +482,7 @@ class Worker:
         used = np.unique(m.F)
         lo = np.minimum(np.array(m.meta["frame"]["min"]), Xs[:, used].min((0, 1)))
         hi = np.maximum(np.array(m.meta["frame"]["max"]), Xs[:, used].max((0, 1)))
-        cam = RA.named(view, lo, hi)
+        cam = RA.named(view, lo, hi, m.front())
         # zoomed on what moves (a bark moves the head, not the whole dog), unless most of the model moves
         all_t = CL.posed(m, c["name"], CL.frame_times(c))[:, used]
         disp = np.linalg.norm(all_t - m.P[used][None], axis=2).max(0)
@@ -492,7 +492,7 @@ class Worker:
             mv = all_t[:, moved].reshape(-1, 3)
             mlo, mhi = mv.min(0), mv.max(0)
             ctr, ext = (mlo + mhi) / 2, float((mhi - mlo).max())
-            zcam = RA.named(view, mlo, mhi)
+            zcam = RA.named(view, mlo, mhi, m.front())
             cam.c = ctr
             cam.half = min(cam.half, max(zcam.half * 1.5, 0.12 * float((hi - lo).max())))
         tile = 320

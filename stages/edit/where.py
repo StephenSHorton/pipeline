@@ -1,5 +1,13 @@
 """Which triangles a `where` names (the `select` command): a box, a sphere, a plane's side, a piece, a named selection,
-or `and`, `or` and `not` of those. A triangle is in when its middle (the mean of its corners) is.
+a paint colour, or `and`, `or` and `not` of those. A triangle is in when its middle (the mean of its corners) is.
+
+A paint {colour: [r, g, b], within} takes the triangles whose base colour texel under their middle is within `within`
+(the sum of the R, G and B differences, default 60) of the colour: "the red triangles" is
+{"and": [{"paint": {"colour": [156, 56, 64]}}, {"box": ...}]}.
+
+next_to: a selection's name; the triangles with a corner on a spot of that selection's triangles (theirs included).
+A cut's two sides are apart (their spots 5e-5 m from each other), so next_to a cut jaw's cap is the jaw's rim along
+the cut: {"and": [{"selection": "jaw_skin"}, {"not": {"next_to": "lower_jaw_cap"}}]} is the jaw without that rim.
 
 A plane {point, normal, side} keeps the side the normal points to (`above`, the default) or the other (`below`).
 Pieces are numbered by size, the largest first (0), as the summary counts them. Unknown keys and names are refused
@@ -11,7 +19,7 @@ import numpy as np
 
 from model import Model, Refused
 
-KEYS = ("box", "sphere", "plane", "piece", "selection", "and", "or", "not")
+KEYS = ("box", "sphere", "plane", "piece", "selection", "next_to", "paint", "and", "or", "not")
 
 
 def _vec(v, what):
@@ -56,6 +64,29 @@ def evaluate(m: Model, w, C: np.ndarray | None = None, planes: dict | None = Non
         return t["piece_of"] == v
     if k == "selection":
         return m.selection(v).copy()
+    if k == "next_to":
+        from mesh import weld
+        sel = m.selection(v)
+        _, _, corner_of = weld(m.P, m.F)
+        T = corner_of[m.F]
+        on = np.zeros(int(corner_of.max()) + 1, bool)
+        on[T[sel].ravel()] = True
+        return on[T].any(1)
+    if k == "paint":
+        if not isinstance(v, dict) or "colour" not in v:
+            raise Refused("paint takes {colour: [r, g, b], within}", ["colour", "within"])
+        col = np.asarray(v["colour"], float)
+        if col.shape != (3,):
+            raise Refused("paint.colour must be three numbers [r, g, b], 0 to 255")
+        if "baseColor" not in m.tex or "TEXCOORD_0" not in m.A:
+            raise Refused("the model has no base colour texture to select by paint")
+        tex = m.tex["baseColor"]
+        H, W = tex.shape[:2]
+        uv = m.A["TEXCOORD_0"][m.F].mean(1)
+        i = np.clip((uv[:, 1] * H).astype(int), 0, H - 1)
+        j = np.clip((uv[:, 0] * W).astype(int), 0, W - 1)
+        off = np.abs(tex[i, j, :3].astype(float) - col).sum(1)
+        return off <= float(v.get("within", 60))
     if k in ("and", "or"):
         if not isinstance(v, list) or not v:
             raise Refused(f"{k} takes a list of wheres")

@@ -293,6 +293,20 @@ def test_a_fold_and_an_empty_reduce_are_refused(made, tmp_path):
     before = state(w)
     ans = w.ask("transform", select="tail", rotate=[30, 0, 0], pivot=[0, 0.4, -0.35])
     assert not ans["ok"] and "inside out" in ans["error"], ans
+    assert state(w) == before
+    # the refusal names a falloff radius it measured to fold nothing; that call then works
+    if ans["valid"]:
+        import json
+        fo = json.loads(ans["valid"][0])["falloff"]
+        assert f"radius {fo['radius']:g} m" in ans["error"], ans
+        r = w.ask("transform", select="tail", rotate=[30, 0, 0], pivot=[0, 0.4, -0.35], falloff=fo)
+        assert r["ok"] and r["result"]["turned_over"] == 0, r
+        w.close()
+        w = start(made, tmp_path / "again")
+        w.ok("select", name="tail", where={"box": {"min": [-0.1, 0.3, -0.6], "max": [0.1, 0.5, -0.3]}})
+        before = state(w)
+    else:
+        assert "no falloff radius" in ans["error"], ans
     # the voxel animal's every face has its own texel: nothing folds without smearing paint
     ans = w.ask("reduce", to=300)
     assert not ans["ok"] and "nothing was reduced" in ans["error"], ans
@@ -418,11 +432,38 @@ def test_add_joined_refusals_change_nothing(made, tmp_path):
     ans = w.ask("add", shape="box", join=True, at=[0, 3, 0], size=0.1)
     assert not ans["ok"] and "touches no part" in ans["error"], ans
     assert state(w) == before
-    w.close()
-    w2 = Worker(tmp_path / "nosculta", env={"SCULTA": str(tmp_path / "no-such-sculta")})
-    w2.ok("open", master=str(made / "master.glb"), asset_json=None, stem="t", kind=None, height_m=None, budget=1107)
-    ans = w2.ask("add", shape="box", join=True, at=[0, 0.5, 0], size=0.1)
+
+
+def test_add_joined_with_no_sculta_built_is_refused_naming_the_build(made, tmp_path):
+    # needs no sculta at all, so it runs in every suite
+    w = Worker(tmp_path / "nosculta", env={"SCULTA": str(tmp_path / "no-such-sculta")})
+    w.ok("open", master=str(made / "master.glb"), asset_json=None, stem="t", kind=None, height_m=None, budget=1107)
+    before = state(w)
+    ans = w.ask("add", shape="box", join=True, at=[0, 0.5, 0], size=0.1)
     assert not ans["ok"] and "bin/build-sculta" in ans["error"], ans
+    assert state(w) == before
+
+
+@needs_sculta
+@pytest.mark.skipif(not (DOG / "master.glb").is_file(), reason="the farm dog is not there (PIPELINE_ASSETS)")
+def test_add_joined_after_a_cut_is_refused_and_changes_nothing(tmp_path):
+    # the dog's cut leaves its hinge edge shared by four triangles (D37), which the union cannot take
+    import replay as RP
+    src = tmp_path / "v2"
+    src.mkdir()
+    for f in ("master.glb", "asset.json"):
+        shutil.copyfile(DOG / f, src / f)
+    w = Worker(tmp_path / "dog" / "edits" / "s")
+    w.ok("open", master=str(src / "master.glb"), asset_json=str(src / "asset.json"), stem="dog", kind="animal",
+         height_m=0.7, budget=1107)
+    for c, a in RP.calls():
+        if c in ("select", "cut"):
+            w.ok(c, **a)
+    before = state(w)
+    ans = w.ask("add", shape="cyl", name="hat", at=[-0.008, 0.663, 0.351], size=[0.12, 0.012, 0.11],
+                paint=[20, 20, 20], segments=12, join=True)
+    assert not ans["ok"] and "before the cut" in ans["error"], ans
+    assert state(w) == before
 
 
 @needs_sculta
@@ -457,3 +498,95 @@ def test_a_joined_hat_on_the_hen(tmp_path):
                  segments=12)
         assert r["summary"]["open_edges"] == 0 and r["summary"]["pieces"] == 1
     saved_ok(w, src, tmp_path, size=512)
+
+
+def test_named_views_follow_the_declared_front(made, tmp_path):
+    # a model whose asset.json says it faces -z (the farm hen): `front` shows its face, as `back` does at +z
+    import json
+    import raster as RA
+    from PIL import Image
+    src = tmp_path / "turned"
+    src.mkdir()
+    shutil.copyfile(made / "master.glb", src / "master.glb")
+    doc = json.loads((made / "asset.json").read_text())
+    doc["axes"] = {**doc.get("axes", {}), "front": "-z"}
+    (src / "asset.json").write_text(json.dumps(doc))
+    w = Worker(tmp_path / "t" / "edits" / "s")
+    s = w.ok("open", master=str(src / "master.glb"), asset_json=str(src / "asset.json"), stem="animal", kind="animal",
+             height_m=0.75, budget=1107)
+    assert s["front"] == "-z"
+    assert start(made, tmp_path).ok("summary")["front"] == "+z"
+    turned = Image.open(w.ok("look", views=["front"], size=128)["pictures"][0]["path"])
+    w2 = start(made, tmp_path, name="s2")
+    plain = Image.open(w2.ok("look", views=["back"], size=128)["pictures"][0]["path"])
+    a, b = np.asarray(turned).astype(int)[16:], np.asarray(plain).astype(int)[16:]     # below the view's name
+    assert (np.abs(a - b).max(-1) > 8).mean() < 0.01, "front of a -z model is the back view of a +z one"
+    lo, hi = np.zeros(3), np.ones(3)
+    assert np.allclose(RA.named("front", lo, hi, "-z").d, RA.named("back", lo, hi).d)
+    assert np.allclose(RA.named("right", lo, hi, "+x").d, [0, 0, 1])     # facing +x, its right side is +z
+
+
+def test_select_by_paint(made, tmp_path):
+    # "the red triangles above the head": select by the texel under each triangle's middle, with a box
+    w = start(made, tmp_path)
+    r = w.ok("select", name="lips", where={"paint": {"colour": list(TX.LIPS), "within": 30}})
+    m = model(w)
+    tex = m.tex["baseColor"]
+    H, W_ = tex.shape[:2]
+    uv = m.A["TEXCOORD_0"][m.F].mean(1)
+    col = tex[np.clip((uv[:, 1] * H).astype(int), 0, H - 1), np.clip((uv[:, 0] * W_).astype(int), 0, W_ - 1), :3]
+    want = np.abs(col.astype(int) - TX.LIPS).sum(1) <= 30
+    assert want.any() and r["triangles"] == int(want.sum()) and (m.sel["lips"]["tris"] == want).all()
+    both = w.ok("select", name="some", where={"and": [{"paint": {"colour": list(TX.COAT)}}, TOP]})
+    assert 0 < both["triangles"] < r["triangles"] + 10_000
+    ans = w.ask("select", name="none", where={"paint": {"colour": [0, 255, 0], "within": 0}})
+    assert not ans["ok"], ans
+
+
+def test_next_to_is_a_cut_parts_rim_and_moving_inside_it_keeps_the_lip(made, tmp_path):
+    # the jaw's depth without a ledge at the closed lip (the review of Slice 3): move the jaw's skin less its rim along
+    # the cut; the lip's spots stay where they were, so the closed mouth shows no step and no wall
+    w = start(made, tmp_path)
+    w.ok("select", name="lower_jaw", where=JAW)
+    w.ok("cut", between=["lower_jaw", "rest"], cap={"paint": "darkest", "inside": True})
+    w.ok("select", name="jaw_skin", where={"and": [{"selection": "lower_jaw"}, {"not": {"selection": "lower_jaw_cap"}}]})
+    rim = w.ok("select", name="rim", where={"and": [{"selection": "jaw_skin"}, {"next_to": "lower_jaw_cap"}]})
+    r = w.ok("select", name="jaw_under", where={"and": [{"selection": "jaw_skin"}, {"not": {"next_to": "lower_jaw_cap"}}]})
+    m0 = model(w)
+    assert 0 < rim["triangles"] and 0 < r["triangles"]
+    from mesh import weld
+    _, _, co = weld(m0.P, m0.F)
+    cap_spots = set(co[m0.F[m0.sel["lower_jaw_cap"]["tris"]]].ravel())
+    assert all(set(co[m0.F[k]]) & cap_spots for k in np.where(m0.sel["rim"]["tris"])[0])
+    assert not any(set(co[m0.F[k]]) & cap_spots for k in np.where(m0.sel["jaw_under"]["tris"])[0])
+    t = w.ok("transform", select="jaw_under", move=[0, -0.01, 0])
+    assert t["summary"]["triangles"] == len(m0.F) and t["summary"]["open_edges"] == 0, "a move adds no triangle"
+    m = model(w)
+    from scipy.spatial import cKDTree
+    before = m0.P[np.isin(co, np.array(sorted(cap_spots)))]
+    d, _ = cKDTree(m.P).query(before)
+    assert d.max() < 1e-7, "the lip and the cap stay put"
+    moved = m0.P[np.unique(m0.F[m0.sel["jaw_under"]["tris"]])]
+    assert cKDTree(m.P).query(moved + [0, -0.01, 0])[0].max() < 1e-7, "the rest of the jaw went 1 cm down"
+    ans = w.ask("select", name="x", where={"next_to": "nowhere"})
+    assert not ans["ok"] and "lower_jaw" in ans["valid"]
+
+
+def test_weights_name_a_cap_only_when_it_follows_the_wrong_side(made, tmp_path):
+    # the dog prover: weighting the tongue warned that the tongue cap follows the jaw (it should); weighting a fang to
+    # the head warned that the palate follows the head (it should). A palate following the jaw is still named.
+    w = start(made, tmp_path)
+    w.ok("select", name="lower_jaw", where=JAW)
+    w.ok("cut", between=["lower_jaw", "rest"], cap={"paint": "darkest", "inside": True})
+    notes = w.ok("rig_auto")["notes"]
+    assert not any("no inside to show" in n for n in notes), "the mouth was cut open in this session"
+    w.ok("bone_set", name="jaw", head=[0, 0.55, 0.375], tail=[0, 0.52, 0.52])
+    w.ok("skin_auto")
+    # a palate set to follow the jaw is named when the jaw is weighted
+    w.ok("weights", bone="jaw", select="lower_jaw_cap_rest", value=1)
+    r = w.ok("weights", bone="jaw", select="lower_jaw", value=1)
+    assert any(x.startswith("lower_jaw_cap_rest") for x in r["across_cut"]), r["across_cut"]
+    w.ok("weights", bone="head", select="lower_jaw_cap_rest", value=1)
+    assert w.ok("weights", bone="jaw", select="lower_jaw_cap", value=1)["across_cut"] == []
+    w.ok("select", name="ear", where=EAR)
+    assert w.ok("weights", bone="head", select="ear", value=1)["across_cut"] == []

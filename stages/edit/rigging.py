@@ -54,6 +54,12 @@ def rig_auto(m: Model, args: dict) -> dict:
     except ValueError as e:
         raise Refused(f"no rig: {e}") from e
     sk = SK.build(body)
+    # the body reader sees a closed muzzle either way; a session that already cut a part free has an inside to show
+    caps = sorted(n for n in m.sel if n.endswith("_cap") or n.endswith("_cap_rest"))
+    if caps:
+        body.notes = [("the mouth was cut open in this session (" + ", ".join(caps) + " are its inside): "
+                       "check that the jaw bone's head sits at the back of the cut, the hinge")
+                      if n.startswith("the mouth is closed in the model") else n for n in body.notes]
     m.bones = [{"name": n, "parent": sk.names[p] if p >= 0 else None, "head": sk.pos[j].tolist(), "tail": sk.tip[j].tolist()}
                for j, (n, p) in enumerate(zip(sk.names, sk.parent))]
     m.rig = {"auto": True, "words": m.meta.get("stem"),
@@ -284,6 +290,16 @@ def weights(m: Model, args: dict) -> dict:
             if not own.any():
                 continue
             wm = float(W[np.unique(m.F[sl["tris"]])[own], j].mean())
+            # a cut names its caps <part>_cap (the part's own side, a jaw's tongue) and <part>_cap_rest (the other side,
+            # the palate): a <part>_cap following the bone its part follows is where it should be
+            # and a <part>_cap_rest is wrong only following the bone the part itself follows (a palate going with the jaw);
+            # following another bone (the head, as the muzzle does) is where it should be
+            own_side = nm.endswith("_cap")
+            base = m.sel.get(nm[:-len("_cap")] if own_side else nm[:-len("_cap_rest")])
+            if base is not None and base["tris"].any():
+                part_follows = float(W[np.unique(m.F[base["tris"]]), j].mean()) > 0.5
+                if part_follows == own_side:
+                    continue
             if wm > 0.2 and value > 0.5:
                 across.append(f"{nm}, a cap on the other side of a cut, still follows {bone} ({wm:.2f}): set its own "
                               f"side's bone on it with weights, or it moves with {bone}")

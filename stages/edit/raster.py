@@ -5,7 +5,8 @@ light). Here each picture is drawn in two passes: the triangles are rasterised o
 buffer, then the colours come from that buffer: base colour (nearest texel) times the occlusion map, lit by two
 lights from the face's own normal (flat shading), or a colour per part, bone or weight. Orthographic cameras.
 
-Named views, for a model facing +Z with +Y up (the master contract):
+Named views, for a model facing +Z with +Y up (the master contract). A model whose asset.json declares another front
+(axes.front: -z, +x or -x) gets every named view turned with it, so `front` always shows its face:
   front          from in front (+Z), looking back along -Z
   back           from behind (-Z)
   right, left    from the model's own right (-X) and left (+X); the right view shows it facing right, as the drawn
@@ -64,8 +65,20 @@ class Camera:
         return None
 
 
-def named(view: str, lo, hi) -> Camera:
+FRONTS = ("+z", "-z", "+x", "-x")
+
+
+def turn_to(front: str | None):
+    """The turn about +y that takes the contract's front (+z) to the model's declared front (asset.json axes.front)."""
+    a = {"+z": 0.0, "+x": 90.0, "-z": 180.0, "-x": -90.0}.get(front or "+z", 0.0)
+    c, s = np.cos(np.radians(a)), np.sin(np.radians(a))
+    return np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
+
+
+def named(view: str, lo, hi, front: str | None = None) -> Camera:
     d, up = VIEWS[view]
+    R = turn_to(front)
+    d, up = R @ np.asarray(d, float), R @ np.asarray(up, float)
     c = (np.asarray(lo) + np.asarray(hi)) / 2
     cam = Camera(d, up, c, 1.0)
     box = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])

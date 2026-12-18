@@ -237,7 +237,25 @@ class Model:
                 "pieces": int(t["pieces"]), "open_edges": t["open_edges"], "holes": holes(self) if t["open_edges"] else [],
                 "maps": self.maps,
                 "skinned": self.W is not None and bool(self.bones), "joints": self.bone_names(),
-                "clips": self.clip_names(), "selections": list(self.sel), "changed": changed}
+                "clips": self.clip_names(), "selections": list(self.sel),
+                "front": self.front(), "changed": changed}
+
+    def front(self) -> str:
+        """The way the model faces: asset.json's axes.front when it says -z, +x or -x, else the contract's +z. The named
+        views follow it (front shows its face); points and cameras stay in the model's own axes."""
+        f = self.meta.get("front")
+        if f is None:
+            f = "+z"
+            aj = self.meta.get("asset_json")
+            try:
+                d = json.loads(Path(aj).read_text()) if aj else {}
+                g = (d.get("axes") or {}).get("front")
+                if g in ("+z", "-z", "+x", "-x"):
+                    f = g
+            except (OSError, ValueError):
+                pass
+            self.meta["front"] = f
+        return f
 
     # ---- selections -----------------------------------------------------------------------------------------------
     def selection(self, name: str) -> np.ndarray:

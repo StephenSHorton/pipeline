@@ -210,7 +210,7 @@ pub const EASES: [&str; 8] = [
 pub const CHANNELS_KEYED: [&str; 6] = ["rx", "ry", "rz", "x", "y", "z"];
 
 fn where_() -> Value {
-    json!({"type": "object", "description": "which triangles: exactly one of box, sphere, plane, piece, selection, and, or, not",
+    json!({"type": "object", "description": "which triangles: exactly one of box, sphere, plane, piece, selection, next_to, paint, and, or, not",
         "properties": {
             "box": box_(),
             "sphere": {"type": "object", "properties": {"centre": point("metres"), "radius": {"type": "number", "minimum": 0}},
@@ -220,6 +220,10 @@ fn where_() -> Value {
                       "required": ["point", "normal"], "additionalProperties": false},
             "piece": {"type": "integer", "minimum": 0, "description": "a separate piece, by its number in the summary"},
             "selection": t("string", "a named selection"),
+            "next_to": t("string", "a named selection: its triangles and every triangle with a corner on one of theirs (a cut's two sides do not touch, so next_to a cut part's cap is that part's rim along the cut)"),
+            "paint": {"type": "object", "properties": {"colour": colour(), "within": {"type": "integer", "minimum": 0, "maximum": 765,
+                      "description": "how far from the colour the texel under a triangle's middle may be: the sum of the R, G and B differences, default 60"}},
+                      "required": ["colour"], "additionalProperties": false, "description": "the triangles painted near this colour (paint_at finds the model's colours); with and/box for \"the red triangles above the head\""},
             "and": {"type": "array", "items": {"$where": true}, "minItems": 1, "description": "all of these (each a where)"},
             "or": {"type": "array", "items": {"$where": true}, "minItems": 1, "description": "any of these (each a where)"},
             "not": {"$where": true, "description": "everything but this (a where)"}
@@ -509,12 +513,12 @@ bounds and height in metres, pieces, open edges and holes, the paint maps, skin,
         row("edit_list", "Session", "The open edit sessions, also those left open when the app closed", none(),
             "[{session, asset, name, stem, from, by, opened, calls, changes, last, picture, live, summary}]", json!({}), |svc, _, _, _| edit::list(svc)),
         row("undo", "Session", "Take back the last change", props(json!({"session": session()}), &["session"]),
-            "the summary", json!({"session": "dog-1a2b3c"}), |svc, _, a, ctx| edit::undo(svc, a, ctx))
+            "{changed, summary}", json!({"session": "dog-1a2b3c"}), |svc, _, a, ctx| edit::undo(svc, a, ctx))
             .help("Refused when nothing has changed since the session opened (or since the last rollback took it there)."),
         row("checkpoint", "Session", "Name this point, to roll back to", props(json!({"session": session(), "tag": t("string", "a name")}), &["session", "tag"]),
             "{tag, summary}", json!({"session": "dog-1a2b3c", "tag": "before-cut"}), |svc, _, a, ctx| edit::checkpoint(svc, a, ctx)),
         row("rollback", "Session", "Go back to a checkpoint; the changes after it are gone", props(json!({"session": session(), "tag": t("string", "a checkpoint's name")}), &["session", "tag"]),
-            "the summary", json!({"session": "dog-1a2b3c", "tag": "before-cut"}), |svc, _, a, ctx| edit::rollback(svc, a, ctx))
+            "{tag, changed, summary}", json!({"session": "dog-1a2b3c", "tag": "before-cut"}), |svc, _, a, ctx| edit::rollback(svc, a, ctx))
             .help("An unknown tag is refused with the tags there are. A checkpoint taken back by undo is gone."),
         row("edit_close", "Session", "Close a session without saving; its folder is removed",
             props(json!({"session": session(), "asset": t("string", "only when the same session is in two assets (a copied set): the one to close it in")}), &["session"]),
@@ -524,13 +528,13 @@ A set copied while a session was open holds that session twice; every other comm
 edit_close with `asset` closes it in the one given."),
         row("edit_save", "Session", "Save the session as the asset's next version (Version N+1), beside the one it was opened from",
             props(json!({"session": session(), "why": t("string", "one line: what changed and why"), "by": t("string", "who edited (default: as opened)")}), &["session", "why"]),
-            "{asset, n, checks, rows, rigged, files}", json!({"session": "dog-1a2b3c", "why": "Mouth opens; Bark clip", "by": "Claude Code"}),
+            "{asset, n, checks, rows, triangles, triangles_from, pictures, rigged, files}", json!({"session": "dog-1a2b3c", "why": "Mouth opens; Bark clip", "by": "Claude Code"}),
             |svc, _, a, ctx| edit::save(svc, a, ctx))
             .help("Writes takes/<N+1>/ (the number is taken at this moment) with export/<stem>/master.glb and asset.json, <stem>.glb, \
-settings.json and concept/ from the version it was opened from, edit.json (every call and answer) and edit/ (the last look and frames \
-pictures). version.json says why: {kind: \"edit\", text, by, from}. Refused, with the session kept open: while the asset is being made; \
+settings.json and concept/ from the version it was opened from, edit.json (every call and answer) and edit/ (every \
+picture the session drew; `pictures` in the answer says where). version.json says why: {kind: \"edit\", text, by, from}. Refused, with the session kept open: while the asset is being made; \
 with no change; when check_master fails the new master (its rows are given). There is no triangle budget for an edit: the answer \
-gives triangles and triangles_from as information. A rigged version's game files read \"not made for rigged models yet\". The session is closed once saved."),
+gives triangles and triangles_from as information, and the triangles row says the two counts and no limit. A rigged version's game files read \"not made for rigged models yet\". The session is closed once saved."),
         // ---- the edit worker's commands (docs/edit-worker.md) ----
         row("look", "Look", "Pictures of the model in the PSX look, textured, nearest texels",
             props(json!({"session": session(),
@@ -723,8 +727,8 @@ reduce is only for when fewer triangles look as good.")
             .help("Fits a skeleton by the model's shape: for an animal, a spine, neck, head, a jaw when the head has a mouth, four legs \
 and a tail. The kind is the summary's (`kind`, and `kind_from` says where it came from: the setting, the guess kept with the \
 height, or the asset's own words); pass `kind` to say otherwise. Only animal is built in Slice 1; other kinds are refused by \
-name. Check where the jaw bone's head sits (it should be the back of the mouth, the hinge) with look colour_by bone, and move it \
-with bone_set.")
+name. Check where the jaw bone's head sits in the answer's joints (head and tail in metres; it should be the back of the mouth, \
+the hinge) and move it with bone_set; look colour_by bone shows the parts once skin_auto has weighted the corners.")
             .changes().by_worker(),
         row("bone_add", "Rig", "Add a bone",
             props(json!({"session": session(), "name": t("string", ""), "parent": t("string", "a bone, or none for a root"), "head": point("metres"), "tail": point("metres")}), &["session", "name", "head", "tail"]),
@@ -997,7 +1001,7 @@ pub fn recipes() -> Value {
             {"name": "paint_at", "args": {"box": "the muzzle's front"}, "why": "painted lips are the darkest line there"},
             {"name": "look", "args": {"views": ["right", "front"], "wire": true, "sheet": true}, "why": "where the triangles run near the lips: a coarse mesh only cuts cleanly along a plane"},
             {"name": "checkpoint", "args": {"tag": "before-cut"}},
-            {"name": "select", "args": {"name": "lower_jaw", "where": {"and": [{"box": "around the muzzle, below the nose"}, {"plane": {"point": "on the lip line", "normal": [0, 1, 0], "side": "below"}}]}}, "why": "the plane, inside the box, is where the cut will run (a bare plane cut would cut the whole model)"},
+            {"name": "select", "args": {"name": "lower_jaw", "where": {"and": [{"box": "around the muzzle, below the nose"}, {"plane": {"point": "on the lip line", "normal": [0, 1, 0], "side": "below"}}]}}, "why": "the plane, inside the box, is where the cut will run (a bare plane cut would cut the whole model); start the box in front of the throat, or the cap shows under the chin"},
             {"name": "look", "args": {"highlight": "lower_jaw"}, "why": "check the selection before cutting"},
             {"name": "cut", "args": {"between": ["lower_jaw", "rest"], "cap": {"paint": "darkest", "inside": true}}, "why": "free it along the plane; 0 open edges expected; caps lower_jaw_cap (tongue) and lower_jaw_cap_rest (palate)"},
             {"name": "checkpoint", "args": {"tag": "cut"}}
@@ -1008,11 +1012,11 @@ pub fn recipes() -> Value {
             {"name": "look", "args": {"views": ["left"], "ticks": true}}
         ]},
         {"ask": "rig a four-legged animal", "calls": [
-            {"name": "rig_auto", "why": "uses the summary's kind; pass kind \"animal\" when the summary says otherwise"},
-            {"name": "look", "args": {"colour_by": "bone", "views": ["right"]}, "why": "the jaw bone's head should sit at the back of the mouth, the hinge"},
+            {"name": "rig_auto", "why": "uses the summary's kind; pass kind \"animal\" when the summary says otherwise. Its joints give each bone's head and tail: the jaw's head should sit at the back of the mouth, the hinge"},
             {"name": "bone_set", "args": {"name": "jaw", "head": "the hinge", "tail": "the chin"}, "why": "when it does not"},
             {"name": "bone_add", "args": {"name": "jaw", "parent": "head"}, "why": "only when the auto rig gave no jaw"},
-            {"name": "skin_auto"},
+            {"name": "skin_auto", "why": "weights every corner; a colour_by bone look needs it"},
+            {"name": "look", "args": {"colour_by": "bone", "views": ["right"]}, "why": "each part in its bone's colour: the jaw's colour should stop at the lip line"},
             {"name": "weights", "args": {"bone": "jaw", "select": "lower_jaw", "value": 1}, "why": "the jaw moves whole: no blend"},
             {"name": "weights", "args": {"bone": "jaw", "select": "lower_jaw_cap", "value": 1}, "why": "the tongue cap goes with the jaw"},
             {"name": "weights", "args": {"bone": "head", "select": "lower_jaw_cap_rest", "value": 1}, "why": "the palate stays with the head (the answer's across_cut names it)"},
@@ -1028,10 +1032,11 @@ pub fn recipes() -> Value {
         ]},
         {"ask": "give a part depth", "calls": [
             {"name": "look", "args": {"views": ["right", "front"], "wire": true, "sheet": true, "ticks": true}, "why": "how thin it is, and where its triangles run"},
-            {"name": "select", "args": {"name": "jaw_skin", "where": {"and": [{"selection": "lower_jaw"}, {"not": {"selection": "lower_jaw_cap"}}]}}, "why": "only the faces that should move: a cut jaw's tongue cap stays where it is"},
+            {"name": "select", "args": {"name": "jaw_under", "where": {"and": [{"selection": "lower_jaw"}, {"not": {"selection": "lower_jaw_cap"}}, {"not": {"next_to": "lower_jaw_cap"}}]}}, "why": "a cut jaw's skin without its tongue cap and without its rim along the cut (next_to the cap): the lip stays where it meets the muzzle"},
             {"name": "checkpoint", "args": {"tag": "before-depth"}},
-            {"name": "thicken", "args": {"select": "jaw_skin", "depth": "a few cm", "direction": [0, -1, 0]}, "why": "grow it one way (down for a jaw); leave direction out to grow along its normals. A closed part gets side faces where it meets the rest; an open sheet becomes solid"},
-            {"name": "look", "args": {"views": ["right", "three_quarter"], "sheet": true}, "why": "it reads from the side; with a clip, look at an open frame too (clip, time)"},
+            {"name": "transform", "args": {"select": "jaw_under", "move": [0, -0.01, 0]}, "why": "move it, no walls: the rim's triangles lean from the still lip down to it, so the closed mouth shows no ledge. A fold is refused naming a falloff radius that works"},
+            {"name": "look", "args": {"views": ["right", "three_quarter", "front"], "sheet": true}, "why": "closed: no step or pale strip along the lip; with a clip, an open frame too (clip, time): a solid jaw, not a plate"},
+            {"name": "thicken", "args": {"select": "a part that is not a cut jaw (an ear, a sheet)", "depth": "a few cm"}, "why": "grows walls where the part meets the rest; on a cut jaw's lip those walls show as a ledge when the mouth is closed, so move the jaw instead"},
             {"name": "rollback", "args": {"tag": "before-depth"}, "why": "only when it looks wrong: try another depth or direction"}
         ]},
         {"ask": "add a part (hat, horn, collar)", "calls": [
@@ -1055,7 +1060,14 @@ pub fn index(url: &str, ctx: &Ctx) -> Value {
     let commands: Vec<Value> = table()
         .iter()
         .filter(|c| c.refused_on(ctx).is_none())
-        .map(Command::listed)
+        .map(|c| {
+            // each command's long help is here too, so a cold AI needs no GET /api/<name> per command
+            let mut v = c.listed();
+            if !c.help.is_empty() {
+                v["help"] = json!(c.help);
+            }
+            v
+        })
         .collect();
     json!({
         "app": "Pipeline",
@@ -1063,8 +1075,8 @@ pub fn index(url: &str, ctx: &Ctx) -> Value {
         "url": url,
         "served_by": if ctx.is_bridge() { "dev bridge" } else { "app window" },
         "how": format!("curl -s {url}/api/<name> -d '<json arguments>'. A refusal is status 400 {{\"error\", \"valid\"}} and changes nothing."),
-        "docs": "GET /api/<name> for one command's long help; app/README.md and docs/edit-worker.md in the Pipeline checkout",
-        "units": "metres, in the model's own glTF axes: +y up, +z the front, the ground at its lowest point; rotations in degrees; times in seconds",
+        "docs": "each command's long help is its `help` below (also GET /api/<name>); app/README.md and docs/edit-worker.md in the Pipeline checkout",
+        "units": "metres, in the model's own glTF axes: +y up, the ground at its lowest point, +z the front unless the summary's `front` says otherwise (the named views follow it: front shows the face); rotations in degrees; times in seconds",
         "files": "GET /api/file?rel=<path inside the asset>&asset=<asset folder>: pictures, drawings and models",
         "events": {"route": "GET /api/events?after=<seq>&channels=all", "channels": CHANNELS},
         "address": format!("the app window listens on 127.0.0.1:{} or the next free port, and writes {{url, pid, started}} to server.json beside its settings; `pipeline api` prints the URL", crate::http::DEFAULT_PORT),

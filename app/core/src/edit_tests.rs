@@ -17,7 +17,7 @@ def save():
     os.makedirs(model, exist_ok=True)
     json.dump(st, open(os.path.join(model, "state.json"), "w"))
 def summary(changed=None):
-    return {"triangles": st["triangles"], "triangles_from": 100, "budget": st["budget"], "selections": sorted(st["selections"]),
+    return {"triangles": st["triangles"], "triangles_from": 100, "selections": sorted(st["selections"]),
             "joints": st["bones"], "clips": st["clips"], "skinned": bool(st["bones"]), "changed": changed}
 print(json.dumps({"hello": "pipeline-edit-worker", "protocol": int(os.environ.get("FAKE_PROTOCOL", "1")),
                   "commands": ["open", "load", "save", "summary", "look", "select", "selections", "keys", "bone_add", "clip", "cut"]}), flush=True)
@@ -27,7 +27,7 @@ for line in sys.stdin:
     sys.stderr.write("got " + cmd + "\n"); sys.stderr.flush()
     if cmd == "open":
         shutil.copy(a["master"], os.path.join(model, "model.glb"))
-        st = {"triangles": 100, "budget": a["budget"], "selections": {}, "bones": [], "clips": []}
+        st = {"triangles": 100, "selections": {}, "bones": [], "clips": []}
         save(); out["result"] = summary()
     elif cmd == "load":
         st = json.load(open(os.path.join(model, "state.json"))); out["result"] = summary()
@@ -76,7 +76,7 @@ t = a["mesh"]["triangles"]
 lim = int(sys.argv[sys.argv.index("--max-tris") + 1])
 rows = [{"status": "ok", "id": "one_mesh", "text": "one mesh"},
         {"status": "FAIL" if t > 1000 else "ok", "id": "no_dense", "text": "%d triangles" % t},
-        {"status": "ok" if t <= lim else "FAIL", "id": "triangles", "text": "limit %d" % lim},
+        {"status": "ok" if t <= lim else "FAIL", "id": "triangles", "text": "%d triangles, limit %d" % (t, lim)},
         {"status": "note", "id": "rig", "text": "a note"}]
 print(json.dumps({"file": f, "passed": t <= 1000, "rows": rows}))
 "#;
@@ -243,7 +243,10 @@ fn a_session_opens_only_on_a_known_finished_version() {
     let id = o["session"].as_str().unwrap();
     assert!(id.starts_with("dog-"));
     assert_eq!(o["summary"]["triangles"], 100);
-    assert_eq!(o["summary"]["budget"], 1107, "the animal's budget (D34)");
+    assert!(
+        o["summary"].get("budget").is_none(),
+        "an edit has no triangle budget (D41)"
+    );
     let dir = w.asset.join("edits").join(id);
     assert!(dir.join("snaps/0/model.glb").is_file());
     assert!(dir.join("session.json").is_file());
@@ -353,13 +356,15 @@ fn changes_undo_checkpoints_and_refusals() {
     let r = w.call("rollback", s(json!({"tag": "nope"}))).unwrap_err();
     assert_eq!(r.valid, vec!["jaw"]);
     let back = w.call("rollback", s(json!({"tag": "jaw"}))).unwrap();
-    assert_eq!(back["clips"], json!([]));
-    assert_eq!(back["selections"], json!(["lower_jaw"]));
+    assert_eq!(back["summary"]["clips"], json!([]));
+    assert_eq!(back["changed"], "rolled back to jaw");
+    assert_eq!(back["summary"]["selections"], json!(["lower_jaw"]));
     // undo: one change at a time, down to the model as opened, then refused
     let u = w.call("undo", s(json!({}))).unwrap();
-    assert_eq!(u["joints"], json!([]));
+    assert_eq!(u["summary"]["joints"], json!([]));
+    assert_eq!(u["changed"], "undid the last change");
     let u = w.call("undo", s(json!({}))).unwrap();
-    assert_eq!(u["triangles"], 100);
+    assert_eq!(u["summary"]["triangles"], 100);
     assert!(
         w.call("undo", s(json!({})))
             .unwrap_err()
@@ -495,6 +500,8 @@ fn save_makes_the_next_version() {
         )
         .unwrap();
     assert_eq!(r["n"], 3);
+    assert_eq!(r["pictures"]["folder"], "takes/3/edit");
+    assert_eq!(r["pictures"]["kept"], 1);
     assert_eq!(r["rigged"], true);
     assert_eq!(r["checks"], json!({"ok": 3, "warn": 0, "fail": 0}));
     let e = versions::read(&w.asset, 3).unwrap();
@@ -530,7 +537,7 @@ fn save_makes_the_next_version() {
     assert_eq!(
         std::fs::read_dir(t.join("edit")).unwrap().count(),
         1,
-        "the last look"
+        "every picture the session drew (it drew one)"
     );
     let log: Value = serde_json::from_slice(&std::fs::read(t.join("edit.json")).unwrap()).unwrap();
     let last = log["calls"].as_array().unwrap().last().unwrap().clone();
@@ -538,6 +545,7 @@ fn save_makes_the_next_version() {
         (last["name"].clone(), last["answer"]["n"].clone()),
         (json!("edit_save"), json!(3))
     );
+    assert_eq!(last["answer"]["pictures"]["folder"], "takes/3/edit");
     // the session is over; the list shows its model; its game files say rigged, not failed
     assert!(!w.asset.join("edits").exists());
     assert!(w.call("undo", json!({"session": id})).is_err());
@@ -626,10 +634,30 @@ fn over_the_kinds_budget_is_not_a_warn() {
         .unwrap();
     assert_eq!(r["checks"]["warn"], 0, "{r}");
     assert!(
-        r["rows"].as_array().unwrap().iter().all(|r| r["id"] != "budget"),
+        r["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["id"] != "budget"),
         "{r}"
     );
-    assert_eq!((r["triangles"].as_u64(), r["triangles_from"].as_u64()), (Some(106), Some(100)));
+    assert_eq!(
+        (r["triangles"].as_u64(), r["triangles_from"].as_u64()),
+        (Some(106), Some(100))
+    );
+    // the one row about triangles gives the two counts and no limit
+    let tri = r["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == "triangles")
+        .unwrap();
+    assert_eq!(tri["status"], "ok");
+    let text = tri["text"].as_str().unwrap();
+    assert!(
+        text.starts_with("106 triangles; 100 when the session opened") && !text.contains("limit"),
+        "{text}"
+    );
     assert_eq!(budget_of(&json!(null), Some("vehicle")), 2000);
     assert_eq!(budget_of(&json!(null), Some("plant")), 3000);
     assert_eq!(budget_of(&json!(null), None), 1107);

@@ -1,11 +1,19 @@
 #!/bin/sh
-# Runs every Python test suite (one pytest run per folder, as each was written) and, with --rust, the sculta fork's
+# Runs every Python test suite (with SCULTA pointed at a built fork, so the join tests run; it says when none is) (one pytest run per folder, as each was written) and, with --rust, the sculta fork's
 # cargo tests in the release profile (the one bin/build-sculta ships; in a debug build reduce's
 # slits_cost_something_unless_turned_off fails, as it does in the fork it came from). Suites that need the hen skip when PIPELINE_ASSETS (default: ../pipeline-assets) is not there.
 #   PY=python-with-requirements.txt bin/test [--rust]
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd); PY=${PY:-python3}; code=0
 export PYTHONDONTWRITEBYTECODE=1
+# the join tests (add with join, D45) need the sculta fork: SCULTA if set, else the one bin/build-sculta builds
+if [ -z "${SCULTA:-}" ]; then
+  for c in "${CARGO_TARGET_DIR:-$ROOT/target}/release/sculta" "$ROOT/target/release/sculta"; do
+    [ -x "$c" ] && { SCULTA=$c; export SCULTA; break; }
+  done
+fi
+if [ -n "${SCULTA:-}" ] && [ -x "$SCULTA" ]; then echo "== sculta for the join tests: $SCULTA"
+else echo "== NO SCULTA FORK BUILT: the join tests SKIP (run bin/build-sculta, or set SCULTA=<path to sculta>)"; fi
 for d in stages/generate stages/concept stages/edit stages/bake stages/export/master stages/export/sbox stages/export/unreal stages/export/roblox .; do
   [ -d "$ROOT/$d/tests" ] || { echo "== $d/tests: not there yet, skipped"; continue; }
   echo "== $d/tests"

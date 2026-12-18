@@ -21,6 +21,8 @@ The triangle count is information, never a limit (the owner, 2026-12-18: "there 
 """
 from __future__ import annotations
 
+import json
+
 import heapq
 from collections import defaultdict
 
@@ -409,28 +411,41 @@ def transform(m: Model, a: dict) -> tuple[dict, str]:
         lo, hi = V[sel_spots].min(0), V[sel_spots].max(0)
         pivot = (lo + hi) / 2
     pivot = np.asarray(pivot, float)
-    w = np.zeros(len(V))
-    w[sel_spots] = 1
     fo = a.get("falloff")
-    if fo:
-        radius = float(fo["radius"])
-        curve = fo.get("curve", "smooth")
-        if curve not in CURVES:
-            raise Refused(f"falloff.curve {curve!r} is not one of {', '.join(CURVES)}", CURVES)
+    curve = (fo or {}).get("curve", "smooth")
+    if curve not in CURVES:
+        raise Refused(f"falloff.curve {curve!r} is not one of {', '.join(CURVES)}", CURVES)
+    graph = []
+
+    def weights_for(radius: float) -> np.ndarray:
+        w = np.zeros(len(V))
+        w[sel_spots] = 1
         if radius > 0:
             from scipy import sparse
             from scipy.sparse import csgraph
-            e = np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]])
-            e = np.unique(np.sort(e[e[:, 0] != e[:, 1]], 1), axis=0)
-            L = np.linalg.norm(V[e[:, 0]] - V[e[:, 1]], axis=1) + 1e-12
-            G = sparse.coo_matrix((np.r_[L, L], (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), shape=(len(V),) * 2).tocsr()
-            d = np.asarray(csgraph.dijkstra(G, indices=sel_spots, min_only=True, limit=radius * 1.0001))
+            if not graph:
+                e = np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]])
+                e = np.unique(np.sort(e[e[:, 0] != e[:, 1]], 1), axis=0)
+                L = np.linalg.norm(V[e[:, 0]] - V[e[:, 1]], axis=1) + 1e-12
+                graph.append(sparse.coo_matrix((np.r_[L, L], (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])),
+                                               shape=(len(V),) * 2).tocsr())
+            d = np.asarray(csgraph.dijkstra(graph[0], indices=sel_spots, min_only=True, limit=radius * 1.0001))
             t = np.clip(1 - d / radius, 0, 1)
             t = {"linear": t, "smooth": t * t * (3 - 2 * t), "sharp": t * t}[curve]
             w = np.maximum(w, np.where(np.isfinite(d), t, 0))
+        return w
+
+    w = weights_for(float(fo["radius"]) if fo else 0.0)
     R = rotation(rot)
     M = R @ np.diag(sc)
     target = (V - pivot) @ M.T + pivot + move
+
+    def folds_with(radius: float) -> int:
+        """How many faces between moved and still spots would turn over with this falloff radius (no mirror)."""
+        wr = weights_for(radius)
+        nv = V + wr[:, None] * (target - V)
+        part = (wr[T] > 1e-12).any(1) & ~(wr[T] >= 1 - 1e-12).all(1)
+        return int(((face_normals(V[T[part]]) * face_normals(nv[T[part]])).sum(1) < 0).sum())
     newV = V + w[:, None] * (target - V)
     before = m.P.copy()
     moved_spot = np.linalg.norm(newV - V, axis=1) > 1e-12
@@ -454,9 +469,22 @@ def transform(m: Model, a: dict) -> tuple[dict, str]:
     smax, smin, _ = _stretch(m, before, changed)
     _, _, turned = _stretch(m, before, changed & ~(w[T] >= 1 - 1e-12).all(1))
     if turned:
+        # name a falloff radius that would not fold (measured, not guessed), so the next call can work
+        r0 = float(fo["radius"]) if fo else 0.0
+        found = None
+        if np.linalg.det(M) > 0:
+            span = float(np.linalg.norm(V[sel_spots].max(0) - V[sel_spots].min(0)))
+            for r in sorted({round(x, 3) for x in (0.01, 0.02, 0.03, 0.05, 0.08, 0.12, 0.2, 0.3, 0.5, span, 2 * span)
+                             if x > r0 + 1e-9}):
+                if folds_with(r) == 0:
+                    found = r
+                    break
+        hint = (f"; a falloff of radius {found:g} m ({curve}) folds nothing here: falloff {{\"radius\": {found:g}}}"
+                if found is not None else "; no falloff radius up to twice the part's size stops it: turn or move less")
         raise Refused(f"{turned} triangles between the moved part and the rest would turn inside out (a fold, which the "
                       "saved master's tangent check refuses): turn or move less, put the pivot at the joint, or give a "
-                      "falloff so the faces between bend instead of folding")
+                      "falloff so the faces between bend instead of folding" + hint,
+                      [json.dumps({"falloff": {"radius": found, "curve": curve}})] if found is not None else [])
     rebuild(m, np.ones(len(m.F), bool), changed)
     n_sp = int(moved_spot.sum())
     res = {"spots_moved": n_sp, "spots_whole": int((w[moved_spot] >= 1 - 1e-12).sum()),
