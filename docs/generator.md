@@ -1367,8 +1367,9 @@ pyramid. `sculta reduce` now finds round parts before the weights are taken and 
   the truck the arches look unchanged.
 - **An end something goes on from is left as it is:** where surface inside the radius carries on past the end (from 0.4 to
   1.2 radii beyond it, over a tenth of the disc's area: an axle, the body, a frame), that end is not flattened. The
-  truck's inner wheel faces meet the axle and the body: pressing them flat squashed the axle into the wheels, which left
-  12 crossing triangles and a slit across a wheel face in the cut at 2,000. The report counts such ends (`held_ends`) and
+  truck's inner wheel faces meet the axle and the body: flattening them pressed what stands past them onto them and drew
+  part of the hubs' pits towards them, and the cut at 2,000 had 12 crossing triangles and a slit across a wheel face;
+  leaving those ends as they are removed both. The report counts such ends (`held_ends`) and
   the run line says "one end left as it was".
 - **Kept:** the part's surface weighs 4 times as much in the collapse, so its corners are the last to go.
 - **How many sides:** as many (8 to 16) as keep each side's middle within `--round` (0.0034 of the diagonal, at 1,000
@@ -1399,7 +1400,7 @@ line's "crossing triangles"): 0 before, 12 with the inner faces flattened, 0 now
 0, and 4 now (all on the body behind the back wheel, none at a wheel). Nothing downstream checks them. In the dense mesh the
 rounding adds some where the outer face's rim is drawn flat (152 in the wheels before, 188 after; the collapse leaves none
 of them at 2,000). **Not done:** at 1,107 the front left wheel's outer face has a crease from the hub to the rim, where
-the hub's sunk pit closes; at 2,000 its hub keeps a small pit. Only the truck has round parts found, so it is the only
+the hub's sunk pit closes, and the faces are less flat than in the first try; at 2,000 the front hubs keep a small pit. Only the truck has round parts found, so it is the only
 evidence for all of this.
 
 **An older `sculta` still does the old thing.** The app's `sculta` setting (`SCULTA` for make-asset) wins over the checkout's `target/release/sculta`. If it points at a build from before

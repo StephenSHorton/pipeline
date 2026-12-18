@@ -1689,8 +1689,8 @@ fn round_parts(w: &mut Work, diag: f64, opts: &ReduceOptions) -> (Vec<RoundPart>
                         continue;
                     }
                     // An end something else goes on from (an axle, a body, a frame: surface inside the radius past
-                    // where a cap would stand) is left as it is: flattening it presses that onto the face, and on the
-                    // truck an axle squashed into its wheels' inner faces left crossing triangles and a slit in the cut.
+                    // where a cap would stand) is left as it is: flattening it presses that onto the face (on the truck,
+                    // the inner wheel faces: crossing triangles and a slit in the cut).
                     let past: f64 = used
                         .iter()
                         .filter(|&&a| {

@@ -992,11 +992,11 @@ These follow from the decisions above and the corrections below.
 - **Not done by this: the legs are not black.** The match moves hue only, so the second bench's iron is a plain grey at
   the lightness the generator painted (Lab 31 to 36 in the paint; drawn 14 to 25), not near-black; the first bench's
   paint gave iron and wood one olive, so its legs turn brown with the wood. A rule taking a colour the drawing has
-  near-black down to the drawing's lightness was tried and not kept: from the fitting views (front and back, where the
-  legs are a few pixels wide) it took the iron only to a median of 28; learning it at 1 px of blur instead of 3 reached
-  24, but it also darkened the cart by 10 (49% of its paint), the street lamp by 7 (78%), the truck (68%) and the oak's
-  shade (15%), and no rule on the size of the gap between paint and drawing parts them (the cart's gap is larger than
-  the bench's). The second bench's side view, where most of the iron is, is drawn at an angle and does not fit. Black
+  near-black down to the drawing's lightness was tried and not kept. From the fitting views (front and back, where the
+  legs are a few pixels wide) it took the iron only to a median lightness of 28 (24 when learnt at 1 px of blur instead
+  of 3), and it also lowered the paint it touched elsewhere, by a median of 8 on 49% of the cart's texels, 7 on 78% of the
+  street lamp's, 3 on 68% of the truck's and 2 on 13% of the oak's (its shade). How much darker the drawing is than the
+  paint does not part them: the cart's difference is larger than the bench's. The second bench's side view, where most of the iron is, is drawn at an angle and does not fit. Black
   legs need their own decision: a darkening rule that also moves other accepted things, or another way to read the iron.
 
 ### D48. Round parts stay round when the model is cut down
@@ -1009,14 +1009,17 @@ These follow from the decisions above and the corrections below.
   of surface whose normals meet one axis parallel to the box's, three quarters of the way round, with a flat end or at
   least its radius long), gives them 8 to 16 even sides by size and budget before the collapse, flattens their flat ends and
   weighs them 4 times; parts at a slant, thin rings such as spoked wheels' rims, and tapered legs are left as they were. An
-  end something goes on from (an axle, a body) is not flattened: pressing the axle onto the truck's inner wheel faces left
-  12 crossing triangles and a slit across a wheel at 2,000.
+  end something goes on from (an axle, a body) is not flattened. Flattening the truck's inner wheel faces pressed what
+  stands past them onto them and drew part of the hubs' pits towards them; the cut at 2,000 had 12 crossing triangles and a
+  slit across a wheel. Leaving those ends as they are removed both.
   Measured: the truck's wheels 10 to 12 sides at 2,000 and 8 to 9 at 1,107, outer faces 87% to 100% flat at 2,000 and 70% to 96% at 1,107, the
   shared outline 0.993 to 0.990 and 0.989 to 0.985; crossing triangles 0 at 2,000 (vehicles' budget), 4 on the body at
   1,107 (4 before too). The hen, dog, cart, gate, oak, lamp, trash can and bench have none found and cut to the same bytes
   as before.
-- **Not done:** at 1,107 one wheel's outer face has a crease from the hub to the rim, where the hub's pit closes. Only
-  the truck has round parts found, so it is the only evidence.
+- **Not done, and worse at 1,107 than the first try:** there one wheel's outer face has a crease from the hub to the rim,
+  where the hub's pit closes, 4 crossing triangles came back (on the body, as before rounding) and the outer faces are 70%
+  to 96% flat (94% to 97% in the first try). At 2,000 the front hubs keep a small pit. Only the truck has round parts
+  found, so it is the only evidence.
 
 ## Open (not decided)
 
