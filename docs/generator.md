@@ -890,7 +890,7 @@ the drawing's, never lowered, and dark paint stays as dark as it is.
   another kind of thing's mesh has a gap of 4.2 px at the nearest, 9.4 typically, but one bench's drawing fits the other
   bench's mesh. Each outline is stretched to its box first, so only a turn shows: a bench turned 15 to 30 degrees still
   fits, a quarter turn does not, and a thing built facing backwards fits when its front and back outlines mirror each
-  other (D36). A view that fits neither way has no say; one drawn the wrong way round is mirrored first. None fits: the
+  other (D47). A view that fits neither way has no say; one drawn the wrong way round is mirrored first. None fits: the
   paint is copied as it is, with `warn [match] no drawn view fits the mesh`. Otherwise `ok [match] hues matched to the
   drawing: off by 6.0 before, 3.8 after (fit: front 0.90 (gap 1.6 px), left 0.77 (gap 3.1 px), ...)`; the report's
   `gap` holds the same number.
@@ -898,7 +898,7 @@ the drawing's, never lowered, and dark paint stays as dark as it is.
   near-black (Lab lightness 14 to 25), was painted teal at 31 to 36; matched, it turns a plain grey at the same lightness.
   The first bench's paint gave its iron and its wood one olive, so both turn the drawing's greige brown together, legs
   included: a rule from colour to colour cannot part them. A rule taking near-black-drawn colours down was tried and not
-  kept (D36): it reached the bench's iron only to 24 to 28 and darkened the cart, the street lamp, the truck and the oak's
+  kept (D47): it reached the bench's iron only to 24 to 28 and darkened the cart, the street lamp, the truck and the oak's
   shade with it.
 - **What it cannot bring back:** detail the generator never painted (an eye's rim, feather stripes, a patch of red).
   - An eye is kept or lost in the drawing. A pupil about 6 px wide in a 356 px tall view (one patch of the generator's image
