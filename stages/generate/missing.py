@@ -22,8 +22,11 @@ the same place along it (within SLIDE). At the ends (left and right) the place a
 put a tail at another height. A view that fits the model under FIT (a thin thing's side drawn at an angle) has no say. A model much longer or shorter
 than drawn (facing.py's proportions) is laid as well as it goes, and what the drawings have past it can read as missing.
 
-Measured (2026-12-17) on labelled sources (docs/generator.md 7.6): the truck without its rear wheels 0.0137, a dog with
-no back end 0.0228; the good ones at most 0.0042 (a dog), every good prop, vehicle, tree and building 0.0018 or less. What it does not see: a part lost behind another one in every view (one rear wheel of two:
+Two measures, by where the part is. Underneath (the bottom of the picture: wheels, legs, feet), which source.py FAILs:
+measured 2026-12-17 on labelled sources (docs/generator.md 7.6), the truck without its rear wheels 0.0137, every good one
+0.0007 or less. On top and at the ends and sides, which source.py only warns of: a dog with no back end 0.0228, but a hen
+whose tail plume stands lower than drawn 0.0373 and a good dog 0.0042, so it cannot tell a lost part there from one built
+otherwise. What it does not see: a part lost behind another one in every view (one rear wheel of two:
 the other still fills the outline), a part much thinner than the outline's pixels (a pig's curly tail: under 0.001),
 a part moved by more than SLIDE, anything inside the outline (a hole), and anything extra.
 """
@@ -176,9 +179,11 @@ def where(az: int, side: str, at: float) -> str:
 
 
 def look(T: np.ndarray, views: dict[int, object]) -> dict:
-    """views: {drawn azimuth: cleaned cut-out}. Returns {"share": the measure (0.0 when nothing is missing, None when
-    not checked), "where", "view", "turn", "fit": {az: overlap}, "why": why it was not checked}."""
-    out = {"share": None, "where": None, "view": None, "turn": None, "fit": {}, "why": None}
+    """views: {drawn azimuth: cleaned cut-out}. Returns {"share": the measure underneath (wheels, legs, feet; 0.0 when
+    nothing is missing, None when not checked), "where", "view", "other": the measure on top and at the ends and sides,
+    "other_where", "other_view", "turn", "fit": {az: overlap}, "why": why it was not checked}."""
+    out = {"share": None, "where": None, "view": None, "other": None, "other_where": None, "other_view": None, "turn": None,
+           "fit": {}, "why": None}
     D = {az: m for az, p in views.items() if (m := drawn(p)) is not None}
     if not any(az in D and az + 180 in D for az in (0, 90)):
         return {**out, "why": "it needs two opposite drawn views"}
@@ -196,7 +201,7 @@ def look(T: np.ndarray, views: dict[int, object]) -> dict:
     pairs = [(a, a + 180) for a in (0, 90) if a in laid and a + 180 in laid and min(laid[a][1], laid[a + 180][1]) >= FIT]
     if not pairs:
         return {**out, "why": f"no two opposite drawn views fit the model well enough (overlap under {FIT})"}
-    share = 0.0
+    found = {"underneath": (0.0, None, None), "elsewhere": (0.0, None, None)}
     for a, b in pairs:
         for side in SIDES:
             ga, at_a = gap(laid[a][0], laid[a][2], side)
@@ -208,8 +213,10 @@ def look(T: np.ndarray, views: dict[int, object]) -> dict:
                 if abs(at_a - (1 - at_b)) * max(1, np.ptp(cols)) > SLIDE * HIGH:
                     continue  # not the same place on the subject
             v = min(ga / float(laid[a][0].sum()), gb / float(laid[b][0].sum()))
-            if v > share:
-                share = v
-                out.update(where=where(a, side, at_a), view=a)
+            k = "underneath" if side == "bottom" else "elsewhere"
+            if v > found[k][0]:
+                found[k] = (v, where(a, side, at_a), a)
+    (share, out["where"], out["view"]), other = found["underneath"], found["elsewhere"]
     out["share"] = round(share, 4)
+    out.update(other=round(other[0], 4), other_where=other[1], other_view=other[2])
     return out

@@ -319,13 +319,20 @@ def main(argv=None) -> int:
         off = "setting missing_share, null turns it off"
         if lack["share"] is None:
             line("note", f"missing parts not checked: {lack['why']}")
-        elif lack["share"] > a.missing_share:
-            line("FAIL", f"a part is missing: {lack['where']}. Both drawn {'side' if lack['view'] in (90, 270) else 'front and back'} "
-                 f"views have it ({lack['share']:.1%} of their outline, limit {a.missing_share:.1%}) and the model has nothing there or near. "
-                 f"Make it again: a new random start often comes out whole ({off})")
         else:
-            line("ok", f"no part missing that the drawn views have: at most {lack['share']:.1%} of their outline (limit "
-                 f"{a.missing_share:.1%}; {off}). A part hidden behind another one, or thin, is not seen")
+            def views_of(az):
+                return "side" if az in (90, 270) else "front and back"
+            if lack["share"] > a.missing_share:
+                line("FAIL", f"a part is missing: {lack['where']}. Both drawn {views_of(lack['view'])} views have it ({lack['share']:.1%} "
+                     f"of their outline, limit {a.missing_share:.1%}) and the model has nothing there or near. Make it again: a new "
+                     f"random start often comes out whole ({off})")
+            else:
+                line("ok", f"nothing missing underneath that the drawn views have: at most {lack['share']:.1%} of their outline (limit "
+                     f"{a.missing_share:.1%}; {off}). A part hidden behind another one, or thin, is not seen")
+            if lack["other"] > a.missing_share:
+                line("warn", f"a part may be missing: {lack['other_where']}. Both drawn {views_of(lack['other_view'])} views have it "
+                     f"({lack['other']:.1%} of their outline) and the model has nothing there or near. It may only be built otherwise "
+                     f"(a tail lower than drawn): look all round it before you use it ({off})")
     turn, seen = 0, None
     if a.views is None:
         line("note", f"facing not checked: longest axis {m['longest_axis']}")

@@ -61,7 +61,7 @@ def drawn(tmp_path, mesh, extra: dict | None = None) -> dict[int, Path]:
 
 def test_a_whole_model_lacks_nothing(tmp_path):
     r = missing.look(T(truck()), drawn(tmp_path, truck()))
-    assert r["share"] == 0.0 and r["turn"] == 0 and min(r["fit"].values()) > 0.95
+    assert r["share"] == 0.0 and r["other"] == 0.0 and r["turn"] == 0 and min(r["fit"].values()) > 0.95
 
 
 def test_lost_rear_wheels_are_found_and_placed(tmp_path):
@@ -87,17 +87,17 @@ def test_legs_in_another_stride_are_not_missing(tmp_path, drawn_at):
     """The drawing's legs stand closer to the middle than the model's 0.3 m: moved, not lost. (Drawn further out than
     the model's, past its ends, they would read as missing: 0.06 m further out measured 0.011.)"""
     r = missing.look(T(animal(0.3)), drawn(tmp_path, animal(drawn_at)))
-    assert r["share"] < missing.LIMIT / 3
+    assert r["share"] < missing.LIMIT / 3 and r["other"] < missing.LIMIT / 3
 
 
 def test_a_part_one_drawing_has_alone_is_not_missing(tmp_path):
     """The left view has a box on the roof that no other view has: the drawing is wrong, not the model."""
     roof = meshes.box((0.1, 0.15, 0.15), (0, 0.7, 0.2))
     r = missing.look(T(truck()), drawn(tmp_path, truck(), extra={90: roof}))
-    assert r["share"] < missing.LIMIT / 3
-    # in both side views, it is missing
+    assert r["other"] < missing.LIMIT / 3
+    # in both side views, it is missing; on top, so only the second measure
     r = missing.look(T(truck()), drawn(tmp_path, truck(), extra={90: roof, 270: roof}))
-    assert r["share"] > missing.LIMIT and r["where"].startswith("on top")
+    assert r["other"] > missing.LIMIT and r["other_where"].startswith("on top") and r["share"] < missing.LIMIT / 3
 
 
 def test_a_lost_end_is_found(tmp_path):
@@ -106,7 +106,7 @@ def test_a_lost_end_is_found(tmp_path):
     legs = [meshes.box((0.08, 0.35, 0.08), (x, 0.175, z)) for x in (-0.1, 0.1) for z in (-0.3, 0.3)]
     snout = meshes.box((0.2, 0.2, 0.25), (0, 0.5, 0.55))
     r = missing.look(T(meshes.join(body, *legs)), drawn(tmp_path, meshes.join(body, snout, *legs)))
-    assert r["share"] > missing.LIMIT and r["where"].startswith("at the front"), r
+    assert r["other"] > missing.LIMIT and r["other_where"].startswith("at the front") and r["share"] < missing.LIMIT, r
 
 
 def test_not_checked_without_two_opposite_views(tmp_path):
@@ -142,15 +142,21 @@ def test_the_source_step_fails_on_it_and_says_where(tmp_path):
     assert p.returncode == 1 and "FAIL  [source] a part is missing: underneath, at the back. Both drawn side views have it" in p.stdout
     assert rep["missing"]["share"] > missing.LIMIT and rep["missing_share"] == missing.LIMIT
     p, rep = run_source(tmp_path, truck(), v)
-    assert p.returncode == 0 and "ok    [source] no part missing that the drawn views have" in p.stdout
+    assert p.returncode == 0 and "ok    [source] nothing missing underneath that the drawn views have" in p.stdout
     p, rep = run_source(tmp_path, truck(rear=False), v, "--missing-share", "null")
     assert p.returncode == 0 and "missing parts not checked (setting missing_share is null)" in p.stdout
     p, rep = run_source(tmp_path, truck(rear=False), v, "--missing-share", "0.5")
     assert p.returncode == 0
+    # a part lost on top is a warn
+    roof = meshes.box((0.1, 0.15, 0.15), (0, 0.7, 0.2))
+    p, rep = run_source(tmp_path, truck(), drawn(tmp_path, truck(), extra={90: roof, 270: roof}))
+    assert p.returncode == 0 and "warn  [source] a part may be missing: on top" in p.stdout, p.stdout
 
 
-# the labelled sources (2026-12-17): the truck must fail; the accepted farm models and the town ones must pass --------------
+# the labelled sources (2026-12-17): the truck must fail; the accepted farm models and the town ones must pass; hen Version 1
+# (not accepted) has a tail plume lower than drawn: only the warn ------------------------------------------------------------
 LABELLED = {
+    "app/farm-gen/a-ps1-style-graphics-of-a-chicken-2/takes/1/generate": False,
     "gen/kinds/settings/sets/town/a-red-pickup-truck/takes/1/generate": True,
     "app/farm-gen/a-ps1-style-graphics-of-a-chicken-2/takes/10/generate": False,
     "app/farm-gen/an-old-five-bar-wooden-farm-gate/takes/3/generate": False,

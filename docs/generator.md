@@ -665,22 +665,29 @@ Check lines (the run counts them, the app shows them):
   within 0.3 of the height: a leg moved along the body still reaches the ground near where the drawn one does, a lost wheel
   leaves nothing near. The largest stretch where the drawing reaches further by more than 0.025 of the height, as area over
   the drawn outline, is the measure, and only with the opposite view seen mirrored (front with back, left with right):
-  the smaller of the two, at about the same place along the bottom or top, either height at the ends. A view that fits the
+  the smaller of the two, at about the same place along the bottom or top, either height at the ends. Two measures, by
+  where: **underneath** (the bottom of the picture: wheels, legs, feet) FAILs over `missing_share`; **on top and at the
+  ends and sides** is only a `warn` over it, because a part built otherwise there (a hen's tail plume lower than drawn)
+  reads like a lost one. A view that fits the
   model under 0.6 (shared over joined: the gate's sides, drawn at an angle) has no say. A model much longer or shorter
   than drawn is laid as well as it goes, and what the drawings have past it can read as missing (a block animal a third
   longer than drawn: its drawn head over the model's neck, 1.1%).
   `FAIL [source] a part is missing: underneath, at the back. Both drawn side views have it (1.4% of their outline, limit
-  0.9%) and the model has nothing there or near. Make it again: ...`, else `ok [source] no part missing that the drawn
-  views have: at most 0.4% of their outline ...`. It runs after the hole check and takes 2 to 20 s a model.
-  - **Measured 2026-12-17** (the labelled sources, PIPELINE_ASSETS): must catch: the truck 0.0137 (underneath, at the back),
-    dog Version 1 0.0228 (at the back); the tail-less pig 0.0002, not caught here (its tail is a thin curl), but by the
-    length check (0.913 m). Must pass: hen Version 10 0.0036, gate take 3 0 (sides drawn at an angle: no say), cart take 4
-    0, horse Version 1 0.0007, pig Version 1 0, dog Version 2 0, the town trash can 0, bench 0.0005, oak 0, house 0.0018;
-    the eleven "fresh" sources (new random starts from the farm drawings) 0 to 0.0005, the two other dog seeds 0.0004 and 0.0042.
-    The limit 0.009 sits 1.5 times under the truck and 2.1 times over the highest good one. The fresh sources were in every
-    run while the method was being found, so they are not a held-out test. Unlabelled: hen Versions 1 and 2 (one mesh, not
-    accepted) read 0.0373, their tail plume standing lower than drawn; `test_the_proof_hens_face_front` runs with the
-    check off.
+  0.9%) and the model has nothing there or near. Make it again: ...`, else `ok [source] nothing missing underneath that
+  the drawn views have: at most 0.2% of their outline ...`; and `warn [source] a part may be missing: at the back, high up.
+  ... It may only be built otherwise (a tail lower than drawn): look all round it before you use it`. It runs after the
+  hole check and takes 2 to 20 s a model.
+  - **Measured 2026-12-17** (the labelled sources, PIPELINE_ASSETS), underneath / elsewhere: must catch: the truck
+    0.0137 / 0 (underneath, at the back: FAIL). Dog Version 1: 0 / 0.0228 (at the back: a warn; the length check fails it,
+    0.82 m). The tail-less pig: 0 / 0.0002, not seen (its cut-outs have the tail, a small curl under the area that counts);
+    the length check fails it (0.91 m). Must pass: hen Version 10 0 / 0.0036, gate take 3 0 / 0 (sides drawn at an
+    angle: no say), cart take 4 0 / 0, horse Version 1 0 / 0.0007, pig Version 1 0 / 0, dog Version 2 0 / 0, the town trash
+    can 0 / 0, bench 0 / 0.0005, oak 0 / 0, house 0.0018 / 0.0018; the eleven "fresh" sources (new random starts from the
+    farm drawings) at most 0.0003 / 0.0005; the two other dog seeds 0 / 0.0004 and 0 / 0.0042. Underneath, the limit 0.009
+    sits 1.5 times under the truck and 5 times over the highest good one (the house). Elsewhere no limit separates: hen
+    Versions 1 and 2 (one mesh, not accepted, never labelled) read 0.0373, their tail plume standing lower than drawn,
+    above the dog Version 1 that lost its back end; so that measure only warns. The fresh sources were in every run while
+    the method was being found, so they are not a held-out test.
   - **Not seen:** a part lost behind another in every view (one rear wheel of two: the other still fills the outline);
     a part much thinner than 0.025 of the height (a pig's curly tail); a part moved by more than 0.3 of the height; a hole
     inside the outline; anything extra. A leg drawn further out than the model's, past its ends, reads as missing (a block
@@ -876,10 +883,12 @@ has a kind, the setting `kind`:
 | `building` | 2,000 | the ball stays above the lowest 0.05 m: open underneath is right | as before |
 | `plant` | 3,000 | a big hole is a `warn` | small chips (each under 2% of the surface) together up to 3% of it are leaves |
 
-- **Where the kind comes from**, when `kind` is null: `height.json`'s `kind`, guessed by the note agent in the same question
+- **Where the kind comes from**, when `kind` is null, read once a run just before the source step (after the drawing and
+  the build, so the app's guess, made in the background after a make starts, is there for a first make): `height.json`'s `kind`, guessed by the note agent in the same question
   as the height (app/core/src/height.rs; a height the person sets keeps it); else the setting `animal` 1; else the words
   (the prompt, or the reference picture's or the folder's name): the last word a list knows before "with", "on", "in" and
-  the like, so "a horse cart" is a vehicle and "a dog house" a building; else `prop`. make-asset prints
+  the like, so "a horse cart" is a vehicle and "a dog house" a building, and a few words name a prop whatever they hold
+  ("a flower pot", "a tree stump", "a fish tank"); else `prop`. make-asset prints
   `note [kind] vehicle (from the words "a red pickup truck"; setting kind): 2,000 triangles, the vehicle's own`.
 - **The budgets, measured 2026-12-17** on the town sources, cut and baked with the asset's own settings and looked at in
   the PSX look (flat facets, nearest texels, three lights): the oak at 1,106 has a canopy of paper shards in grey, at 2,000

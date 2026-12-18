@@ -322,13 +322,6 @@ def main(argv=None) -> int:
     delight = 0 if S["delight"] is None else S["delight"]
     if isinstance(delight, bool) or not isinstance(delight, (int, float)) or not 0 <= delight <= 1:
         raise SystemExit("delight must be a number from 0 to 1")
-    # what kind of thing it is: the triangle budget and the source and cut checks go by it (stages/common/kinds.py)
-    kind, kind_from = kinds.resolve(S, asset)
-    faces = kinds.faces(S, kind)
-    if isinstance(faces, bool) or not isinstance(faces, int) or faces < 4:
-        raise SystemExit("faces must be a whole number of triangles, or null for the kind's own")
-    print(f"  note  [kind] {kind} ({kind_from}; setting kind): "
-          + (f"{faces:,} triangles, the {kind}'s own" if S.get("faces") is None else f"{faces:,} triangles, as set"), flush=True)
     match = 0 if S["match"] is None else S["match"]
     if isinstance(match, bool) or not isinstance(match, (int, float)) or not 0 <= match <= 1:
         raise SystemExit("match must be a number from 0 to 1")
@@ -409,6 +402,15 @@ def main(argv=None) -> int:
             else:
                 cmd += ["--picture", REF]
             run(cmd)
+
+    # what kind of thing it is: the triangle budget and the source and cut checks go by it (stages/common/kinds.py). Read
+    # here, after the drawing and the build, once for the run: the app's guess beside the height may come while they run
+    kind, kind_from = kinds.resolve(S, asset)
+    faces = kinds.faces(S, kind)
+    if isinstance(faces, bool) or not isinstance(faces, int) or faces < 4:
+        raise SystemExit("faces must be a whole number of triangles, or null for the kind's own")
+    print(f"  note  [kind] {kind} ({kind_from}; setting kind): "
+          + (f"{faces:,} triangles, the {kind}'s own" if S.get("faces") is None else f"{faces:,} triangles, as set"), flush=True)
 
     if on("source"):
         if not SHAPE or not SHAPE.is_file() or not PAINT or not PAINT.is_file():

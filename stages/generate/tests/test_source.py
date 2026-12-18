@@ -518,9 +518,7 @@ def test_a_paint_without_readable_colours_still_answers(tmp_path, strip):
 def test_proportions_against_the_drawing(tmp_path, stretch, off):
     V, F = meshes.long_animal()
     made = meshes.glb(TURNED[90](V * stretch), F, paint=meshes.animal_paint(V))
-    # missing parts off: a model a third longer than drawn has its drawn head over its neck, which that check can read
-    # as a part missing; this test is about the proportions line
-    p, rep, _ = check(tmp_path, made, *GEN, "--views", str(views(tmp_path)), "--missing-share", "null")
+    p, rep, _ = check(tmp_path, made, *GEN, "--views", str(views(tmp_path)))
     assert rep["facing"]["turned"] == 270 and status(rep, "proportions") == ("warn" if off else "ok"), p.stdout
     assert (source.facing.off(rep["facing"]["proportions"]) or [None])[-1] == off
 
@@ -595,10 +593,10 @@ def proof(n):
 def test_the_proof_hens_face_front(tmp_path, n, turned):
     """Version 1 came out right, Version 3 sideways with its head at +X. Either way the comb ends up at +Z."""
     rec = proof(n)
-    # missing parts off: Versions 1 and 2 share a mesh whose tail plume stands lower than drawn, which that check finds
-    # (3.7% of the outline); this test is about facing
-    p, rep, out = check(tmp_path, rec.parent / "source.glb", "--generated", *HOLES, "--ground", "--views", str(rec), "--missing-share", "null")
+    p, rep, out = check(tmp_path, rec.parent / "source.glb", "--generated", *HOLES, "--ground", "--views", str(rec))
     assert p.returncode == 0, p.stdout
+    # Versions 1 and 2 share a mesh whose tail plume stands lower than drawn: a part on top is only ever a warn (missing.py)
+    assert status(rep, "a part may be missing" if n == 1 else "nothing missing underneath") == ("warn" if n == 1 else "ok"), p.stdout
     assert rep["facing"]["turned"] == turned and status(rep, "faces +z") == "ok", p.stdout
     # Version 3 is a third too long for its height; nothing else measures like it
     assert status(rep, "proportions") == ("warn" if n == 3 else "ok") and rep["sheet"] is None
@@ -616,7 +614,7 @@ def test_the_proof_hens_face_front(tmp_path, n, turned):
 def test_the_proof_hens_with_their_side_views_swapped(tmp_path, n, turned):
     rec = proof(n)
     drawn = lambda v: np.asarray(Image.open(rec.parent / "in" / f"{SWAP.get(v, v)}.png").convert("RGBA"))
-    p, rep, _ = check(tmp_path, rec.parent / "source.glb", "--generated", *HOLES, "--views", str(views(tmp_path, draw=drawn)), "--missing-share", "null")
+    p, rep, _ = check(tmp_path, rec.parent / "source.glb", "--generated", *HOLES, "--views", str(views(tmp_path, draw=drawn)))
     assert rep["facing"]["turned"] == turned and status(rep, "facing unclear") == "warn", p.stdout
 
 

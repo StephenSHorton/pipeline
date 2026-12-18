@@ -13,9 +13,11 @@ import kinds  # noqa: E402
 
 @pytest.mark.parametrize("words, kind", [
     ("a red pickup truck", "vehicle"), ("an oak tree", "plant"), ("a small two-storey brick house", "building"),
-    ("a metal trash can with a lid", None), ("a wooden park bench", None), ("a street lamp", None),
+    ("a metal trash can with a lid", "prop"), ("a wooden park bench", "prop"), ("a street lamp", "prop"),
+    ("a flower pot", "prop"), ("a tree stump", "prop"), ("a fish tank", "prop"), ("a log cabin", "building"),
+    ("a mailbox", None),
     ("a ps1 style graphics of a chicken 2", "animal"), ("an old wooden milk churn cart", "vehicle"),
-    ("an old five-bar wooden farm gate", None), ("a horse", "animal"), ("a horse cart", "vehicle"),
+    ("an old five-bar wooden farm gate", "prop"), ("a horse", "animal"), ("a horse cart", "vehicle"),
     ("a dog house", "building"), ("a farmer with a pitchfork", "character"), ("a cat on a fence", "animal"),
     ("two pine trees", "plant"), ("Bushes", "plant"), ("", None), (None, None),
 ])
@@ -25,7 +27,7 @@ def test_the_thing_is_the_last_word_it_knows(words, kind):
 
 def test_where_the_kind_comes_from(tmp_path):
     assert kinds.resolve({"prompt": "a red pickup truck"}, tmp_path) == ("vehicle", 'from the words "a red pickup truck"')
-    assert kinds.resolve({"prompt": "a lamp"}, tmp_path) == ("prop", "nothing said otherwise")
+    assert kinds.resolve({"prompt": "a mailbox"}, tmp_path) == ("prop", "nothing said otherwise")
     assert kinds.resolve({"prompt": "a lamp", "animal": 1}, tmp_path)[0] == "animal"
     (tmp_path / "height.json").write_text(json.dumps({"metres": None, "by": "guess", "kind": "plant"}))
     assert kinds.resolve({"prompt": "a red pickup truck"}, tmp_path) == ("plant", "guessed with the height")

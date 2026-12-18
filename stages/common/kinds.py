@@ -48,7 +48,7 @@ WORDS = {
         police policeman firefighter worker miner character hero villain elf dwarf orc goblin troll figure""",
     "vehicle": """car truck pickup van bus lorry tractor trailer jeep taxi limousine motorcycle motorbike scooter bicycle
         bike tricycle cart wagon carriage wheelbarrow boat ship canoe kayak raft yacht train locomotive tram plane
-        airplane aeroplane helicopter tank forklift bulldozer excavator vehicle sled sleigh""",
+        airplane aeroplane helicopter forklift bulldozer excavator vehicle sled sleigh""",
     "building": """house home barn shed cottage cabin hut church chapel shop store tower building garage castle temple
         station factory warehouse school hospital hotel mill windmill lighthouse skyscraper kennel doghouse henhouse
         coop stable silo farmhouse bungalow mansion apartment inn tavern pub bakery bank library museum office""",
@@ -56,6 +56,9 @@ WORDS = {
         fern cactus sapling vine mushroom toadstool crop corn wheat sunflower rose tulip daisy lily bamboo reed weed
         ivy topiary""",
 }
+# things whose name holds another kind's word: "a flower pot", "a tree stump", "a fish tank", "a dog bowl"
+WORDS["prop"] = """pot vase planter stump log tank bowl bucket barrel crate box bench lamp lantern sign statue fountain bin can
+    fence gate trough feeder"""
 _LOOKUP = {w: k for k, ws in WORDS.items() for w in ws.split()}
 # a part of the words that says what a thing has or where it is, not what it is: "a trash can with a lid"
 _AFTER = {"with", "on", "in", "under", "beside", "near", "holding", "carrying", "inside", "behind", "for", "from", "and"}
@@ -64,7 +67,7 @@ _STYLE = {"a", "an", "the", "ps1", "psx", "low", "poly", "style", "graphic", "gr
 
 
 def by_words(words: str | None) -> str | None:
-    """The kind the words name, or None. The thing is the last known word before a "with", "on", "in"...: a "horse
+    """The kind the words name ("prop" for a few things whose name holds another kind's word), or None. The thing is the last known word before a "with", "on", "in"...: a "horse
     cart" is a cart, a "dog house" a house, "a ps1 style graphics of a chicken 2" a chicken."""
     if not words:
         return None
