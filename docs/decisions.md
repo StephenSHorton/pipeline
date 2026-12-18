@@ -730,6 +730,77 @@ These follow from the decisions above and the corrections below.
   along a plane; there is no extrude, thicken, transform, add or subdivide, so on a ~1,100-triangle dog the jaw is a
   thin plate and the open mouth shows the background through its sides.
 
+### D41. An edit has no triangle budget; the count is information
+
+- **Decision:** an edit session has no triangle budget and no threshold in its place. The summary of every command
+  gives `triangles` (now) and `triangles_from` (when the session opened) and no longer gives the kind's budget;
+  `edit_save` answers both counts and adds no row about them (the `budget` warn row of D36 is gone; `check_master`'s own
+  limit is never below the model's count, so the count can never fail a save). `reduce` is a tool an AI may choose
+  when fewer triangles look as good; nothing calls it for it, and it takes an explicit count only (no default to the
+  kind's budget).
+- **Reason:** the owner, 2026-12-18, answering D36's open question ("Whether an edit may stay over the budget is the
+  owner's call"): "there should be no budget limits, obviously if it's 3x-ing the triangles of the model then
+  somethings wrong. But it shouldn't be a limit. The AI should feel free to be able to make it look the best for the
+  amount of triangles there are."
+- **Replaces:** D36's pick "going over the budget is a warn row". The kinds' budgets (D34) still set what a make
+  aims for.
+- **Pick of this work's builder, not the owner's words:** no warn at 3x either: his "somethings wrong" is for the AI to
+  judge from the two counts, and he said it "shouldn't be a limit".
+
+### D42. Shape edits keep the paint: done in the edit worker, in numpy
+
+- **Decision:** Slice 3 of the editing plan (D33) adds `transform` (with a surface falloff), `thicken`, `extrude`,
+  `inset`, `delete`, `add` (box, cyl, cone, sphere, tube), `subdivide`, `weld`, `symmetrize`, `fill` and `reduce` to the
+  command table, served by the edit worker (`stages/edit/shape.py`) on the session's low-poly mesh in place. Each keeps
+  the material and all four maps byte for byte and gives every new corner a texture point; on a skinned model each
+  carries the weights across. `GET /api` has the recipes "give a part depth" and "add a part (hat, horn, collar)".
+- **Reason:** the owner said yes to Slice 3 ("sure") after seeing the dog's jaw come out as a thin plate (D40). His
+  words for the editing work: "this app is meant to be driven by ai, like people use blender. No one is even going to
+  care about this app if they can't do at least as much as blender can to a model".
+- **Picks of this work's builder, not the owner's words:**
+  - The shape commands are numpy in the worker, not calls into sculta: the plan allowed either while the fork learns to
+    keep paint, and the worker already holds UVs, the four maps, the skin and the clips. sculta is not called; the
+    fork's own fixes go on beside this. Moving a command onto sculta later changes nothing in the table.
+  - New faces never write a texel (painting new texels is Slice 4). A face made inside or along an old triangle takes
+    the texture point there. Side faces (extrude, thicken), rings (inset) and fills take, by default, the strip of paint
+    beside the edge they grow from (`neighbours`); or one texel: the darkest under the part, or the texel nearest
+    [r, g, b], refused past 90 as `cut` is. An added shape takes one texel: the surface paint nearest it by default.
+  - Faces stay flat: changed and new faces get their own normal and new tangents; the others keep theirs byte for byte.
+  - Weights: a corner that copies a spot keeps that spot's weights; a corner made elsewhere (an added part) takes the
+    weights of the nearest point of the old surface; after every command each spot's corners share one set of weights.
+    A mirror takes the mirror bone's weights by name (_l and _r, left and right).
+  - `thicken` tells the two cases apart by itself: a part of a closed surface moves out along its normals (or along
+    `direction`) with side faces where it meets the rest (no `in`: that would dent it); an open sheet becomes solid,
+    with a turned copy behind and a closed rim.
+  - `transform`'s falloff is measured along the surface, so moving an upper lip never drags the lower one; a face moved
+    whole cannot fold, so `turned_over` counts only the stretched faces between moved and still spots.
+  - `add` makes a piece of its own pushed into the model, not joined to it (the summary's pieces rises; check_master's
+    pieces row is a warn, outside the contract, as D37's jaw was).
+  - `reduce` folds spots by the quadric error, never across a texture seam (a face that keeps the folded spot takes its
+    new texture point from a face with the same paint there), never turning a face over, never moving an open edge; it
+    stops early and says so when no fold keeps those.
+  - `weld`'s help and answer say that a tol of a cut's gap (5e-5 m) or more can close a cut mouth again.
+  - The summary lists `holes` when there are open edges, numbered for `fill`.
+
+### D43. Measured: the dog's jaw given depth, and a hat on the hen
+
+- **Measured (2026-12-18, scratch copies through the worker as the core drives it, with the MikkTSpace comparison):**
+  - The dog (Version 2 of the farm dog): the Slice 1 bark calls, with `select jaw_skin` (the lower jaw without its
+    tongue cap) and `thicken {depth: 0.02, direction: [0, -1, 0]}` after the cut: 25 triangles moved 2 cm down, 34 side
+    faces, 0 open edges, one piece. The jaw reads from the side with the mouth open (it was a thin plate). Saved: 1,200
+    triangles (1,106 when opened), check_master 0 fail (one `closed` warn, the cut's four-triangle edge of D37),
+    check_motion 0 fail, one warn: an edge at the head stretches 2.83 times (D37's bark: 2.45). All four maps byte for
+    byte.
+  - The hen (Version 10): a brim and a crown (`add cyl`, 48 triangles each) in the texel nearest [20, 20, 20], which is
+    [76, 20, 24] (the hen's texture has no black: a dark red hat until Slice 4 paints), a band (`add tube`, 96) in
+    [180, 20, 48], and the comb 1.35 times bigger (`transform` with a 3 cm falloff, 16 spots moved). Saved: 1,298
+    triangles (1,106 when opened), check_master 0 fail, one warn: 4 pieces.
+  - Every shape command through HTTP on a dev bridge (`bridge_check.py`, 115 rows ok, refusals included) and the bark
+    replay saved after it; `reduce` on the dog to 900 triangles moved the surface at most 1.1 cm.
+- **Not done:** an added part is not joined to the model (no boolean union in the worker); `fill` closes a hole with a
+  fan to its middle, which folds on a hole that is not roughly flat; `reduce` cannot fold a model whose every face is
+  its own texture island (it stops at once and says so); new colours need Slice 4's paint.
+
 ## Open (not decided)
 
 - **FBX for rigs.** sculta has no FBX export and BoneDry has none either. Keep a user-installed Blender for the

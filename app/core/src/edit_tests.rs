@@ -17,7 +17,7 @@ def save():
     os.makedirs(model, exist_ok=True)
     json.dump(st, open(os.path.join(model, "state.json"), "w"))
 def summary(changed=None):
-    return {"triangles": st["triangles"], "budget": st["budget"], "selections": sorted(st["selections"]),
+    return {"triangles": st["triangles"], "triangles_from": 100, "budget": st["budget"], "selections": sorted(st["selections"]),
             "joints": st["bones"], "clips": st["clips"], "skinned": bool(st["bones"]), "changed": changed}
 print(json.dumps({"hello": "pipeline-edit-worker", "protocol": int(os.environ.get("FAKE_PROTOCOL", "1")),
                   "commands": ["open", "load", "save", "summary", "look", "select", "selections", "keys", "bone_add", "clip", "cut"]}), flush=True)
@@ -602,7 +602,8 @@ fn a_master_that_fails_is_not_saved() {
 }
 
 #[test]
-fn over_the_budget_is_a_warn() {
+fn over_the_kinds_budget_is_not_a_warn() {
+    // D41: no triangle budget for an edit; the count is information, never a row of its own
     let w = world();
     std::fs::write(
         w.asset.join("takes/1/settings.json"),
@@ -623,21 +624,12 @@ fn over_the_budget_is_a_warn() {
             json!({"session": id, "why": "three selections"}),
         )
         .unwrap();
-    assert_eq!(r["checks"]["warn"], 1);
-    let row = r["rows"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|r| r["id"] == "budget")
-        .unwrap()
-        .clone();
+    assert_eq!(r["checks"]["warn"], 0, "{r}");
     assert!(
-        row["text"]
-            .as_str()
-            .unwrap()
-            .starts_with("106 triangles, over"),
-        "{row}"
+        r["rows"].as_array().unwrap().iter().all(|r| r["id"] != "budget"),
+        "{r}"
     );
+    assert_eq!((r["triangles"].as_u64(), r["triangles_from"].as_u64()), (Some(106), Some(100)));
     assert_eq!(budget_of(&json!(null), Some("vehicle")), 2000);
     assert_eq!(budget_of(&json!(null), Some("plant")), 3000);
     assert_eq!(budget_of(&json!(null), None), 1107);

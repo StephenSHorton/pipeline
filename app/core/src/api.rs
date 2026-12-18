@@ -226,6 +226,11 @@ fn where_() -> Value {
         }, "additionalProperties": false, "minProperties": 1, "maxProperties": 1})
 }
 
+/// The paint of new faces: one of `words`, or a colour [r, g, b] (the texel nearest it).
+fn paint_new(words: &[&str], d: &str) -> Value {
+    json!({"anyOf": [one_of(words, ""), colour()], "description": d})
+}
+
 fn colour() -> Value {
     json!({"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 255}, "minItems": 3, "maxItems": 3,
            "description": "[r, g, b], 0 to 255"})
@@ -499,8 +504,8 @@ fn build() -> Vec<Command> {
             |svc, _, a, ctx| edit::open(svc, a, ctx))
             .help("Copies the version's master into edits/<id>/ inside the asset and starts the edit worker on it. Refused: a version that is \
 not finished; an asset being made now (try again once it is finished); an asset in a set this app does not know (open_set it first); a \
-version with no master. The summary gives triangles against the kind's budget, bounds and height in metres, pieces, open edges, the \
-paint maps, skin, joints and clips."),
+version with no master. The summary gives triangles (and triangles_from, the count it opened with: information, never a limit), \
+bounds and height in metres, pieces, open edges and holes, the paint maps, skin, joints and clips."),
         row("edit_list", "Session", "The open edit sessions, also those left open when the app closed", none(),
             "[{session, asset, name, stem, from, by, opened, calls, changes, last, picture, live, summary}]", json!({}), |svc, _, _, _| edit::list(svc)),
         row("undo", "Session", "Take back the last change", props(json!({"session": session()}), &["session"]),
@@ -524,8 +529,8 @@ edit_close with `asset` closes it in the one given."),
             .help("Writes takes/<N+1>/ (the number is taken at this moment) with export/<stem>/master.glb and asset.json, <stem>.glb, \
 settings.json and concept/ from the version it was opened from, edit.json (every call and answer) and edit/ (the last look and frames \
 pictures). version.json says why: {kind: \"edit\", text, by, from}. Refused, with the session kept open: while the asset is being made; \
-with no change; when check_master fails the new master (its rows are given). Over the kind's triangle budget is a warn row, not a \
-refusal. A rigged version's game files read \"not made for rigged models yet\". The session is closed once saved."),
+with no change; when check_master fails the new master (its rows are given). There is no triangle budget for an edit: the answer \
+gives triangles and triangles_from as information. A rigged version's game files read \"not made for rigged models yet\". The session is closed once saved."),
         // ---- the edit worker's commands (docs/edit-worker.md) ----
         row("look", "Look", "Pictures of the model in the PSX look, textured, nearest texels",
             props(json!({"session": session(),
@@ -585,6 +590,125 @@ use the selection form. Split triangles keep their texture; each opening is clos
 (`darkest` under the cut, or the texel nearest [r, g, b]); `inside` sinks the caps into their own side, as a mouth's palate \
 and tongue. The caps are named <selection>_cap and <selection>_cap_rest. 0 open edges is expected. Refused: both forms or \
 neither, an unknown selection, two selections that do not touch, a gap over 5 cm, a colour the texture does not have.")
+            .changes().by_worker(),
+        // ---- shape edits that keep the paint (Slice 3, D41) ----
+        row("transform", "Mesh", "Move, turn or scale a selection, with an optional soft falloff into its neighbours",
+            props(json!({"session": session(), "select": t("string", "a selection"), "move": point("metres"),
+                "rotate": point("degrees about x, then y, then z"), "scale": {"anyOf": [{"type": "number"}, point("per axis")], "description": "a number or [x, y, z]"},
+                "pivot": point("where it turns and scales about (default: the middle of the selection's bounds)"),
+                "falloff": {"type": "object", "properties": {"radius": {"type": "number", "minimum": 0, "description": "metres along the surface"},
+                    "curve": one_of(&["smooth", "sharp", "linear"], "default smooth")}, "required": ["radius"], "additionalProperties": false}}), &["session", "select"]),
+            "{spots_moved, spots_partly, corners_moved, pivot, largest_stretch, most_squash, turned_over, triangles, summary}",
+            json!({"session": "hen-1a2b3c", "select": "comb", "scale": 1.3, "pivot": [0, 0.93, 0.37], "falloff": {"radius": 0.03, "curve": "smooth"}}), worker)
+            .help("Moves every spot of the selection's triangles: scale, then turn (x, then y, then z, degrees, as keys turns a bone), \
+then move, about `pivot`. The neighbours stay joined: their corners at the selection's border move with it, so their faces stretch. \
+`falloff` moves the spots within `radius` metres of the selection (measured along the surface, so it never drags the other lip) \
+part of the way: smooth, sharp (quick fade) or linear. The texture goes with the surface; nothing is added. The answer gives the \
+largest stretch of an edge and how many triangles turned inside out (a fold: undo and use a falloff or a smaller turn); a \
+negative scale mirrors the part and turns its faces back the right way. Refused: no move, rotate or scale; a scale of 0.")
+            .changes().by_worker(),
+        row("thicken", "Mesh", "Give a thin part depth along its normals (or one way), closing its rim",
+            props(json!({"session": session(), "select": t("string", "a selection"), "depth": {"type": "number", "exclusiveMinimum": 0, "description": "metres"},
+                "side": one_of(&["out", "in", "both"], "for an open sheet: grow out (default), in behind it, or half each way"),
+                "direction": point("grow this way instead of along each spot's normal, e.g. [0, -1, 0] for down"),
+                "paint": paint_new(&["neighbours", "darkest"], "the side faces: neighbours (default, the paint beside the edge they grow from), darkest, or [r, g, b]")}), &["session", "select", "depth"]),
+            "{walls, back, sheet, rim, open_edges, triangles_added, triangles, pictures, summary}",
+            json!({"session": "dog-1a2b3c", "select": "jaw_skin", "depth": 0.02, "direction": [0, -1, 0]}), worker)
+            .help("Two cases, found by itself. A part of a closed surface (a jaw, a brim attached to a hat): its triangles move `depth` \
+metres out along their normals (or along `direction`), and where it meets the rest new side faces close the gap (<select>_rim), \
+so the model stays closed. An open sheet (every border edge open: a leaf, a lone flap): it becomes a solid, a turned copy behind \
+it (<select>_back) and side faces round its rim. Select only the faces that should move: a jaw cut with cut has a tongue cap \
+on top (<name>_cap) that should stay, so select {and: [{selection: lower_jaw}, {not: {selection: lower_jaw_cap}}]} and \
+thicken that with direction [0, -1, 0]: the jaw grows down and its sides read from the side. Side faces take the paint beside \
+the edge they grow from (`neighbours`), or one texel. On a skinned model the moved corners keep their weights. Refused: side \
+in or both on a part of a closed surface (it would dent it: use extrude with a negative distance), a paint colour the texture \
+does not have.")
+            .changes().by_worker(),
+        row("extrude", "Mesh", "Push a selection out (or in) with new side faces round it",
+            props(json!({"session": session(), "select": t("string", "a selection"), "distance": t("number", "metres along each spot's normal; negative goes in"),
+                "along": point("metres, one way for every spot"),
+                "paint": paint_new(&["neighbours", "darkest"], "the side faces (default neighbours)")}), &["session", "select"]),
+            "{walls, sides, open_edges, triangles_added, triangles, pictures, summary}",
+            json!({"session": "hen-1a2b3c", "select": "tail_tip", "along": [0, 0.03, -0.04]}), worker)
+            .help("Moves the selection's triangles by `distance` along their normals or by the vector `along` (give one), and joins \
+its border to where its neighbours still are with side faces (<select>_sides). The moved faces keep their paint; the side faces \
+take the paint beside the edge they grow from (`neighbours`) or one texel (darkest under the part, or the texel nearest \
+[r, g, b]). Refused: both or neither of distance and along, a zero move, a colour the texture does not have.")
+            .changes().by_worker(),
+        row("inset", "Mesh", "Set a selection's border in by a distance, making a ring of faces (and push it in or out)",
+            props(json!({"session": session(), "select": t("string", "a selection"), "by": {"type": "number", "exclusiveMinimum": 0, "description": "metres in from the border"},
+                "depth": t("number", "metres along the normals for the inner part (negative: in), default 0")}), &["session", "select", "by"]),
+            "{walls, ring, triangles_added, triangles, summary}", json!({"session": "dog-1a2b3c", "select": "eye", "by": 0.005, "depth": -0.004}), worker)
+            .help("The selection's border spots move `by` metres in along the surface; a ring of faces (<select>_ring) joins the old \
+border to the new. The paint stays where it was on the surface (the moved corners take the texture point under their new \
+place). With `depth` the inner part also moves along its normals (an eye socket, a button). Refused: a selection with no border \
+(closed all round).")
+            .changes().by_worker(),
+        row("delete", "Mesh", "Remove a selection's triangles; the summary's holes say what is left open",
+            props(json!({"session": session(), "select": t("string", "a selection")}), &["session", "select"]),
+            "{triangles_removed, open_edges, holes, selections_gone, triangles, summary}", json!({"session": "dog-1a2b3c", "select": "stray"}), worker)
+            .help("Removes the triangles; their corners go too. The opening is left open (`holes`, numbered as the summary numbers them): \
+close it with fill, or leave it when a whole piece was removed. Selections left with no triangles are dropped (named in \
+`selections_gone`). Refused: the whole model.")
+            .changes().by_worker(),
+        row("add", "Mesh", "Add a new part: a box, cylinder, cone, sphere or tube, painted from the model's own texels",
+            props(json!({"session": session(), "shape": one_of(&["box", "cyl", "cone", "sphere", "tube"], ""),
+                "at": point("its middle, metres"), "size": {"anyOf": [{"type": "number", "exclusiveMinimum": 0}, point("width, height, depth")], "description": "metres: a number or [x, y, z] before turning"},
+                "rot": point("degrees about x, then y, then z"), "paint": paint_new(&["surface", "darkest"], "surface (default: the paint of the model nearest `at`), darkest, or the texel nearest [r, g, b]"),
+                "name": t("string", "the part's selection (default: the shape's name)"),
+                "segments": {"type": "integer", "minimum": 3, "maximum": 64, "description": "round shapes: sides around (default 8)"},
+                "inner": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "tube: the hole's share of its width (default 0.6)"}}), &["session", "shape", "at", "size"]),
+            "{name, triangles_added, bounds, paint, pieces, weights, triangles, pictures, summary}",
+            json!({"session": "hen-1a2b3c", "shape": "cyl", "name": "hat_crown", "at": [0, 0.965, 0.29], "size": [0.085, 0.085, 0.08], "paint": [20, 20, 20], "segments": 12}), worker)
+            .help("Makes a closed low-poly shape, its middle at `at`, `size` metres across (y is its height: a cylinder, cone or tube \
+stands up the y axis before `rot` turns it), and names it as a selection (so transform, thicken and weights can use it). It is a \
+piece of its own pushed into the model, not joined to it (the summary's pieces goes up; that is a warn, not a failure). It takes \
+one texel of the texture as it is: the model's paint nearest `at`, the darkest, or the texel nearest [r, g, b]; a colour the \
+texture does not have within 90 is refused (painting new texels comes with the paint commands). On a skinned model its corners \
+take the weights of the nearest point of the model's surface (a hat follows the head). Refused: an unknown shape, a name already \
+used, a colour the texture does not have.")
+            .changes().by_worker(),
+        row("subdivide", "Mesh", "Split a selection's triangles into smaller ones (finer to edit), shape and paint unchanged",
+            props(json!({"session": session(), "select": t("string", "a selection"), "cuts": {"type": "integer", "minimum": 1, "maximum": 8, "description": "points added along each edge (default 1: each triangle becomes 4)"}}), &["session", "select"]),
+            "{triangles_added, split, neighbours_split, open_edges, triangles, summary}", json!({"session": "dog-1a2b3c", "select": "lower_jaw", "cuts": 1}), worker)
+            .help("Each triangle becomes (cuts + 1) squared, flat: the shape and the paint do not change, there are only more spots to \
+move. The neighbours across a split edge are split to match, so no crack opens. Use it before a transform with a falloff on a \
+coarse part, or before a cut that has to follow a curve.")
+            .changes().by_worker(),
+        row("weld", "Mesh", "Join spots closer than a distance into one",
+            props(json!({"session": session(), "tol": {"type": "number", "exclusiveMinimum": 0, "description": "metres"}, "select": t("string", "only within a selection")}), &["session", "tol"]),
+            "{spots_merged, triangles_dropped, widest_gap_closed, open_edges, open_edges_before, triangles, summary}", json!({"session": "dog-1a2b3c", "tol": 0.00002}), worker)
+            .help("Spots within `tol` metres of each other become one at their middle; triangles that fold to nothing are dropped. \
+It closes hairline cracks. A cut keeps its two sides 0.05 mm apart (5e-5 m) on purpose, so a weld at that tol or more joins a \
+cut mouth shut again: the answer says when it may have. Refused: nothing within tol.")
+            .changes().by_worker(),
+        row("symmetrize", "Mesh", "Make one side a mirror of the other",
+            props(json!({"session": session(), "axis": one_of(&["x", "y", "z"], "default x (left and right)"), "from": one_of(&["+", "-"], "the side kept and copied across (default +)"),
+                "at": t("number", "the mirror plane's place on the axis, default 0")}), &["session"]),
+            "{kept_side, triangles_removed, triangles_mirrored, corners_on_plane, open_edges, bones_mirrored, triangles, summary}",
+            json!({"session": "hen-1a2b3c", "axis": "x", "from": "+"}), worker)
+            .help("Cuts the model along the plane (the triangles it crosses are split exactly, keeping their paint), drops the other \
+side and copies the kept side across, faces turned the right way. The copy shows the same texels (mirrored paint). Spots on the \
+plane are put on it exactly, so the two halves join. On a skinned model the copy takes the mirror bone's weights (names with _l and \
+_r, left and right). Selections hold both halves. Refused: a plane that does not cross the model.")
+            .changes().by_worker(),
+        row("fill", "Mesh", "Close an opening (a hole from the summary's holes)",
+            props(json!({"session": session(), "hole": {"type": "integer", "minimum": 0, "description": "its number in the summary's holes"},
+                "near": point("the hole nearest this point"), "all": t("boolean", "every hole"),
+                "paint": paint_new(&["neighbours", "darkest"], "neighbours (default), darkest, or [r, g, b]"),
+                "name": t("string", "the new faces' selection (default fill)")}), &["session"]),
+            "{holes_filled, triangles_added, open_edges, selection, triangles, summary}", json!({"session": "dog-1a2b3c", "hole": 0}), worker)
+            .help("Closes the opening with a fan of faces to its middle. The summary lists holes when open_edges is above 0: \
+{hole, edges, centre, across}, the longest first. Give one of hole, near or all. `neighbours` paints each new face with the strip \
+beside the edge it closes. Refused: no holes, an unknown hole, more or less than one of hole, near and all.")
+            .changes().by_worker(),
+        row("reduce", "Mesh", "Fewer triangles, keeping the paint and the outline (a tool to choose, never forced)",
+            props(json!({"session": session(), "to": {"type": "integer", "minimum": 4, "description": "the triangle count to reach"}, "select": t("string", "only inside a selection (its border stays)")}), &["session", "to"]),
+            "{triangles_before, triangles, reached, outline_change_m: {largest, mean}, open_edges, triangles, summary}", json!({"session": "dog-1a2b3c", "to": 1000}), worker)
+            .help("Folds spots into their neighbours, the ones that change the shape least first (quadric error), until `to`. A spot \
+is only folded where no paint smears across a texture seam, no face turns over and open edges stay. It stops early when no fold \
+keeps those (`reached` false says why). `outline_change_m` says how far the surface moved. There is no triangle limit on an edit: \
+reduce is only for when fewer triangles look as good.")
             .changes().by_worker(),
         row("rig_auto", "Rig", "A skeleton for the model's kind (four-legged animals in Slice 1)",
             props(json!({"session": session(), "kind": one_of(&["animal", "character", "vehicle", "building", "plant", "prop"], "default: the asset's kind (the summary's kind)")}), &["session"]),
@@ -895,6 +1019,23 @@ pub fn recipes() -> Value {
             {"name": "frames", "args": {"clip": "Bark", "count": 8, "view": "right"}},
             {"name": "check_motion", "args": {"clip": "Bark"}}
         ]},
+        {"ask": "give a part depth", "calls": [
+            {"name": "look", "args": {"views": ["right", "front"], "wire": true, "sheet": true, "ticks": true}, "why": "how thin it is, and where its triangles run"},
+            {"name": "select", "args": {"name": "jaw_skin", "where": {"and": [{"selection": "lower_jaw"}, {"not": {"selection": "lower_jaw_cap"}}]}}, "why": "only the faces that should move: a cut jaw's tongue cap stays where it is"},
+            {"name": "checkpoint", "args": {"tag": "before-depth"}},
+            {"name": "thicken", "args": {"select": "jaw_skin", "depth": "a few cm", "direction": [0, -1, 0]}, "why": "grow it one way (down for a jaw); leave direction out to grow along its normals. A closed part gets side faces where it meets the rest; an open sheet becomes solid"},
+            {"name": "look", "args": {"views": ["right", "three_quarter"], "sheet": true}, "why": "it reads from the side; with a clip, look at an open frame too (clip, time)"},
+            {"name": "rollback", "args": {"tag": "before-depth"}, "why": "only when it looks wrong: try another depth or direction"}
+        ]},
+        {"ask": "add a part (hat, horn, collar)", "calls": [
+            {"name": "look", "args": {"views": ["right", "front"], "ticks": true, "sheet": true}, "why": "where the part goes, in the model's own metres"},
+            {"name": "paint_at", "args": {"box": "a part of the model with the colour wanted"}, "why": "added parts take a texel the texture already has: find one near the colour wanted"},
+            {"name": "add", "args": {"shape": "cyl", "name": "hat_brim", "at": "on top of the head", "size": "[wide, thin, wide]", "paint": "[r, g, b]"}, "why": "a hat is a flat cylinder (brim) and a taller one (crown); a horn is a cone turned with rot; a collar is a tube round the neck"},
+            {"name": "add", "args": {"shape": "cyl", "name": "hat_crown", "at": "on the brim", "size": "[narrower, tall, narrower]", "paint": "[r, g, b]"}},
+            {"name": "look", "args": {"views": ["right", "front", "three_quarter"], "highlight": "hat_crown", "sheet": true}, "why": "it sits on the head, not floating or sunk"},
+            {"name": "transform", "args": {"select": "hat_crown", "move": "a nudge", "rotate": "a tilt"}, "why": "place it by eye; pivot defaults to its middle"},
+            {"name": "weights", "args": {"bone": "head", "select": "hat_crown", "value": 1}, "why": "on a rigged model only, when it should follow one bone exactly (it already takes the weights of the surface nearest it)"}
+        ]},
         {"ask": "save and show", "calls": [
             {"name": "edit_save", "args": {"why": "one line: what changed", "by": "your name"}},
             {"name": "show", "args": {"before": "the version opened", "now": "the saved one", "by": "your name"}}
@@ -958,7 +1099,7 @@ pub fn help(name: &str, ctx: &Ctx) -> Result<Value, Refusal> {
         v["not_here"] = json!(why);
     }
     v["help"] = json!(if c.help.is_empty() && c.worker {
-        "Answered by the edit worker on the session's model (docs/edit-worker.md). A name it does not know (a bone, clip or selection) is refused with the ones there are. A command that changes the model answers its summary too: triangles against the budget, bounds, pieces, open edges, maps, skin, joints, clips, selections, and what changed."
+        "Answered by the edit worker on the session's model (docs/edit-worker.md). A name it does not know (a bone, clip or selection) is refused with the ones there are. A command that changes the model answers its summary too: triangles and the count it opened with, bounds, pieces, open edges, holes, maps, skin, joints, clips, selections, and what changed."
     } else {
         c.help
     });
@@ -1081,6 +1222,17 @@ mod tests {
             "keys",
             "frames",
             "check_motion",
+            "transform",
+            "thicken",
+            "extrude",
+            "inset",
+            "delete",
+            "add",
+            "subdivide",
+            "weld",
+            "symmetrize",
+            "fill",
+            "reduce",
             "list_sets",
             "list_set",
             "list_versions",

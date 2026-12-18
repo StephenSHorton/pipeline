@@ -29,6 +29,7 @@ import pack  # noqa: E402
 import paint as PT  # noqa: E402
 import raster as RA  # noqa: E402
 import rigging as RG  # noqa: E402
+import shape as SH  # noqa: E402
 import where as WH  # noqa: E402
 from model import Model, Refused, good_name  # noqa: E402
 from PIL import Image  # noqa: E402
@@ -47,7 +48,10 @@ class Worker:
         self.asset = self.dir.parent.parent
         self.m: Model | None = None
         self.id = 0
-        self.changing = {"select", "cut", "rig_auto", "bone_add", "bone_set", "skin_auto", "weights", "clip", "keys"}
+        self.changing = {"select", "cut", "rig_auto", "bone_add", "bone_set", "skin_auto", "weights", "clip", "keys",
+                         # Slice 3: shape edits that keep the paint (shape.py)
+                         "transform", "thicken", "extrude", "inset", "delete", "add", "subdivide", "weld",
+                         "symmetrize", "fill", "reduce"}
         self.reading = {"look", "measure", "slice", "paint_at", "selections", "frames", "check_motion", "summary"}
 
     @property
@@ -323,6 +327,60 @@ class Worker:
         res = carve.run(m, a)
         who = a["between"][0] if a.get("between") else "the model along the plane"
         return res, f"cut {who} free; {res['open_edges']} open edges, {res['triangles_added']} triangles added"
+
+    # ---- shape edits (Slice 3) --------------------------------------------------------------------------------------
+    def _counted(self, m: Model, n0: int, res: dict, line: str):
+        """Every shape edit's line ends with the triangle count: now, and what the session opened with (information,
+        never a limit)."""
+        n = len(m.F)
+        frm = m.meta.get("triangles_from")
+        res = dict(res)
+        res["triangles"] = n
+        tail = f"{n:,} triangles" + (f" ({n - n0:+,})" if n != n0 else "") + (f", {frm:,} when opened" if frm else "")
+        return res, f"{line}; {tail}"
+
+    def _shape(self, fn, m: Model, a, picture: str | None = None):
+        n0 = len(m.F)
+        res, line = fn(m, a)
+        if picture and picture in m.sel:
+            res["pictures"] = [self._sel_picture(m, m.sel[picture]["tris"], picture)]
+        return self._counted(m, n0, res, line)
+
+    def c_transform(self, m, a):
+        return self._shape(SH.transform, m, a)
+
+    def c_thicken(self, m, a):
+        return self._shape(SH.thicken, m, a, a["select"])
+
+    def c_extrude(self, m, a):
+        return self._shape(SH.extrude, m, a, a["select"])
+
+    def c_inset(self, m, a):
+        return self._shape(SH.inset, m, a)
+
+    def c_delete(self, m, a):
+        return self._shape(SH.delete, m, a)
+
+    def c_add(self, m, a):
+        n0 = len(m.F)
+        res, line = SH.add(m, a)
+        res["pictures"] = [self._sel_picture(m, m.sel[res["name"]]["tris"], res["name"])]
+        return self._counted(m, n0, res, line)
+
+    def c_subdivide(self, m, a):
+        return self._shape(SH.subdivide, m, a)
+
+    def c_weld(self, m, a):
+        return self._shape(SH.weld_cmd, m, a)
+
+    def c_symmetrize(self, m, a):
+        return self._shape(SH.symmetrize, m, a)
+
+    def c_fill(self, m, a):
+        return self._shape(SH.fill, m, a)
+
+    def c_reduce(self, m, a):
+        return self._shape(SH.reduce, m, a)
 
     def c_rig_auto(self, m, a):
         res = RG.rig_auto(m, a)

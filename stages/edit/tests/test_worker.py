@@ -423,16 +423,21 @@ def test_look_wire_sheet_and_paths(made, tmp_path):
 
 def test_kind_from_the_assets_own_words(made, tmp_path):
     """No kind set and none guessed with the height: the asset's name says it (a dog is an animal), as make-asset reads
-    it; the budget is that kind's, or the setting faces."""
+    it. The kind's triangle budget (or the setting faces) is kept with the model, but the summary does not give it:
+    an edit has no triangle budget (D41); the summary gives the count and the count it opened with."""
+    def budget(w):
+        return json.loads((w.session / "model" / "state.json").read_text())["meta"]["budget"]
+
     w = Worker(tmp_path / "dog" / "edits" / "s1")
     s = w.ok("open", master=str(made / "master.glb"), stem="dog", kind=None, settings={"kind": None, "faces": None})
-    assert s["kind"] == "animal" and s["budget"] == 1107 and "dog" in s["kind_from"], s
+    assert s["kind"] == "animal" and budget(w) == 1107 and "dog" in s["kind_from"], s
+    assert "budget" not in s and s["triangles_from"] == s["triangles"]
     w2 = Worker(tmp_path / "truck" / "edits" / "s1")
     s = w2.ok("open", master=str(made / "master.glb"), stem="truck", settings={"kind": None, "faces": None})
-    assert s["kind"] == "vehicle" and s["budget"] == 2000, s
+    assert s["kind"] == "vehicle" and budget(w2) == 2000, s
     w3 = Worker(tmp_path / "truck" / "edits" / "s2")
     s = w3.ok("open", master=str(made / "master.glb"), stem="truck", settings={"kind": "prop", "faces": 900})
-    assert (s["kind"], s["kind_from"], s["budget"]) == ("prop", "set", 900), s
+    assert (s["kind"], s["kind_from"], budget(w3)) == ("prop", "set", 900), s
 
 
 def test_cut_refusals_say_how(made, tmp_path):

@@ -280,7 +280,8 @@ A session left open when the app closed is listed by `edit_list` and goes on at 
 `edit_save {session, why, by}` builds the next version in `takes/.edit-<id>/` (the worker's compacted `master.glb` and
 `asset.json` in `export/<stem>/`, the same master as `<stem>.glb`, the opened version's `settings.json` and `concept/`,
 `edit.json`, `edit/` with the last look and frames pictures), runs `check_master.py` on it (any FAIL refuses the save and
-keeps the session; over the kind's triangle budget is a warn), then takes the next number and renames it into place.
+keeps the session; an edit has no triangle budget, D41: the answer gives `triangles` and `triangles_from` as
+information), then takes the next number and renames it into place.
 `version.json` says `why: {kind: "edit", text, by, from}`. A rigged version's game files read
 "Game files: not made for rigged models yet" (`files.state` `rigged`), never failed; `write_files` refuses it in those
 words. Events: `edit-event` `{asset, name, session, from, by, state (open, changed, looked, saved, closed), last, picture, n}`.
@@ -350,6 +351,17 @@ words. Events: `edit-event` `{asset, name, session, from, by, state (open, chang
 | `select` | Select | **`name`**, **`session`**, **`where`** | everywhere | Name a set of triangles by place; later commands use the name (changes the model) |
 | `selections` | Select | **`session`** | everywhere | The named selections |
 | `cut` | Mesh | `between`, `cap`, `gap`, `plane`, **`session`** | everywhere | Cut a selection free (or along a plane) in place; split faces keep their UVs, caps take a painted texel (changes the model) |
+| `transform` | Mesh | `falloff`, `move`, `pivot`, `rotate`, `scale`, **`select`**, **`session`** | everywhere | Move, turn or scale a selection, with an optional soft falloff into its neighbours (changes the model) |
+| `thicken` | Mesh | **`depth`**, `direction`, `paint`, **`select`**, **`session`**, `side` | everywhere | Give a thin part depth along its normals (or one way), closing its rim (changes the model) |
+| `extrude` | Mesh | `along`, `distance`, `paint`, **`select`**, **`session`** | everywhere | Push a selection out (or in) with new side faces round it (changes the model) |
+| `inset` | Mesh | **`by`**, `depth`, **`select`**, **`session`** | everywhere | Set a selection's border in by a distance, making a ring of faces (and push it in or out) (changes the model) |
+| `delete` | Mesh | **`select`**, **`session`** | everywhere | Remove a selection's triangles; the summary's holes say what is left open (changes the model) |
+| `add` | Mesh | **`at`**, `inner`, `name`, `paint`, `rot`, `segments`, **`session`**, **`shape`**, **`size`** | everywhere | Add a new part: a box, cylinder, cone, sphere or tube, painted from the model's own texels (changes the model) |
+| `subdivide` | Mesh | `cuts`, **`select`**, **`session`** | everywhere | Split a selection's triangles into smaller ones (finer to edit), shape and paint unchanged (changes the model) |
+| `weld` | Mesh | `select`, **`session`**, **`tol`** | everywhere | Join spots closer than a distance into one (changes the model) |
+| `symmetrize` | Mesh | `at`, `axis`, `from`, **`session`** | everywhere | Make one side a mirror of the other (changes the model) |
+| `fill` | Mesh | `all`, `hole`, `name`, `near`, `paint`, **`session`** | everywhere | Close an opening (a hole from the summary's holes) (changes the model) |
+| `reduce` | Mesh | `select`, **`session`**, **`to`** | everywhere | Fewer triangles, keeping the paint and the outline (a tool to choose, never forced) (changes the model) |
 | `rig_auto` | Rig | `kind`, **`session`** | everywhere | A skeleton for the model's kind (four-legged animals in Slice 1) (changes the model) |
 | `bone_add` | Rig | **`head`**, **`name`**, `parent`, **`session`**, **`tail`** | everywhere | Add a bone (changes the model) |
 | `bone_set` | Rig | `head`, **`name`**, `parent`, **`session`**, `tail` | everywhere | Move or re-parent a bone (changes the model) |

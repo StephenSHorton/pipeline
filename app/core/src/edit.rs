@@ -1239,12 +1239,9 @@ fn save_locked(svc: &Service, s: &mut Session, a: &Value, ctx: &Ctx) -> Result<V
             .and_then(|v| v["mesh"]["triangles"].as_u64())
             .or_else(|| s.meta.summary["triangles"].as_u64())
             .unwrap_or(0);
-        let mut rows = check_master(svc, &master, s.meta.size, s.meta.budget.max(tris))?;
-        if tris > s.meta.budget {
-            rows.push(json!({"status": "warn", "id": "budget", "text": format!(
-                "{tris} triangles, over the {} budget of {} (an edit may add triangles; a reduce comes later)",
-                s.meta.kind.as_deref().unwrap_or("asset's"), s.meta.budget)}));
-        }
+        // no triangle budget for an edit (D41, the owner: "there should be no budget limits"): check_master's own limit
+        // is never below the model's count, and nothing is said about the kind's budget
+        let rows = check_master(svc, &master, s.meta.size, s.meta.budget.max(tris))?;
         let mut checks = Checks::default();
         for r in &rows {
             checks.count(&format!("{} x", r["status"].as_str().unwrap_or("")));
@@ -1282,6 +1279,7 @@ fn save_locked(svc: &Service, s: &mut Session, a: &Value, ctx: &Ctx) -> Result<V
     let (m_asset, m_name, m_from) = (s.meta.asset.clone(), s.meta.name.clone(), s.meta.from);
     let answer_of = |n: u32| {
         json!({"asset": m_asset, "name": m_name, "n": n, "from": m_from, "checks": checks, "rows": rows,
+               "triangles": saved["summary"]["triangles"], "triangles_from": saved["summary"]["triangles_from"],
                "rigged": rigged, "clips": saved["clips"], "files": if rigged { json!(crate::service::RIGGED) } else { json!("none written for an edited version yet: write_files makes none") }})
     };
     // the log goes with the version, its last entry the save itself

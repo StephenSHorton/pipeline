@@ -22,7 +22,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import replay  # noqa: E402
 
 WORKER = ["look", "measure", "slice", "paint_at", "select", "selections", "cut", "rig_auto", "bone_add", "bone_set",
-          "skin_auto", "weights", "clip", "keys", "frames", "check_motion"]
+          "skin_auto", "weights", "clip", "keys", "frames", "check_motion",
+          # Slice 3: shape edits that keep the paint
+          "transform", "thicken", "extrude", "inset", "delete", "add", "subdivide", "weld", "symmetrize", "fill", "reduce"]
 SESSION = ["edit_open", "edit_list", "undo", "checkpoint", "rollback", "edit_close", "edit_save"]
 
 
@@ -129,6 +131,26 @@ def run(c: Check, asset: str, frm: int) -> None:
     c.must(tris() == tris0, "rollback goes back to before the cut")
     c.works("cut", {"session": s, "between": ["lower_jaw", "upper_lip"], "cap": {"paint": "darkest", "inside": True}},
             "for the rig")
+
+    # shape edits (Slice 3): give the cut jaw depth, add a part, and the refusals
+    jaw_skin = {"and": [{"selection": "lower_jaw"}, {"not": {"selection": "lower_jaw_cap"}}]}
+    c.works("select", {"session": s, "name": "jaw_skin", "where": jaw_skin}, "jaw_skin (the jaw without its tongue cap)")
+    t2 = tris()
+    c.refused("thicken", {"session": s, "select": "jaw_skin", "depth": 0}, "a depth of 0 (the schema)", "more than 0")
+    c.refused("thicken", {"session": s, "select": "jaw_skin", "depth": 0.02, "side": "in"}, "in on a closed part", "dent")
+    th = c.works("thicken", {"session": s, "select": "jaw_skin", "depth": 0.02, "direction": [0, -1, 0]}, "2 cm down")
+    c.must(bool(th) and th["summary"]["open_edges"] == 0 and th["walls"] > 0 and th["summary"]["triangles_from"] == tris0,
+           "thicken closes its rim; the summary keeps the count it opened with", th and th["summary"])
+    c.refused("add", {"session": s, "shape": "cyl", "at": [0, 0.6, 0.3], "size": 0.1, "paint": [0, 255, 0]},
+              "a colour the texture does not have", "no texel near")
+    c.refused("add", {"session": s, "shape": "pyramid", "at": [0, 0.6, 0.3], "size": 0.1}, "an unknown shape")
+    ad = c.works("add", {"session": s, "shape": "cyl", "name": "collar", "at": [0, 0.42, 0.3], "size": [0.16, 0.03, 0.16]},
+                 "a collar")
+    c.must(bool(ad) and ad["name"] == "collar" and ad["summary"]["pieces"] == 2, "the part is its own piece", ad)
+    c.works("undo", {"session": s})
+    c.refused("reduce", {"session": s, "to": 100000}, "a count above the model's", "smaller count")
+    c.refused("fill", {"session": s, "hole": 0}, "no holes", "no holes")
+    c.must(tris() == t2 + (th["triangles_added"] if th else 0), "undo took the collar back; the refusals changed nothing")
 
     # rig, skin and weights
     c.refused("bone_set", {"session": s, "name": "jaw", "head": replay.HINGE, "tail": replay.CHIN}, "no rig yet")

@@ -1,0 +1,281 @@
+"""Shape edits that keep the paint (Slice 3, shape.py), driven over the worker's JSON lines as the app core drives it:
+on the made-up textured animal (tests/textured.py) every command, its refusals (a refusal changes nothing) and a save
+that check_master passes with all four maps kept byte for byte; a jaw thickened after the bark's skin, carrying its
+weights; and, when the farm set is there (PIPELINE_ASSETS), reduce on a copy of the dog and a hat on a copy of the hen.
+No model, no window. The triangle count is information, never a limit (D41): no test here checks one against a budget."""
+from __future__ import annotations
+
+import os
+import shutil
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+sys.path.insert(0, str(HERE))
+import paths  # noqa: E402,F401
+import clips as CL  # noqa: E402
+import textured as TX  # noqa: E402
+from driver import Worker, check_master  # noqa: E402
+from test_worker import JAW, fails, image_bytes, rig_and_bark, start, state  # noqa: E402
+
+ROOT = HERE.parents[2]
+ASSETS = Path(os.environ.get("PIPELINE_ASSETS") or ROOT.parent / "pipeline-assets")
+DOG = ASSETS / "app" / "farm-gen" / "dog" / "takes" / "2" / "export" / "dog"
+HEN = (ASSETS / "app" / "farm-gen" / "a-ps1-style-graphics-of-a-chicken-2" / "takes" / "10" / "export" /
+       "a-ps1-style-graphics-of-a-chicken-2")
+# check_master compares tangents with the MikkTSpace library when it is there (built by the master tests)
+if not os.environ.get("PIPELINE_MIKK") and (ROOT / "target" / "mikk.dylib").is_file():
+    os.environ["PIPELINE_MIKK"] = str(ROOT / "target" / "mikk.dylib")
+
+SHAPE = ("transform", "thicken", "extrude", "inset", "delete", "add", "subdivide", "weld", "symmetrize", "fill", "reduce")
+TOP = {"box": {"min": [-0.1, 0.49, -0.1], "max": [0.1, 0.51, 0.1]}}     # the flat middle of the back
+EAR = {"box": {"min": [-0.1, 0.67, 0.3], "max": [0.0, 0.8, 0.5]}}
+
+
+@pytest.fixture(scope="module")
+def made(tmp_path_factory):
+    return TX.master(tmp_path_factory.mktemp("made"))
+
+
+def saved_ok(w: Worker, made: Path, tmp: Path, name: str = "out", size: int = 64) -> dict:
+    out = tmp / name
+    res = w.ok("save", dir=str(out))
+    rep = check_master(out / "master.glb", size, 100000)
+    assert rep["passed"], fails(rep)
+    assert image_bytes(out / "master.glb") == image_bytes(made / "master.glb"), "all four maps kept byte for byte"
+    return res
+
+
+def model(w: Worker):
+    import model as MD
+    return MD.Model.load(w.session / "model")
+
+
+def one_weight_set_per_spot(m) -> None:
+    from mesh import weld
+    _, _, co = weld(m.P, m.F)
+    for s_ in np.unique(co):
+        Ws = m.W[co == s_]
+        assert np.abs(Ws - Ws[0]).max() < 1e-9
+
+
+def test_the_hello_has_the_shape_commands_and_the_summary_counts_from_the_open(made, tmp_path):
+    w = start(made, tmp_path)
+    for c in SHAPE:
+        assert c in w.hello["commands"], c
+    s = w.ok("summary")
+    assert s["triangles_from"] == s["triangles"] and "budget" not in s and s["holes"] == []
+
+
+def test_refusals_change_nothing(made, tmp_path):
+    w = start(made, tmp_path)
+    w.ok("select", name="top", where=TOP)
+    w.ok("select", name="ear", where=EAR)
+    before = state(w)
+    for cmd, args, word in (
+            ("transform", dict(select="top"), "move"),
+            ("transform", dict(select="nope", move=[0, 1, 0]), "no selection"),
+            ("transform", dict(select="top", scale=0), "scale of 0"),
+            ("thicken", dict(select="top", depth=0.02, side="in"), "dent"),
+            ("extrude", dict(select="top"), "one of distance"),
+            ("extrude", dict(select="top", distance=0.02, paint=[0, 255, 0]), "no texel near"),
+            ("add", dict(shape="cyl", at=[0, 0.8, 0], size=0.1, paint=[0, 255, 0]), "no texel near"),
+            ("add", dict(shape="cyl", at=[0, 0.8, 0], size=0.1, name="top"), "already there"),
+            ("delete", dict(select="nope"), "no selection"),
+            ("fill", dict(hole=0), "no holes"),
+            ("weld", dict(tol=1e-4), "no two spots"),
+            ("symmetrize", dict(axis="x", at=5.0), "does not cross"),
+            ("reduce", dict(to=10 ** 6), "smaller count"),
+            ("subdivide", dict(select="top", cuts=9), "1 to 8")):
+        ans = w.ask(cmd, **args)
+        assert not ans["ok"] and word in ans["error"], (cmd, ans)
+    ans = w.ask("transform", select="nope", move=[0, 1, 0])
+    assert "top" in ans["valid"], "an unknown selection is refused with the ones there are"
+    assert state(w) == before, "a refusal changes nothing"
+
+
+def test_transform_with_falloff_keeps_the_surface_joined(made, tmp_path):
+    w = start(made, tmp_path)
+    w.ok("select", name="ear", where=EAR)
+    m0 = model(w)
+    r = w.ok("transform", select="ear", move=[0, 0.03, 0], falloff={"radius": 0.05, "curve": "smooth"})
+    assert r["spots_whole"] > 0 and r["spots_partly"] > 0 and r["turned_over"] == 0
+    s = r["summary"]
+    assert s["triangles"] == s["triangles_from"] and s["open_edges"] == 0 and s["pieces"] == 1
+    m = model(w)
+    ear = m.F[m.sel["ear"]["tris"]].ravel()
+    assert np.isclose(m.P[ear, 1].max() - m0.P[m0.F[m0.sel["ear"]["tris"]].ravel(), 1].max(), 0.03)
+    # a turn about a pivot: the pivot stays, a mirror turns the faces back the right way
+    r = w.ok("transform", select="ear", rotate=[0, 90, 0], pivot=[-0.05, 0.7, 0.4])
+    assert r["pivot"] == [-0.05, 0.7, 0.4]
+    # a mirror (a negative scale) of a part on its own: its faces still face out
+    w.ok("add", shape="box", name="block", at=[0, 0.9, 0], size=[0.1, 0.05, 0.1], rot=[0, 30, 0], paint=list(TX.COAT))
+    r = w.ok("transform", select="block", scale=[-1, 1, 1])
+    assert r["turned_over"] == 0
+    m = model(w)
+    Q = m.P[m.F[m.sel["block"]["tris"]]]
+    n = np.cross(Q[:, 1] - Q[:, 0], Q[:, 2] - Q[:, 0])
+    assert ((n * (Q.mean(1) - Q.reshape(-1, 3).mean(0))).sum(1) > 0).all()
+    saved_ok(w, made, tmp_path)
+
+
+def test_extrude_and_inset_close_their_sides_and_keep_paint(made, tmp_path):
+    w = start(made, tmp_path)
+    w.ok("select", name="top", where=TOP)
+    n = w.ok("summary")["triangles"]
+    r = w.ok("extrude", select="top", distance=0.05)
+    assert r["walls"] > 0 and r["open_edges"] == 0 and r["sides"] == "top_sides"
+    assert r["summary"]["triangles"] == n + r["walls"] and "top_sides" in r["summary"]["selections"]
+    m = model(w)
+    top = m.F[m.sel["top"]["tris"]].ravel()
+    assert np.allclose(m.P[top, 1], 0.5 + 0.05), "the back rose 5 cm"
+    # the side faces show the coat (the paint beside the edge they grow from)
+    import paint as PT
+    T = PT.under(m, m.sel["top_sides"]["tris"])
+    assert (T["rgb"] == TX.COAT).all(1).mean() > 0.9
+    r = w.ok("inset", select="top", by=0.01, depth=-0.01)
+    assert r["walls"] > 0 and r["summary"]["open_edges"] == 0
+    r = w.ok("extrude", select="top", along=[0, 0.02, 0.01], paint="darkest")
+    assert r["paint"]["rgb"] == list(TX.COAT), "the darkest under the back is the coat"
+    saved_ok(w, made, tmp_path)
+
+
+def test_delete_leaves_a_hole_the_summary_numbers_and_fill_closes(made, tmp_path):
+    w = start(made, tmp_path)
+    w.ok("select", name="top", where=TOP)
+    r = w.ok("delete", select="top")
+    assert r["open_edges"] > 0 and len(r["holes"]) == 1 and r["selections_gone"] == ["top"]
+    h = r["summary"]["holes"][0]
+    assert h["hole"] == 0 and h["edges"] == r["open_edges"] and abs(h["centre"][1] - 0.5) < 1e-6
+    r = w.ok("fill", near=[0, 0.5, 0], paint=list(TX.LIPS))
+    assert r["summary"]["open_edges"] == 0 and r["summary"]["holes"] == [] and r["paint"]["rgb"] == list(TX.LIPS)
+    saved_ok(w, made, tmp_path)
+
+
+def test_add_shapes_painted_from_texels(made, tmp_path):
+    w = start(made, tmp_path)
+    pieces = 1
+    for k, shape in enumerate(("box", "cyl", "cone", "sphere", "tube")):
+        r = w.ok("add", shape=shape, at=[0, 0.9 + 0.1 * k, 0.4], size=[0.1, 0.05, 0.1], rot=[0, 0, 10], paint=list(TX.LIPS))
+        pieces += 1
+        s = r["summary"]
+        assert r["name"] == shape and s["pieces"] == pieces and s["open_edges"] == 0 and r["pictures"]
+        assert r["paint"]["rgb"] == list(TX.LIPS)
+    r = w.ok("add", shape="box", at=[0, 0.3, -0.2], size=0.05)
+    assert r["name"] == "box_2" and r["paint"]["rgb"] == list(TX.COAT), "surface: the paint nearest it"
+    saved_ok(w, made, tmp_path)
+
+
+def test_subdivide_keeps_shape_and_paint_and_splits_the_neighbours(made, tmp_path):
+    w = start(made, tmp_path)
+    w.ok("select", name="head", where={"box": {"min": [-0.1, 0.5, 0.3], "max": [0.1, 0.8, 0.6]}})
+    b0 = w.ok("measure", what="bounds")
+    p0 = w.ok("paint_at", point=[0, 0.6, 0.55])
+    r = w.ok("subdivide", select="head", cuts=2)
+    assert r["neighbours_split"] > 0 and r["summary"]["open_edges"] == 0 and r["summary"]["pieces"] == 1
+    assert w.ok("measure", what="bounds") == b0
+    assert w.ok("paint_at", point=[0, 0.6, 0.55])["colour"] == p0["colour"]
+    assert model(w).topo()["crowded_edges"] == 0
+    saved_ok(w, made, tmp_path)
+
+
+def test_symmetrize_mirrors_one_side(made, tmp_path):
+    w = start(made, tmp_path)
+    w.ok("select", name="ear", where=EAR)                  # the -x ear
+    w.ok("transform", select="ear", move=[0, 0.03, 0])
+    r = w.ok("symmetrize", axis="x", **{"from": "-"})
+    s = r["summary"]
+    assert s["open_edges"] == 0 and s["pieces"] == 1 and s["triangles"] == s["triangles_from"]
+    m = model(w)
+    used = m.P[np.unique(m.F)]
+    right = used[used[:, 0] > 1e-6]
+    left = used[used[:, 0] < -1e-6].copy()
+    left[:, 0] *= -1
+    assert np.isclose(right[:, 1].max(), left[:, 1].max()), "both ears are the raised one"
+    saved_ok(w, made, tmp_path)
+
+
+def test_weld_rejoins_a_cut_and_says_so(made, tmp_path):
+    w = start(made, tmp_path)
+    w.ok("select", name="lower_jaw", where=JAW)
+    w.ok("cut", between=["lower_jaw", "rest"], cap={"paint": "darkest", "inside": True})
+    r = w.ok("weld", tol=1e-4)
+    assert r["spots_merged"] > 0 and "may have closed" in r["summary"]["changed"]
+
+
+def test_a_skinned_jaw_thickened_keeps_its_weights_and_its_motion(made, tmp_path):
+    w = start(made, tmp_path)
+    rig_and_bark(w)
+    w.ok("select", name="jaw_skin", where={"and": [{"selection": "lower_jaw"}, {"not": {"selection": "lower_jaw_cap"}}]})
+    m0 = model(w)
+    r = w.ok("thicken", select="jaw_skin", depth=0.02, direction=[0, -1, 0])
+    assert r["sheet"] is False and r["walls"] > 0 and r["summary"]["open_edges"] == 0 and r["rim"] == "jaw_skin_rim"
+    m = model(w)
+    low0 = m0.P[np.unique(m0.F[m0.sel["jaw_skin"]["tris"]]), 1].min()
+    low1 = m.P[np.unique(m.F[m.sel["jaw_skin"]["tris"]]), 1].min()
+    assert np.isclose(low0 - low1, 0.02), "the jaw grew 2 cm down"
+    one_weight_set_per_spot(m)
+    j = m.bone_names().index("jaw")
+    assert np.allclose(m.W[np.unique(m.F[m.sel["jaw_skin"]["tris"]]), j], 1), "the moved jaw still follows the jaw alone"
+    rows = {x["check"]: x for x in w.ok("check_motion", clip="Bark")["rows"]}
+    assert all(x["status"] != "fail" for x in rows.values()), rows
+    # an added part on a skinned model takes the weights of the surface nearest it
+    r = w.ok("add", shape="cone", name="horn", at=[0, 0.7, 0.4], size=[0.03, 0.06, 0.03], paint=list(TX.LIPS))
+    m = model(w)
+    horn = np.unique(m.F[m.sel["horn"]["tris"]])
+    used = {m.bone_names()[b] for b in np.where(m.W[horn].max(0) > 1e-6)[0]}
+    assert used and "head" in used and not used & {b for b in m.bone_names() if "leg" in b or "tail" in b or "foot" in b or "toe" in b}, used
+    one_weight_set_per_spot(m)
+    res = saved_ok(w, made, tmp_path)
+    assert res["rigged"]
+
+
+def test_thicken_makes_an_open_sheet_solid(made, tmp_path):
+    w = start(made, tmp_path)
+    w.ok("select", name="top", where=TOP)
+    w.ok("delete", select="top")
+    # the patch that closes the hole, alone: an open sheet, made solid round its rim
+    w.ok("fill", hole=0)
+    w.ok("select", name="patch", where={"selection": "fill"})
+    w.ok("select", name="rest_of_it", where={"not": {"selection": "fill"}})
+    w.ok("delete", select="rest_of_it")
+    r = w.ok("thicken", select="patch", depth=0.01, side="both")
+    assert r["sheet"] is True and r["back"] > 0 and r["summary"]["open_edges"] == 0
+    assert "patch_back" in r["summary"]["selections"]
+
+
+@pytest.mark.skipif(not (DOG / "master.glb").is_file(), reason="the farm dog is not there (PIPELINE_ASSETS)")
+def test_reduce_on_the_dog_keeps_the_paint(tmp_path):
+    src = tmp_path / "v2"
+    src.mkdir()
+    for f in ("master.glb", "asset.json"):
+        shutil.copyfile(DOG / f, src / f)
+    w = Worker(tmp_path / "dog" / "edits" / "r")
+    w.ok("open", master=str(src / "master.glb"), asset_json=str(src / "asset.json"), stem="dog", kind="animal",
+         height_m=0.7, budget=1107)
+    r = w.ok("reduce", to=900)
+    assert r["reached"] and r["triangles"] <= 900 and r["summary"]["open_edges"] == 0 and r["summary"]["pieces"] == 1
+    assert r["outline_change_m"]["largest"] < 0.03
+    assert "1,106 when opened" in r["summary"]["changed"]
+    saved_ok(w, src, tmp_path, size=512)
+
+
+@pytest.mark.skipif(not (HEN / "master.glb").is_file(), reason="the farm hen is not there (PIPELINE_ASSETS)")
+def test_a_hat_on_the_hen(tmp_path):
+    src = tmp_path / "v10"
+    src.mkdir()
+    for f in ("master.glb", "asset.json"):
+        shutil.copyfile(HEN / f, src / f)
+    w = Worker(tmp_path / "hen" / "edits" / "hat")
+    w.ok("open", master=str(src / "master.glb"), asset_json=str(src / "asset.json"), stem="hen", kind=None,
+         height_m=None, budget=1107)
+    for name, at, size in (("hat_brim", [0, 0.918, 0.29], [0.15, 0.012, 0.14]),
+                           ("hat_crown", [0.004, 0.965, 0.29], [0.085, 0.085, 0.08])):
+        r = w.ok("add", shape="cyl", name=name, at=at, size=size, rot=[0, 0, -8], paint=[20, 20, 20], segments=12)
+        assert r["summary"]["open_edges"] == 0
+    assert r["summary"]["pieces"] == 3 and r["summary"]["triangles"] == 1106 + 2 * 48
+    saved_ok(w, src, tmp_path, size=512)

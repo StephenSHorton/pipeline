@@ -1,4 +1,4 @@
-# The edit worker protocol (D33, Slice 1)
+# The edit worker protocol (D33, Slices 1 and 3)
 
 How the app's core (Rust, `app/core/src/edit.rs`) talks to the Python edit worker (`stages/edit/worker.py`). The core
 owns the HTTP side, the command table, argument checks, sessions, snapshots, undo, the log and saving a version. The
@@ -120,9 +120,10 @@ The core sends these; callers never see them by these names.
    `concept/` cloned from the opened version (so the version shows its drawing, and a later make from it reuses the
    drawing), `edit.json`, and `edit/` with the session's last `look` and `frames` pictures.
 3. Runs `<py> -B stages/export/master/check_master.py <master.glb> --size <size> --max-tris <limit> --json`, with the
-   version's texture size and, as the limit, the larger of the kind's budget and the model's triangles (over the budget
-   is said as a `warn` row of the core's own, not a failure). Any `FAIL` row refuses the save, quoting the rows, and
-   the session stays open.
+   version's texture size and, as the limit, the larger of the kind's budget and the model's triangles, so the count is
+   never a failure; an edit has no triangle budget and no row says anything about one (D41). The answer gives
+   `triangles` and `triangles_from` as information. Any `FAIL` row refuses the save, quoting the rows, and the session
+   stays open.
 4. Writes `version.json` (`why: {kind: "edit", text, by, from}`, state `done`, `checks` counted from the rows) and
    renames the folder to `takes/<N+1>/`, N+1 taken at that moment.
 
@@ -144,20 +145,25 @@ Every command that changes the model answers its own result plus `summary`; `edi
 the summary itself. All lengths are metres in the model's own glTF axes (y up, the ground at its lowest point).
 
 ```json
-{"triangles": 1106, "budget": 1107, "kind": "animal",
+{"triangles": 1106, "triangles_from": 1106, "kind": "animal",
  "bounds": {"min": [-0.14, 0.0, -0.31], "max": [0.14, 0.62, 0.33]}, "height_m": 0.62,
- "pieces": 1, "open_edges": 0,
+ "pieces": 1, "open_edges": 0, "holes": [],
  "maps": ["baseColor", "metallicRoughness", "normal", "occlusion"],
  "skinned": false, "joints": [], "clips": [],
  "selections": ["lower_jaw"],
  "changed": "cut lower_jaw free; 0 open edges"}
 ```
 
+`triangles_from` is the count the session opened with. Both counts are information, never a limit: an edit has no
+triangle budget (D41, the owner: "there should be no budget limits"), so the summary no longer gives the kind's. `holes`
+lists the openings when `open_edges` is above 0, `{hole, edges, centre, across}`, the longest first; `fill` takes
+`hole` by that number. A session opened before `triangles_from` was kept reads it from the opened file.
+
 `changed` is one plain line for this command (null for `open`, `load` and `summary`); the app shows it on the open
 session's row (D33, plan section 5). `open`, `load` and `summary` answer the summary itself as `result`; every request
 answered with `changed: true` puts it at `result.summary`.
 
-## 7. The commands the worker serves (Slice 1)
+## 7. The commands the worker serves (Slices 1 and 3)
 
 The arguments are the table's (`GET /api/<name>`), which is the source of truth for names, types and defaults. In short:
 
@@ -180,6 +186,30 @@ The arguments are the table's (`GET /api/<name>`), which is the source of truth 
 | `check_motion` | no | `clip` | `{rows: [{check, value, status: ok/warn/fail, text}]}` |
 
 Rotations are degrees; times are seconds.
+
+### Slice 3: shape edits that keep the paint (`shape.py`, D41 to D43)
+
+Every one changes the model and answers its own result plus the summary; its `changed` line ends with the triangle count
+now and when opened. None writes a texel: the maps stay byte for byte. New faces take texture points as D42 says; on a
+skinned model new corners take weights as D42 says, and every spot's corners end with one set of weights.
+
+| cmd | args (besides `session`) | result |
+|---|---|---|
+| `transform` | `select`, `move`, `rotate` (degrees, x then y then z), `scale` (number or [x, y, z]), `pivot` (default the selection's bounds middle), `falloff {radius (metres along the surface), curve: smooth, sharp, linear}` | `{spots_moved, spots_whole, spots_partly, corners_moved, pivot, largest_stretch, most_squash, turned_over}` |
+| `thicken` | `select`, `depth`, `side` (out, in, both: open sheets only), `direction`, `paint` | `{walls, back, sheet, rim, back_selection, open_edges, triangles_added}`; selections `<select>_rim`, `<select>_back` |
+| `extrude` | `select`, `distance` or `along`, `paint` | `{walls, sides, open_edges, triangles_added}`; selection `<select>_sides` |
+| `inset` | `select`, `by`, `depth` | `{walls, ring, triangles_added}`; selection `<select>_ring` |
+| `delete` | `select` | `{triangles_removed, open_edges, holes, selections_gone}` |
+| `add` | `shape` (box, cyl, cone, sphere, tube), `at`, `size`, `rot`, `paint` (surface, darkest, [r, g, b]), `name`, `segments`, `inner` | `{name, triangles_added, bounds, paint, pieces, weights, pictures}` |
+| `subdivide` | `select`, `cuts` (1 to 8) | `{triangles_added, split, neighbours_split, open_edges}` |
+| `weld` | `tol`, `select` | `{spots_merged, triangles_dropped, widest_gap_closed, open_edges, open_edges_before}` |
+| `symmetrize` | `axis`, `from` (+ or -), `at` | `{kept_side, triangles_removed, triangles_mirrored, corners_on_plane, open_edges, bones_mirrored}` |
+| `fill` | one of `hole`, `near`, `all`; `paint`, `name` | `{holes_filled, triangles_added, open_edges, selection}` |
+| `reduce` | `to`, `select` | `{triangles_before, triangles, reached, stopped, outline_change_m {largest, mean}}` |
+
+Paint words for new side faces and fills: `neighbours` (default), `darkest`, `[r, g, b]`; for `add`: `surface`
+(default), `darkest`, `[r, g, b]`. A colour with no texel within 90 (sum of R, G, B differences) is refused, as `cut`
+refuses it.
 
 ## 8. When things go wrong
 

@@ -100,7 +100,7 @@ class Model:
             m.A["TANGENT"] = tangents(m.P, m.F, m.A["NORMAL"], m.A["TEXCOORD_0"])
         m.src = np.arange(n)
         lo, hi = m.P.min(0), m.P.max(0)
-        m.meta = {"stem": stem, "kind": kind, "height_m": height_m, "budget": budget,
+        m.meta = {"stem": stem, "kind": kind, "height_m": height_m, "budget": budget, "triangles_from": int(len(m.F)),
                   "master": str(master), "asset_json": str(asset_json) if asset_json else None,
                   "frame": {"min": lo.tolist(), "max": hi.tolist()}}
         return m
@@ -118,6 +118,13 @@ class Model:
         m.W = z["W"] if "W" in z else None
         st = json.loads((folder / "state.json").read_text())
         m.meta = st["meta"]
+        if "triangles_from" not in m.meta:      # a session opened before the count was kept: the opened file's own
+            try:
+                p = m.g.J["meshes"][0]["primitives"][0]
+                m.meta["triangles_from"] = int(m.g.J["accessors"][p["indices"]]["count"] // 3) if "indices" in p else \
+                    int(m.g.J["accessors"][p["attributes"]["POSITION"]]["count"] // 3)
+            except (KeyError, IndexError, TypeError):
+                m.meta["triangles_from"] = None
         m.bones = st["bones"]
         m.rig = st["rig"]
         m.clips = st["clips"]
@@ -222,10 +229,13 @@ class Model:
         t = self.topo()
         lo, hi = self.bounds()
         r4 = lambda v: [round(float(x), 4) for x in v]
-        return {"triangles": int(len(self.F)), "budget": self.meta.get("budget"), "kind": self.meta.get("kind"),
+        # the triangle count is information, never a limit: the count now and the count the session opened with
+        # (the owner, 2026-12-18: "there should be no budget limits")
+        return {"triangles": int(len(self.F)), "triangles_from": self.meta.get("triangles_from"), "kind": self.meta.get("kind"),
                 "bounds": {"min": r4(lo), "max": r4(hi)}, "height_m": round(float(hi[1] - lo[1]), 4),
                 "real_height_m": self.meta.get("height_m"), "kind_from": self.meta.get("kind_from"),
-                "pieces": int(t["pieces"]), "open_edges": t["open_edges"], "maps": self.maps,
+                "pieces": int(t["pieces"]), "open_edges": t["open_edges"], "holes": holes(self) if t["open_edges"] else [],
+                "maps": self.maps,
                 "skinned": self.W is not None and bool(self.bones), "joints": self.bone_names(),
                 "clips": self.clip_names(), "selections": list(self.sel), "changed": changed}
 
@@ -244,3 +254,53 @@ class Model:
             ok = parent >= 0
             new[:len(parent)][ok] = old[parent[ok]]
             s["tris"] = new
+
+
+def hole_loops(m: "Model") -> list[list[tuple[int, int]]]:
+    """The model's openings: each a loop of open edges as (spot, next spot) in the winding of the triangle that owns
+    the edge, the longest loop first (then by where its middle is, so the numbers stay put between calls)."""
+    t = m.topo()
+    T = t["T"]
+    count = {}
+    for k in range(len(T)):
+        for i in range(3):
+            a, b = int(T[k, i]), int(T[k, (i + 1) % 3])
+            if a != b:
+                key = (min(a, b), max(a, b))
+                count[key] = count.get(key, 0) + 1
+    nxt = {}
+    for k in range(len(T)):
+        for i in range(3):
+            a, b = int(T[k, i]), int(T[k, (i + 1) % 3])
+            if a != b and count[(min(a, b), max(a, b))] == 1:
+                nxt.setdefault(a, []).append(b)
+    seen, loops = set(), []
+    for a0 in sorted(nxt):
+        for b0 in nxt[a0]:
+            if (a0, b0) in seen:
+                continue
+            loop, a, b = [], a0, b0
+            while (a, b) not in seen:
+                seen.add((a, b))
+                loop.append((a, b))
+                outs = [x for x in nxt.get(b, []) if (b, x) not in seen]
+                if not outs:
+                    break
+                a, b = b, outs[0]
+            loops.append(loop)
+    V = t["V"]
+    key = lambda lp: (-len(lp), *np.round(V[np.unique(np.array(lp).ravel())].mean(0), 4).tolist())
+    return sorted(loops, key=key)
+
+
+def holes(m: "Model") -> list[dict]:
+    """The summary's holes: {hole (its number, for fill), edges, centre, across (its widest, metres)}."""
+    V = m.topo()["V"]
+    out = []
+    for i, lp in enumerate(hole_loops(m)):
+        s = np.unique(np.array(lp).ravel())
+        P = V[s]
+        c = P.mean(0)
+        across = float(np.linalg.norm(P[:, None] - P[None], axis=2).max()) if len(P) > 1 else 0.0
+        out.append({"hole": i, "edges": len(lp), "centre": [round(float(x), 4) for x in c], "across": round(across, 4)})
+    return out
