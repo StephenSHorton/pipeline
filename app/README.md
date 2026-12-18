@@ -356,7 +356,7 @@ words. Events: `edit-event` `{asset, name, session, from, by, state (open, chang
 | `extrude` | Mesh | `along`, `distance`, `paint`, **`select`**, **`session`** | everywhere | Push a selection out (or in) with new side faces round it (changes the model) |
 | `inset` | Mesh | **`by`**, `depth`, **`select`**, **`session`** | everywhere | Set a selection's border in by a distance, making a ring of faces (and push it in or out) (changes the model) |
 | `delete` | Mesh | **`select`**, **`session`** | everywhere | Remove a selection's triangles; the summary's holes say what is left open (changes the model) |
-| `add` | Mesh | **`at`**, `inner`, `name`, `paint`, `rot`, `segments`, **`session`**, **`shape`**, **`size`** | everywhere | Add a new part: a box, cylinder, cone, sphere or tube, painted from the model's own texels (changes the model) |
+| `add` | Mesh | **`at`**, `inner`, `join`, `name`, `paint`, `rot`, `segments`, **`session`**, **`shape`**, **`size`** | everywhere | Add a new part: a box, cylinder, cone, sphere or tube, painted from the model's own texels (changes the model) |
 | `subdivide` | Mesh | `cuts`, **`select`**, **`session`** | everywhere | Split a selection's triangles into smaller ones (finer to edit), shape and paint unchanged (changes the model) |
 | `weld` | Mesh | `select`, **`session`**, **`tol`** | everywhere | Join spots closer than a distance into one (changes the model) |
 | `symmetrize` | Mesh | `at`, `axis`, `from`, **`session`** | everywhere | Make one side a mirror of the other (changes the model) |

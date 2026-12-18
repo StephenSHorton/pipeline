@@ -359,3 +359,101 @@ def test_shape_edits_on_the_rigged_dog(tmp_path):
     r = w.ok("summary")
     assert r["triangles_from"] == 1106
     saved_ok(w, src, tmp_path, size=512)
+
+
+# ---- add with join: the sculta fork's union (join.py, D45) -------------------------------------------------------------
+
+def _sculta() -> str | None:
+    s = os.environ.get("SCULTA", "").strip()
+    p = Path(s) if s else ROOT / "target" / "release" / "sculta"
+    return str(p) if p.is_file() else None
+
+
+needs_sculta = pytest.mark.skipif(_sculta() is None, reason="no sculta fork built (bin/build-sculta, or set SCULTA)")
+
+
+def _old_kept(m0, m1) -> int:
+    """How many of m0's triangles are in m1 unchanged, texture points included."""
+    key = lambda m, i: tuple(np.round(np.c_[m.P[m.F[i]], m.A["TEXCOORD_0"][m.F[i]]], 6).ravel())
+    have = {key(m1, i) for i in range(len(m1.F))}
+    return sum(key(m0, i) in have for i in range(len(m0.F)))
+
+
+@needs_sculta
+def test_add_joined_is_one_surface_and_keeps_paint(made, tmp_path):
+    w = start(made, tmp_path)
+    m0 = model(w)
+    r = w.ok("add", shape="box", join=True, name="block", at=[0, 0.5, 0], size=[0.1, 0.06, 0.1], rot=[0, 30, 0],
+             paint=list(TX.LIPS))
+    s = r["summary"]
+    assert r["joined"] and s["pieces"] == 1 and s["open_edges"] == 0 and r["pieces_before"] == 1
+    assert r["triangles_added"] > 0 and r["split"] > 0 and r["triangles_removed"] > 0 and r["paint"]["rgb"] == list(TX.LIPS)
+    m = model(w)
+    assert _old_kept(m0, m) == len(m0.F) - r["triangles_removed"], "every old triangle the part missed is kept as it was"
+    # every triangle off the part shows the paint the opened model showed where it lies; the part its one texel
+    import shape as SH
+    tex = m.tex["baseColor"]
+    H, W_ = tex.shape[:2]
+    px = lambda uv: (int(np.clip(uv[1] * H, 0, H - 1)), int(np.clip(uv[0] * W_, 0, W_ - 1)))
+    block = m.sel["block"]["tris"]
+    uvc = m.A["TEXCOORD_0"][m.F].mean(1)
+    assert all((tex[px(u)][:3] == TX.LIPS).all() for u in uvc[block])
+    Q0, C = m0.P[m0.F], m.centroids()
+    near = np.where(~block & (np.linalg.norm(C - [0, 0.5, 0], axis=1) < 0.15))[0]
+    assert len(near) > 10
+    for k in near:
+        d, bary = SH.closest(Q0, C[k])
+        i = int(np.argmin(d))
+        assert d[i] < 1e-5
+        assert px(bary[i] @ m0.A["TEXCOORD_0"][m0.F[i]]) == px(SH.bary_in(m.P[m.F[k]], C[k]) @ m.A["TEXCOORD_0"][m.F[k]])
+    saved_ok(w, made, tmp_path)
+
+
+@needs_sculta
+def test_add_joined_refusals_change_nothing(made, tmp_path):
+    w = start(made, tmp_path)
+    before = state(w)
+    ans = w.ask("add", shape="sphere", join=True, at=[0, 0.4, 0], size=0.02)
+    assert not ans["ok"] and "wholly inside" in ans["error"], ans
+    ans = w.ask("add", shape="box", join=True, at=[0, 3, 0], size=0.1)
+    assert not ans["ok"] and "touches no part" in ans["error"], ans
+    assert state(w) == before
+    w.close()
+    w2 = Worker(tmp_path / "nosculta", env={"SCULTA": str(tmp_path / "no-such-sculta")})
+    w2.ok("open", master=str(made / "master.glb"), asset_json=None, stem="t", kind=None, height_m=None, budget=1107)
+    ans = w2.ask("add", shape="box", join=True, at=[0, 0.5, 0], size=0.1)
+    assert not ans["ok"] and "bin/build-sculta" in ans["error"], ans
+
+
+@needs_sculta
+def test_a_joined_horn_on_a_skinned_head_keeps_its_motion(made, tmp_path):
+    w = start(made, tmp_path)
+    rig_and_bark(w)
+    r = w.ok("add", shape="cone", join=True, name="horn", at=[0, 0.7, 0.4], size=[0.03, 0.08, 0.03],
+             paint=list(TX.LIPS))
+    assert r["summary"]["pieces"] == r["pieces_before"] and r["weights"], "joined: no new piece"
+    m = model(w)
+    horn = np.unique(m.F[m.sel["horn"]["tris"]])
+    used = {m.bone_names()[b] for b in np.where(m.W[horn].max(0) > 1e-6)[0]}
+    assert "head" in used and not {b for b in used if "leg" in b or "tail" in b}, used
+    skinned_ok(w)
+    assert saved_ok(w, made, tmp_path)["rigged"]
+
+
+@needs_sculta
+def test_a_joined_hat_on_the_hen(tmp_path):
+    if not HEN.is_dir():
+        pytest.skip("no farm hen here (PIPELINE_ASSETS)")
+    src = tmp_path / "v10"
+    src.mkdir()
+    for f in ("master.glb", "asset.json"):
+        shutil.copyfile(HEN / f, src / f)
+    w = Worker(tmp_path / "hen" / "edits" / "hat")
+    w.ok("open", master=str(src / "master.glb"), asset_json=str(src / "asset.json"), stem="hen", kind=None,
+         height_m=None, budget=1107)
+    for name, at, size in (("hat_brim", [0, 0.918, 0.29], [0.15, 0.012, 0.14]),
+                           ("hat_crown", [0.004, 0.965, 0.29], [0.085, 0.085, 0.08])):
+        r = w.ok("add", shape="cyl", join=True, name=name, at=at, size=size, rot=[0, 0, -8], paint=[20, 20, 20],
+                 segments=12)
+        assert r["summary"]["open_edges"] == 0 and r["summary"]["pieces"] == 1
+    saved_ok(w, src, tmp_path, size=512)

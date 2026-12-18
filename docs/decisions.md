@@ -873,6 +873,48 @@ These follow from the decisions above and the corrections below.
 - **Not fixed:** the fork's `reduce` test `slits_cost_something_unless_turned_off` fails at the branch's head before
   these changes too (1.93 against 1.07).
 
+### D45. The worker joins an added part through the sculta fork; the other shape commands stay in numpy
+
+- **Decision:** `add` takes `join` (default false). With it, the sculta fork's union (D44) makes the part and the model
+  one surface: the part's faces inside the model and the model's inside the part go, the model's triangles along the
+  seam are split, and pieces does not go up. It is the one place the edit worker calls sculta (`stages/edit/join.py`);
+  the other shape commands stay as D42 built them. The help, `GET /api`'s "add a part (hat, horn, collar)" recipe,
+  `app/README.md` and `docs/edit-worker.md` say so.
+- **Reason:** the owner said yes to Slice 3 ("sure"); D43 left "an added part is not joined to the model (no boolean
+  union in the worker)" open, and a union is the fork's strength (the plan for D33: "sculta's strengths are watertight
+  booleans, primitives and a transactional language"), now that D44 keeps paint through it. His words for the editing
+  work: "this app is meant to be driven by ai, like people use blender".
+- **Picks of this work's builder, not the owner's words:**
+  - Only booleans moved to sculta, and only the union: nothing else in the fork does what the worker cannot (the
+    worker's `cut` already keeps paint and caps a mouth; D42's commands carry the skin, which sculta drops).
+  - sculta gets positions and triangles only, of the pieces of the model the part reaches; it answers positions only.
+    The material and all four maps never pass through it (they stay byte for byte), nor does the skin. An untouched
+    triangle is kept whole; a split one takes texture points and weights where its corners lie on the old surface
+    (on the old triangle under its middle when they are on it; where sculta made one triangle across two flat old
+    ones with different paint, the middle's paint carried on, counted as `across_seams`); the part's outside takes
+    the texel `add` picks and the weights of the nearest old surface. The fork's own UV carrying is not used: reading
+    the old triangle gives the same points without handing sculta the texture.
+  - The union runs `--strict` and sculta's refusals come back in its words, with a hint: a model edge shared by more
+    than two triangles (the hinge a `cut` leaves, D37) or a cut part lying in place cannot be joined, so the help and
+    the recipe say join before a cut. A part wholly inside the model, or touching none of it, is refused. No sculta
+    built is a refusal naming `bin/build-sculta` (the binary is the `SCULTA` setting, else `target/release/sculta`,
+    as make-asset finds it). `add` without `join` is unchanged.
+  - The recipe places a joined part by undo and add again (moving a joined part would drag the seam).
+  - No threshold on the triangles a union adds (D41): the answer gives `triangles_added`, `split` and
+    `triangles_removed`, and the summary both counts.
+- **Measured (2026-12-18, scratch copies, the worker driven as the core drives it, the fork's release build):**
+  - The hen (Version 10), the comb 1.35 times bigger as in D43, then a brim, a crown and a band joined: 1,386
+    triangles (1,106 when opened), 1 piece (D43's separate parts: 4), 0 open edges, check_master 0 fail and no warn,
+    with the MikkTSpace comparison. All four maps byte for byte. Of the 1,163 triangles off the hat, the 1,084 still on
+    the master's surface (the rest are the moved comb) show the master's texel under their middle, 0 differ.
+  - The farm dog (Version 2): a brim and a crown joined to the head, then the Slice 1 bark and D43's thickened jaw on
+    the joined model: 1,328 triangles, 1 piece, 0 open edges, check_master 0 fail (warns: `closed`, the cut's edge
+    of D37, and the flat roughness Version 2 already had), check_motion 0 fail (one warn: a head edge stretches 2.83
+    times, as D43). The hat moves with the head through the bark. Joined after the cut, the same hat is refused in
+    sculta's words (the cut's edge shared by four triangles), nothing added.
+- **Not done:** joining after a cut (it needs the hinge edge made manifold first); a subtract (carving a part out
+  with a shape); moving a joined part as a whole.
+
 ## Open (not decided)
 
 - **FBX for rigs.** sculta has no FBX export and BoneDry has none either. Keep a user-installed Blender for the

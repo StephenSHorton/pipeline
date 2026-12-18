@@ -108,6 +108,15 @@ def run(c: Check, asset: str, frm: int) -> None:
     c.works("slice", {"session": s, "axis": "y", "bins": 12, "within": replay.MUZZLE})
     c.works("paint_at", {"session": s, "box": {"min": [-0.07, 0.47, 0.40], "max": [0.07, 0.52, 0.47]}})
 
+    # a part joined to the model by the sculta fork (add with join, D45), before any cut; then taken back
+    hat = {"session": s, "shape": "cyl", "name": "hat", "at": [-0.008, 0.663, 0.351], "size": [0.12, 0.012, 0.11],
+           "paint": [20, 20, 20], "segments": 12, "join": True}
+    jo = c.works("add", hat, "a hat joined to the head")
+    c.must(bool(jo) and jo.get("joined") and jo["summary"]["pieces"] == 1 and jo["summary"]["open_edges"] == 0,
+           "the joined hat is one surface with the dog", jo and {k: jo[k] for k in ("split", "triangles_removed")})
+    c.works("undo", {"session": s})
+    c.must(tris() == tris0, "undo takes the joined hat back")
+
     # select, cut, undo, checkpoint and rollback
     c.works("select", {"session": s, "name": "lower_jaw", "where": replay.JAW}, "lower_jaw")
     c.works("select", {"session": s, "name": "upper_lip", "where": replay.UPPER}, "upper_lip")
@@ -144,6 +153,7 @@ def run(c: Check, asset: str, frm: int) -> None:
     c.refused("add", {"session": s, "shape": "cyl", "at": [0, 0.6, 0.3], "size": 0.1, "paint": [0, 255, 0]},
               "a colour the texture does not have", "no texel near")
     c.refused("add", {"session": s, "shape": "pyramid", "at": [0, 0.6, 0.3], "size": 0.1}, "an unknown shape")
+    c.refused("add", hat, "a join after the cut (its hinge edge has four triangles)", "before the cut")
     ad = c.works("add", {"session": s, "shape": "cyl", "name": "collar", "at": [0, 0.42, 0.3], "size": [0.16, 0.03, 0.16]},
                  "a collar")
     c.must(bool(ad) and ad["name"] == "collar" and ad["summary"]["pieces"] == 2, "the part is its own piece", ad)

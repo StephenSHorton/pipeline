@@ -200,7 +200,7 @@ skinned model new corners take weights as D42 says, and every spot's corners end
 | `extrude` | `select`, `distance` or `along`, `paint` | `{walls, sides, open_edges, triangles_added}`; selection `<select>_sides` |
 | `inset` | `select`, `by`, `depth` | `{walls, ring, triangles_added}`; selection `<select>_ring` |
 | `delete` | `select` | `{triangles_removed, open_edges, holes, selections_gone}` |
-| `add` | `shape` (box, cyl, cone, sphere, tube), `at`, `size`, `rot`, `paint` (surface, darkest, [r, g, b]), `name`, `segments`, `inner` | `{name, triangles_added, bounds, paint, pieces, weights, pictures}` |
+| `add` | `shape` (box, cyl, cone, sphere, tube), `at`, `size`, `rot`, `paint` (surface, darkest, [r, g, b]), `name`, `segments`, `inner`, `join` | `{name, triangles_added, bounds, paint, pieces, weights, pictures}`; with `join` also `{joined, split, triangles_removed, pieces_before, open_edges, across_seams}` |
 | `subdivide` | `select`, `cuts` (1 to 8) | `{triangles_added, split, neighbours_split, open_edges}` |
 | `weld` | `tol`, `select` | `{spots_merged, triangles_dropped, widest_gap_closed, open_edges, open_edges_before}` |
 | `symmetrize` | `axis`, `from` (+ or -), `at` | `{kept_side, triangles_removed, triangles_mirrored, corners_on_plane, open_edges, bones_mirrored}` |
@@ -210,6 +210,21 @@ skinned model new corners take weights as D42 says, and every spot's corners end
 Paint words for new side faces and fills: `neighbours` (default), `darkest`, `[r, g, b]`; for `add`: `surface`
 (default), `darkest`, `[r, g, b]`. A colour with no texel within 90 (sum of R, G, B differences) is refused, as `cut`
 refuses it.
+
+**`add` with `join`** (D45) is the one shape command that calls the sculta fork (`stages/edit/join.py`). The worker
+writes a GLB of positions and triangles only for the pieces of the model the part reaches (a piece wholly elsewhere
+stays exactly as it is), and one for the part, and runs `sculta eval --strict` with `model = load(...) | add(part)`.
+It reads back the union's positions and nothing else: the material and all four maps stay the session's own, and
+the skin never passes through sculta. A union triangle whose corners are an old triangle's is that triangle, kept
+whole (normals, texture points, tangents, weights, selections). One lying on the old surface is a piece of the old
+triangle under its middle: each corner takes the texture point and weights where it lies (on the middle's triangle
+when it is there, else on the flat old triangle it is on); where those disagree about the paint (a texture seam
+between two flat old triangles sculta made one triangle across), the corner takes the middle triangle's paint
+carried on past its edge, and `across_seams` counts such triangles. Every other triangle is the part's outside: one
+texel, as `add` picks it, the weights of the nearest point of the old surface, and the part's selection. The binary
+is `SCULTA` (the Settings field) else `target/release/sculta`; none is a refusal naming `bin/build-sculta`. sculta's
+own refusals come back in its words: a model edge shared by more than two triangles (the hinge a `cut` leaves, D37)
+or pieces that overlap (a cut part lying in place) cannot be joined, so join parts before a cut.
 
 ## 8. When things go wrong
 

@@ -657,16 +657,23 @@ close it with fill, or leave it when a whole piece was removed. Selections left 
                 "rot": point("degrees about x, then y, then z"), "paint": paint_new(&["surface", "darkest"], "surface (default: the paint of the model nearest `at`), darkest, or the texel nearest [r, g, b]"),
                 "name": t("string", "the part's selection (default: the shape's name)"),
                 "segments": {"type": "integer", "minimum": 3, "maximum": 64, "description": "round shapes: sides around (default 8)"},
-                "inner": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "tube: the hole's share of its width (default 0.6)"}}), &["session", "shape", "at", "size"]),
-            "{name, triangles_added, bounds, paint, pieces, weights, triangles, pictures, summary}",
+                "inner": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "tube: the hole's share of its width (default 0.6)"},
+                "join": {"type": "boolean", "description": "make it one surface with the model (a union by the sculta fork): what is inside the model goes, the model's triangles it crosses are split and keep their paint (default false: a piece of its own)"}}), &["session", "shape", "at", "size"]),
+            "{name, triangles_added, bounds, paint, pieces, weights, triangles, pictures, summary; with join also joined, split, triangles_removed, pieces_before, open_edges, across_seams}",
             json!({"session": "hen-1a2b3c", "shape": "cyl", "name": "hat_crown", "at": [0, 0.965, 0.29], "size": [0.085, 0.085, 0.08], "paint": [20, 20, 20], "segments": 12}), worker)
             .help("Makes a closed low-poly shape, its middle at `at`, `size` metres across (y is its height: a cylinder, cone or tube \
-stands up the y axis before `rot` turns it), and names it as a selection (so transform, thicken and weights can use it). It is a \
-piece of its own pushed into the model, not joined to it (the summary's pieces goes up; that is a warn, not a failure). It takes \
+stands up the y axis before `rot` turns it), and names it as a selection (so transform, thicken and weights can use it). Without \
+`join` it is a piece of its own pushed into the model (the summary's pieces goes up; that is a warn, not a failure). With `join` \
+the sculta fork makes the part and the model one surface (a union): the part's faces inside the model and the model's inside the \
+part go, the model's triangles along the seam are split and keep their paint and weights where they lie, every other triangle \
+stays exactly as it was, and pieces does not go up; only the pieces of the model the part reaches are joined. Join before a cut: \
+a union cannot work on the edge a cut leaves shared by four triangles, nor on a cut part lying in place (refused in sculta's \
+words, nothing added). The selection names only the part's outside that shows. It takes \
 one texel of the texture as it is: the model's paint nearest `at`, the darkest, or the texel nearest [r, g, b]; a colour the \
 texture does not have within 90 is refused (painting new texels comes with the paint commands). On a skinned model its corners \
 take the weights of the nearest point of the model's surface (a hat follows the head). Refused: an unknown shape, a name already \
-used, a colour the texture does not have.")
+used, a colour the texture does not have; with join, a part wholly inside the model, one that touches no part of it, and no \
+sculta fork built (bin/build-sculta, or the sculta binary in Settings).")
             .changes().by_worker(),
         row("subdivide", "Mesh", "Split a selection's triangles into smaller ones (finer to edit), shape and paint unchanged",
             props(json!({"session": session(), "select": t("string", "a selection"), "cuts": {"type": "integer", "minimum": 1, "maximum": 8, "description": "points added along each edge (default 1: each triangle becomes 4)"}}), &["session", "select"]),
@@ -1030,10 +1037,10 @@ pub fn recipes() -> Value {
         {"ask": "add a part (hat, horn, collar)", "calls": [
             {"name": "look", "args": {"views": ["right", "front"], "ticks": true, "sheet": true}, "why": "where the part goes, in the model's own metres"},
             {"name": "paint_at", "args": {"box": "a part of the model with the colour wanted"}, "why": "added parts take a texel the texture already has: find one near the colour wanted"},
-            {"name": "add", "args": {"shape": "cyl", "name": "hat_brim", "at": "on top of the head", "size": "[wide, thin, wide]", "paint": "[r, g, b]"}, "why": "a hat is a flat cylinder (brim) and a taller one (crown); a horn is a cone turned with rot; a collar is a tube round the neck"},
-            {"name": "add", "args": {"shape": "cyl", "name": "hat_crown", "at": "on the brim", "size": "[narrower, tall, narrower]", "paint": "[r, g, b]"}},
+            {"name": "add", "args": {"shape": "cyl", "name": "hat_brim", "at": "on top of the head, sunk in a little", "size": "[wide, thin, wide]", "paint": "[r, g, b]", "join": true}, "why": "a hat is a flat cylinder (brim) and a taller one (crown); a horn is a cone turned with rot; a collar is a tube round the neck. join makes it one surface with the model (no seam, no extra piece); join before any cut"},
+            {"name": "add", "args": {"shape": "cyl", "name": "hat_crown", "at": "on the brim", "size": "[narrower, tall, narrower]", "paint": "[r, g, b]", "join": true}},
             {"name": "look", "args": {"views": ["right", "front", "three_quarter"], "highlight": "hat_crown", "sheet": true}, "why": "it sits on the head, not floating or sunk"},
-            {"name": "transform", "args": {"select": "hat_crown", "move": "a nudge", "rotate": "a tilt"}, "why": "place it by eye; pivot defaults to its middle"},
+            {"name": "undo", "args": {}, "why": "a joined part is placed by adding it again: undo, then add with a better at, size or rot (without join, transform moves it instead)"},
             {"name": "weights", "args": {"bone": "head", "select": "hat_crown", "value": 1}, "why": "on a rigged model only, when it should follow one bone exactly (it already takes the weights of the surface nearest it)"}
         ]},
         {"ask": "save and show", "calls": [

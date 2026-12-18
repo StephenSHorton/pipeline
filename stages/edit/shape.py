@@ -9,7 +9,8 @@ corner a texture point:
     the face it grows from, next to the edge it grows from ("neighbours"); or one texel: the darkest under the part,
     or the texel nearest a colour ([r, g, b], refused when none is within 90, as `cut` refuses it);
   - an added shape takes one texel: the paint of the model's surface nearest it ("surface"), the darkest, or the texel
-    nearest a colour.
+    nearest a colour. With `join` it is made one surface with the model by the sculta fork's union (join.py, D45),
+    the one command here that calls sculta.
 Faces stay flat (a master's normals are its faces' own); tangents are made again for the corners a command touched.
 On a skinned model every new corner takes the weights of the old surface where it was made (a copy of a spot keeps
 that spot's weights; a corner made elsewhere takes the weights of the nearest point of the old surface), and every
@@ -839,6 +840,8 @@ def add(m: Model, a: dict) -> tuple[dict, str]:
     uv = texel_uv(m, tex["ij"])
     surf = Surface(m)
     unshare(m)
+    if a.get("join"):
+        return _add_joined(m, a, shape, name, X, F, tex, uv, surf)
     nw = New(m)
     Wc = None
     if m.W is not None:
@@ -855,6 +858,76 @@ def add(m: Model, a: dict) -> tuple[dict, str]:
            "weights": None if Wc is None else "from the nearest point of the model's surface"}
     return res, (f"added a {shape} {name} ({len(F)} triangles) at [{', '.join(f'{x:.3g}' for x in at)}], painted "
                  f"{tex['how']}; {int(t['pieces'])} pieces")
+
+
+def _add_joined(m: Model, a: dict, shape: str, name: str, X, G, tex: dict, uv, surf: "Surface") -> tuple[dict, str]:
+    """`add` with `join`: the part and the model made one surface by the sculta fork's union (join.py). Untouched
+    triangles stay as they were; triangles the part's edge split keep their paint and weights where they lie; the
+    part's outside takes the texel picked, the weights of the nearest old surface, and the part's name."""
+    import join as JN
+    t0 = m.topo()
+    pieces0 = int(t0["pieces"])
+    # only the pieces the part reaches go to sculta (it refuses shells that overlap, such as a cut jaw lying in its
+    # mouth); every other piece stays exactly as it is
+    Q = m.P[m.F]
+    lo, hi = X.min(0) - 1e-4, X.max(0) + 1e-4
+    near = (Q.max(1) >= lo).all(1) & (Q.min(1) <= hi).all(1)
+    reached = np.unique(t0["piece_of"][near])
+    if not len(reached):        # no surface near it: a part wholly inside a piece (refused below), else touching nothing
+        c = X.mean(0)
+        reached = np.array([p for p in range(pieces0) if ((Q[t0["piece_of"] == p].min((0, 1)) <= c)
+                                                         & (Q[t0["piece_of"] == p].max((0, 1)) >= c)).all()], int)
+    if not len(reached):
+        raise Refused(f"the {shape} at [{', '.join(f'{x:.3g}' for x in a['at'])}] touches no part of the model, so there "
+                      "is nothing to join it to: move it into the surface, or add it without join")
+    sent = np.isin(t0["piece_of"], reached)
+    U = JN.union(m.P, m.F[sent], X, G)
+    same, on = JN.classify(m, U)
+    part = np.array([same[k] < 0 and k not in on for k in range(len(U))], bool)
+    if not part.any():
+        raise Refused(f"the {shape} lies wholly inside the model: joined, nothing of it would show (move it out, make it "
+                      "bigger, or add it without join)")
+    keep = ~sent
+    keep[same[same >= 0]] = True
+    nw = New(m)
+    parents, seams = [], 0
+    for k in sorted(on):
+        main, tri, bary, uvk, seam = on[k]
+        W = None if m.W is None else np.array([bary[c] @ m.W[m.F[tri[c]]] for c in range(3)])
+        src = np.array([m.src[m.F[tri[c]]][np.argmax(bary[c])] for c in range(3)])
+        nw.add(U[k], uvk, W, src, "split")
+        parents.append(main)
+        seams += bool(seam)
+    split = len(parents)
+    src0 = int(m.src[m.F[surf.at(np.asarray(a["at"], float))[0]][0]]) if len(m.F) else 0
+    for k in np.where(part)[0]:
+        Wc = None if m.W is None else np.array([surf.weights(p) for p in U[k]])
+        nw.add(U[k], uv, Wc, [src0] * 3, "part")
+    # a split piece stays in every selection its old triangle was in; the part's outside is the new selection
+    parent_new = np.r_[np.asarray(parents, int), -np.ones(int(part.sum()), int)]
+    into = {}
+    for sname, s in m.sel.items():
+        mask = np.zeros(len(nw), bool)
+        ok = parent_new >= 0
+        mask[ok] = s["tris"][parent_new[ok]]
+        if mask.any():
+            into[sname] = mask
+    into[name] = nw.tags("part")
+    removed = int(len(m.F) - keep.sum())
+    rebuild(m, keep, np.zeros(len(m.F), bool), nw, into)
+    drop_empty_selections(m)
+    t = m.topo()
+    P = U[part].reshape(-1, 3)
+    lo, hi = P.min(0), P.max(0)
+    res = {"name": name, "joined": True, "triangles_added": int(part.sum()), "split": split,
+           "triangles_removed": removed,
+           "bounds": {"min": [round(float(x), 4) for x in lo], "max": [round(float(x), 4) for x in hi]},
+           "paint": {"rgb": [int(x) for x in tex["rgb"]], "how": tex["how"]}, "pieces": int(t["pieces"]),
+           "pieces_before": pieces0, "open_edges": int(t["open_edges"]), "across_seams": seams,
+           "weights": None if m.W is None else "from the nearest point of the model's surface"}
+    return res, (f"joined a {shape} {name} to the model ({int(part.sum())} triangles of it show; {split} pieces of "
+                 f"split triangles keep their paint; {removed} old triangles replaced), painted {tex['how']}; "
+                 f"{int(t['pieces'])} pieces (was {pieces0})")
 
 
 # ---- subdivide ----------------------------------------------------------------------------------------------------------
