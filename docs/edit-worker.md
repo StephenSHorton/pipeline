@@ -46,15 +46,20 @@ Request (core to worker):
 ```
 
 - `id` counts up from 1 for each worker process. `cmd` is the command name. `args` is what the caller sent, **already
-  checked by the core against the command's schema** (types, required fields, enums, ranges; unknown fields refused), with
-  `session` removed. The worker checks what only it can know: bone, clip and selection names, whether a point is inside
+  checked by the core against the command's schema** (types, required fields, enums, ranges; unknown fields refused, also
+  inside a nested `where` of `and`, `or` and `not`), with `session` removed and null values left out. The worker checks what only it can know: bone, clip and selection names, whether a point is inside
   the model, whether a cut leaves the model in one piece, and so on.
 
 A success:
 
 ```json
-{"id": 12, "ok": true, "changed": false, "result": {"triangles": 212, "bounds": {"min": [...], "max": [...]}, "pictures": [{"name": "highlight", "rel": "edits/e5f1/pictures/0012-highlight.png"}]}}
+{"id": 12, "ok": true, "changed": true, "result": {"name": "lower_jaw", "triangles": 212, "bounds": {"min": [...], "max": [...]},
+  "pictures": [{"name": "highlight", "rel": "edits/dog-1a2b3c/pictures/0012-highlight.png"}],
+  "summary": {"triangles": 1106, "...": "...", "selections": ["lower_jaw"], "changed": "selected lower_jaw: 212 triangles"}}}
 ```
+
+- **Every answer with `changed: true` carries the summary (section 6) as `result.summary`.** The core keeps the newest
+  one for `edit_list` and the app's row, and takes `summary.changed` as the line that says what this call did.
 
 A refusal:
 
@@ -149,7 +154,8 @@ the summary itself. All lengths are metres in the model's own glTF axes (y up, t
 ```
 
 `changed` is one plain line for this command (null for `open`, `load` and `summary`); the app shows it on the open
-session's row (D33, plan section 5).
+session's row (D33, plan section 5). `open`, `load` and `summary` answer the summary itself as `result`; every request
+answered with `changed: true` puts it at `result.summary`.
 
 ## 7. The commands the worker serves (Slice 1)
 

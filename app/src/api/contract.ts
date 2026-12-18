@@ -5,7 +5,8 @@
 export type VersionState = "waiting_for_agent" | "running" | "done" | "failed" | "stopped";
 
 /** Why a version exists: the first make, Stephen's note, or a redo. `by` is "you" or an agent's name. */
-export type VersionWhy = { kind: "first" | "note" | "redo"; text: string; by: "you" | (string & {}) };
+/** `edit`: an AI edited Version `from` through the edit commands and saved it (D33, D36). */
+export type VersionWhy = { kind: "first" | "note" | "redo" | "edit"; text: string; by: "you" | (string & {}); from?: number };
 
 /** A view Stephen pinned to his note: where the key light and the turn stood ("Light 72° · turn 105°"). */
 export type Pin = { light_deg: number; turn_deg: number; label: string };
@@ -81,11 +82,12 @@ export const HEIGHT_RANGE = { min: 0.01, max: 1000 } as const;
 /**
  * The size of one version's game files. "right": they have the asset's height, or none is known. "old": they have another
  * size. "writing": they are being written at it now. "failed": that went wrong (`problem`), and they kept their old size.
+ * "rigged": none are made, because the master is rigged and no exporter takes a rig yet; `problem` says so. Not a failure (D36).
  */
 export type FilesSize = {
   /** How tall the model in them stands, in metres; null when the engines' files do not agree or do not say. */
   height: number | null;
-  state: "right" | "old" | "writing" | "failed";
+  state: "right" | "old" | "writing" | "failed" | "rigged";
   problem: string | null;
   /** The tool's own words then, for Details. */
   details: string | null;

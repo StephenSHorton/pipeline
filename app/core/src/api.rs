@@ -220,9 +220,9 @@ fn where_() -> Value {
                       "required": ["point", "normal"], "additionalProperties": false},
             "piece": {"type": "integer", "minimum": 0, "description": "a separate piece, by its number in the summary"},
             "selection": t("string", "a named selection"),
-            "and": {"type": "array", "items": {"type": "object"}, "minItems": 1, "description": "all of these (each a where)"},
-            "or": {"type": "array", "items": {"type": "object"}, "minItems": 1, "description": "any of these (each a where)"},
-            "not": {"type": "object", "description": "everything but this (a where)"}
+            "and": {"type": "array", "items": {"$where": true}, "minItems": 1, "description": "all of these (each a where)"},
+            "or": {"type": "array", "items": {"$where": true}, "minItems": 1, "description": "any of these (each a where)"},
+            "not": {"$where": true, "description": "everything but this (a where)"}
         }, "additionalProperties": false, "minProperties": 1, "maxProperties": 1})
 }
 
@@ -624,6 +624,10 @@ fn strings(v: &Value) -> Vec<String> {
 
 /// Check `v` against `schema` (the subset the table uses). `at` names the value in the refusal.
 pub fn check(schema: &Value, v: &Value, at: &str) -> Result<(), Refusal> {
+    // a where inside a where (`and`, `or`, `not`): checked as the whole form again
+    if schema["$where"] == true {
+        return check(&where_(), v, at);
+    }
     if let Some(any) = schema["anyOf"].as_array() {
         if any.iter().any(|s| check(s, v, at).is_ok()) {
             return Ok(());
@@ -859,6 +863,7 @@ pub fn index(url: &str, ctx: &Ctx) -> Value {
         "served_by": if ctx.is_bridge() { "dev bridge" } else { "app window" },
         "how": format!("curl -s {url}/api/<name> -d '<json arguments>'. A refusal is status 400 {{\"error\", \"valid\"}} and changes nothing."),
         "docs": "GET /api/<name> for one command's long help; app/README.md and docs/edit-worker.md in the Pipeline checkout",
+        "units": "metres, in the model's own glTF axes: +y up, +z the front, the ground at its lowest point; rotations in degrees; times in seconds",
         "files": "GET /api/file?rel=<path inside the asset>&asset=<asset folder>: pictures, drawings and models",
         "events": {"route": "GET /api/events?after=<seq>&channels=all", "channels": CHANNELS},
         "address": format!("the app window listens on 127.0.0.1:{} or the next free port, and writes {{url, pid, started}} to server.json beside its settings; `pipeline api` prints the URL", crate::http::DEFAULT_PORT),
@@ -899,7 +904,11 @@ pub fn help(name: &str, ctx: &Ctx) -> Result<Value, Refusal> {
     if let Some(why) = c.refused_on(ctx) {
         v["not_here"] = json!(why);
     }
-    v["help"] = json!(c.help);
+    v["help"] = json!(if c.help.is_empty() && c.worker {
+        "Answered by the edit worker on the session's model (docs/edit-worker.md). A name it does not know (a bone, clip or selection) is refused with the ones there are. A command that changes the model answers its summary too: triangles against the budget, bounds, pieces, open edges, maps, skin, joints, clips, selections, and what changed."
+    } else {
+        c.help
+    });
     v["by_worker"] = json!(c.worker);
     v["refusals"] = json!(
         "A wrong type, a value outside its list or range, a missing argument and an unknown argument are refused as 400 {error, valid}; valid lists what would have been accepted. A refused call changes nothing."
@@ -1073,6 +1082,12 @@ mod tests {
         );
         assert!(w(json!({})).is_err());
         assert!(w(json!({"piece": 0, "selection": "a"})).is_err());
+        w(json!({"and": [{"piece": 0}, {"not": {"selection": "a"}}]})).unwrap();
+        let r = w(json!({"and": [{"piece": 0}, {"not": {"cube": 1}}]})).unwrap_err();
+        assert!(
+            r.valid.contains(&"plane".to_string()),
+            "nested forms are checked too: {r:?}"
+        );
         // views: a name or a camera; colour_by: the four forms
         let look = &find("look").unwrap().args;
         check(look, &json!({"session": "s", "views": ["front", {"from": [1, 1, 1], "at": [0, 0, 0]}], "colour_by": "weight:jaw"}), "").unwrap();

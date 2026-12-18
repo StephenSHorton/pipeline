@@ -635,3 +635,57 @@ fn over_the_budget_is_a_warn() {
     assert_eq!(budget_of(&json!(null), Some("plant")), 3000);
     assert_eq!(budget_of(&json!(null), None), 1107);
 }
+
+#[test]
+fn not_while_the_asset_is_being_made() {
+    let w = world();
+    let repo = w.root.join("repo");
+    std::fs::write(
+        repo.join("stages/flow.json"),
+        r#"{"stem": null, "faces": 1107}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        repo.join("bin/make-asset"),
+        "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = --out ] && out=$2; shift; done\nsleep 2; echo dog > \"$out/dog.glb\"\n",
+    )
+    .unwrap();
+    let id = w.open();
+    w.call(
+        "select",
+        json!({"session": id, "name": "a", "where": {"piece": 0}}),
+    )
+    .unwrap();
+    // a make of the same asset, asked the way the app asks (the folder as the caller gives it)
+    let made = w.call("make_version", json!({"asset": w.a()})).unwrap();
+    assert_eq!(made["n"], 2);
+    let r = w
+        .call("edit_open", json!({"asset": w.a(), "from": 1}))
+        .unwrap_err();
+    assert!(
+        r.error.contains("being made") && r.error.contains("edit once"),
+        "{r:?}"
+    );
+    let r = w
+        .call("edit_save", json!({"session": id, "why": "x"}))
+        .unwrap_err();
+    assert!(r.error.contains("being made"), "{r:?}");
+    assert!(
+        w.call("selections", json!({"session": id})).is_ok(),
+        "the session stays open"
+    );
+    let t = std::time::Instant::now();
+    while w.call("making", json!({})).unwrap() != Value::Null {
+        assert!(
+            t.elapsed() < Duration::from_secs(20),
+            "the make did not end"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    // the make took 2; the edit, saved now, takes 3
+    assert_eq!(
+        w.call("edit_save", json!({"session": id, "why": "after the make"}))
+            .unwrap()["n"],
+        3
+    );
+}

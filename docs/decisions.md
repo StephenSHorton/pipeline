@@ -562,10 +562,10 @@ These follow from the decisions above and the corrections below.
   then any number of commands with `undo`, `checkpoint` and `rollback`), and `edit_save` makes the asset's next version
   beside the old one; a session closed without saving leaves nothing. The model in a session is held by a Python edit
   worker that speaks JSON lines with the core (docs/edit-worker.md).
-- **Reason:** the owner, 2026-12-18, said yes to Slice 1 of the editing plan (D33): "this app is meant to be driven by
-  ai, like people use blender. No one is even going to care about this app if they can't do at least as much as blender
-  can to a model", and "I don't even want people to have to install the MCP... AI can interact with it any way it wants to
-  through curl commands."
+- **Reason:** built as Slice 1 of the editing plan for D33. The owner's words given with that work: "this app is meant
+  to be driven by ai, like people use blender. No one is even going to care about this app if they can't do at least as
+  much as blender can to a model". And, as D33 records from 2026-12-17: "I don't even want people to have to install the
+  MCP to work with pipeline", "AI can interact with it any way it wants to through curl commands."
 - **Our picks, not the owner's words:**
   - Port 7417, else the next free one of the 50 above it. Loopback only, no CORS, 403 for a Host or Origin that is not
     loopback, as the bridge did.
@@ -581,9 +581,9 @@ These follow from the decisions above and the corrections below.
   - Sessions live in `<asset>/edits/<id>/`, with a copy of the model after each change; undo and a worker crash restore a
     copy. A session left open when the app closed is listed and goes on at the next call.
   - The saved version holds the worker's master (`export/<stem>/master.glb`, `asset.json`), the same file as `<stem>.glb`
-    (the model the app shows), the opened version's `settings.json` and `concept/` (so it shows its drawing, and a make
-    from it reuses the drawing), `edit.json` (every call and answer) and the last look and frames pictures.
-    `version.json` says `why: {kind: "edit", text, by, from}`. An app older than this drops a version of a kind it does
+    (the model the app shows), the opened version's `settings.json` and `concept/` (so it shows its drawing; a make from
+    it is handed this folder to reuse from, and whether that make reuses the drawing was not checked), `edit.json`
+    (every call and answer) and the last look and frames pictures. `version.json` says `why: {kind: "edit", text, by, from}`. An app older than this drops a version of a kind it does
     not know from its list.
   - `check_master.py` runs on the new master and any FAIL refuses the save, quoting its rows. Its triangle limit is the
     larger of the kind's budget (D34) and the model's own count, and going over the budget is a warn row, not a failure:
