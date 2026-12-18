@@ -121,6 +121,8 @@ export const SAMPLE_EDITED: (typeof SAMPLE_VERSIONS)[number] = {
   ...SAMPLE_VERSIONS[SAMPLE_VERSIONS.length - 1]!,
   n: 6,
   from: 5,
+  state: "done",
+  made: "2026-12-18T18:23:19Z",
   accepted: false,
   note: null,
   settings_change: [],
