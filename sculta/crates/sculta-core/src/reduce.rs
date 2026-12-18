@@ -1367,6 +1367,8 @@ pub struct RoundPart {
     pub sides: usize,
     /// Ends made flat: a wheel's faces (0, 1 or 2).
     pub flat_ends: usize,
+    /// Ends with a face that were left as they are, because something goes on from them (an axle, a body).
+    pub held_ends: usize,
 }
 
 /// Vertex normals, facing out, averaged over the neighbours, and the area each vertex stands for.
@@ -1451,7 +1453,7 @@ fn round_parts(w: &mut Work, diag: f64, opts: &ReduceOptions) -> (Vec<RoundPart>
     let gap = opts.round * diag * (1000.0 / opts.faces as f64).sqrt();
     let mut claimed = vec![false; w.v.len()];
     // (axis index, centre u, centre v, radius, core w range, sides, flat ends: (side, plane, core end))
-    type Found = (usize, (f64, f64), f64, (f64, f64), usize, Vec<(f64, f64, f64)>, f64);
+    type Found = (usize, (f64, f64), f64, (f64, f64), usize, Vec<(f64, f64, f64)>, f64, usize);
     let mut found: Vec<Found> = Vec::new();
     let axes = [Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0), Vec3::new(0.0, 0.0, 1.0)];
     for k in 0..3 {
@@ -1672,7 +1674,7 @@ fn round_parts(w: &mut Work, diag: f64, opts: &ReduceOptions) -> (Vec<RoundPart>
                 let sides = if gap >= r { 8 } else { (std::f64::consts::PI / (1.0 - gap / r).acos()).round().clamp(8.0, 16.0) as usize };
                 // A flat end: surface facing along the axis inside the radius, near the end of the round side, over a
                 // third of the disc.
-                let mut ends = Vec::new();
+                let (mut ends, mut held) = (Vec::new(), 0);
                 for (side, end) in [(-1.0, c0), (1.0, c1)] {
                     let mut face = Vec::new();
                     for &a in &used {
@@ -1683,16 +1685,34 @@ fn round_parts(w: &mut Work, diag: f64, opts: &ReduceOptions) -> (Vec<RoundPart>
                             face.push((x, area[a]));
                         }
                     }
-                    // The face lies where most of it is: a rim standing proud of it, or a hub, does not move it.
-                    if face.iter().map(|f| f.1).sum::<f64>() > 0.35 * std::f64::consts::PI * r * r {
-                        ends.push((side, side * quantile(face, 0.75).max(side * end), end));
+                    if face.iter().map(|f| f.1).sum::<f64>() <= 0.35 * std::f64::consts::PI * r * r {
+                        continue;
                     }
+                    // An end something else goes on from (an axle, a body, a frame: surface inside the radius past
+                    // where a cap would stand) is left as it is: flattening it presses that onto the face, and on the
+                    // truck an axle squashed into its wheels' inner faces left crossing triangles and a slit in the cut.
+                    let past: f64 = used
+                        .iter()
+                        .filter(|&&a| {
+                            let p = w.v[a];
+                            let (du, dv) = (p.dot(ua) - c.0, p.dot(va) - c.1);
+                            let x = side * p.dot(ax) - side * end;
+                            du * du + dv * dv < r * r && x > 0.4 * r && x <= 1.2 * r
+                        })
+                        .map(|&a| area[a])
+                        .sum();
+                    if past > 0.1 * std::f64::consts::PI * r * r {
+                        held += 1;
+                        continue;
+                    }
+                    // The face lies where most of it is: a rim standing proud of it, or a hub, does not move it.
+                    ends.push((side, side * quantile(face, 0.75).max(side * end), end));
                 }
                 // A ball's middle is round and square to any axis, but has no flat end and is not long.
                 if ends.is_empty() && c1 - c0 < r {
                     continue;
                 }
-                found.push((k, c, r, (c0, c1), sides, ends, total));
+                found.push((k, c, r, (c0, c1), sides, ends, total, held));
             }
         }
     }
@@ -1704,7 +1724,7 @@ fn round_parts(w: &mut Work, diag: f64, opts: &ReduceOptions) -> (Vec<RoundPart>
         spent * 4 <= opts.faces
     });
     let mut parts = Vec::new();
-    for (k, c, r, (c0, c1), sides, ends, _) in found {
+    for (k, c, r, (c0, c1), sides, ends, _, held) in found {
         let (ax, ua, va) = (axes[k], axes[(k + 1) % 3], axes[(k + 2) % 3]);
         // One side lies flat at the bottom; on an upright part one faces the front.
         // (Z is up, -Y the front.)
@@ -1761,6 +1781,7 @@ fn round_parts(w: &mut Work, diag: f64, opts: &ReduceOptions) -> (Vec<RoundPart>
             length: (c1 - c0) / diag,
             sides,
             flat_ends: ends.len(),
+            held_ends: held,
         });
     }
     (parts, hold)

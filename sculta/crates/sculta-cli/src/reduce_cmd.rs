@@ -114,12 +114,17 @@ pub fn run(args: &[String]) -> Result<String, (i32, String)> {
     );
     for p in &rep.round_parts {
         text += &format!(
-            "\nmade a round part {}-sided{}: radius {:.1}% of the diagonal, {:.1}% long, axis ({:.0}, {:.0}, {:.0})",
+            "\nmade a round part {}-sided{}{}: radius {:.1}% of the diagonal, {:.1}% long, axis ({:.0}, {:.0}, {:.0})",
             p.sides,
             match p.flat_ends {
                 0 => "",
                 1 => ", one end flat",
                 _ => ", both ends flat",
+            },
+            match p.held_ends {
+                0 => "",
+                1 => ", one end left as it was (something goes on from it)",
+                _ => ", both ends left as they were (something goes on from them)",
             },
             p.radius * 100.0,
             p.length * 100.0,

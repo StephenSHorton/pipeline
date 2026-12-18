@@ -882,16 +882,24 @@ the drawing's, never lowered, and dark paint stays as dark as it is.
 - It runs only for a generated asset with its drawing. With `concept` 0 the view is the person's own picture, which never
   colours the paint, so the step does not run.
 - No model, no licence, no lock: about a minute on a busy Mac. Unwrap's lines, the parts and the bake read its paint.
-- A drawn view fits when it shares 0.75 of its outline's area with the mesh, or when the two outlines lie on average within
-  4 px of each other (in 160) and 0.85 of both lies within 2 px of the other. The second is for thin, open or slatted things:
-  a slat or leg 2 px off loses half its shared area, so two drawn park benches that lined up shared only 0.63 to 0.73, yet
-  lay 2.6 to 3.7 px off; a drawing against another town or farm thing's mesh lies 4.2 px off at the nearest, 9.4 typically.
-  A view that fits neither way has no say; one drawn the wrong way round is mirrored first. None fits: the paint is copied
-  as it is, with `warn [match] no drawn view fits the mesh`. Otherwise `ok [match] hues matched to the drawing: off by 6.0
-  before, 3.8 after (fit: front 0.90 (1.6 px off), left 0.77 (3.1 px off), ...)`.
-- **Hue only, so dark stays as light as it was painted.** The second bench's iron, drawn near-black (Lab lightness 14 to 25),
-  was painted teal at 34 to 51; matched, it turns a plain grey at the same lightness. The first bench's paint gave its iron
-  and its wood one olive, so both turn the drawing's greige brown together: a rule from colour to colour cannot part them.
+- A drawn view fits when it shares 0.75 of its outline's area with the mesh, or when the gap between the two outlines is at
+  most 4 px (in 160) and 0.85 of both lies within 2 px of the other. The gap is the area between the outlines over their
+  length: a solid shape moved d pixels gives about d/2 (a square) to 0.8 d (a tall bar), so it reads less than how far
+  apart they are. The second way is for thin, open or slatted things: a slat or leg 2 px off loses half its shared area,
+  so two drawn park benches that lined up shared only 0.63 to 0.73, with a gap of 2.6 to 3.7 px; a drawing against
+  another kind of thing's mesh has a gap of 4.2 px at the nearest, 9.4 typically, but one bench's drawing fits the other
+  bench's mesh. Each outline is stretched to its box first, so only a turn shows: a bench turned 15 to 30 degrees still
+  fits, a quarter turn does not, and a thing built facing backwards fits when its front and back outlines mirror each
+  other (D36). A view that fits neither way has no say; one drawn the wrong way round is mirrored first. None fits: the
+  paint is copied as it is, with `warn [match] no drawn view fits the mesh`. Otherwise `ok [match] hues matched to the
+  drawing: off by 6.0 before, 3.8 after (fit: front 0.90 (gap 1.6 px), left 0.77 (gap 3.1 px), ...)`; the report's
+  `gap` holds the same number.
+- **Hue only, so dark stays as light as it was painted: the second bench's legs are grey, not black.** Its iron, drawn
+  near-black (Lab lightness 14 to 25), was painted teal at 31 to 36; matched, it turns a plain grey at the same lightness.
+  The first bench's paint gave its iron and its wood one olive, so both turn the drawing's greige brown together, legs
+  included: a rule from colour to colour cannot part them. A rule taking near-black-drawn colours down was tried and not
+  kept (D36): it reached the bench's iron only to 24 to 28 and darkened the cart, the street lamp, the truck and the oak's
+  shade with it.
 - **What it cannot bring back:** detail the generator never painted (an eye's rim, feather stripes, a patch of red).
   - An eye is kept or lost in the drawing. A pupil about 6 px wide in a 356 px tall view (one patch of the generator's image
     encoder) came back as a smudge, from two builds. Drawn larger and sharper (9 x 12 px in a 527 px view, a wide orange rim round it; the words asked for
@@ -931,7 +939,7 @@ has a kind, the setting `kind`:
   at 2,000: its wheels' outlines are a little rounder than at 1,106 but still lumpy crystals of uneven faces, not
   cylinders, as at 1,106. The reducer spreads triangles evenly and does not keep a wheel round, so the budget alone does
   not make round wheels. Since 2026-12-18 the reducer finds round parts and gives them even sides first (section 13,
-  "Round parts"): the same truck cuts to flat-faced wheels of about 12 sides at 2,000 and 8 to 9 at 1,107. The town house's Version 1 made the same way at 2,000 finished (one piece; the hole warn through
+  "Round parts"): the same truck cuts to flat-faced wheels of 10 to 12 sides at 2,000 and 8 to 9 at 1,107. The town house's Version 1 made the same way at 2,000 finished (one piece; the hole warn through
   its porch): porch posts, dormers and chimneys stand, windows are in the texture, flat walls show shallow dents in grey.
   The second town house's 3D shape was torn open at a back corner and the hole check rightly failed it.
 - **Assets made before kinds** keep `faces` null in their settings, so their next version is cut at their kind's
@@ -942,7 +950,8 @@ has a kind, the setting `kind`:
   to the eye, had 121 chips, 5.85% together (the largest 0.5%), and failed the first allowance, 3%; so 10%. A tree keeps
   them; any piece over 2% of the surface cut loose still fails.
 - **Not done by kind:** the bench painted olive where it was drawn brown, and the second bench's iron legs blue-grey where
-  drawn black (not a kind matter; the colour match found no drawn view that fits the mesh; since D47 it does, see 7.10);
+  drawn black (not a kind matter; the colour match found no drawn view that fits the mesh; since D47 it does and takes the
+  teal out, but the legs stay grey, see 7.10);
   the street lamp's "end missing" (0.91 m): its mesh stops 0.067 m above the box's floor and 0.022 m under its top and is 5%
   to 18% wider for its height than drawn, so it is a shorter lamp, not one with an end cut off; the missing-part check finds
   nothing missing (0). Whether a thin, tall thing is always built short is not known: one lamp.
@@ -1351,29 +1360,47 @@ pyramid. `sculta reduce` now finds round parts before the weights are taken and 
 - **Made even:** every vertex near the part moves in or out from the axis onto the N-sided shape through its own distance
   from it, so the profile along the axis stays and only the circle becomes a polygon, one side flat at the bottom (on an
   upright part, one facing the front). A flat end is drawn out to one plane, a sunk hub or a proud cap too; nothing passes
-  anything else along the axis, so nothing folds. The edge of the region is feathered.
+  anything else along the axis, so nothing folds. The edge of the region is feathered. Everything inside that region
+  moves with the part, not only the part: within 1.2 radii of the axis and 0.15 radii past its ends, vertices go onto the
+  polygon (a few percent of the radius at most), and within 1.05 radii, anything standing up to a quarter of a radius
+  proud of a flat end is pressed onto it. A fender lip or a bracket there would be squashed and nothing reports it; on
+  the truck the arches look unchanged.
+- **An end something goes on from is left as it is:** where surface inside the radius carries on past the end (from 0.4 to
+  1.2 radii beyond it, over a tenth of the disc's area: an axle, the body, a frame), that end is not flattened. The
+  truck's inner wheel faces meet the axle and the body: pressing them flat squashed the axle into the wheels, which left
+  12 crossing triangles and a slit across a wheel face in the cut at 2,000. The report counts such ends (`held_ends`) and
+  the run line says "one end left as it was".
 - **Kept:** the part's surface weighs 4 times as much in the collapse, so its corners are the last to go.
 - **How many sides:** as many (8 to 16) as keep each side's middle within `--round` (0.0034 of the diagonal, at 1,000
   triangles; wider at fewer, by the square root) of the circle: the truck's wheels (radius 7% of the diagonal) get 12 at
   2,000 and 10 at 1,107. Round parts may take at most a quarter of the budget, the biggest first. `--round 0` turns it off.
   The report lists each part (`round_parts`) and the run prints a line for it.
-- **The bake** still reads the round paint, so the tyre's tread and the hub's detail are in the maps.
+- **The bake** still reads the round paint, so the tyre's tread and the hub's detail are in the maps. The refinement after
+  the collapse fits the cut to the flattened, many-sided surface, not to the round one the bake reads.
 
 Measured on the truck's Version 2 source (the reducer alone, then make-asset from the reduce step on a copy):
 
 | Truck | Sides per wheel (of the outer face's rim) | Largest gap between corners | Face flat (share of the disc) | Shared outline, mean (worst) |
 |---|---|---|---|---|
 | 2,000 before | 11, 12, 9, 13, uneven | 50 to 86 degrees | 27% to 52% | 0.993 (0.991) |
-| 2,000 now | 11, 10, 11, 11 of 12 asked | 47 to 54 degrees | 93% to 97% | 0.990 (0.984) |
+| 2,000 with inner faces flattened (first try) | 11, 10, 11, 11 of 12 asked | 47 to 54 degrees | 93% to 97% | 0.990 (0.984) |
+| 2,000 now | 12, 10, 10, 11 of 12 asked | 44 to 57 degrees | 87% to 100% | 0.990 (0.986) |
 | 1,107 before | 8, 9, 9, 8, uneven | 53 to 94 degrees | 26% to 56% | 0.989 (0.982) |
-| 1,107 now | 8, 8, 9, 8 of 10 asked | 55 to 70 degrees | 94% to 97% | 0.986 (0.981) |
+| 1,107 with inner faces flattened (first try) | 8, 8, 9, 8 of 10 asked | 55 to 70 degrees | 94% to 97% | 0.986 (0.981) |
+| 1,107 now | 9, 8, 9, 9 of 10 asked | 47 to 70 degrees | 70% to 96% | 0.985 (0.980) |
 
 Fewer corners than asked: the collapse still merges one or two neighbours on some wheels. The outline loses a little: the wheels' triangles come from the
-body, and a polygon is not the circle. Through make-asset all four runs end with 88 checks ok, the same one warn (roughness
+body, and a polygon is not the circle. The outer faces are only the outer ones now (flat share of the outer disc); the
+inner ones meet the axle and are left. Through make-asset all runs end with 88 checks ok, the same one warn (roughness
 spread) and none failed. The hen, the first four-view dog, the cart (2,000), the gate, the oak (3,000), the trash can, the
 bench and the street lamp have no round part found and cut to the same bytes as before. Not found, and so not changed: the
-cart's spoked wheels (their rims are thin rings) and the trash can. Self-crossing triangles in the truck's cut went from 0 to
-12 at 2,000 and from 4 to 0 at 1,107; nothing checks them downstream.
+cart's spoked wheels (their rims are thin rings) and the trash can. Self-crossing triangles in the truck's cut (the run
+line's "crossing triangles"): 0 before, 12 with the inner faces flattened, 0 now at 2,000; at 1,107 4 before (3 at a wheel),
+0, and 4 now (all on the body behind the back wheel, none at a wheel). Nothing downstream checks them. In the dense mesh the
+rounding adds some where the outer face's rim is drawn flat (152 in the wheels before, 188 after; the collapse leaves none
+of them at 2,000). **Not done:** at 1,107 the front left wheel's outer face has a crease from the hub to the rim, where
+the hub's sunk pit closes; at 2,000 its hub keeps a small pit. Only the truck has round parts found, so it is the only
+evidence for all of this.
 
 **An older `sculta` still does the old thing.** The app's `sculta` setting (`SCULTA` for make-asset) wins over the checkout's `target/release/sculta`. If it points at a build from before
 this change, a make runs the old reducer and nothing says so: `sculta reduce --help` lists `--hidden` in a new build. Clear the setting to use the checkout's.

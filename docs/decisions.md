@@ -972,19 +972,34 @@ These follow from the decisions above and the corrections below.
 
 ### D47. Thin, open and slatted things get their colours matched too
 
-- **Decision:** the colour match (generator.md 7.10) also takes a drawn view whose outline lies close to the mesh's, on
-  average within 4 px of 160 and 0.85 of it within 2 px, not only one sharing 0.75 of its area. Views that fit before
-  still fit; a drawing of something else still does not.
+- **Decision:** the colour match (generator.md 7.10) also takes a drawn view whose outline lies close to the mesh's (a gap
+  of at most 4 px of 160 between them, and 0.85 of both within 2 px of the other), not only one sharing 0.75 of its area.
+  Views that fit before still fit. The gap is the area between the outlines over their length: about half how far a
+  solid outline is moved, so it is not a distance.
 - **Reason:** the owner, 2026-12-18, said yes ("both") to fixing the second park bench's iron legs, painted teal where they
   were drawn near-black: the match quit with "no drawn view fits the mesh" though its front lined up with the drawing. A
   slat or leg a couple of pixels off loses half its shared area, so both benches shared 0.63 to 0.73. Our own picks, not
-  the owner's words: measuring the distance between the outlines, and the 4 px and 0.85, set on 13 town and farm sources
-  (true views of both benches 2.6 to 3.7 px off; drawings against another thing's mesh 4.2 px at the nearest).
-- **Not done by this:** the match moves hue only, never darker, so the iron is now a plain grey at the lightness the
-  generator painted (Lab 34 to 51; drawn 14 to 25), not near-black. Darkening dark paint to the drawing is a change to the
-  rule (the drawing's shade must not be copied) and would be its own decision.
+  the owner's words: measuring the gap between the outlines, and the 4 px and 0.85, set on 13 town and farm sources
+  (true views of both benches a gap of 2.6 to 3.7 px; drawings against another kind of thing's mesh 4.2 px at the nearest).
+- **What it lets through** (measured 2026-12-18 by turning the paint meshes against their own drawn views). Each outline
+  is stretched to its box before it is scored, so a shift or a change of size is not seen; only a turn is. The second
+  bench's front and back still fit turned 15 degrees, the first bench's front turned 30, an oak's front turned 30; from 45
+  degrees they do not, and at 90 no view of any source does. The old rule already took the truck turned 30 to 45 degrees.
+  A bench's front and back outlines mirror each other, so a bench built facing backwards fits either way: the second
+  bench's source step had warned its facing was unclear, and its colours rest on that facing (harmless there, both sides
+  being the same materials). One bench's drawing also fits the other bench's mesh: a drawing of another thing of the same
+  kind is not told apart.
+- **Not done by this: the legs are not black.** The match moves hue only, so the second bench's iron is a plain grey at
+  the lightness the generator painted (Lab 31 to 36 in the paint; drawn 14 to 25), not near-black; the first bench's
+  paint gave iron and wood one olive, so its legs turn brown with the wood. A rule taking a colour the drawing has
+  near-black down to the drawing's lightness was tried and not kept: from the fitting views (front and back, where the
+  legs are a few pixels wide) it took the iron only to a median of 28; learning it at 1 px of blur instead of 3 reached
+  24, but it also darkened the cart by 10 (49% of its paint), the street lamp by 7 (78%), the truck (68%) and the oak's
+  shade (15%), and no rule on the size of the gap between paint and drawing parts them (the cart's gap is larger than
+  the bench's). The second bench's side view, where most of the iron is, is drawn at an angle and does not fit. Black
+  legs need their own decision: a darkening rule that also moves other accepted things, or another way to read the iron.
 
-### D37. Round parts stay round when the model is cut down
+### D48. Round parts stay round when the model is cut down
 
 - **Decision:** the cut keeps round parts round: a wheel comes out as an even polygon with flat faces, not a lumpy crystal,
   at the budget its kind gets.
@@ -993,10 +1008,15 @@ These follow from the decisions above and the corrections below.
 - **Our picks, not the owner's words** (generator.md section 13, "Round parts"): `sculta reduce` finds round parts (a band
   of surface whose normals meet one axis parallel to the box's, three quarters of the way round, with a flat end or at
   least its radius long), gives them 8 to 16 even sides by size and budget before the collapse, flattens their flat ends and
-  weighs them 4 times; parts at a slant, thin rings such as spoked wheels' rims, and tapered legs are left as they were.
-  Measured: the truck's wheels 10 to 11 sides (12 asked) at 2,000 and 8 to 9 (10 asked) at 1,107, faces 93% to 97% flat,
-  the shared outline 0.993 to 0.990 and 0.989 to 0.986. The hen, dog, cart, gate and oak have none found and cut to the same
-  bytes as before.
+  weighs them 4 times; parts at a slant, thin rings such as spoked wheels' rims, and tapered legs are left as they were. An
+  end something goes on from (an axle, a body) is not flattened: pressing the axle onto the truck's inner wheel faces left
+  12 crossing triangles and a slit across a wheel at 2,000.
+  Measured: the truck's wheels 10 to 12 sides at 2,000 and 8 to 9 at 1,107, outer faces 87% to 100% flat at 2,000 and 70% to 96% at 1,107, the
+  shared outline 0.993 to 0.990 and 0.989 to 0.985; crossing triangles 0 at 2,000 (vehicles' budget), 4 on the body at
+  1,107 (4 before too). The hen, dog, cart, gate, oak, lamp, trash can and bench have none found and cut to the same bytes
+  as before.
+- **Not done:** at 1,107 one wheel's outer face has a crease from the hub to the rim, where the hub's pit closes. Only
+  the truck has round parts found, so it is the only evidence.
 
 ## Open (not decided)
 
