@@ -278,7 +278,9 @@ fn handle(mut req: Request, svc: &Service, ctx: &Ctx) {
         ));
         return;
     }
-    if !ctx.is_bridge() && !allowed_on_window(header(&req, "Origin"), header(&req, "Sec-Fetch-Site")) {
+    if !ctx.is_bridge()
+        && !allowed_on_window(header(&req, "Origin"), header(&req, "Sec-Fetch-Site"))
+    {
         let _ = req.respond(json_response(
             403,
             &json!({"error": "the app window answers programs on this Mac (curl, scripts), not web pages", "valid": []}),
@@ -442,10 +444,54 @@ mod tests {
     #[test]
     fn the_window_answers_no_web_page() {
         assert!(allowed_on_window(None, None));
-        assert!(allowed_on_window(None, Some("none")), "a person typing the address");
+        assert!(
+            allowed_on_window(None, Some("none")),
+            "a person typing the address"
+        );
         assert!(!allowed_on_window(Some("http://localhost:3000"), None));
         assert!(!allowed_on_window(None, Some("same-site")));
         assert!(!allowed_on_window(None, Some("cross-site")));
+    }
+
+    /// Over a real socket: the window's listener answers curl and refuses a loopback web page; the bridge serves both.
+    #[test]
+    fn the_window_refuses_a_page_over_http() {
+        use std::io::{Read, Write};
+        let status = |port: u16, extra: &str| {
+            let mut c = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+            write!(
+                c,
+                "GET /api HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{extra}Connection: close\r\n\r\n"
+            )
+            .unwrap();
+            let mut out = String::new();
+            c.read_to_string(&mut out).unwrap();
+            out.split(' ').nth(1).unwrap_or("").to_string()
+        };
+        let d = tempfile::tempdir().unwrap();
+        let svc = Arc::new(Service::new(d.path().join("settings.json")).unwrap());
+        let events = Arc::new(Events::default());
+        for (window, page) in [(true, "403"), (false, "200")] {
+            let (server, port) = bind(56_460, 30).unwrap();
+            let ctx = Arc::new(if window {
+                Ctx::window(events.clone(), events.clone())
+            } else {
+                Ctx::bridge(events.clone(), false)
+            });
+            let s = svc.clone();
+            std::thread::spawn(move || serve(server, s, ctx));
+            assert_eq!(status(port, ""), "200", "curl, window {window}");
+            assert_eq!(
+                status(port, "Origin: http://localhost:3000\r\n"),
+                page,
+                "a loopback page, window {window}"
+            );
+            assert_eq!(
+                status(port, "Sec-Fetch-Site: same-site\r\n"),
+                page,
+                "a page's GET, window {window}"
+            );
+        }
     }
 
     #[test]

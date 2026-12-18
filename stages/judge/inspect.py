@@ -40,7 +40,8 @@ else:
     if rig:
         # each skin and clip accessor is the shape a skin or a clip has, so no mesh hides in one: the skin's matrices one
         # MAT4 per joint; a clip's times one SCALAR each, rising, and its values one per time (three for cubic spline) of
-        # a turn, a move or a scale; and no more keys than 120 a second for each joint for 600 s
+        # a turn, a move or a scale; and no one channel with more keys than 120 a second for 600 s (the edit worker's
+        # longest clip)
         A_ = J['accessors']; joints = sum(len(s_['joints']) for s_ in J.get('skins', []))
         shaped = all(A_[s_['inverseBindMatrices']]['type'] == 'MAT4' and A_[s_['inverseBindMatrices']]['count'] == len(s_['joints']) for s_ in J.get('skins', []) if 'inverseBindMatrices' in s_)
         keys = 0
@@ -48,8 +49,8 @@ else:
             for sm in an['samplers']:
                 i_, o_ = A_[sm['input']], A_[sm['output']]; t_ = acc(sm['input']).ravel()
                 per = 3 if sm.get('interpolation') == 'CUBICSPLINE' else 1
-                shaped &= i_['type'] == 'SCALAR' and o_['type'] in ('VEC3', 'VEC4', 'SCALAR') and o_['count'] == per * i_['count'] and bool(np.all(np.diff(t_) > 0)); keys += i_['count']
-        check(shaped and keys <= 120 * 600 * max(joints, 1), f"the skin and clips hold only skin and clip data ({joints} joints, {keys} keys)")
+                shaped &= i_['type'] == 'SCALAR' and o_['type'] in ('VEC3', 'VEC4', 'SCALAR') and o_['count'] == per * i_['count'] and i_['count'] <= 120 * 600 + 1 and bool(np.all(np.diff(t_) > 0)); keys += i_['count']
+        check(shaped, f"the skin and clips hold only skin and clip data ({joints} joints, {keys} keys)")
     used |= rig
     vs = {J['accessors'][i]['bufferView'] for i in used} | {x['bufferView'] for x in J.get('images', []) if 'bufferView' in x}; nb = sum(J['bufferViews'][v]['byteLength'] for v in vs)
     check(len(vs) == len(J['bufferViews']) and len(B)-nb < 4*len(vs)+4, f'no unexplained bytes ({len(B)-nb} of padding)')

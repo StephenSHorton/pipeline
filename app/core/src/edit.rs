@@ -24,8 +24,8 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex, TryLockError};
 use std::time::Duration;
 
@@ -624,8 +624,7 @@ fn load(dir: &Path) -> Option<Session> {
         &mut meta.last_frames,
         &mut meta.picture,
     ] {
-        if p
-            .as_deref()
+        if p.as_deref()
             .is_some_and(|r| !r.strip_prefix(pics.as_str()).is_some_and(plain))
         {
             *p = None;
@@ -969,7 +968,10 @@ pub fn call_worker(svc: &Service, name: &str, a: &Value, ctx: &Ctx) -> Result<Va
         // pictures: a URL beside each, and the newest look and frames kept for the save
         if let Some(pics) = result.get_mut("pictures").and_then(Value::as_array_mut) {
             if name == "look" || name == "frames" {
-                s.meta.picture = pics.first().and_then(|p| p["rel"].as_str()).map(str::to_string);
+                s.meta.picture = pics
+                    .first()
+                    .and_then(|p| p["rel"].as_str())
+                    .map(str::to_string);
             }
             for p in pics.iter_mut() {
                 if let Some(rel) = p["rel"].as_str().map(str::to_string) {
@@ -1103,7 +1105,10 @@ pub fn close(svc: &Service, a: &Value, ctx: &Ctx) -> Result<Value, Refusal> {
     }
     {
         let mut open = svc.edits.open.lock().unwrap();
-        if open.get(&id).is_some_and(|o| canon(&o.dir) == canon(&h.dir)) {
+        if open
+            .get(&id)
+            .is_some_and(|o| canon(&o.dir) == canon(&h.dir))
+        {
             open.remove(&id);
         }
     }
@@ -1176,13 +1181,17 @@ fn save_locked(svc: &Service, s: &mut Session, a: &Value, ctx: &Ctx) -> Result<V
         .unwrap_or(s.meta.by.clone());
     svc.maker.not_making(&svc.runner, &asset)?;
     if !plain(&s.meta.stem) || !plain(&s.meta.id) {
-        return Err(Refusal::new("this session's folder or stem is not a plain name"));
+        return Err(Refusal::new(
+            "this session's folder or stem is not a plain name",
+        ));
     }
     if let Some(n) = saved_as(&asset, &s.meta.id, &s.meta.opened) {
         quit(s);
         let _ = std::fs::remove_dir_all(&s.dir);
         return Err(Refusal::with(
-            format!("this session was already saved as Version {n} (the app stopped before it closed the session); it is closed now"),
+            format!(
+                "this session was already saved as Version {n} (the app stopped before it closed the session); it is closed now"
+            ),
             vec![n.to_string()],
         ));
     }
@@ -1332,7 +1341,10 @@ fn save_locked(svc: &Service, s: &mut Session, a: &Value, ctx: &Ctx) -> Result<V
     }
     {
         let mut open = svc.edits.open.lock().unwrap();
-        if open.get(&s.meta.id).is_some_and(|o| canon(&o.dir) == canon(&s.dir)) {
+        if open
+            .get(&s.meta.id)
+            .is_some_and(|o| canon(&o.dir) == canon(&s.dir))
+        {
             open.remove(&s.meta.id);
         }
     }

@@ -688,8 +688,9 @@ These follow from the decisions above and the corrections below.
 
 - **Decision:** an edit session's asset, id and name are where its folder is (`<asset>/edits/<id>/`), never what its
   `session.json` says, and a stem or picture path in that file that is not a plain name inside the session is not
-  taken. A set copied while a session was open holds the session twice: every command refuses it naming both assets,
-  and `edit_close` with `asset` closes it in one. A session whose version is already in place (the app stopped
+  taken. A set copied while a session was left open holds the session twice: once this app has let go of it (the app
+  was closed), every command refuses it naming both assets, and `edit_close` with `asset` closes it in one; a session
+  this app still holds goes on in its own folder. A session whose version is already in place (the app stopped
   mid-save) is removed when it is next read, never saved twice. Stop (`edit_close`) ends the worker at once, also in
   the middle of a long look, and `edit_list` never waits for one: a session busy with a call is read from its folder
   and marked `busy`. Undo and rollback put the model back before dropping the later snapshots. The app window's
@@ -722,7 +723,8 @@ These follow from the decisions above and the corrections below.
   fixed two weight problems the recipe did not mention.
 - **Picks of this fix's builder:** the wire darkens pixels where one visible triangle meets another (no hidden edges);
   `stages/judge/inspect.py` now also checks that a rigged master's skin and clip accessors have a skin's and a clip's
-  shape (one MAT4 per joint; rising SCALAR times; one value per time), so no mesh hides in one. The HTTP checks
+  shape (one MAT4 per joint; rising SCALAR times; one value per time; at most 72,001 keys in one channel, 600 s at
+  120 a second, the worker's longest clip), so no mesh hides in one. The HTTP checks
   (`bridge_check.py`, the bark replay) now run in `bin/test` when a dev bridge is built (`tests/test_http.py`).
 - **Not built (Slice 3, the plan's P1):** a thicker jaw. Selection takes whole triangles and a cut can only split them
   along a plane; there is no extrude, thicken, transform, add or subdivide, so on a ~1,100-triangle dog the jaw is a

@@ -727,7 +727,10 @@ fn a_copied_set_saves_into_the_copy() {
     assert_eq!(r["n"], 2);
     assert_eq!(r["asset"], copy.join("dog").display().to_string());
     assert!(copy.join("dog/takes/2/version.json").is_file());
-    assert!(!w.asset.join("takes/2").exists(), "nothing in the first set");
+    assert!(
+        !w.asset.join("takes/2").exists(),
+        "nothing in the first set"
+    );
 }
 
 /// A session.json that names another asset and an id with `..` in it changes nothing: both come from the folder.
@@ -754,8 +757,14 @@ fn session_json_is_not_trusted_for_where() {
         .unwrap();
     assert_eq!(r["n"], 2);
     assert!(w.asset.join("takes/2/version.json").is_file());
-    assert_eq!(std::fs::read_dir(elsewhere.join("takes")).unwrap().count(), 0);
-    assert!(!w.asset.join("takes/2/edit").exists(), "a picture outside the session is not copied");
+    assert_eq!(
+        std::fs::read_dir(elsewhere.join("takes")).unwrap().count(),
+        0
+    );
+    assert!(
+        !w.asset.join("takes/2/edit").exists(),
+        "a picture outside the session is not copied"
+    );
 }
 
 /// The app stopped after the version was put in place and before the session folder went: the session is not listed
@@ -785,7 +794,10 @@ fn a_save_cut_short_is_not_saved_twice() {
     let r = w
         .call("edit_save", json!({"session": id, "why": "x"}))
         .unwrap_err();
-    assert!(r.error.contains("could not be read (or was already saved)"), "{r:?}");
+    assert!(
+        r.error.contains("could not be read (or was already saved)"),
+        "{r:?}"
+    );
     assert_eq!(versions::next_n(&w.asset), 3);
 }
 
