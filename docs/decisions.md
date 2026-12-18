@@ -780,6 +780,20 @@ These follow from the decisions above and the corrections below.
     new texture point from a face with the same paint there), never turning a face over, never moving an open edge; it
     stops early and says so when no fold keeps those.
   - `weld`'s help and answer say that a tol of a cut's gap (5e-5 m) or more can close a cut mouth again.
+  - Refused in words, changing nothing: a `transform` that would turn faces inside out (a fold: the saved master's
+    tangent check refuses it), any shape edit that would make a face with no area, and a `reduce` that can fold
+    nothing (a model whose every face has its own piece of texture, as the tests' voxel animal).
+  - `symmetrize` joins a point it made where the plane crosses an edge to another corner of the same triangle on the
+    plane when they are under 3e-5 m apart, and drops the sliver between them (MikkTSpace gives it no tangent); it never
+    joins two spots that were there before, so a cut's two sides (5e-5 m apart) stay apart. A face painted inside one
+    texel whose texture triangle a split left too small gets the full small triangle in that texel again (same paint).
+  - The normal map's green check (`stages/export/master/maps.py`, check_master) leaves out texels that a triangle and
+    its mirror share (a symmetrized model shares one texture between its halves, tangent w +1 on one and -1 on the
+    other), and says "cannot tell" with fewer than 1,000 texel cells left to read. Before this, a symmetrized dog read
+    as DirectX and its save was refused. Its verdict on unmirrored masters is unchanged (the master tests pass).
+  - `fill` takes `hole`, `near` (the hole nearest a point) or `all`; `near` stands in for naming a hole by its edges.
+  - The core gives `reduce` 600 s and `subdivide` 180 s: folding the dog subdivided 8 times (89,586 triangles) down to
+    2,000 took 149 s on this Mac.
   - The summary lists `holes` when there are open edges, numbered for `fill`.
 
 ### D43. Measured: the dog's jaw given depth, and a hat on the hen
@@ -788,15 +802,20 @@ These follow from the decisions above and the corrections below.
   - The dog (Version 2 of the farm dog): the Slice 1 bark calls, with `select jaw_skin` (the lower jaw without its
     tongue cap) and `thicken {depth: 0.02, direction: [0, -1, 0]}` after the cut: 25 triangles moved 2 cm down, 34 side
     faces, 0 open edges, one piece. The jaw reads from the side with the mouth open (it was a thin plate). Saved: 1,200
-    triangles (1,106 when opened), check_master 0 fail (one `closed` warn, the cut's four-triangle edge of D37),
+    triangles (1,106 when opened), check_master 0 fail (warns: `closed`, the cut's four-triangle edge of D37, and the flat roughness Version 2 already had),
     check_motion 0 fail, one warn: an edge at the head stretches 2.83 times (D37's bark: 2.45). All four maps byte for
     byte.
   - The hen (Version 10): a brim and a crown (`add cyl`, 48 triangles each) in the texel nearest [20, 20, 20], which is
     [76, 20, 24] (the hen's texture has no black: a dark red hat until Slice 4 paints), a band (`add tube`, 96) in
     [180, 20, 48], and the comb 1.35 times bigger (`transform` with a 3 cm falloff, 16 spots moved). Saved: 1,298
     triangles (1,106 when opened), check_master 0 fail, one warn: 4 pieces.
-  - Every shape command through HTTP on a dev bridge (`bridge_check.py`, 115 rows ok, refusals included) and the bark
-    replay saved after it; `reduce` on the dog to 900 triangles moved the surface at most 1.1 cm.
+  - On the rigged dog (the bark replay, then thicken, subdivide, extrude, inset, symmetrize and reduce to 1,200 in one
+    session) and on the rigged voxel animal (transform, subdivide, extrude, inset, symmetrize, delete, fill): after each,
+    one set of weights per spot, 0 open edges, check_motion 0 fail, and the save passes check_master with the
+    MikkTSpace comparison (`stages/edit/tests/test_shape.py`).
+  - Every shape command through HTTP on a dev bridge (`bridge_check.py`, refusals included) and the bark replay saved
+    after it; `reduce` on the dog to 900 triangles moved the surface at most 1.1 cm. The dog and hen pictures above
+    were made through the worker as the core drives it, not over HTTP.
 - **Not done:** an added part is not joined to the model (no boolean union in the worker); `fill` closes a hole with a
   fan to its middle, which folds on a hole that is not roughly flat; `reduce` cannot fold a model whose every face is
   its own texture island (it stops at once and says so); new colours need Slice 4's paint.

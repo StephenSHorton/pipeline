@@ -33,6 +33,8 @@ from model import Model, Refused, good_name
 PAINTS = ("neighbours", "darkest", "[r, g, b]")
 SHAPES = ("box", "cyl", "cone", "sphere", "tube")
 CURVES = ("smooth", "sharp", "linear")
+SEAM_JOIN = 3e-5   # metres: on a mirror plane, closer than this is on it, and new points this close are one (a cut's
+#                    two sides are 5e-5 apart, so they stay apart)
 
 
 # ---- the soup: one corner per triangle corner ---------------------------------------------------------------------
@@ -129,6 +131,7 @@ def rebuild(m: Model, keep: np.ndarray, changed: np.ndarray, new: New | None = N
     m.F = np.arange(total * 3).reshape(-1, 3)
     redo = np.r_[changed[k], np.ones(nn, bool)]
     if redo.any():
+        one_texel_faces(m, redo)
         Q = m.P[m.F[redo]]
         fn = face_normals(Q)
         m.A["NORMAL"][m.F[redo]] = fn[:, None, :]
@@ -154,6 +157,25 @@ def rebuild(m: Model, keep: np.ndarray, changed: np.ndarray, new: New | None = N
     m.touched()
     even_weights(m)
     return is_new
+
+
+def one_texel_faces(m: Model, which: np.ndarray) -> None:
+    """A face painted inside one texel (a cap, an added part, or a split piece of one) shows that texel whatever its
+    texture points are, under nearest filtering. When splitting leaves it a texture triangle too small to have a
+    direction (MikkTSpace gives such a face no tangent), it gets the full small triangle inside that texel again: the
+    same paint, a texture direction for its tangent."""
+    if "baseColor" not in m.tex:
+        return
+    H, W = m.tex["baseColor"].shape[:2]
+    k = np.where(which)[0]
+    U = m.A["TEXCOORD_0"][m.F[k]]                       # (k, 3, 2)
+    px = np.floor(U * [W, H]).astype(int)
+    same = (px == px[:, :1]).all((1, 2))
+    d1, d2 = U[:, 1] - U[:, 0], U[:, 2] - U[:, 0]
+    a = np.abs(d1[:, 0] * d2[:, 1] - d1[:, 1] * d2[:, 0])
+    small = same & (a < 0.05 / (W * H))
+    for t, p in zip(k[small], px[small]):
+        m.A["TEXCOORD_0"][m.F[t]] = PT.cap_uv([p[0, 1], p[0, 0]], (H, W), 1)[0]
 
 
 def even_weights(m: Model) -> None:
@@ -430,6 +452,10 @@ def transform(m: Model, a: dict) -> tuple[dict, str]:
     # a face moved whole cannot fold; only the faces stretched between moved and still spots can turn over
     smax, smin, _ = _stretch(m, before, changed)
     _, _, turned = _stretch(m, before, changed & ~(w[T] >= 1 - 1e-12).all(1))
+    if turned:
+        raise Refused(f"{turned} triangles between the moved part and the rest would turn inside out (a fold, which the "
+                      "saved master's tangent check refuses): turn or move less, put the pivot at the joint, or give a "
+                      "falloff so the faces between bend instead of folding")
     rebuild(m, np.ones(len(m.F), bool), changed)
     n_sp = int(moved_spot.sum())
     res = {"spots_moved": n_sp, "spots_whole": int((w[moved_spot] >= 1 - 1e-12).sum()),
@@ -1015,7 +1041,8 @@ def weld_cmd(m: Model, a: dict) -> tuple[dict, str]:
 
 def split_plane(m: Model, n: np.ndarray, d: float):
     """Split every triangle the plane n.x = d crosses, exactly (corners on the plane stay where they are); the new
-    corners take texture points and weights along their edge. Returns (keep mask over old, New, parent of each new)."""
+    corners take texture points and weights along their edge. Returns (keep mask over old, New, parent of each new,
+    the points made where the plane crosses an edge)."""
     unshare(m)
     V, corner_of = spots(m)
     T = corner_of[m.F]
@@ -1027,6 +1054,7 @@ def split_plane(m: Model, n: np.ndarray, d: float):
     Q = m.P[m.F]
     nw = New(m)
     parent = []
+    made = []
     keep = np.ones(len(m.F), bool)
 
     def cross_pt(k, i, j):
@@ -1035,6 +1063,7 @@ def split_plane(m: Model, n: np.ndarray, d: float):
         f = s[lo] / (s[lo] - s[hi])
         p = V[lo] + f * (V[hi] - V[lo])
         p = p - n * (p @ n - d)      # on the plane exactly
+        made.append(p)
         fk = s[a_] / (s[a_] - s[b_])
         b = np.zeros(3)
         b[i], b[j] = 1 - fk, fk
@@ -1066,23 +1095,41 @@ def split_plane(m: Model, n: np.ndarray, d: float):
             put(k, [corner[lone], x1, x2])
             put(k, [x1, corner[i], corner[j]])
             put(k, [x1, corner[j], x2])
-    return keep, nw, np.array(parent, int)
+    return keep, nw, np.array(parent, int), np.array(made).reshape(-1, 3)
 
 
-MIRROR_PAIRS = (("_l", "_r"), ("_L", "_R"), (".l", ".r"), (".L", ".R"), ("left", "right"), ("Left", "Right"))
+MIRROR_ENDS = (("_l", "_r"), ("_L", "_R"), (".l", ".r"), (".L", ".R"))
+MIRROR_WORDS = (("left", "right"), ("Left", "Right"))
 
 
 def mirror_bones(names: list[str]) -> np.ndarray:
-    """Each bone's mirror (by its name: _l and _r, left and right, ...), else itself."""
-    out = np.arange(len(names))
+    """Each bone's mirror by its name: an ending _l and _r (or .l and .r), or the word left and right; else itself.
+    Only the ending is matched (front_lower_l is front_lower_r's mirror, never "front_rower_r"); a pairing that is not
+    both ways is dropped, so the answer is always a swap of pairs."""
     pos = {n: i for i, n in enumerate(names)}
+    out = np.arange(len(names))
     for i, nm in enumerate(names):
-        for a_, b_ in MIRROR_PAIRS:
-            for x, y in ((a_, b_), (b_, a_)):
-                if x in nm:
-                    other = nm.replace(x, y)
-                    if other in pos:
-                        out[i] = pos[other]
+        other = None
+        for a_, b_ in MIRROR_ENDS:
+            if nm.endswith(a_):
+                other = nm[:-len(a_)] + b_
+            elif nm.endswith(b_):
+                other = nm[:-len(b_)] + a_
+            if other:
+                break
+        if other is None:
+            for a_, b_ in MIRROR_WORDS:
+                if a_ in nm:
+                    other = nm.replace(a_, b_)
+                elif b_ in nm:
+                    other = nm.replace(b_, a_)
+                if other:
+                    break
+        if other in pos:
+            out[i] = pos[other]
+    for i, j in enumerate(out):
+        if out[j] != i:
+            out[i] = i
     return out
 
 
@@ -1102,7 +1149,7 @@ def symmetrize(m: Model, a: dict) -> tuple[dict, str]:
     lo, hi = m.bounds()
     if not lo[ax] < at < hi[ax]:
         raise Refused(f"the plane {axis} = {at:g} does not cross the model ({axis} from {lo[ax]:.3f} to {hi[ax]:.3f})")
-    keep, nw, par = split_plane(m, n, d)
+    keep, nw, par, made = split_plane(m, n, d)
     rebuild_into = {}
     sel_old = {nm: s["tris"].copy() for nm, s in m.sel.items()}
     for nm, old in sel_old.items():
@@ -1118,6 +1165,30 @@ def symmetrize(m: Model, a: dict) -> tuple[dict, str]:
     # snap the corners on the plane onto it exactly, then copy everything across, faces turned
     on = np.abs(m.P @ n - d) < 1e-5
     m.P[on, ax] = at
+    # a point made where the plane crossed an edge, a hair from another corner of its own triangle on the plane (a
+    # cut's own spot, or another crossing point), joins it, and the sliver between them goes: it would have no
+    # texture direction (MikkTSpace gives it no tangent). Only the corners of one triangle are joined: a cut's two
+    # sides share no triangle, so they stay apart
+    idx = np.where(on)[0]
+    if len(idx) > 1 and len(made):
+        from scipy.spatial import cKDTree
+        is_made = np.zeros(len(m.P), bool)
+        is_made[idx] = cKDTree(made).query(m.P[idx])[0] < 1e-9
+        for f in m.F:
+            for i in range(3):
+                c1, c2 = f[i], f[(i + 1) % 3]
+                if on[c1] and on[c2] and (is_made[c1] or is_made[c2]):
+                    L = np.linalg.norm(m.P[c1] - m.P[c2])
+                    if 0 < L < SEAM_JOIN:
+                        mv, to = (c1, c2) if is_made[c1] else (c2, c1)
+                        same = np.all(np.isclose(m.P, m.P[mv], atol=1e-9, rtol=0), axis=1)
+                        m.P[same] = m.P[to]
+        V2, co2 = spots(m)
+        T2 = co2[m.F]
+        sliver = (T2[:, 0] == T2[:, 1]) | (T2[:, 1] == T2[:, 2]) | (T2[:, 0] == T2[:, 2])
+        if sliver.any():
+            rebuild(m, ~sliver, np.zeros(len(m.F), bool))
+            on = np.abs(m.P @ n - d) < 1e-5
     Q = m.P[m.F]
     flat = (np.abs(Q[:, :, ax] - at) < 1e-9).all(1)
     src_tris = np.where(~flat)[0]
@@ -1135,7 +1206,7 @@ def symmetrize(m: Model, a: dict) -> tuple[dict, str]:
     sel_now = {nm: s["tris"].copy() for nm, s in m.sel.items()}
     into = {nm: mask[src_tris] for nm, mask in sel_now.items() if mask[src_tris].any()}
     on_spots = int(on.sum())
-    rebuild(m, np.ones(len(m.F), bool), on, nw2, into)
+    rebuild(m, np.ones(len(m.F), bool), on[m.F].any(1), nw2, into)
     t = m.topo()
     res = {"kept_side": f"{frm}{axis}", "plane": {axis: at}, "triangles_before": n0, "triangles_removed": removed,
            "triangles_mirrored": int(len(src_tris)), "corners_on_plane": on_spots, "open_edges": t["open_edges"],
@@ -1292,6 +1363,10 @@ def reduce(m: Model, a: dict) -> tuple[dict, str]:
     def corner_index(k, s_):
         return int(np.where(T[k] == s_)[0][0])
 
+    def uv_turn(k):
+        U3 = UV[k]
+        return np.sign((U3[1, 0] - U3[0, 0]) * (U3[2, 1] - U3[0, 1]) - (U3[1, 1] - U3[0, 1]) * (U3[2, 0] - U3[0, 0]))
+
     def plan(u, v):
         """None if folding u into v is not allowed, else {k: new texture point for u's corner in k}."""
         if not allowed[u] or boundary[u]:
@@ -1315,19 +1390,28 @@ def reduce(m: Model, a: dict) -> tuple[dict, str]:
             # at v
             src_k = None
             for kb in both:
-                if np.abs(UV[kb, corner_index(kb, u)] - UV[k, iu]).max() < 1e-6:
+                # the same paint at u, and the texture the same way round (a mirror's two halves share their texture
+                # points at the seam, turned over)
+                if np.abs(UV[kb, corner_index(kb, u)] - UV[k, iu]).max() < 1e-6 and uv_turn(kb) == uv_turn(k):
                     src_k = kb
                     break
             if src_k is None:
                 return None
             new_uv[k] = UV[src_k, corner_index(src_k, v)]
-            # no face turns over or goes flat
+            # no face turns over or goes flat, on the surface or in the texture (a fold across a mirror's seam would
+            # give a face half of each side's paint, the wrong way round)
             P3 = Vp[T[k]].copy()
             n_old = np.cross(P3[1] - P3[0], P3[2] - P3[0])
             P3[iu] = Vp[v]
             n_new = np.cross(P3[1] - P3[0], P3[2] - P3[0])
             ln, lo_ = np.linalg.norm(n_new), np.linalg.norm(n_old)
             if ln < 1e-12 or n_new @ n_old < 0.2 * ln * lo_:
+                return None
+            U3 = UV[k].copy()
+            a_old = (U3[1, 0] - U3[0, 0]) * (U3[2, 1] - U3[0, 1]) - (U3[1, 1] - U3[0, 1]) * (U3[2, 0] - U3[0, 0])
+            U3[iu] = new_uv[k]
+            a_new = (U3[1, 0] - U3[0, 0]) * (U3[2, 1] - U3[0, 1]) - (U3[1, 1] - U3[0, 1]) * (U3[2, 0] - U3[0, 0])
+            if a_old * a_new <= 0 or abs(a_new) < 1e-12:
                 return None
         return new_uv
 
@@ -1374,6 +1458,10 @@ def reduce(m: Model, a: dict) -> tuple[dict, str]:
         for s_ in neighbours(v) | {v}:
             if allowed[s_] and not boundary[s_]:
                 push(s_)
+    if not folds:
+        raise Refused("no spot can be folded without smearing paint across a texture seam, turning a face over or moving "
+                      "an open edge" + (" inside the selection" if within is not None else "") +
+                      "; nothing was reduced (a model whose every face has its own piece of texture cannot be)")
     # write it back into the soup
     keep = alive
     m.P = Vp[T].reshape(-1, 3)
@@ -1385,11 +1473,13 @@ def reduce(m: Model, a: dict) -> tuple[dict, str]:
     gone = drop_empty_selections(m)
     # how far the outline moved: each old spot's distance to the new surface
     Qn = m.P[m.F]
-    dist = np.array([closest(Qn, p)[0].min() for p in old_V])
+    probe = old_V if len(old_V) <= 4000 else old_V[np.linspace(0, len(old_V) - 1, 4000).astype(int)]
+    dist = np.array([closest(Qn, p)[0].min() for p in probe])
     t = m.topo()
     reached = len(m.F) <= to
     res = {"triangles_before": n0, "triangles": int(len(m.F)), "to": to, "reached": bool(reached), "folds": folds,
-           "outline_change_m": {"largest": round(float(dist.max()), 4), "mean": round(float(dist.mean()), 5)},
+           "outline_change_m": {"largest": round(float(dist.max()), 4), "mean": round(float(dist.mean()), 5),
+                                "spots_measured": int(len(probe))},
            "open_edges": t["open_edges"], "pieces": int(t["pieces"]), "selections_gone": gone}
     if not reached:
         res["stopped"] = ("no more folds keep the paint, the open edges and the faces' facing" +

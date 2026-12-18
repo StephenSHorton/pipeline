@@ -149,7 +149,9 @@ enum Trouble {
 fn timeout_of(cmd: &str) -> Duration {
     Duration::from_secs(match cmd {
         "look" | "frames" => 120,
-        "open" | "save" | "load" => 180,
+        "open" | "save" | "load" | "subdivide" => 180,
+        // folding a large mesh down runs in Python: 149 s for 90,000 triangles to 2,000 on this Mac (2026-12-18)
+        "reduce" => 600,
         _ => 60,
     })
 }

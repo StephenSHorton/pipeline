@@ -110,8 +110,8 @@ def test_transform_with_falloff_keeps_the_surface_joined(made, tmp_path):
     ear = m.F[m.sel["ear"]["tris"]].ravel()
     assert np.isclose(m.P[ear, 1].max() - m0.P[m0.F[m0.sel["ear"]["tris"]].ravel(), 1].max(), 0.03)
     # a turn about a pivot: the pivot stays, a mirror turns the faces back the right way
-    r = w.ok("transform", select="ear", rotate=[0, 90, 0], pivot=[-0.05, 0.7, 0.4])
-    assert r["pivot"] == [-0.05, 0.7, 0.4]
+    r = w.ok("transform", select="ear", rotate=[0, 15, 0], pivot=[-0.05, 0.7, 0.4], falloff={"radius": 0.03})
+    assert r["pivot"] == [-0.05, 0.7, 0.4] and r["turned_over"] == 0
     # a mirror (a negative scale) of a part on its own: its faces still face out
     w.ok("add", shape="box", name="block", at=[0, 0.9, 0], size=[0.1, 0.05, 0.1], rot=[0, 30, 0], paint=list(TX.COAT))
     r = w.ok("transform", select="block", scale=[-1, 1, 1])
@@ -278,4 +278,84 @@ def test_a_hat_on_the_hen(tmp_path):
         r = w.ok("add", shape="cyl", name=name, at=at, size=size, rot=[0, 0, -8], paint=[20, 20, 20], segments=12)
         assert r["summary"]["open_edges"] == 0
     assert r["summary"]["pieces"] == 3 and r["summary"]["triangles"] == 1106 + 2 * 48
+    saved_ok(w, src, tmp_path, size=512)
+
+
+def test_mirror_bones_match_endings_only():
+    import shape as SH
+    names = ["front_lower_l", "front_lower_r", "left_ear", "right_ear", "tail_1", "ear_l"]
+    assert SH.mirror_bones(names).tolist() == [1, 0, 3, 2, 4, 5]
+
+
+def test_a_fold_and_an_empty_reduce_are_refused(made, tmp_path):
+    w = start(made, tmp_path)
+    w.ok("select", name="tail", where={"box": {"min": [-0.1, 0.3, -0.6], "max": [0.1, 0.5, -0.3]}})
+    before = state(w)
+    ans = w.ask("transform", select="tail", rotate=[30, 0, 0], pivot=[0, 0.4, -0.35])
+    assert not ans["ok"] and "inside out" in ans["error"], ans
+    # the voxel animal's every face has its own texel: nothing folds without smearing paint
+    ans = w.ask("reduce", to=300)
+    assert not ans["ok"] and "nothing was reduced" in ans["error"], ans
+    assert state(w) == before
+
+
+def skinned_ok(w: Worker, clip: str = "Bark", holes: bool = False, crowded: int = 1) -> None:
+    m = model(w)
+    one_weight_set_per_spot(m)
+    assert np.allclose(m.W.sum(1), 1)
+    t = m.topo()
+    assert (t["open_edges"] == 0 or holes) and t["crowded_edges"] <= crowded, (t["open_edges"], t["crowded_edges"])
+    rows = {x["check"]: x for x in w.ok("check_motion", clip=clip)["rows"]}
+    assert all(x["status"] != "fail" for x in rows.values()), rows
+
+
+def test_every_shape_edit_carries_the_skin(made, tmp_path):
+    w = start(made, tmp_path)
+    rig_and_bark(w)
+    w.ok("select", name="ear", where=EAR)
+    w.ok("select", name="top", where=TOP)
+    w.ok("select", name="head", where={"box": {"min": [-0.1, 0.6, 0.3], "max": [0.1, 0.8, 0.45]}})
+    for cmd, args in (("transform", dict(select="ear", move=[0, 0.02, 0], falloff={"radius": 0.04})),
+                      ("subdivide", dict(select="head")),
+                      ("extrude", dict(select="top", distance=0.02)),
+                      ("inset", dict(select="top", by=0.01)),
+                      ("symmetrize", dict(axis="x", **{"from": "-"})),
+                      ("delete", dict(select="top")),
+                      ("fill", dict(all=True))):
+        w.ok(cmd, **args)
+        skinned_ok(w, holes=cmd == "delete")
+    saved_ok(w, made, tmp_path)
+    r = w.ok("weld", tol=1e-4)                     # closes the cut mouth again (it says so); the weights stay one per spot
+    assert "may have closed" in r["summary"]["changed"]
+    one_weight_set_per_spot(model(w))
+
+
+@pytest.mark.skipif(not (DOG / "master.glb").is_file(), reason="the farm dog is not there (PIPELINE_ASSETS)")
+def test_shape_edits_on_the_rigged_dog(tmp_path):
+    import replay as RP
+    src = tmp_path / "v2"
+    src.mkdir()
+    for f in ("master.glb", "asset.json"):
+        shutil.copyfile(DOG / f, src / f)
+    w = Worker(tmp_path / "dog" / "edits" / "s")
+    w.ok("open", master=str(src / "master.glb"), asset_json=str(src / "asset.json"), stem="dog", kind="animal",
+         height_m=0.7, budget=1107)
+    for c, a in RP.calls():
+        if c not in ("look", "frames", "slice", "paint_at", "check_motion"):
+            w.ok(c, **a)
+    skinned_ok(w)
+    w.ok("select", name="jaw_skin", where={"and": [{"selection": "lower_jaw"}, {"not": {"selection": "lower_jaw_cap"}}]})
+    w.ok("select", name="back", where={"box": {"min": [-0.06, 0.4, -0.3], "max": [0.06, 0.7, 0.1]}})
+    for cmd, args in (("thicken", dict(select="jaw_skin", depth=0.02, direction=[0, -1, 0])),
+                      ("subdivide", dict(select="jaw_skin")),
+                      ("extrude", dict(select="back", distance=0.01)),
+                      ("inset", dict(select="back", by=0.005)),
+                      ("symmetrize", dict(axis="x")),
+                      ("reduce", dict(to=1200))):
+        r = w.ok(cmd, **args)
+        assert r["summary"]["pieces"] == 1, (cmd, r["summary"])
+        # the cut's one edge shared by four cap triangles (D37) is mirrored with the rest
+        skinned_ok(w, crowded=1 if cmd in ("thicken", "subdivide", "extrude", "inset") else 2)
+    r = w.ok("summary")
+    assert r["triangles_from"] == 1106
     saved_ok(w, src, tmp_path, size=512)

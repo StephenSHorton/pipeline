@@ -339,9 +339,22 @@ class Worker:
         tail = f"{n:,} triangles" + (f" ({n - n0:+,})" if n != n0 else "") + (f", {frm:,} when opened" if frm else "")
         return res, f"{line}; {tail}"
 
+    @staticmethod
+    def _flat(m: Model) -> int:
+        return int((SH.area(m.P[m.F]) < 1e-10).sum())
+
+    def _no_flat_faces(self, m: Model, cmd: str, before: int) -> None:
+        """A face with no area has no direction for its tangent, and the saved master's check refuses it: a shape edit
+        that would make one more is refused, and changes nothing."""
+        flat = self._flat(m) - before
+        if flat > 0:
+            raise Refused(f"{cmd} would leave {flat} triangles with no area (side faces along an edge that runs the way "
+                          "the part moves, or spots folded onto each other): move it another way or weld first")
+
     def _shape(self, fn, m: Model, a, picture: str | None = None):
-        n0 = len(m.F)
+        n0, flat0 = len(m.F), self._flat(m)
         res, line = fn(m, a)
+        self._no_flat_faces(m, fn.__name__.replace("_cmd", ""), flat0)
         if picture and picture in m.sel:
             res["pictures"] = [self._sel_picture(m, m.sel[picture]["tris"], picture)]
         return self._counted(m, n0, res, line)
@@ -362,8 +375,9 @@ class Worker:
         return self._shape(SH.delete, m, a)
 
     def c_add(self, m, a):
-        n0 = len(m.F)
+        n0, flat0 = len(m.F), self._flat(m)
         res, line = SH.add(m, a)
+        self._no_flat_faces(m, "add", flat0)
         res["pictures"] = [self._sel_picture(m, m.sel[res["name"]]["tris"], res["name"])]
         return self._counted(m, n0, res, line)
 
