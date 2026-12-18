@@ -5,8 +5,8 @@
 //! The same settings and the same seed draw and build the same thing, and make-asset reuses a finished drawing and mesh.
 //! So a make that failed on what it drew, built or cut fails the same way when simply made again: Try again then takes a
 //! new seed, which is a new drawing and a new 3D shape. Where nothing can change by itself (a dropped model, or a cut of
-//! a drawing an earlier version finished with) there is no Try again, and the hint says what can help. A missing end or a
-//! big hole is in the mesh itself: there Try again keeps the drawing and builds only the 3D shape again, with a new
+//! a drawing an earlier version finished with) there is no Try again, and the hint says what can help. A missing end, a
+//! part missing (a wheel the drawings have, D34) or a big hole is in the mesh itself: there Try again keeps the drawing and builds only the 3D shape again, with a new
 //! `shape_seed` (from one dog's same four drawings, 7 of 8 new starts came out whole), also when a finished version had
 //! the same mesh. A flat card and a sheet through the middle still get a new drawing: the same build failed on one sheet
 //! and not on another (docs/generator.md section 2), and nothing has measured new starts from one drawing for those.
@@ -333,6 +333,8 @@ fn failed(
         Some("The 3D shape came out with an end missing.")
     } else if has("[source] a big hole") {
         Some("The 3D shape came out with a big hole in it.")
+    } else if has("[source] a part is missing") {
+        Some("The 3D shape came out with a part missing.")
     } else if has("[source] faces: ") {
         Some(if made.generated {
             "The 3D shape came out with too many triangles."
@@ -370,7 +372,9 @@ fn failed(
         // from the flaw picked above, never from the log: source.py writes every check, so one run can have a flat card
         // or a sheet and a missing end; the message is the first FAIL, and that flaw is the one the drawing may be behind
         let hole = say == "The 3D shape came out with a big hole in it.";
-        let broken = hole || say == "The 3D shape came out with an end missing.";
+        let broken = hole
+            || say == "The 3D shape came out with an end missing."
+            || say == "The 3D shape came out with a part missing.";
         // the mesh came from a version that finished: what this version changed is what failed, and a new seed would throw
         // away a drawing that was good. Not so when the mesh is the fault: that version was made before this was looked for,
         // and a new 3D shape from the same drawing is what helps
@@ -496,6 +500,11 @@ mod tests {
                 "The 3D shape came out with a big hole in it.",
             ),
             (
+                "FAIL  [source] a part is missing: underneath, at the back. Both drawn side views have it (1.4% of their outline) and the model has nothing there",
+                source,
+                "The 3D shape came out with a part missing.",
+            ),
+            (
                 "FAIL  [concept] front view unusable: pieces:front",
                 "+ py /p/stages/concept/run.py\n",
                 "The drawing did not come out usable.",
@@ -519,7 +528,9 @@ mod tests {
             let t = fail(message, log, GEN);
             assert_eq!(t.say, say);
             // a missing end or a big hole is the 3D build's fault: the drawing is kept
-            let broken = message.contains("an end is missing") || message.contains("a big hole");
+            let broken = message.contains("an end is missing")
+                || message.contains("a big hole")
+                || message.contains("a part is missing");
             let (again, hint) = if broken {
                 (
                     Again::Shape,

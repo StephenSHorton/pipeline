@@ -17,6 +17,7 @@ else:
     from metal import metal_from, metal_line
     ap = argparse.ArgumentParser(); ap.add_argument('file'); ap.add_argument('--max-tris', type=int, default=1107); ap.add_argument('--size', type=int, default=256); ap.add_argument('--roughness-map', action='store_true', help='also ask for a roughness texture, and look at what is in it')
     ap.add_argument('--source', help='the dense mesh this was cut from: pieces that are separate parts there are not a fault')
+    ap.add_argument('--chips', type=float, default=0.0, help="share of the surface small loose chips may have together (a tree's leaves; stages/common/kinds.py)")
     a = ap.parse_args(); bad = 0
     def check(ok, what):
         global bad
@@ -51,8 +52,8 @@ else:
     if pieces > 1 and a.source:
         from importlib import util; from pieces import cut_loose
         g = util.spec_from_file_location('glbread', os.path.join(_here, 'glbread.py')); r = util.module_from_spec(g); g.loader.exec_module(r); _, sp, _ = r.glb(a.source); o = np.cumsum([0]+[len(x['POSITION']) for x in sp])
-        loose = cut_loose(P.astype(float), I.reshape(-1, 3), np.array([find(i) for i in range(len(F))]), np.concatenate([x['POSITION'] for x in sp]).astype(float), np.concatenate([x['F']+k for x, k in zip(sp, o)]))
-        apart = f': {loose} cut loose or only a chip' if loose else ': each is a separate part of the source too'
+        loose = cut_loose(P.astype(float), I.reshape(-1, 3), np.array([find(i) for i in range(len(F))]), np.concatenate([x['POSITION'] for x in sp]).astype(float), np.concatenate([x['F']+k for x, k in zip(sp, o)]), a.chips)
+        apart = f': {loose} cut loose or only a chip' if loose else (': each is a separate part of the source too' if not a.chips else f': each is a separate part of the source, or a small chip among the leaves (together at most {a.chips:.0%} of the surface), too')
     check(pieces == 1 or apart.endswith('too'), f'{pieces} piece(s), joined across shared edges{apart}'); check((cnt == 2).all(), f'closed surface: {(cnt == 1).sum()} open edges, {(cnt > 2).sum()} edges with more than two triangles')
     need = {'POSITION', 'NORMAL', 'TEXCOORD_0', 'TANGENT'}; check(need <= set(A), 'has '+', '.join(sorted(A)))
     if 'TANGENT' in A:

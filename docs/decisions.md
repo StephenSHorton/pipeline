@@ -510,11 +510,38 @@ These follow from the decisions above and the corrections below.
 - **Rules out:** a flow where only generative models change a model; editing that only a person in the app can do; and
   making an MCP install the way in.
 
+### D34. Each asset has a kind, and the budget and the checks go by it
+
+- **Decision:** a setting `kind` (animal, character, vehicle, building, plant or prop; null: guessed) says what kind of
+  thing an asset is. The note agent guesses it in the same question as the height (kept in `height.json`); with no answer
+  make-asset goes by the words, else prop; the person can set it. By kind: the triangle budget when `faces` is null
+  (vehicle and building 2,000, plant 3,000, the others 1,107 as before); a building's open bottom is no hole; a plant's big
+  hole is a warn and its few small loose chips are leaves. Details and measurements: docs/generator.md 7.11.
+- **Reason:** Stephen, 2026-12-17, said yes to "handle each kind of thing properly: triangle budget by kind, building
+  and tree rules for the checks" after six town things: one budget (1,106) shredded an oak's canopy and made a truck's
+  wheels prisms, the hole check failed a house with no floor, and the loose-pieces check failed the oak.
+- **Unchanged:** props and animals keep 1,107 (the farm set was judged there); a number in `faces` still wins. This
+  settles the open question "triangle count per asset class" for these six kinds.
+- **Not decided by this:** the bench painted olive where it was drawn brown, and the street lamp built 0.91 m long: neither
+  is a kind matter (generator.md 7.11).
+
+### D35. A part the drawings have and the model lacks fails the source
+
+- **Decision:** the source step compares the model's outline from the four quarter turns with the four drawn cut-outs and
+  FAILs when both opposite views have a part (a wheel, a leg, a tail) that the model lacks, with nothing of the model near
+  where it was drawn, over `missing_share` (0.009) of the drawn outline. The line says where ("underneath, at the back").
+  Try again keeps the drawing and builds only the 3D shape again, as for a missing end.
+- **Reason:** Stephen, 2026-12-17, said yes to "a missing-parts check comparing the model with the four drawings, so
+  lost wheels or legs are caught", after the truck lost both rear wheels and every check passed it. Measured on labelled
+  sources: the truck 0.0137, the dog with no back end 0.0228; every good one 0.0042 or less (generator.md 7.6).
+- **Unchanged:** the length check still catches a lost end (the tail-less pig, whose thin tail this check does not see).
+- **Not seen by it:** one wheel of a pair (the other fills the outline), thin parts, holes, anything extra.
+
 ## Open (not decided)
 
 - **FBX for rigs.** sculta has no FBX export and BoneDry has none either. Keep a user-installed Blender for the
   s&box FBX step, or build FBX export into the fork?
-- **Triangle count per asset class.** The cart looked clearly better at 2,000 than at the 1,107 default (D23).
+- **Triangle count per asset class.** Settled for six kinds by D34; a finer split (a small prop against a large one) is open.
 - **One texture size across a set.** The size per asset class that was open here is replaced by a pick per asset with a
   512 px default (D28). Nothing holds the pieces of one set to the same size.
 - **Bake: write our own, or adopt Hullyeah.** Decide after a measured trial on the hen.

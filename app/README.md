@@ -66,7 +66,7 @@ Every make writes a new version inside the asset's own folder; nothing overwrite
 ```
 <set>/set.json                 {"name", "brief"}: the set's style brief, plain text (D18)
 <set>/<asset>/settings.json    the asset's own settings (what a first make starts from)
-<set>/<asset>/height.json      the asset's real height, shared by all its versions (D31): {metres, by, said_by, words, at}
+<set>/<asset>/height.json      the asset's real height, shared by all its versions (D31): {metres, by, said_by, words, at, kind}
 <set>/<asset>/takes/<n>/       Version n
     version.json               see below
     settings.json              the settings copy this version ran with (the agent's changes are only here)
@@ -136,7 +136,7 @@ thing, and a finished drawing and mesh are reused, so:
 | What happened | Try again |
 |---|---|
 | a flat card, a sheet through the middle, an unusable drawing, a cut, unwrap, bake or check that failed, on a mesh this version built | a new version with a new seed: a new drawing and shape |
-| a missing end or a big hole, on a mesh this version built or one reused from a version that finished before these were looked for | a new version with the same `seed` and a new `shape_seed`: the same drawing, a new 3D shape. Its why says "Made again: same drawing, new 3D shape". From the person's own picture (`concept` 0) a new seed, which is only a new 3D shape there |
+| a missing end, a part missing or a big hole, on a mesh this version built or one reused from a version that finished before these were looked for | a new version with the same `seed` and a new `shape_seed`: the same drawing, a new 3D shape. Its why says "Made again: same drawing, new 3D shape". From the person's own picture (`concept` 0) a new seed, which is only a new 3D shape there |
 | anything else in the first row, on a mesh reused from a version that finished, or on a dropped model | none: it would fail the same way; the hint says to change something |
 | no disk space, a missing tool or file, a process ended from outside, models not ready, anything unknown | a new version with the same settings |
 | the note's reader timed out or gave an unusable answer, or Stop came before it answered | a new version, the note read again |
@@ -175,7 +175,9 @@ going back, a note's agent and an older app never touch it.
   one question for all that wait, at most two minutes. Each answer must be a plain number from 0.01 to 150, or null for "cannot
   tell", which is written down too. With no agent, or no usable answer, a short built-in list is used when the words are
   exactly a thing in it; else the height stays unknown and is asked again after the next start or with another agent. A guess is
-  written only where there is no file, so it never replaces the person's value.
+  written only where there is no file, so it never replaces the person's value. The same question asks what kind of thing each
+  is (animal, character, vehicle, building, plant or prop; D34), kept as `kind` beside the guess; make-asset reads it when the
+  asset's setting `kind` is null, and a height the person sets keeps it.
 - *The game files.* make-asset reads `height.json` at its export steps. A height set or guessed later is written by
   `stages/export/rewrite.py` (no model runs): into a copy of the export folder, measured, then swapped in one step, under a lock
   on the version's folder. The version being made waits for its make; the others do not, because a make writes only in its own

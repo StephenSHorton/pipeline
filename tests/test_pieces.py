@@ -31,3 +31,18 @@ def test_a_part_cut_off_the_body_is_not():
 def test_a_chip_is_not_a_part_even_when_the_source_has_it():
     both = meshes.join(LEFT, meshes.box((0.03, 0.03, 0.03), (0.5, 0.5, 0)))
     assert loose(both, both) == 1
+
+
+def test_a_tree_may_keep_a_few_chips_among_its_leaves():
+    """stages/common/kinds.py: a plant's cut may have small chips together up to its share of the surface."""
+    canopy = meshes.box((1, 1, 1), (0, 1, 0))
+    chips = [meshes.box((0.06, 0.06, 0.06), (x, 1.7, 0)) for x in (-0.3, 0, 0.3)]  # each 0.36% of the surface
+    cut = meshes.join(canopy, *chips)
+    P, F = cut
+    assert cut_loose(P, F, labels(P, F)[F[:, 0]], *canopy) == 3
+    assert cut_loose(P, F, labels(P, F)[F[:, 0]], *canopy, chips=0.03) == 0
+    assert cut_loose(P, F, labels(P, F)[F[:, 0]], *canopy, chips=0.005) == 3, "more than allowed together: every chip counts"
+    # a big piece cut loose is never a leaf
+    half = meshes.box((1, 0.5, 1), (0, 2, 0))
+    P, F = meshes.join(canopy, half)
+    assert cut_loose(P, F, labels(P, F)[F[:, 0]], *canopy, chips=0.03) == 1

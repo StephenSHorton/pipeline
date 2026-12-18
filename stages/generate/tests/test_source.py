@@ -250,7 +250,7 @@ def test_how_short_is_too_short(size, said):
 
 def test_the_limit_is_the_one_that_was_set(tmp_path, monkeypatch):
     """0.4 of the skin reached by the small ball, 0.3 by the large one."""
-    monkeypatch.setattr(source.holes, "open_share", lambda T, ball: 0.4 if ball == source.holes.WARN_BALL else 0.3)
+    monkeypatch.setattr(source.holes, "open_share", lambda T, ball, ground=0.0: 0.4 if ball == source.holes.WARN_BALL else 0.3)
     monkeypatch.setattr(source.holes, "skin_share", lambda T: 1.0)
     body = meshes.box((1, 0.5, 0.5))
     assert [look(body, limit)[1][1] for limit in (0.2, 0.35, 0.5)] == ["FAIL", "warn", "ok"]
@@ -306,6 +306,24 @@ def test_a_real_bowl_as_thin_as_the_skin_fails(tmp_path):
     assert "meant to be open (a bucket" in p.stdout and "Make it again" in p.stdout
     p, rep, _ = check(tmp_path, bowl, "--generated", "--hole-share", "1")
     assert p.returncode == 0 and [s for s, _ in levels(rep)] == ["ok", "note"], "a missing end is still looked for"
+
+
+def test_a_building_is_open_underneath(tmp_path):
+    """A house has no floor: as a prop that is a big hole, as a building (stages/common/kinds.py) it stands on the ground."""
+    house = meshes.glb(*meshes.shell(lambda D: D[:, 1] < -0.9, LONG))
+    p, rep, _ = check(tmp_path, house, "--generated", *HOLES)
+    assert p.returncode == 1 and status(rep, "a big hole") == "FAIL", p.stdout
+    p, rep, _ = check(tmp_path, house, "--generated", *HOLES, "--kind", "building")
+    assert p.returncode == 0 and status(rep, "above the lowest 0.05 m") == "ok" and rep["kind"] == "building", p.stdout
+    # a hole in its roof still fails
+    roofless = meshes.glb(*meshes.shell(lambda D: (D[:, 1] < -0.9) | mouth(0.15)(D), LONG))
+    p, rep, _ = check(tmp_path, roofless, "--generated", *HOLES, "--kind", "building")
+    assert p.returncode == 1 and status(rep, "a big hole into the hollow body above the lowest") == "FAIL", p.stdout
+
+
+def test_a_plants_big_hole_is_a_warn(tmp_path):
+    p, rep, _ = check(tmp_path, meshes.glb(*meshes.shell(mouth(0.15), LONG)), "--generated", *HOLES, "--kind", "plant")
+    assert p.returncode == 0 and status(rep, "a big hole") == "warn" and "A plant's leaves" in p.stdout, p.stdout
 
 
 def test_another_size(tmp_path):
@@ -500,7 +518,9 @@ def test_a_paint_without_readable_colours_still_answers(tmp_path, strip):
 def test_proportions_against_the_drawing(tmp_path, stretch, off):
     V, F = meshes.long_animal()
     made = meshes.glb(TURNED[90](V * stretch), F, paint=meshes.animal_paint(V))
-    p, rep, _ = check(tmp_path, made, *GEN, "--views", str(views(tmp_path)))
+    # missing parts off: a model a third longer than drawn has its drawn head over its neck, which that check can read
+    # as a part missing; this test is about the proportions line
+    p, rep, _ = check(tmp_path, made, *GEN, "--views", str(views(tmp_path)), "--missing-share", "null")
     assert rep["facing"]["turned"] == 270 and status(rep, "proportions") == ("warn" if off else "ok"), p.stdout
     assert (source.facing.off(rep["facing"]["proportions"]) or [None])[-1] == off
 
@@ -575,7 +595,9 @@ def proof(n):
 def test_the_proof_hens_face_front(tmp_path, n, turned):
     """Version 1 came out right, Version 3 sideways with its head at +X. Either way the comb ends up at +Z."""
     rec = proof(n)
-    p, rep, out = check(tmp_path, rec.parent / "source.glb", "--generated", *HOLES, "--ground", "--views", str(rec))
+    # missing parts off: Versions 1 and 2 share a mesh whose tail plume stands lower than drawn, which that check finds
+    # (3.7% of the outline); this test is about facing
+    p, rep, out = check(tmp_path, rec.parent / "source.glb", "--generated", *HOLES, "--ground", "--views", str(rec), "--missing-share", "null")
     assert p.returncode == 0, p.stdout
     assert rep["facing"]["turned"] == turned and status(rep, "faces +z") == "ok", p.stdout
     # Version 3 is a third too long for its height; nothing else measures like it
@@ -594,7 +616,7 @@ def test_the_proof_hens_face_front(tmp_path, n, turned):
 def test_the_proof_hens_with_their_side_views_swapped(tmp_path, n, turned):
     rec = proof(n)
     drawn = lambda v: np.asarray(Image.open(rec.parent / "in" / f"{SWAP.get(v, v)}.png").convert("RGBA"))
-    p, rep, _ = check(tmp_path, rec.parent / "source.glb", "--generated", *HOLES, "--views", str(views(tmp_path, draw=drawn)))
+    p, rep, _ = check(tmp_path, rec.parent / "source.glb", "--generated", *HOLES, "--views", str(views(tmp_path, draw=drawn)), "--missing-share", "null")
     assert rep["facing"]["turned"] == turned and status(rep, "facing unclear") == "warn", p.stdout
 
 

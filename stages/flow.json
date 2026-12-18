@@ -16,6 +16,8 @@
   "_seed_note": "1 to 2147483647; required when generator is set (the app writes one at creation). The same seed and settings draw and build the same thing. A new seed makes a new drawing, and so a new 3D shape from it.",
   "shape_seed": null,
   "_shape_seed_note": "the 3D build's own random start, 1 to 2147483647. null: the build takes seed (every asset made before this setting existed). Set without changing seed: the drawing is kept and only the 3D shape is built again (Try again does this after an end is missing or a big hole). Changing seed still draws again, whatever this is. With concept 0 it is not read: seed alone starts the build.",
+  "kind": null,
+  "_kind_note": "what kind of thing the asset is: \"animal\", \"character\", \"vehicle\", \"building\", \"plant\" or \"prop\" (stages/common/kinds.py; docs/decisions.md D34). null: guessed, by the app's note agent with the height (height.json), else from the words, else prop. It sets the triangle budget when faces is null (vehicle and building 2,000, plant 3,000, the others 1,107), lets a building be open underneath, makes a plant's big hole a warn and lets a tree keep a few small chips among its leaves.",
   "views": ["front", "right", "back", "left"],
   "_views_note": "which panels of the sheet feed generate (front must be one). Keep all four: from the same two hen sheets, one or two views gave a flat card or a sheet through the body half the time, four a whole hen both times (docs/generator.md section 2)",
   "sheet_background": "#C8C8C8",
@@ -36,6 +38,9 @@
   "_sheet_share_note": "how much of the surface one thin upright slab must hold before it is looked at as a sheet through the middle (null: off). Holding more is no fault by itself (a chair has 0.19): it must also run through the body and stick out past it. Then FAIL for a generated source whose drawn views have nothing there, warn without drawn views or for a dropped model. The one real sheet measured 0.061 in its largest slab, good hens 0.004.",
   "hole_share": 0.1,
   "_hole_share_note": "generated sources only: how much of its skin a ball rolled over the model from outside may reach from inside its hollow body before that is a big hole (1: holes are not checked; null: off, and the check for a missing end with it, under 0.95 m long where the generator fills 1 m). FAIL for a ball 0.10 m wide, warn for one 0.056 m wide. Sources with a big hole measured 0.19 and 0.54, the highest good one 0.01. A thin open thing (a bowl, a bucket, a lampshade, a skirt, a house or car with openings) can fail although it is right: set 1 when the person says the opening belongs there.",
+
+  "missing_share": 0.009,
+  "_missing_share_note": "generated sources with drawn views: how much of the drawn outline a part may be (a wheel, a leg, a tail) that both opposite drawn views have and the model lacks, with nothing of the model near, before the source FAILs (null: off). The pickup truck that lost both rear wheels measured 0.0137, a dog with no back end 0.0228; good ones at most 0.0042 (a dog), good props, vehicles, trees and buildings 0.0018 or less. Not seen: a part hidden behind another in every view (one rear wheel of two), a thin one (a pig's curly tail), a hole.",
 
   "shape": "shape.glb",
   "_shape_note": "the dense, unpainted source mesh that is reduced. Paths are relative to the asset folder.",
@@ -60,8 +65,8 @@
   "parts_metallic": 0,
   "_parts_metallic_note": "metallicFactor that parts.py writes beside its roughness map. The map's metal channel is 0, so nothing is metal either way; 0 says so to engines that ignore the map.",
 
-  "faces": 1107,
-  "_faces_note": "the most triangles allowed (reduce, and the checks)",
+  "faces": null,
+  "_faces_note": "the most triangles allowed (reduce, and the checks). null: the kind's own (setting kind): 1,107 for a prop, an animal or a character (as before), 2,000 for a vehicle or a building, 3,000 for a plant.",
   "size": 256,
   "_size_note": "texture size in pixels, for an asset whose settings name none. The app writes the picked size into a new asset's own settings, 512 when nobody picks (docs/decisions.md D28; the sizes to pick are app/texture-size.json).",
   "relief": 0.5,

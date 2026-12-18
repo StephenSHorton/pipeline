@@ -106,9 +106,10 @@ def skin_share(T: np.ndarray) -> float:
     return float(thin(P[i], n[j[i]], P, n[j]).mean())
 
 
-def open_share(T: np.ndarray, ball: float) -> float:
+def open_share(T: np.ndarray, ball: float, ground: float = 0.0) -> float:
     """The share of the surface that is thin skin with a ball of this radius, come from outside, on both its faces, one
-    of them inside a hollow."""
+    of them inside a hollow. ground (metres): the ball does not go below this height over the model's lowest point, as
+    if it stood on the ground there; a building's open bottom then lets nothing in."""
     T, n, a = solid_faces(T)
     if not len(T):
         return 0.0
@@ -116,8 +117,10 @@ def open_share(T: np.ndarray, ball: float) -> float:
     lo, pad = V.min(0), int(np.ceil((ball + BACK) / CELL)) + 3
     shape = (np.ptp(V, axis=0) / CELL).astype(int) + 2 * pad + 2
     solid = filled(T, lo, shape, pad)
+    if ground > 0:  # the ground: solid from the bottom of the grid to the band's top
+        solid[:, :pad + int(np.ceil(ground / CELL)), :] = True
     lab, _ = ndimage.label(ndimage.distance_transform_edt(~solid) > ball / CELL)  # where the ball's middle fits
-    air = ndimage.distance_transform_edt(lab != lab[0, 0, 0]) <= ball / CELL  # all it sweeps, coming from outside
+    air = ndimage.distance_transform_edt(lab != lab[0, -1, 0]) <= ball / CELL  # all it sweeps, coming from outside (above)
 
     def cell(q):
         return tuple(np.floor((q - lo) / CELL).astype(int).T + pad)
@@ -144,8 +147,10 @@ def open_share(T: np.ndarray, ball: float) -> float:
     return share * float((skin & (shut.max(0) / RAYS >= SHUT)).mean())
 
 
-def look(T: np.ndarray, limit: float) -> tuple[dict, list[tuple[str, str]]]:
-    """(the measures for the report, the check lines) of a generated source's triangles as built."""
+def look(T: np.ndarray, limit: float, ground: float = 0.0, worst: str = "FAIL") -> tuple[dict, list[tuple[str, str]]]:
+    """(the measures for the report, the check lines) of a generated source's triangles as built. By its kind
+    (stages/common/kinds.py): ground, metres over the lowest point the ball does not go below (a building stands on
+    the ground, open underneath); worst, the most a hole may be ("warn" for a plant, whose canopy is all gaps)."""
     size = longest(T)
     m = {"longest": round(size, 4), "open_share": None, "open_share_big": None}
     off = "setting hole_share, null turns it off"
@@ -158,21 +163,26 @@ def look(T: np.ndarray, limit: float) -> tuple[dict, list[tuple[str, str]]]:
         rows = [("ok", f"no end missing: {size:.2f} m long, a whole model fills 1 m ({off})")]
     if limit >= 1:  # a share is never over 1. A number, as a note in the app may not turn a number setting into null
         return m, rows + [("note", "holes not checked (setting hole_share is 1)")]
-    small = open_share(T, WARN_BALL)
+    small = open_share(T, WARN_BALL, ground)
     m["open_share"] = round(small, 4)
-    big = open_share(T, FAIL_BALL) if small > limit else None  # it reaches no further than the small one
+    big = open_share(T, FAIL_BALL, ground) if small > limit else None  # it reaches no further than the small one
     m["open_share_big"] = None if big is None else round(big, 4)
-    if big is not None and big > limit:
-        rows.append(("FAIL", f"a big hole into the hollow body: a ball {2 * FAIL_BALL:.2f} m wide gets in and reaches {big:.0%} of the skin from "
+    above = f" above the lowest {ground:.2f} m (open underneath is right for a building)" if ground else ""
+    if big is not None and big > limit and worst == "warn":
+        rows.append(("warn", f"a big hole into the hollow body{above}: a ball {2 * FAIL_BALL:.2f} m wide gets in and reaches {big:.0%} of the "
+                             f"skin from inside (limit {limit:.0%}). A plant's leaves leave gaps like this, so it is only a warn: look all "
+                             f"round it before you use it ({off})"))
+    elif big is not None and big > limit:
+        rows.append(("FAIL", f"a big hole into the hollow body{above}: a ball {2 * FAIL_BALL:.2f} m wide gets in and reaches {big:.0%} of the skin from "
                              f"inside (limit {limit:.0%}). Make it again: a new random start often comes out whole. If it is meant "
                              f"to be open (a bucket, a lampshade, a skirt, a house or a car with openings), it may be right: set hole_share "
                              f"to 1 to let it through"))
     elif small > limit:
-        rows.append(("warn", f"a hole into the hollow body: a ball {2 * WARN_BALL:.3f} m wide gets in and reaches {small:.0%} of the skin from "
+        rows.append(("warn", f"a hole into the hollow body{above}: a ball {2 * WARN_BALL:.3f} m wide gets in and reaches {small:.0%} of the skin from "
                              f"inside (limit {limit:.0%}). Look all round it before you use it ({off})"))
     elif (known := skin_share(T)) < KNOWN:
         rows.append(("note", f"holes not checked: its walls are not the thin skin this check knows (only {known:.0%} of them are)"))
     else:
-        rows.append(("ok", f"no way into a closed hollow body: a ball {2 * WARN_BALL:.3f} m wide reaches {small:.1%} of the skin from inside "
+        rows.append(("ok", f"no way into a closed hollow body{above}: a ball {2 * WARN_BALL:.3f} m wide reaches {small:.1%} of the skin from inside "
                            f"(limit {limit:.0%}; {off}). Open parts and thin ones are not judged"))
     return m, rows

@@ -5,7 +5,10 @@ reducer cut off its axle also makes a second piece, and that is damage. The dens
 was already separate there. Each piece of the cut is matched to the source by the nearest source points; pieces that come
 from different connected parts of the source are real, pieces from the same one were cut loose.
 
-A piece under SMALL of the cut's surface is never a part, wherever it came from: that is a chip in the air."""
+A piece under SMALL of the cut's surface is never a part, wherever it came from: that is a chip in the air. A tree is the
+exception (stages/common/kinds.py): its canopy cut down leaves small chips among the leaves (an oak at 1,106 triangles:
+19 of them, 1.4% of the surface together), where they read as leaves. `chips` is the share of the surface the chips may
+have together; more than that, and every chip counts again."""
 import numpy as np
 
 SMALL = 0.02  # of the cut's surface. The gate's free post is 0.20; the chips this keeps failing were four triangles each
@@ -29,17 +32,18 @@ def area(P, F):
     return np.linalg.norm(np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]]), axis=1) / 2
 
 
-def cut_loose(cut_P, cut_F, piece, src_P, src_F) -> int:
-    """How many pieces of the cut (`piece`: its number per triangle) are not separate parts of the source. 0: all real."""
+def cut_loose(cut_P, cut_F, piece, src_P, src_F, chips: float = 0.0) -> int:
+    """How many pieces of the cut (`piece`: its number per triangle) are not separate parts of the source. 0: all real.
+    chips: the share of the cut's surface that chips (pieces under SMALL) may have together and not count."""
     from scipy.spatial import cKDTree
     of = labels(src_P, src_F)
     tree = cKDTree(src_P)
     a = area(cut_P, cut_F)
-    seen, bad = set(), 0
+    seen, bad, small = set(), 0, []
     for p in sorted(set(piece.tolist()), key=lambda q: -a[piece == q].sum()):
         f = cut_F[piece == p]
         if a[piece == p].sum() < SMALL * a.sum():
-            bad += 1
+            small.append(a[piece == p].sum() / a.sum())
             continue
         at = np.concatenate([cut_P[f].reshape(-1, 3), cut_P[f].mean(1)])
         n, c = np.unique(of[tree.query(at)[1]], return_counts=True)
@@ -47,4 +51,4 @@ def cut_loose(cut_P, cut_F, piece, src_P, src_F) -> int:
         if c.max() < MOST * c.sum() or home in seen:
             bad += 1
         seen.add(home)
-    return bad
+    return bad + (0 if sum(small) <= chips else len(small))

@@ -3,7 +3,8 @@
 
     source.py --shape SHAPE --paint PAINT --out OUT/source --report OUT/maps/source.json
               [--max-faces 200000] [--flat-ratio 0.02] [--sheet-share 0.03] [--hole-share 0.1]
-              [--generated] [--ground] [--views OUT/generate/generate.json] [--front +z]
+              [--generated] [--ground] [--views OUT/generate/generate.json] [--front +z] [--kind prop]
+              [--missing-share 0.009]
 
 Every source runs this: a generated one (--generated) and a dropped one. Check lines:
 
@@ -22,6 +23,10 @@ Every source runs this: a generated one (--generated) and a dropped one. Check l
              reaches more than --hole-share of the skin from inside. FAIL for a ball 0.10 m wide, warn for 0.056 m.
              Parts open by design and thin boards are not judged: a hole in one is not seen.
              Both are measured on the mesh as built, before any turn. A dropped model has no known size: nothing is said.
+             By --kind (stages/common/kinds.py): a building's open bottom is no hole (the ball stays above the lowest
+             0.05 m); a plant's big hole is a warn (a canopy is all gaps).
+  missing    generated sources with drawn views (missing.py): a part both opposite drawn views have and the model lacks,
+             a wheel or a leg, as a share of the drawn outline. FAIL over --missing-share, with where it is.
   facing     generated sources with --views: the mesh's outline and colours against the drawn views at the four
              quarter turns (facing.py). An answer that is not --front already turns the mesh (below). `warn facing unclear`
              when the front and back views and the side views disagree, when only the side views can tell (the mesh is
@@ -32,7 +37,7 @@ Every source runs this: a generated one (--generated) and a dropped one. Check l
 The flat and sheet checks FAIL only for a generated source; for a dropped model they warn (the user chose that model).
 A FAIL exits 1: nothing is reduced or baked from a broken source. Thresholds come from a few hen outputs and block shapes
 (docs/generator.md section 2); --flat-ratio, --sheet-share and --hole-share (length and holes) are settings, null turns each off
-(--hole-share 1: only the holes).
+(--hole-share 1: only the holes), and --missing-share null turns the missing parts off.
 
 With --ground both meshes are moved by the same -min y (the shape's lowest point, in world space). A turn and that move
 are written into the vertex data (POSITION, and NORMAL and TANGENT for a turn), never as a node transform, into
@@ -54,7 +59,11 @@ from glb import COMPONENTS, TYPES, GLB, GLBError, world_matrices  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import facing  # noqa: E402
 import holes  # noqa: E402
+import missing  # noqa: E402
 import sheet  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))
+import kinds  # noqa: E402
 
 
 def triangles(g: GLB) -> np.ndarray:
@@ -248,6 +257,8 @@ def main(argv=None) -> int:
     ap.add_argument("--ground", action="store_true")
     ap.add_argument("--views", type=Path, help="generate.json: turn the mesh to face --front, by the drawn views")
     ap.add_argument("--front", choices=tuple(facing.FRONT_AZ), default="+z")
+    ap.add_argument("--kind", choices=kinds.KINDS, default="prop", help="what kind of thing it is (stages/common/kinds.py)")
+    ap.add_argument("--missing-share", type=lambda v: None if v == "null" else float(v), default=missing.LIMIT)
     a = ap.parse_args(argv)
 
     shape = GLB.load(a.shape)
@@ -296,9 +307,25 @@ def main(argv=None) -> int:
     if a.generated and a.hole_share is None:
         line("note", "missing ends and holes not checked (setting hole_share is null)")
     elif a.generated:
-        hollow, said = holes.look(T, a.hole_share)
+        rule = kinds.RULES[a.kind]
+        hollow, said = holes.look(T, a.hole_share, rule["ground"], "warn" if rule["holes"] == "warn" else "FAIL")
         for s, words in said:
             line(s, words)
+    lack = None
+    if a.generated and drawn and a.missing_share is None:
+        line("note", "missing parts not checked (setting missing_share is null)")
+    elif a.generated and drawn:
+        lack = missing.look(T, views)
+        off = "setting missing_share, null turns it off"
+        if lack["share"] is None:
+            line("note", f"missing parts not checked: {lack['why']}")
+        elif lack["share"] > a.missing_share:
+            line("FAIL", f"a part is missing: {lack['where']}. Both drawn {'side' if lack['view'] in (90, 270) else 'front and back'} "
+                 f"views have it ({lack['share']:.1%} of their outline, limit {a.missing_share:.1%}) and the model has nothing there or near. "
+                 f"Make it again: a new random start often comes out whole ({off})")
+        else:
+            line("ok", f"no part missing that the drawn views have: at most {lack['share']:.1%} of their outline (limit "
+                 f"{a.missing_share:.1%}; {off}). A part hidden behind another one, or thin, is not seen")
     turn, seen = 0, None
     if a.views is None:
         line("note", f"facing not checked: longest axis {m['longest_axis']}")
@@ -329,7 +356,7 @@ def main(argv=None) -> int:
 
     report = {"version": 1, "shape": str(a.shape), "paint": str(a.paint), "generated": a.generated, **m,
               "paint_faces": paint_faces, "max_faces": a.max_faces, "flat_ratio": a.flat_ratio, "sheet_share": a.sheet_share, "sheet": found,
-              "hole_share": a.hole_share, **hollow, "thin_side": thin and [round(v, 4) for v in thin],
+              "hole_share": a.hole_share, **hollow, "kind": a.kind, "missing_share": a.missing_share, "missing": lack, "thin_side": thin and [round(v, 4) for v in thin],
               "facing": seen and {**seen, "front": a.front, "turned": turn}, "grounded": None, "rows": rows}
     failed = any(r["status"] == "FAIL" for r in rows)
     if (a.ground or a.views) and not failed:

@@ -371,6 +371,39 @@ def test_reuse_when_only_later_settings_change(tmp_path, tools):
     assert "concept: reused from Version 2" in p.stdout and "generate: reused from Version 2" in p.stdout
 
 
+@pytest.mark.parametrize("settings, kind, faces, chips", [
+    ({}, "prop", 1107, "0.0"),
+    ({"prompt": "a red pickup truck"}, "vehicle", 2000, "0.0"),
+    ({"prompt": "an oak tree"}, "plant", 3000, "0.03"),
+    ({"prompt": "a small two-storey brick house"}, "building", 2000, "0.0"),
+    ({"prompt": "a ps1 style graphics of a chicken 2"}, "animal", 1107, "0.0"),
+    ({"prompt": "an oak tree", "faces": 900}, "plant", 900, "0.03"),
+    ({"prompt": "an oak tree", "kind": "prop"}, "prop", 1107, "0.0"),
+])
+def test_the_kind_sets_the_budget_and_the_checks(tmp_path, tools, settings, kind, faces, chips):
+    """docs/decisions.md D34: a null faces is the kind's own; the source and cut checks are told the kind."""
+    p, lines = run(asset(tmp_path, **settings), tools)
+    assert p.returncode == 0, p.stdout + p.stderr
+    by = {s: l for s, l in zip(steps(lines), lines)}
+    assert f"--faces {faces} " in by["reduce"] and f"--kind {kind} --missing-share 0.009" in by["source.py"]
+    assert all(f"--max-tris {faces} " in l and f"--chips {chips}" in l for l in lines if "inspect.py" in l)
+    assert f"--max-tris {faces} " in by["check_master.py"]
+    assert f"  note  [kind] {kind} (" in p.stdout and (f"{faces:,} triangles, as set" if "faces" in settings else f"the {kind}'s own") in p.stdout
+
+
+def test_the_kind_guessed_with_the_height_comes_before_the_words(tmp_path, tools):
+    a = asset(tmp_path, prompt="a red pickup truck")
+    (a / "height.json").write_text(json.dumps({"metres": 1.9, "by": "guess", "at": "x", "kind": "building"}))
+    p, lines = run(a, tools)
+    assert "--kind building" in next(l for l in lines if "source.py" in l) and "guessed with the height" in p.stdout
+    (a / "settings.json").write_text(json.dumps({"prompt": "a red pickup truck", "kind": "plant"}))
+    p, lines = run(a, tools)
+    assert "--kind plant" in [l for l in lines if "source.py" in l][-1]
+    (a / "settings.json").write_text(json.dumps({"kind": "spaceship"}))
+    p, _ = run(a, tools)
+    assert p.returncode and "kind 'spaceship': one of animal, character, vehicle, building, plant, prop" in p.stderr
+
+
 def test_an_asset_that_names_no_texture_size_keeps_256():
     """New assets name theirs (512 px, docs/decisions.md D28); the ones made before must not change."""
     assert json.loads((ROOT / "stages/flow.json").read_text())["size"] == 256
@@ -384,7 +417,7 @@ def test_reused_steps_say_their_warnings_again(tmp_path, tools):
                     (gen, [{"status": "warn", "tag": "clean", "text": "front: fringe"}, {"status": "ok", "tag": "generate", "text": "built"}])):
         f.write_text(json.dumps({**json.loads(f.read_text()), "rows": rows}))
     p, _ = version(a, tools, 2, base=1, relief=0.8)
-    said = [l for l in p.stdout.splitlines() if l.split()[:1] and l.split()[0] in ("ok", "warn", "note", "FAIL")]
+    said = [l for l in p.stdout.splitlines() if l.split()[:1] and l.split()[0] in ("ok", "warn", "note", "FAIL") and "[kind]" not in l]
     assert said == ["  warn  [concept] side: they disagree (reused from Version 1)",
                     "  warn  [clean] front: fringe (reused from Version 1)", "  ok    [generate] built (reused from Version 1)"]
 
