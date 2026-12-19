@@ -61,6 +61,7 @@ class Model:
         self.meta: dict = {}               # stem, kind, height_m, budget, frame, master, asset_json
         self._topo = None
         self._tex = {}
+        self.maps_changed: list[str] = []   # the maps a paint wrote (kept in model/tex/<map>.png, D49)
 
     # ---- reading --------------------------------------------------------------------------------------------------
     @classmethod
@@ -128,6 +129,13 @@ class Model:
         m.bones = st["bones"]
         m.rig = st["rig"]
         m.clips = st["clips"]
+        m.maps_changed = [k for k in st.get("maps_changed", []) if k in MAPS]
+        if m.maps_changed:      # the session's own pixels over the opened file's, by the list, never by what is there
+            from PIL import Image
+            tex = dict(m.tex)
+            for k in m.maps_changed:
+                tex[k] = np.asarray(Image.open(folder / "tex" / f"{k}.png").convert("RGBA")).copy()
+            m._tex = tex
         m.sel = {}
         for name, s in st["selections"].items():
             mask = np.zeros(len(m.F), bool)
@@ -147,7 +155,15 @@ class Model:
         tmp = folder / "mesh.tmp.npz"
         np.savez(tmp, **arrays)
         tmp.replace(folder / "mesh.npz")
+        if self.maps_changed:
+            from PIL import Image
+            (folder / "tex").mkdir(exist_ok=True)
+            for k in self.maps_changed:
+                tmp = folder / "tex" / f"{k}.tmp.png"
+                Image.fromarray(np.ascontiguousarray(self._tex[k])).save(tmp, "PNG")
+                tmp.replace(folder / "tex" / f"{k}.png")
         st = {"meta": self.meta, "bones": self.bones, "rig": self.rig, "clips": self.clips,
+              "maps_changed": list(self.maps_changed),
               "selections": {k: {"tris": np.where(v["tris"])[0].tolist(), "where": v["where"]} for k, v in self.sel.items()}}
         (folder / "state.tmp.json").write_text(json.dumps(st))
         (folder / "state.tmp.json").replace(folder / "state.json")
@@ -156,7 +172,8 @@ class Model:
         """A copy to change: a command works on it and keeps it only when it succeeds (a refusal changes nothing)."""
         import copy
         c = Model()
-        c.g, c._tex = self.g, self._tex
+        # the dict is copied, never shared: a paint replaces a map's array (set_map) and never writes into one
+        c.g, c._tex, c.maps_changed = self.g, dict(self._tex), list(self.maps_changed)
         c.P, c.F, c.src = self.P.copy(), self.F.copy(), self.src.copy()
         c.A = {k: v.copy() for k, v in self.A.items()}
         c.W = None if self.W is None else self.W.copy()
@@ -168,6 +185,17 @@ class Model:
     def touched(self) -> None:
         """The mesh changed: forget what was worked out from it."""
         self._topo = None
+
+    def set_map(self, name: str, pixels: np.ndarray) -> None:
+        """A map's new pixels (H, W, 4) uint8: the array is replaced, never written into, so a clone keeps its own."""
+        if name not in self.tex:
+            raise Refused(f"the model has no {name} map")
+        if pixels.shape != self._tex[name].shape:
+            raise Refused(f"{name}'s new pixels are {pixels.shape}, not {self._tex[name].shape}")
+        self._tex = {**self._tex, name: np.ascontiguousarray(pixels, np.uint8)}
+        if name not in self.maps_changed:
+            self.maps_changed.append(name)
+        self.touched()
 
     @property
     def tex(self) -> dict:

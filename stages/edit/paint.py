@@ -87,3 +87,378 @@ def cap_uv(ij, size, n: int) -> np.ndarray:
     o = np.array([0.3 / W, 0.3 / H])
     tri = np.array([c + [-o[0], o[1]], c + [o[0], o[1]], c + [0, -o[1]]])
     return np.broadcast_to(tri, (n, 3, 2)).copy()
+
+
+# ==== Slice 4: new colours (D49) ====================================================================================
+# A triangle's FOOTPRINT is every texel square its texture triangle overlaps by more than EPS of a texel: what nearest
+# sampling can show on it (raster.texel floors uv * size). Ownership, room and padding all use it.
+
+EPS = 1e-6
+PAD = 1          # texels of padding round a moved triangle (our pick, D49: nearest sampling needs none; one keeps an
+                 # island's own colours beside it if an engine makes mipmaps anyway)
+
+
+def _tri_footprint(u: np.ndarray, H: int, W: int) -> np.ndarray:
+    """Flat texel indices (y * W + x) whose squares the texel-space triangle u (3, 2) overlaps (separating axes)."""
+    x0, x1 = max(int(np.floor(u[:, 0].min())), 0), min(int(np.ceil(u[:, 0].max())) - 1, W - 1)
+    y0, y1 = max(int(np.floor(u[:, 1].min())), 0), min(int(np.ceil(u[:, 1].max())) - 1, H - 1)
+    area = (u[1, 0] - u[0, 0]) * (u[2, 1] - u[0, 1]) - (u[2, 0] - u[0, 0]) * (u[1, 1] - u[0, 1])
+    if x1 < x0 or y1 < y0 or abs(area) < 1e-12:
+        c = u.mean(0)
+        return np.array([min(max(int(c[1]), 0), H - 1) * W + min(max(int(c[0]), 0), W - 1)])
+    xs, ys = np.meshgrid(np.arange(x0, x1 + 1), np.arange(y0, y1 + 1))
+    xs, ys = xs.ravel(), ys.ravel()
+    ok = (np.minimum(xs + 1, u[:, 0].max()) - np.maximum(xs, u[:, 0].min()) > EPS) & \
+         (np.minimum(ys + 1, u[:, 1].max()) - np.maximum(ys, u[:, 1].min()) > EPS)
+    for i in range(3):
+        e = u[(i + 1) % 3] - u[i]
+        n = np.array([-e[1], e[0]])
+        ln = np.linalg.norm(n)
+        if ln < 1e-12:
+            continue
+        n = n / ln
+        p = u @ n
+        c = (xs + 0.5) * n[0] + (ys + 0.5) * n[1]
+        r = 0.5 * (abs(n[0]) + abs(n[1]))
+        ok &= np.minimum(p.max(), c + r) - np.maximum(p.min(), c - r) > EPS
+    if not ok.any():
+        c = u.mean(0)
+        return np.array([min(max(int(c[1]), 0), H - 1) * W + min(max(int(c[0]), 0), W - 1)])
+    return ys[ok] * W + xs[ok]
+
+
+def footprints(m: Model) -> dict:
+    """{tri (k,), idx (k,) flat texel, per: [array per triangle], size (H, W)}, worked out once per change."""
+    t = m.topo()
+    if "footprints" in t:
+        return t["footprints"]
+    if "baseColor" not in m.tex:
+        raise Refused("the model has no base colour map to paint")
+    H, W = m.tex["baseColor"].shape[:2]
+    UV = m.A["TEXCOORD_0"][m.F] * [W, H]
+    per = [_tri_footprint(UV[k], H, W) for k in range(len(m.F))]
+    tri = np.repeat(np.arange(len(per)), [len(p) for p in per]) if per else np.zeros(0, int)
+    out = {"tri": tri, "idx": np.concatenate(per) if per else np.zeros(0, int), "per": per, "size": (H, W)}
+    t["footprints"] = out
+    return out
+
+
+def touched_mask(m: Model) -> np.ndarray:
+    fp = footprints(m)
+    H, W = fp["size"]
+    on = np.zeros(H * W, bool)
+    on[fp["idx"]] = True
+    return on.reshape(H, W)
+
+
+def free_share(m: Model) -> float:
+    """The share of the texture no triangle's footprint touches."""
+    return float(1 - touched_mask(m).mean())
+
+
+# ---- colours -------------------------------------------------------------------------------------------------------
+def color_bits(m: Model) -> int | None:
+    """The bake's colour depth per channel (asset.json bake.sculta_bake.color_bits), or None."""
+    import json
+    from pathlib import Path
+    aj = m.meta.get("asset_json")
+    try:
+        d = json.loads(Path(aj).read_text()) if aj else {}
+        b = ((d.get("bake") or {}).get("sculta_bake") or {}).get("color_bits")
+        return int(b) if isinstance(b, (int, float)) and 1 <= int(b) <= 8 else None
+    except (OSError, ValueError):
+        return None
+
+
+def snap(v: np.ndarray, bits: int | None) -> np.ndarray:
+    """Values 0..255 onto the texture's grid: steps of 2^(8 - bits), at most 256 - step (a 6-bit 252 stays 252)."""
+    v = np.asarray(v, float)
+    if not bits or bits >= 8:
+        return np.clip(np.round(v), 0, 255).astype(np.uint8)
+    step = 2 ** (8 - bits)
+    return np.clip(np.round(v / step) * step, 0, 256 - step).astype(np.uint8)
+
+
+def _lin(c):
+    c = np.asarray(c, float) / 255
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+
+def _srgb(l):
+    l = np.clip(l, 0, 1)
+    return 255 * np.where(l <= 0.0031308, 12.92 * l, 1.055 * l ** (1 / 2.4) - 0.055)
+
+
+_M1 = np.array([[0.4122214708, 0.5363325363, 0.0514459929], [0.2119034982, 0.6806995451, 0.1073969566],
+                [0.0883024619, 0.2817188376, 0.6299787005]])
+_M2 = np.array([[0.2104542553, 0.7936177850, -0.0040720468], [1.9779984951, -2.4285922050, 0.4505937099],
+                [0.0259040371, 0.7827717662, -0.8086757660]])
+_M2i = np.array([[1, 0.3963377774, 0.2158037573], [1, -0.1055613458, -0.0638541728], [1, -0.0894841775, -1.2914855480]])
+_M1i = np.array([[4.0767416621, -3.3077115913, 0.2309699292], [-1.2684380046, 2.6097574011, -0.3413193965],
+                 [-0.0041960863, -0.7034186147, 1.7076147010]])
+
+
+def oklab(rgb) -> np.ndarray:
+    """sRGB 0..255 (..., 3) to OKLab (Björn Ottosson's)."""
+    return np.cbrt(_lin(rgb) @ _M1.T) @ _M2.T
+
+
+def _oklab_lin(lab) -> np.ndarray:
+    return ((np.asarray(lab, float) @ _M2i.T) ** 3) @ _M1i.T
+
+
+def from_oklab(lab) -> np.ndarray:
+    """OKLab to sRGB 0..255 floats; out of gamut, the chroma is cut toward (L, 0, 0) until it fits (L kept)."""
+    lab = np.array(lab, float)
+    lab[..., 0] = np.clip(lab[..., 0], 0, 1)
+    lin = _oklab_lin(lab)
+    out = ((lin < -1e-7) | (lin > 1 + 1e-7)).any(-1)
+    if out.any():
+        L, ab = lab[out, :1], lab[out, 1:]
+        lo, hi = np.zeros((len(L), 1)), np.ones((len(L), 1))
+        for _ in range(30):
+            mid = (lo + hi) / 2
+            bad = ((l := _oklab_lin(np.concatenate([L, ab * mid], 1))) < -1e-7).any(1, keepdims=True) | (l > 1 + 1e-7).any(1, keepdims=True)
+            hi = np.where(bad, mid, hi)
+            lo = np.where(bad, lo, mid)
+        lab[out, 1:] = ab * lo
+        lin = _oklab_lin(lab)
+    return _srgb(lin)
+
+
+# ---- moving border triangles ---------------------------------------------------------------------------------------
+def _turn_cont(k: int, h: int, w: int, y, x):
+    """Local continuous (y, x) in an h x w box turned k quarter turns as np.rot90 turns an array."""
+    for _ in range(k):
+        y, x, h, w = w - x, y, w, h
+    return y, x
+
+
+def _turn_disc(k: int, h: int, w: int, r, c):
+    for _ in range(k):
+        r, c, h, w = w - 1 - c, r, w, h
+    return r, c
+
+
+def _normal_turn(k: int) -> np.ndarray:
+    """The 2 x 2 matrix taking a tangent-space normal's (x, y) to the turned triangle's. Worked out from the turn of
+    the texture points: the tangent runs along +u and the bitangent up the image (-v, tangents.py), so the normal's
+    part along the surface is (x, -y) in (u, v); turning the texture turns it with the same matrix."""
+    y0, x0 = _turn_cont(k, 4, 4, 0.0, 0.0)
+    yu, xu = _turn_cont(k, 4, 4, 0.0, 1.0)
+    yv, xv = _turn_cont(k, 4, 4, 1.0, 0.0)
+    R = np.array([[xu - x0, xv - x0], [yu - y0, yv - y0]])     # (du, dv) -> (du', dv')
+    S = np.diag([1.0, -1.0])
+    return np.round(S @ R @ S).astype(int)
+
+
+def _fit(occ: np.ndarray, mask: np.ndarray):
+    """The first (row order) top-left where mask lands only on free texels of occ, or None."""
+    from scipy.signal import fftconvolve
+    h, w = mask.shape
+    H, W = occ.shape
+    if h > H or w > W:
+        return None
+    res = fftconvolve(occ.astype(np.float32), mask[::-1, ::-1].astype(np.float32), mode="valid")
+    free = res < 0.5
+    if not free.any():
+        return None
+    i = int(np.argmax(free.ravel()))
+    return divmod(i, free.shape[1])
+
+
+def own(m: Model, mask: np.ndarray, pad: int = PAD) -> dict:
+    """Give the selected triangles texels of their own: every selected triangle whose footprint shares a texel with an
+    unselected one (a MOVER) gets a copy of what it reads (all four maps) somewhere free, with `pad` texels of padding,
+    and its texture points moved there (turned a quarter turn only when it fits no other way). Changes m (a clone).
+    Answers {inplace: tris, targets: flat texels to colour, ref: flat footprint texels, moved, texels, turned}.
+    Refused, changing nothing it was given, when a mover has no room."""
+    from scipy import ndimage
+    fp = footprints(m)
+    H, W = fp["size"]
+    sel = np.asarray(mask, bool)
+    other = np.zeros(H * W, bool)
+    other[fp["idx"][~sel[fp["tri"]]]] = True
+    hit = other[fp["idx"]] & sel[fp["tri"]]
+    movers = np.unique(fp["tri"][hit])
+    inplace = np.setdiff1d(np.where(sel)[0], movers)
+    # units: one triangle; movers whose footprints lie within one and the same texel move together
+    units, single = [], {}
+    for t in movers:
+        f = fp["per"][t]
+        if len(f) == 1:
+            single.setdefault(int(f[0]), []).append(int(t))
+        else:
+            units.append([int(t)])
+    units += list(single.values())
+    occ = touched_mask(m).copy()
+    sq = np.ones((3, 3), bool)
+    plans, failed, need = [], 0, 0
+    for u in units:
+        idx = np.unique(np.concatenate([fp["per"][t] for t in u]))
+        ys, xs = idx // W, idx % W
+        y0, x0 = ys.min() - pad, xs.min() - pad
+        h, w = ys.max() - ys.min() + 1 + 2 * pad, xs.max() - xs.min() + 1 + 2 * pad
+        foot = np.zeros((h, w), bool)
+        foot[ys - y0, xs - x0] = True
+        padded = ndimage.binary_dilation(foot, sq, iterations=pad) if pad else foot
+        plans.append({"u": u, "y0": y0, "x0": x0, "h": h, "w": w, "foot": foot, "padded": padded})
+    plans.sort(key=lambda p: -int(p["padded"].sum()))
+    for p in plans:
+        for k in range(4):
+            at = _fit(occ, np.rot90(p["padded"], k))
+            if at is not None:
+                mk = np.rot90(p["padded"], k)
+                occ[at[0]:at[0] + mk.shape[0], at[1]:at[1] + mk.shape[1]] |= mk
+                p["k"], p["at"] = k, at
+                break
+        else:
+            failed += len(p["u"])
+            need += int(p["padded"].sum())
+    if failed:
+        raise Refused(f"no room in the texture for {failed} of the selection's border triangles: they need {need:,} "
+                      f"texels with their padding, and {free_share(m):.0%} of the texture is free but not in places "
+                      "they fit. Nothing was changed. Paint a smaller part at a time, or ask the owner: growing the "
+                      "texture is not built (D49)")
+    tex = {k: v.copy() for k, v in m.tex.items()}
+    src = m.tex
+    targets, ref = [], []
+    moved_texels, turned = 0, 0
+    # corners a moved triangle shares with any triangle outside its unit get copies of their own
+    F = m.F.copy()
+    extra = []
+    uses = np.bincount(F.ravel(), minlength=len(m.P))
+    for p in plans:
+        u = np.array(p["u"])
+        cs = np.unique(F[u])
+        inside = np.bincount(F[u].ravel(), minlength=len(m.P))[cs]
+        shared = cs[uses[cs] > inside]
+        if len(shared):
+            new = len(m.P) + sum(len(e) for e in extra) + np.arange(len(shared))
+            remap = dict(zip(shared.tolist(), new.tolist()))
+            F[u] = np.vectorize(lambda c: remap.get(int(c), int(c)))(F[u])
+            uses[shared] -= inside[np.isin(cs, shared)]
+            extra.append(shared)
+    if extra:
+        dup = np.concatenate(extra)
+        m.P = np.concatenate([m.P, m.P[dup]])
+        m.A = {k: np.concatenate([v, v[dup]]) for k, v in m.A.items()}
+        m.src = np.concatenate([m.src, m.src[dup]])
+        if m.W is not None:
+            m.W = np.concatenate([m.W, m.W[dup]])
+    m.F = F
+    UV = m.A["TEXCOORD_0"].copy()
+    for p in plans:
+        k, (oy, ox), h, w = p["k"], p["at"], p["h"], p["w"]
+        turned += k != 0
+        # texels: footprint copied, padding from its nearest footprint texel
+        rr, cc = np.nonzero(p["padded"])
+        _, (ny, nx) = ndimage.distance_transform_edt(~p["foot"], return_indices=True)
+        sr, sc = ny[rr, cc], nx[rr, cc]
+        sy, sx = p["y0"] + sr, p["x0"] + sc
+        dr, dc = _turn_disc(k, h, w, rr, cc)
+        dy, dx = oy + dr, ox + dc
+        for name in tex:
+            v = src[name][sy, sx].copy()
+            if name == "normal" and k:
+                A = _normal_turn(k)
+                f = v[:, :2].astype(float) / 255 * 2 - 1
+                g = f @ A.T
+                v[:, :2] = np.clip(np.round((g + 1) / 2 * 255), 0, 255).astype(np.uint8)
+            tex[name][dy, dx] = v
+        isf = p["foot"][rr, cc]
+        targets.append(dy * W + dx)
+        ref.append((dy * W + dx)[isf])
+        moved_texels += int(isf.sum())
+        # texture points
+        cs = np.unique(F[np.array(p["u"])])
+        ty, tx = UV[cs, 1] * H - p["y0"], UV[cs, 0] * W - p["x0"]
+        ny_, nx_ = _turn_cont(k, h, w, ty, tx)
+        UV[cs, 0] = (ox + nx_) / W
+        UV[cs, 1] = (oy + ny_) / H
+    m.A["TEXCOORD_0"] = UV
+    if "TANGENT" in m.A:     # the moved triangles' own tangents (the save writes the library's when it is there)
+        from tangents import tangents
+        moved_c = np.unique(F[np.concatenate([np.array(p["u"]) for p in plans])]) if plans else np.zeros(0, int)
+        if len(moved_c):
+            T = tangents(m.P, F, m.A["NORMAL"], UV, moved_c)
+            m.A["TANGENT"][moved_c] = T[moved_c]
+    # in place: the footprint, and padding texels no triangle touches
+    if len(inplace):
+        fi = np.unique(np.concatenate([fp["per"][t] for t in inplace]))
+        on = np.zeros(H * W, bool)
+        on[fi] = True
+        grown = ndimage.binary_dilation(on.reshape(H, W), sq, iterations=pad).ravel() if pad else on
+        padn = np.where(grown & ~on & ~occ.ravel())[0]
+        if len(padn):   # padding takes the colour of its nearest footprint texel, then is coloured with it
+            _, (ny, nx) = ndimage.distance_transform_edt(~on.reshape(H, W), return_indices=True)
+            py, px_ = padn // W, padn % W
+            tex["baseColor"][py, px_] = tex["baseColor"][ny[py, px_], nx[py, px_]]
+        targets += [fi, padn]
+        ref.append(fi)
+    for name, px in tex.items():
+        if plans or name == "baseColor":
+            m.set_map(name, px)
+    m.touched()
+    cat = lambda a: np.unique(np.concatenate(a)) if a else np.zeros(0, int)
+    return {"inplace": int(len(inplace)), "movers": int(len(movers)), "targets": cat(targets), "ref": cat(ref),
+            "moved_texels": moved_texels, "turned": turned}
+
+
+def paint(m: Model, mask: np.ndarray, colour) -> dict:
+    """One new colour on the selection (snapped to the texture's grid); the other maps move only with the texels."""
+    if not mask.any():
+        raise Refused("the selection holds no triangle")
+    asked = [int(x) for x in colour]
+    bits = color_bits(m)
+    col = snap(np.asarray(asked, float), bits)
+    free0 = free_share(m)
+    r = own(m, mask)
+    base = m.tex["baseColor"].copy()
+    H, W = base.shape[:2]
+    flat = base.reshape(-1, base.shape[2])
+    flat[r["targets"], :3] = col
+    m.set_map("baseColor", flat.reshape(base.shape))
+    return {"triangles": int(mask.sum()), "texels_painted": int(len(r["targets"])), "colour": col.tolist(),
+            "colour_asked": asked, "moved": {"triangles": r["movers"], "texels": r["moved_texels"], "turned": r["turned"]},
+            "in_place": {"triangles": r["inplace"]}, "free_before": round(free0, 3), "free_after": round(free_share(m), 3),
+            "grid_bits": bits}
+
+
+def recolour(m: Model, mask: np.ndarray, colour, strength: float = 1.0) -> dict:
+    """Move the selection's paint toward a colour in OKLab, keeping each texel's difference from the mean (the drawn
+    shading, grain and speckle): L' = L + s (t_L - r_L), (a', b') = (a, b) + s (t_ab - r_ab)."""
+    s = float(strength)
+    if not 0 < s <= 1:
+        raise Refused("strength is above 0 and at most 1: nothing to do at 0" if s == 0 else "strength is from 0 to 1")
+    if not mask.any():
+        raise Refused("the selection holds no triangle")
+    bits = color_bits(m)
+    r = own(m, mask)
+    base = m.tex["baseColor"].copy()
+    flat = base.reshape(-1, base.shape[2])
+    before = flat[r["targets"], :3].astype(float)
+    lab = oklab(before)
+    refl = oklab(flat[r["ref"], :3].astype(float))
+    mean = refl.mean(0)
+    t = oklab(np.asarray(colour, float))
+    new = lab + s * (t - mean)
+    out = snap(from_oklab(new), bits)
+    flat[r["targets"], :3] = out
+    m.set_map("baseColor", flat.reshape(base.shape))
+    # what was kept, over the footprint texels
+    pos = np.searchsorted(r["targets"], r["ref"])
+    La, Lb = refl[:, 0], oklab(out[pos].astype(float))[:, 0]
+    corr = float(np.corrcoef(La, Lb)[0, 1]) if len(La) > 1 and La.std() > 1e-9 and Lb.std() > 1e-9 else None
+    spread = float(Lb.std() / La.std()) if La.std() > 1e-9 else None
+    clipped = float(((out == 0) | (out >= (256 - 2 ** (8 - bits) if bits and bits < 8 else 255))).any(1).mean())
+    mb = before[pos].mean(0)
+    ma = out[pos].astype(float).mean(0)
+    return {"triangles": int(mask.sum()), "texels": int(len(r["targets"])),
+            "mean_before": [int(round(x)) for x in mb], "mean_after": [int(round(x)) for x in ma],
+            "colour": [int(x) for x in colour], "strength": s,
+            "detail_kept": {"lightness_corr": None if corr is None else round(corr, 3),
+                            "lightness_spread_ratio": None if spread is None else round(spread, 3)},
+            "clipped": round(clipped, 4),
+            "moved": {"triangles": r["movers"], "texels": r["moved_texels"], "turned": r["turned"]},
+            "in_place": {"triangles": r["inplace"]}, "grid_bits": bits}

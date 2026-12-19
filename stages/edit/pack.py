@@ -7,7 +7,8 @@ uses, so check_master's no_dense and no_extra_bytes pass. In it:
   - the mesh with one corner per triangle corner (as a master has them): POSITION (with its min and max), NORMAL,
     TEXCOORD_0, TANGENT (from the MikkTSpace library when PIPELINE_MIKK names one, so the check's comparison holds;
     else the model's own), any other attribute the opened file had, by the corner it was copied from;
-  - the opened file's material, textures, samplers and images, each image's bytes exactly as they were;
+  - the opened file's material, textures, samplers and images, each image's bytes exactly as they were, except the
+    maps a paint wrote (D49), written again from the session's pixels as PNG in the image's own mode;
   - when skinned: one node per bone (translation only, every rest turn zero, as write.py made them), a skin over every
     bone, JOINTS_0 and WEIGHTS_0 (four bones a corner at most, summing to one), and one animation per clip, sampled
     on its frames with LINEAR keys, its extras saying loop, fps and frames.
@@ -126,9 +127,13 @@ def glb_bytes(m: Model, clip_names: list[str] | None = None) -> bytes:
         J["textures"] = copy.deepcopy(J0["textures"])
         J["samplers"] = copy.deepcopy(J0.get("samplers", []))
         J["images"] = []
-        for im in J0.get("images", []):
+        painted = changed_images(m)
+        for i, im in enumerate(J0.get("images", [])):
             im = copy.deepcopy(im)
-            if "bufferView" in im:
+            if i in painted:          # a map a paint wrote (D49): its pixels as PNG, in the opened image's own mode
+                im["bufferView"] = w.view(painted[i])
+                im["mimeType"] = "image/png"
+            elif "bufferView" in im:
                 im["bufferView"] = w.view(g.view_bytes(im["bufferView"]))
             J["images"].append(im)
         if not J["samplers"]:
@@ -201,6 +206,41 @@ def glb_bytes(m: Model, clip_names: list[str] | None = None) -> bytes:
     return GLB(text, bytes(w.blob), J).to_bytes()
 
 
+def _unchanged(m: Model) -> str:
+    kept = [k for k in m.maps if k not in m.maps_changed]
+    if not m.maps_changed:
+        maps = "every texture's PNG bytes"
+    elif kept:
+        maps = "the PNG bytes of the " + ", ".join(kept) + (" map" if len(kept) == 1 else " maps")
+    else:
+        maps = "the texture sizes (every map was written again by a paint: maps_changed)"
+    return f"material, samplers and {maps}; the mesh, skin and clips are the edit session's"
+
+
+def changed_images(m: Model) -> dict[int, bytes]:
+    """image index -> PNG bytes for each image a changed map (m.maps_changed) is drawn from, in the image's own mode
+    (RGB stays RGB). Every other image keeps its bytes exactly."""
+    import io
+    from glb import material_maps
+    from PIL import Image
+    if not m.maps_changed:
+        return {}
+    J0 = m.g.J
+    mat = (J0.get("materials") or [{}])[0]
+    out = {}
+    for name, info in material_maps(mat).items():
+        if name not in m.maps_changed:
+            continue
+        i = J0["textures"][info["index"]]["source"]
+        mode = "RGBA"
+        if "bufferView" in J0["images"][i]:
+            mode = Image.open(io.BytesIO(m.g.view_bytes(J0["images"][i]["bufferView"]))).mode
+        b = io.BytesIO()
+        Image.fromarray(np.ascontiguousarray(m.tex[name])).convert(mode if mode in ("RGB", "RGBA", "L", "LA") else "RGBA").save(b, "PNG")
+        out[i] = b.getvalue()
+    return out
+
+
 def sha(b: bytes) -> str:
     return hashlib.sha256(b).hexdigest()
 
@@ -226,7 +266,8 @@ def asset_doc(m: Model, data: bytes) -> dict:
     doc["master"].update({"file": MP.MASTER, "bytes": len(data), "sha256": sha(data),
                           "from": {"path": opened.name, "bytes": len(old), "sha256": sha(old)},
                           "changes": [], "proof": None,
-                          "unchanged": "material, samplers and every texture's PNG bytes; the mesh, skin and clips are the edit session's"})
+                          "unchanged": _unchanged(m),
+                          "maps_changed": list(m.maps_changed)})
     J = g.J
     prim = J["meshes"][0]["primitives"][0]
     P = g.accessor(prim["attributes"]["POSITION"]).astype(float)
