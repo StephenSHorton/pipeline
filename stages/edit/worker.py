@@ -353,9 +353,10 @@ class Worker:
 
     def c_paint(self, m: Model, a):
         col = a["colour"]
-        res = self._paint_cmd(m, a, lambda mm, k: PT.paint(mm, k, col))
+        res = self._paint_cmd(m, a, lambda mm, k: PT.paint(mm, k, col, a.get("clip")))
         mv = res["moved"]["triangles"]
         return res, (f"painted {a['select']} {res['colour']} on {res['triangles']} triangles"
+                     + (f" ({res['texels_painted']} texels inside clip)" if "clip" in res else "")
                      + (f" ({mv} on the border given their own texels" + (f", {res['moved']['turned']} turned" if res['moved']['turned'] else "") + ")" if mv else "")
                      + f"; {res['free_after']:.0%} of the texture free")
 
@@ -364,10 +365,12 @@ class Worker:
         if s == 0:
             raise Refused("strength 0 changes nothing: nothing to do")
         a = dict(a, _what="recolour")
-        res = self._paint_cmd(m, a, lambda mm, k: PT.recolour(mm, k, a["colour"], s))
+        res = self._paint_cmd(m, a, lambda mm, k: PT.recolour(mm, k, a["colour"], s, a.get("clip")))
         corr = res["detail_kept"]["lightness_corr"]
         return res, (f"recoloured {a['select']} toward {list(a['colour'])}: mean {res['mean_before']} → {res['mean_after']}"
-                     + (f", shading kept (lightness corr {corr:.3f})" if corr is not None else ""))
+                     + (f", shading kept (lightness corr {corr:.3f})" if corr is not None else "")
+                     + (f"; {res['clipped']:.0%} of its texels were past what a screen shows and were brought back"
+                        if res["clipped"] else ""))
 
     def r_pick(self, a):
         return LS.pick_at(self.model(), a), False

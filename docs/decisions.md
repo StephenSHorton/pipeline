@@ -1120,6 +1120,39 @@ These follow from the decisions above and the corrections below.
 - **Our picks, not the owner's words:** the 0.5% depth rule for triangles smaller than a pixel; `linked`'s default
   within 90, the same as `paint`'s; 120 s in the core for `pick` and `select` (a select may now draw a view).
 
+### D51. Review of Slice 4: paint by place texel by texel, recolour lands its colour
+
+- **Decision:** three changes after an adversarial review of D49 and D50 and three cold agents' runs (a bench, the dog
+  and the hen, each on copies):
+  - **`clip` on `paint` and `recolour`.** An optional where made only of places in space (`box`, `sphere`, `plane` and
+    their `and`, `or`, `not`) is tested on each texel's own point on the surface (the texel centre's barycentrics in
+    the triangle that holds it most, clamped to it). Only texels inside are coloured, and only the selected triangles
+    holding one are touched or moved. A padding texel follows its nearest footprint texel. Keys that take whole
+    triangles (`selection`, `piece`, `paint`, `lasso`...) are refused in a clip with the advice to put them in the
+    selection; a clip holding no texel of the selection is refused.
+  - **`recolour` lands its colour.** Lightness still moves by the plain step (shading kept, D49). The colour (a, b)
+    step is made again, up to 12 times, until the part's mean (a, b) is within 0.001 of the goal, keeping the best, so
+    texels that lose chroma out of gamut no longer leave the part short of the colour asked. `clipped` now counts the
+    texels whose new colour was out of gamut or past black or white, not those at a channel's end (a strong red has
+    green at 0 and is not clipped).
+  - **Maps of another size refuse a move.** A moved triangle copies the same texel of every map; when a map is not the
+    base colour's size the command is refused, changing nothing (all copies measured are 512 x 512 in all four maps).
+- **Reason:** the dog's cold agent was asked for a collar a few texels wide. Paint colours whole triangles, so it
+  subdivided the neck (1,106 to 1,614 triangles) and the band still had jagged edges along triangle edges (its picture).
+  With a clip the band's edges follow the planes at the texture's own grain and the triangle count is unchanged. The
+  hen's agent asked for [135, 12, 24] and got [127, 16, 31] with "80% clipped" that it could not read; on a test atlas
+  the same target now lands within 0.009 in OKLab (it was 0.05 short). Run again over HTTP on fresh copies: the dog's
+  neck (70 triangles, no subdivide) painted [220, 20, 30] with a 3 cm clip between two tilted planes, 6,907 texels, 49
+  border triangles moved (1 turned), a straight band all round, 1,106 triangles, saved with check_master 0 FAIL, and
+  reopened with its paint (a second recolour moved nothing); the hen's comb (17 triangles) toward [135, 12, 24] landed
+  at [133, 11, 26] with lightness correlation 1.00, saved with 0 FAIL and 0 WARN.
+- **Our picks, not the owner's words:** 12 passes and 0.001 for the colour step; the clamped nearest point for a texel
+  whose centre lies outside every triangle that shows it; padding taking its nearest footprint texel's side of the clip.
+- **What it costs:** near pure black or white the lightness cannot move by the whole step, so shading is squeezed
+  (toward [0, 0, 0] on a test atlas: lightness correlation 0.80, spread 0.57); `detail_kept` shows it, and the help
+  says so. A clip is tested at each texel centre, so its edge is as fine as the texture
+  (on the dog's 512 px atlas a few millimetres), stepped at that grain, as PSX textures are.
+
 ## Open (not decided)
 
 - **FBX for rigs.** sculta has no FBX export and BoneDry has none either. Keep a user-installed Blender for the

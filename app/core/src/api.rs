@@ -261,6 +261,11 @@ fn paint_new(words: &[&str], d: &str) -> Value {
     json!({"anyOf": [one_of(words, ""), colour()], "description": d})
 }
 
+/// A paint's clip: places in space only (D51), tested on each texel's point on the surface.
+fn clip() -> Value {
+    json!({"$where": true, "description": "only the texels whose point on the surface lies inside: box, sphere, plane, and their and, or, not (D51)"})
+}
+
 fn colour() -> Value {
     json!({"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 255}, "minItems": 3, "maxItems": 3,
            "description": "[r, g, b], 0 to 255"})
@@ -613,32 +618,40 @@ of fewer than 3 points, one holding nothing seen (it says to try through), a pic
             "[{name, triangles}]", json!({"session": "dog-1a2b3c"}), worker).by_worker(),
         // ---- new colours (Slice 4, D49 and D50) ----
         row("paint", "Paint", "Give a selection one new colour (any RGB); nothing else on the model changes",
-            props(json!({"session": session(), "select": t("string", "a selection"), "colour": colour()}), &["session", "select", "colour"]),
-            "{triangles, texels_painted, colour, colour_asked, moved: {triangles, texels, turned}, in_place, free_before, free_after, pictures, summary}",
+            props(json!({"session": session(), "select": t("string", "a selection"), "colour": colour(), "clip": clip()}), &["session", "select", "colour"]),
+            "{triangles, texels_painted, colour, colour_asked, moved: {triangles, texels, turned}, in_place, free_before, free_after, clip: {triangles_touched}, pictures, summary}",
             json!({"session": "bench-1a2b3c", "select": "legs", "colour": [24, 24, 28]}), worker)
             .help("Paints every texel the selection's triangles show (their footprint) one flat colour, snapped to the texture's own \
 colour steps (6 bits a channel on a baked master: every value a multiple of 4; `colour` is what was painted, `colour_asked` what \
 was asked). Nothing outside the selection changes: a selected triangle that shares texels with an unselected one (on the border \
 of the part, inside one texture island) first gets its own copy of every texel it reads, in all four maps, in free space in the \
 texture, with one texel of padding (turned a quarter turn only when it fits no other way); the rest are painted where they are. \
+With `clip` (places in space: box, sphere, plane and their and, or, not) only the texels whose own point on the surface lies \
+inside are painted, so a collar or stripe gets edges that follow its planes texel by texel through the triangles (no subdivide, \
+no new triangles); only the selected triangles holding such a texel are touched or moved. \
 The normal, occlusion and metal-roughness maps are not changed, so the new colour is still shaded by the bake. To keep the drawn \
 shading and grain and only change the colour, use `recolour`. A moved triangle makes a texture seam, so `reduce` folds less freely \
 there afterwards. The answer has a before and after picture of the selection (`pictures[0].path`). Refused, changing nothing: an \
 unknown selection, a model with no base colour map, no room in the texture for the border triangles (it says how many and the \
-texels they need; growing the texture is not built).")
+texels they need; growing the texture is not built), a clip holding no texel of the selection or naming whole triangles \
+(selection, piece, paint, lasso: put those in the selection), maps of different sizes when a triangle must move.")
             .changes().by_worker(),
         row("recolour", "Paint", "Move a selection's paint toward a colour, keeping its drawn shading, grain and speckle",
             props(json!({"session": session(), "select": t("string", "a selection"), "colour": colour(),
-                "strength": {"type": "number", "minimum": 0, "maximum": 1, "description": "1 (default) moves the part's mean colour all the way to `colour`, 0.5 halfway"}}), &["session", "select", "colour"]),
-            "{triangles, texels, mean_before, mean_after, colour, strength, detail_kept: {lightness_corr, lightness_spread_ratio}, clipped, moved, in_place, pictures, summary}",
+                "strength": {"type": "number", "minimum": 0, "maximum": 1, "description": "1 (default) moves the part's mean colour all the way to `colour`, 0.5 halfway"},
+                "clip": clip()}), &["session", "select", "colour"]),
+            "{triangles, texels, mean_before, mean_after, colour, strength, detail_kept: {lightness_corr, lightness_spread_ratio}, clipped, moved, in_place, clip: {triangles_touched}, pictures, summary}",
             json!({"session": "hen-1a2b3c", "select": "comb", "colour": [150, 20, 30], "strength": 1}), worker)
             .help("Moves every texel the selection shows by the same step in OKLab (a colour space where equal steps look equal), so \
 the part's mean colour lands on `colour` (or `strength` of the way) and each texel keeps its difference from the mean: black iron \
-legs keep their drawn shading, a deeper red comb keeps its speckle. A colour the screen cannot show keeps its lightness and loses \
-some strength of colour. Results snap to the texture's colour steps. Nothing outside the selection changes (the same own-texels \
-step as `paint`). `detail_kept` says how much of the shading was kept (lightness correlation before and after; spread ratio), \
-`clipped` the share of texels at black or white in a channel: information, never a limit. Refused, changing nothing: strength 0 \
-(nothing to do), an unknown selection, no room in the texture (as paint).")
+legs keep their drawn shading, a deeper red comb keeps its speckle. A texel whose colour a screen cannot show keeps its lightness \
+and loses some strength of colour; the colour step is then made again so the part's mean still lands on the colour asked. Near \
+pure black or white the shading itself is squeezed (nothing is darker than black): `detail_kept` shows it. Results snap to the \
+texture's colour steps. Nothing outside the selection changes (the same own-texels step as `paint`); `clip` limits it to the \
+texels inside places in space, as in `paint`. `detail_kept` says how much of the shading was kept (lightness correlation before \
+and after; spread ratio); `clipped` is the share of texels whose new colour was past what a screen shows (lighter than white, \
+darker than black, or a stronger colour) and was brought back: information, never a limit. Refused, changing nothing: strength 0 \
+(nothing to do), an unknown selection, no room in the texture, a clip as paint refuses.")
             .changes().by_worker(),
         row("pick", "Paint", "What lies under one pixel of a view: triangle, point, normal, colour, selections",
             props(json!({"session": session(), "view": view_one(), "at": pixel(), "size": pic_size()}), &["session", "view", "at"]),
@@ -1127,7 +1140,7 @@ pub fn recipes() -> Value {
             {"name": "select", "args": {"name": "legs", "where": "by paint with a box: {and: [{paint: {colour}}, {box}]}; or {linked: {from: {pick: {view, at}}}} from one point on a look picture; or {lasso: {view, points}}"}, "why": "check the select picture; fix the edges with next_to and not"},
             {"name": "checkpoint", "args": {"tag": "before-paint"}},
             {"name": "recolour", "args": {"select": "legs", "colour": "[r, g, b]"}, "why": "keeps the drawn shading and grain (\"black iron legs\", \"a deeper red comb\"); it never changes another part"},
-            {"name": "paint", "args": {"select": "band", "colour": "[r, g, b]"}, "why": "or: one flat new colour (a red collar band, a stripe); it never changes another part"},
+            {"name": "paint", "args": {"select": "band", "colour": "[r, g, b]", "clip": "a band or stripe: {and: [{plane: {point, normal}}, {plane: {point, normal, side: below}}]}"}, "why": "or: one flat new colour; for a collar or stripe select the part round it generously and give the band as clip: its edges follow the planes texel by texel, with no subdividing"},
             {"name": "look", "args": {"views": ["front", "right", "three_quarter"], "sheet": true}, "why": "compare from the same views; rollback before-paint if it is wrong"},
             {"name": "edit_save", "args": {"why": "one line: what changed", "by": "your name"}}
         ]},

@@ -226,6 +226,15 @@ def from_oklab(lab) -> np.ndarray:
     return _srgb(lin)
 
 
+def beyond(lab) -> np.ndarray:
+    """Which OKLab colours a screen cannot show as asked (lighter than white, darker than black, or a stronger colour
+    than sRGB has): from_oklab brings these back."""
+    lab = np.asarray(lab, float)
+    L = lab[..., 0]
+    lin = _oklab_lin(np.concatenate([np.clip(L, 0, 1)[..., None], lab[..., 1:]], -1))
+    return (L < -1e-6) | (L > 1 + 1e-6) | ((lin < -1e-7) | (lin > 1 + 1e-7)).any(-1)
+
+
 # ---- moving border triangles ---------------------------------------------------------------------------------------
 def _turn_cont(k: int, h: int, w: int, y, x):
     """Local continuous (y, x) in an h x w box turned k quarter turns as np.rot90 turns an array."""
@@ -291,6 +300,12 @@ def own(m: Model, mask: np.ndarray, pad: int = PAD) -> dict:
         else:
             units.append([int(t)])
     units += list(single.values())
+    if len(movers):
+        odd = [k for k, v in m.tex.items() if v.shape[:2] != (H, W)]
+        if odd:     # a moved triangle reads the same texel of every map: maps of another size have no such texel
+            raise Refused(f"the {', '.join(odd)} map{'s are' if len(odd) > 1 else ' is'} not the base colour's size "
+                          f"({W} x {H}), so a border triangle cannot be given its own texels in every map. Nothing was "
+                          "changed. Paint a whole part (one with no shared texels), or make the maps one size")
     occ = touched_mask(m).copy()
     sq = np.ones((3, 3), bool)
     plans, failed, need = [], 0, 0
@@ -405,7 +420,92 @@ def own(m: Model, mask: np.ndarray, pad: int = PAD) -> dict:
             "moved_texels": moved_texels, "turned": turned}
 
 
-def paint(m: Model, mask: np.ndarray, colour) -> dict:
+# ---- clip: paint by place in space, texel by texel (D51) -------------------------------------------------------------
+CLIP_KEYS = ("box", "sphere", "plane", "and", "or", "not")
+
+
+def check_clip(w) -> None:
+    """A clip is a where made only of places in space (box, sphere, plane and their and, or, not): it is tested on each
+    texel's own point on the surface, so keys that take whole triangles (selection, piece, paint, lasso...) are refused."""
+    if not isinstance(w, dict) or len(w) != 1:
+        raise Refused("clip is one object with exactly one of: " + ", ".join(CLIP_KEYS), CLIP_KEYS)
+    (k, v), = w.items()
+    if k not in CLIP_KEYS:
+        raise Refused(f"clip takes places in space, tested texel by texel: {', '.join(CLIP_KEYS)}; {k!r} takes whole "
+                      "triangles, so put it in the selection instead", CLIP_KEYS)
+    if k in ("and", "or"):
+        if not isinstance(v, list) or not v:
+            raise Refused(f"clip's {k} takes a list of places")
+        for x in v:
+            check_clip(x)
+    elif k == "not":
+        check_clip(v)
+
+
+def texel_points(m: Model, mask: np.ndarray):
+    """(flat texel (k,), its point on the surface (k, 3)) for every texel in the selected triangles' footprints. A texel
+    in several footprints takes the triangle its centre lies most inside; an edge texel whose centre lies outside every
+    triangle takes the nearest point of the triangle (barycentrics clamped)."""
+    fp = footprints(m)
+    H, W = fp["size"]
+    keep = np.asarray(mask, bool)[fp["tri"]]
+    tri, idx = fp["tri"][keep], fp["idx"][keep]
+    if not len(tri):
+        return np.zeros(0, int), np.zeros((0, 3))
+    U = m.A["TEXCOORD_0"][m.F[tri]] * [W, H]                      # (k, 3, 2)
+    px = np.stack([idx % W + 0.5, idx // W + 0.5], 1)
+    a, b, c = U[:, 0], U[:, 1], U[:, 2]
+    den = (b[:, 1] - c[:, 1]) * (a[:, 0] - c[:, 0]) + (c[:, 0] - b[:, 0]) * (a[:, 1] - c[:, 1])
+    den = np.where(np.abs(den) < 1e-12, 1e-12, den)
+    w0 = ((b[:, 1] - c[:, 1]) * (px[:, 0] - c[:, 0]) + (c[:, 0] - b[:, 0]) * (px[:, 1] - c[:, 1])) / den
+    w1 = ((c[:, 1] - a[:, 1]) * (px[:, 0] - c[:, 0]) + (a[:, 0] - c[:, 0]) * (px[:, 1] - c[:, 1])) / den
+    B = np.stack([w0, w1, 1 - w0 - w1], 1)
+    score = B.min(1)
+    B = np.clip(B, 0, None)
+    B = B / np.maximum(B.sum(1, keepdims=True), 1e-12)
+    pts = np.einsum("kc,kcd->kd", B, m.P[m.F[tri]])
+    order = np.lexsort((-score, idx))
+    idx, pts = idx[order], pts[order]
+    first = np.r_[True, idx[1:] != idx[:-1]]
+    return idx[first], pts[first]
+
+
+def _clip_tris(m: Model, mask: np.ndarray, clip) -> tuple[np.ndarray, int]:
+    """The selected triangles holding at least one texel inside the clip (only they need painting, or moving), and the
+    number of such texels. Refused when the clip holds none of the selection."""
+    import where as WH
+    check_clip(clip)
+    fp = footprints(m)
+    idx, pts = texel_points(m, mask)
+    inside = WH.evaluate(m, clip, C=pts)
+    if not inside.any():
+        raise Refused("no texel of the selection lies inside clip: check the clip against the selection's bounds")
+    on = np.zeros(fp["size"][0] * fp["size"][1], bool)
+    on[idx[inside]] = True
+    sel = np.asarray(mask, bool) & np.bincount(fp["tri"], weights=on[fp["idx"]] & np.asarray(mask, bool)[fp["tri"]],
+                                                 minlength=len(m.F)).astype(bool)
+    return sel, int(inside.sum())
+
+
+def _clip_targets(m: Model, mask: np.ndarray, r: dict, clip) -> tuple[np.ndarray, np.ndarray]:
+    """After own(): the targets and footprint texels inside the clip. A padding texel follows its nearest footprint
+    texel."""
+    import where as WH
+    from scipy import ndimage
+    H, W = footprints(m)["size"]
+    idx, pts = texel_points(m, mask)
+    grid = np.full(H * W, -1, np.int8)
+    grid[idx] = WH.evaluate(m, clip, C=pts).astype(np.int8)
+    g2 = grid.reshape(H, W)
+    _, (ny, nx) = ndimage.distance_transform_edt(g2 < 0, return_indices=True)
+    t = r["targets"]
+    near = g2[ny.ravel()[t], nx.ravel()[t]]
+    tk = t[near == 1]
+    rk = r["ref"][grid[r["ref"]] == 1]
+    return tk, rk
+
+
+def paint(m: Model, mask: np.ndarray, colour, clip=None) -> dict:
     """One new colour on the selection (snapped to the texture's grid); the other maps move only with the texels."""
     if not mask.any():
         raise Refused("the selection holds no triangle")
@@ -413,19 +513,25 @@ def paint(m: Model, mask: np.ndarray, colour) -> dict:
     bits = color_bits(m)
     col = snap(np.asarray(asked, float), bits)
     free0 = free_share(m)
+    picked = int(mask.sum())
+    if clip is not None:
+        mask, _ = _clip_tris(m, mask, clip)
     r = own(m, mask)
+    targets = r["targets"] if clip is None else _clip_targets(m, mask, r, clip)[0]
     base = m.tex["baseColor"].copy()
-    H, W = base.shape[:2]
     flat = base.reshape(-1, base.shape[2])
-    flat[r["targets"], :3] = col
+    flat[targets, :3] = col
     m.set_map("baseColor", flat.reshape(base.shape))
-    return {"triangles": int(mask.sum()), "texels_painted": int(len(r["targets"])), "colour": col.tolist(),
-            "colour_asked": asked, "moved": {"triangles": r["movers"], "texels": r["moved_texels"], "turned": r["turned"]},
-            "in_place": {"triangles": r["inplace"]}, "free_before": round(free0, 3), "free_after": round(free_share(m), 3),
-            "grid_bits": bits}
+    out = {"triangles": picked, "texels_painted": int(len(targets)), "colour": col.tolist(),
+           "colour_asked": asked, "moved": {"triangles": r["movers"], "texels": r["moved_texels"], "turned": r["turned"]},
+           "in_place": {"triangles": r["inplace"]}, "free_before": round(free0, 3), "free_after": round(free_share(m), 3),
+           "grid_bits": bits}
+    if clip is not None:
+        out["clip"] = {"triangles_touched": int(mask.sum())}
+    return out
 
 
-def recolour(m: Model, mask: np.ndarray, colour, strength: float = 1.0) -> dict:
+def recolour(m: Model, mask: np.ndarray, colour, strength: float = 1.0, clip=None) -> dict:
     """Move the selection's paint toward a colour in OKLab, keeping each texel's difference from the mean (the drawn
     shading, grain and speckle): L' = L + s (t_L - r_L), (a', b') = (a, b) + s (t_ab - r_ab)."""
     s = float(strength)
@@ -434,31 +540,49 @@ def recolour(m: Model, mask: np.ndarray, colour, strength: float = 1.0) -> dict:
     if not mask.any():
         raise Refused("the selection holds no triangle")
     bits = color_bits(m)
+    picked = int(mask.sum())
+    if clip is not None:
+        mask, _ = _clip_tris(m, mask, clip)
     r = own(m, mask)
+    targets, refs = (r["targets"], r["ref"]) if clip is None else _clip_targets(m, mask, r, clip)
     base = m.tex["baseColor"].copy()
     flat = base.reshape(-1, base.shape[2])
-    before = flat[r["targets"], :3].astype(float)
+    before = flat[targets, :3].astype(float)
     lab = oklab(before)
-    refl = oklab(flat[r["ref"], :3].astype(float))
+    refl = oklab(flat[refs, :3].astype(float))
     mean = refl.mean(0)
     t = oklab(np.asarray(colour, float))
-    new = lab + s * (t - mean)
-    out = snap(from_oklab(new), bits)
-    flat[r["targets"], :3] = out
+    goal = mean + s * (t - mean)
+    pos = np.searchsorted(targets, refs)
+    # lightness moves by the step (shading kept, D49); the colour (a, b) step is made again until the part's mean lands
+    # on the goal's colour when texels out of gamut lose chroma (D51)
+    off = s * (t - mean)
+    best = None
+    for _ in range(12):
+        got = from_oklab(lab + off)
+        err = goal[1:] - oklab(got[pos]).mean(0)[1:]
+        if best is None or np.abs(err).max() < best[0]:
+            best = (np.abs(err).max(), got, off.copy())
+        if np.abs(err).max() < 1e-3:
+            break
+        off[1:] += err
+    got, off = best[1], best[2]
+    out = snap(got, bits)
+    flat[targets, :3] = out
     m.set_map("baseColor", flat.reshape(base.shape))
     # what was kept, over the footprint texels
-    pos = np.searchsorted(r["targets"], r["ref"])
     La, Lb = refl[:, 0], oklab(out[pos].astype(float))[:, 0]
     corr = float(np.corrcoef(La, Lb)[0, 1]) if len(La) > 1 and La.std() > 1e-9 and Lb.std() > 1e-9 else None
     spread = float(Lb.std() / La.std()) if La.std() > 1e-9 else None
-    clipped = float(((out == 0) | (out >= (256 - 2 ** (8 - bits) if bits and bits < 8 else 255))).any(1).mean())
+    clipped = float(beyond(lab[pos] + off).mean())
     mb = before[pos].mean(0)
     ma = out[pos].astype(float).mean(0)
-    return {"triangles": int(mask.sum()), "texels": int(len(r["targets"])),
+    return {"triangles": picked, "texels": int(len(targets)),
             "mean_before": [int(round(x)) for x in mb], "mean_after": [int(round(x)) for x in ma],
             "colour": [int(x) for x in colour], "strength": s,
             "detail_kept": {"lightness_corr": None if corr is None else round(corr, 3),
                             "lightness_spread_ratio": None if spread is None else round(spread, 3)},
             "clipped": round(clipped, 4),
             "moved": {"triangles": r["movers"], "texels": r["moved_texels"], "turned": r["turned"]},
-            "in_place": {"triangles": r["inplace"]}, "grid_bits": bits}
+            "in_place": {"triangles": r["inplace"]}, "grid_bits": bits,
+            **({"clip": {"triangles_touched": int(mask.sum())}} if clip is not None else {})}

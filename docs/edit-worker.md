@@ -238,18 +238,22 @@ is `SCULTA` (the Settings field) else `target/release/sculta`; none is a refusal
 own refusals come back in its words: a model edge shared by more than two triangles (the hinge a `cut` leaves, D37)
 or pieces that overlap (a cut part lying in place) cannot be joined, so join parts before a cut.
 
-### Slice 4: new colours (`paint.py`, `lasso.py`, D49 and D50)
+### Slice 4: new colours (`paint.py`, `lasso.py`, D49 to D51)
 
 `paint` and `recolour` change the model and write the maps they change to `model/tex/` (section 3). Neither changes
 anything outside the selection: a selected triangle sharing a texel with an unselected one first gets its own copy of
 every texel it reads, in all four maps, in free texture space with one texel of padding (turned a quarter turn only when
 it fits no other way, the normal map's vectors turned with it); its texture points move and its shared corners get
 copies. Colours snap to the bake's `color_bits`. A texture with no room refuses the whole command, changing nothing.
+With `clip` (D51: `box`, `sphere`, `plane` and their `and`, `or`, `not`) only the texels whose own point on the surface
+lies inside are coloured, and only the selected triangles holding one are touched or moved; padding follows its nearest
+footprint texel. `recolour` makes its colour (a, b) step again until the part's mean lands on the goal when texels out of
+gamut lose chroma; `clipped` is the share of texels that were out of gamut or past black or white.
 
 | cmd | changes | args (besides `session`) | result |
 |---|---|---|---|
-| `paint` | yes | `select`, `colour` | `{triangles, texels_painted, colour (snapped), colour_asked, moved: {triangles, texels, turned}, in_place: {triangles}, free_before, free_after, grid_bits, pictures}` (pictures: the selection's three zoomed tiles before, top row, and after) |
-| `recolour` | yes | `select`, `colour`, `strength` (0 to 1, default 1; 0 refused: nothing to do) | `{triangles, texels, mean_before, mean_after, colour, strength, detail_kept: {lightness_corr, lightness_spread_ratio}, clipped, moved, in_place, grid_bits, pictures}` |
+| `paint` | yes | `select`, `colour`, `clip` (optional, D51) | `{triangles, texels_painted, colour (snapped), colour_asked, moved: {triangles, texels, turned}, in_place: {triangles}, free_before, free_after, grid_bits, clip: {triangles_touched} (with clip), pictures}` (pictures: the selection's three zoomed tiles before, top row, and after) |
+| `recolour` | yes | `select`, `colour`, `strength` (0 to 1, default 1; 0 refused: nothing to do), `clip` (optional, D51) | `{triangles, texels, mean_before, mean_after, colour, strength, detail_kept: {lightness_corr, lightness_spread_ratio}, clipped, moved, in_place, grid_bits, pictures}` |
 | `pick` | no | `view` (a named view or `{from, at}`), `at` ([x, y] pixels), `size` (default 512) | `{triangle, view, at, point, normal, colour, piece, selections, depth_m}`, or `{triangle: null, view, at}` over the background |
 
 ## 8. When things go wrong

@@ -492,3 +492,82 @@ def test_bands_round_the_dog_fit_and_a_turned_save_passes(tmp_path):
         assert r["detail_kept"]["lightness_corr"] >= 0.95
     except Refused as e:
         assert "no room" in e.error
+
+
+# ---- review fixes (D51): clip paints texel by texel, recolour lands its colour, maps of another size refuse ----------
+def test_clip_paints_only_the_texels_inside_and_moves_nothing_outside(made):
+    m = opened(made)
+    C = m.centroids()
+    mask = C[:, 1] > 0.3                                   # a generous selection: the upper body
+    clip = {"and": [{"plane": {"point": [0, 0, 0.02], "normal": [0, 0, 1]}},
+                    {"plane": {"point": [0, 0, 0.06], "normal": [0, 0, 1], "side": "below"}}]}   # a 4 cm band
+    c = m.clone()
+    r = PT.paint(c, mask, [220, 20, 32], clip=clip)
+    assert r["clip"]["triangles_touched"] < mask.sum(), "only triangles holding a texel inside the band are touched"
+    touched = np.zeros(len(m.F), bool)
+    idx0, pts0 = PT.texel_points(m, mask)
+    inside0 = (pts0[:, 2] > 0.02) & (pts0[:, 2] < 0.06)
+    for t in np.where(mask)[0]:
+        if np.isin(PT.footprints(m)["per"][t], idx0[inside0]).any():
+            touched[t] = True
+    assert touched.sum() == r["clip"]["triangles_touched"]
+    unselected_same(m, c, touched)                         # every other triangle, selected or not, reads the same
+    idx, pts = PT.texel_points(c, touched)
+    base = c.tex["baseColor"].reshape(-1, 4)[idx, :3]
+    red = (base == [220, 20, 32]).all(1)
+    inside = (pts[:, 2] > 0.02) & (pts[:, 2] < 0.06)
+    assert red[inside].all(), "every texel inside the band is painted"
+    was = m.tex["baseColor"].reshape(-1, 4)[:, :3]
+    assert not red[~inside & ~(was[idx] == [220, 20, 32]).all(1)].any(), "no texel outside the band is painted"
+    assert red.sum() > 0
+
+
+def test_clip_draws_a_straight_edge_through_a_triangle(tmp_path):
+    m = small(tmp_path, bits=None)
+    mask = np.zeros(len(m.F), bool)
+    mask[2:4] = True                       # the filler quad over texels x 4..31, y 0..19 (a texel centre x + 0.5 lies at (x + 0.5) / 100 m)
+    clip = {"and": [{"plane": {"point": [0.1, 0, 0], "normal": [1, 0, 0]}},
+                    {"plane": {"point": [0.2, 0, 0], "normal": [1, 0, 0], "side": "below"}}]}
+    c = m.clone()
+    r = PT.paint(c, mask, [250, 0, 0], clip=clip)
+    assert r["moved"]["triangles"] == 0 and r["clip"]["triangles_touched"] == 2
+    base = c.tex["baseColor"][..., :3]
+    red = (base == [250, 0, 0]).all(-1)
+    assert red[0:20, 10:20].all(), "every texel of the band, across both triangles and their diagonal"
+    assert not red[0:20, 4:10].any() and not red[0:20, 20:32].any(), "a straight edge: nothing beside the band"
+    read = PT.touched_mask(m) & ~red                     # padding no triangle reads may take its neighbour's colour
+    assert np.array_equal(base[read], m.tex["baseColor"][..., :3][read])
+
+
+def test_clip_takes_only_places_and_refuses_an_empty_band(made):
+    m = opened(made)
+    mask = np.ones(len(m.F), bool)
+    with pytest.raises(Refused, match="whole triangles"):
+        PT.paint(m.clone(), mask, [1, 2, 3], clip={"selection": "x"})
+    with pytest.raises(Refused, match="no texel"):
+        PT.recolour(m.clone(), mask, [1, 2, 3], 1, clip={"box": {"min": [5, 5, 5], "max": [6, 6, 6]}})
+
+
+def test_recolour_toward_a_strong_red_lands_on_it(tmp_path):
+    m = small(tmp_path, bits=None)
+    mask = np.zeros(len(m.F), bool)
+    mask[2:4] = True
+    target = [135, 12, 24]                                 # the hen's deeper comb: out of gamut for many texels
+    c = m.clone()
+    r = PT.recolour(c, mask, target, 1)
+    f = np.unique(np.concatenate([PT.footprints(c)["per"][t] for t in (2, 3)]))
+    lab = PT.oklab(c.tex["baseColor"].reshape(-1, 4)[f, :3].astype(float)).mean(0)
+    assert np.linalg.norm(lab - PT.oklab(np.array(target, float))) < 0.015
+    assert r["detail_kept"]["lightness_corr"] >= 0.99
+    assert 0 < r["clipped"] <= 1
+
+
+def test_maps_of_another_size_refuse_a_move(made):
+    m = opened(made)
+    m._tex = dict(m.tex)
+    n = m.tex["normal"]
+    m._tex["normal"] = np.ascontiguousarray(np.repeat(np.repeat(n, 2, 0), 2, 1))
+    mask = np.zeros(len(m.F), bool)
+    mask[0] = True                                          # one triangle of a shared texel: it must move
+    with pytest.raises(Refused, match="not the base colour's size"):
+        PT.paint(m.clone(), mask, [1, 2, 3])
