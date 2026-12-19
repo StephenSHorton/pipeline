@@ -504,22 +504,43 @@ def test_clip_paints_only_the_texels_inside_and_moves_nothing_outside(made):
     c = m.clone()
     r = PT.paint(c, mask, [220, 20, 32], clip=clip)
     assert r["clip"]["triangles_touched"] < mask.sum(), "only triangles holding a texel inside the band are touched"
+    band = lambda P: (P[:, 2] > 0.02) & (P[:, 2] < 0.06)
+    tri0, _, pts0, _ = PT.texel_pairs(m, mask)
     touched = np.zeros(len(m.F), bool)
-    idx0, pts0 = PT.texel_points(m, mask)
-    inside0 = (pts0[:, 2] > 0.02) & (pts0[:, 2] < 0.06)
-    for t in np.where(mask)[0]:
-        if np.isin(PT.footprints(m)["per"][t], idx0[inside0]).any():
-            touched[t] = True
+    touched[tri0[band(pts0)]] = True
     assert touched.sum() == r["clip"]["triangles_touched"]
     unselected_same(m, c, touched)                         # every other triangle, selected or not, reads the same
-    idx, pts = PT.texel_points(c, touched)
-    base = c.tex["baseColor"].reshape(-1, 4)[idx, :3]
-    red = (base == [220, 20, 32]).all(1)
-    inside = (pts[:, 2] > 0.02) & (pts[:, 2] < 0.06)
+    tri, idx, pts, _ = PT.texel_pairs(c, touched)
+    red = (c.tex["baseColor"].reshape(-1, 4)[idx, :3] == [220, 20, 32]).all(1)
+    inside = band(pts)
     assert red[inside].all(), "every texel inside the band is painted"
-    was = m.tex["baseColor"].reshape(-1, 4)[:, :3]
-    assert not red[~inside & ~(was[idx] == [220, 20, 32]).all(1)].any(), "no texel outside the band is painted"
+    shared_in = np.isin(idx, idx[inside])                  # a texel another touched triangle reads inside the band
+    was = (m.tex["baseColor"].reshape(-1, 4)[:, :3] == [220, 20, 32]).all(1)
+    assert not red[~inside & ~shared_in & ~was[idx]].any(), "no texel outside the band is painted"
     assert red.sum() > 0
+
+
+def test_clip_on_one_mirrored_half_leaves_the_other(made, tmp_path):
+    w = start(made, tmp_path)
+    w.ok("symmetrize", axis="x", **{"from": "+"})
+    m = Model.load(w.session / "model")
+    mask = np.ones(len(m.F), bool)                         # both halves selected; the clip keeps +x only
+    clip = {"box": {"min": [0.0, 0.45, -0.1], "max": [9, 0.55, 0.1]}}      # a patch of the back, +x side only
+    c = m.clone()
+    PT.paint(c, mask, [10, 240, 10], clip=clip)
+    tri, idx, pts, _ = PT.texel_pairs(m, mask)
+    left = np.zeros(len(m.F), bool)
+    left[np.setdiff1d(np.arange(len(m.F)), tri[pts[:, 0] >= 0])] = True   # triangles with no point at x >= 0
+    assert left.any()
+    touched, change = PT._clip_tris(m, mask, clip)
+    fp = PT.footprints(m)
+    assert np.isin(fp["idx"][left[fp["tri"]]], np.where(change)[0]).any(), "the -x half reads texels the patch paints"
+    unselected_same(m, c, ~left)                           # the -x half reads what it read, in every map
+    t2, i2, p2, _ = PT.texel_pairs(c, ~left)
+    green = (c.tex["baseColor"].reshape(-1, 4)[i2, :3] == [8, 240, 8]).all(1) | \
+            (c.tex["baseColor"].reshape(-1, 4)[i2, :3] == [10, 240, 10]).all(1)
+    inb = (p2[:, 0] > 0.001) & (p2[:, 1] > 0.451) & (p2[:, 1] < 0.549) & (np.abs(p2[:, 2]) < 0.099)
+    assert inb.any() and green[inb].all(), "every texel of the patch is painted"
 
 
 def test_clip_draws_a_straight_edge_through_a_triangle(tmp_path):

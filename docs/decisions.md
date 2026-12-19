@@ -1044,7 +1044,8 @@ These follow from the decisions above and the corrections below.
   - **Recolour's maths.** In OKLab (Björn Ottosson's): L' = L + s (t_L - r_L) and (a', b') = (a, b) + s (t_ab - r_ab),
     r the part's mean, t the target, s the strength. A colour out of gamut keeps L' and loses chroma (bisection
     toward grey). The answer gives the lightness correlation and spread ratio before and after, and the share at a
-    channel's end: information, never a limit.
+    channel's end: information, never a limit. (Changed by D51: the colour step is made again until the mean lands,
+    and `clipped` counts texels out of gamut or past black or white.)
   - **The session holds the maps.** A changed map is kept in `model/tex/<map>.png` and listed in `state.json`
     `maps_changed`, so undo, rollback, a new worker and save carry the paint with no change in the core. Save writes
     the changed images from the session's pixels as PNG in the image's own mode and keeps every other image's bytes.
@@ -1082,7 +1083,8 @@ These follow from the decisions above and the corrections below.
     (515 triangles) toward [20, 20, 22], mean [81, 79, 72] to [20, 19, 21], correlation 0.996, spread 1.03, 0.2% at a
     channel's end, saved over HTTP as the next version with 0 FAIL; the hen's red (26 triangles, `paint` within 90 of
     [216, 54, 62]) toward [150, 20, 30], mean [176, 66, 73] to [138, 29, 41], correlation 1.00, spread 1.01, but 75% of
-    its texels at a channel's end: that red is out of gamut darker, so its chroma is cut and it lands short of the target.
+    its texels at a channel's end: that red is out of gamut darker, so its chroma is cut and it lands short of the target
+    (fixed in D51: the same comb toward [135, 12, 24] now lands at [133, 11, 26]).
   - **180 s for paint and recolour** in the core: the footprints loop over triangles in Python.
 - **What it costs:** a moved triangle makes a texture seam along its edges (exact copies, so nothing shows under
   nearest sampling), and `reduce` never folds across a seam (D42), so a painted part reduces less freely. Repeated
@@ -1125,9 +1127,12 @@ These follow from the decisions above and the corrections below.
 - **Decision:** three changes after an adversarial review of D49 and D50 and three cold agents' runs (a bench, the dog
   and the hen, each on copies):
   - **`clip` on `paint` and `recolour`.** An optional where made only of places in space (`box`, `sphere`, `plane` and
-    their `and`, `or`, `not`) is tested on each texel's own point on the surface (the texel centre's barycentrics in
-    the triangle that holds it most, clamped to it). Only texels inside are coloured, and only the selected triangles
-    holding one are touched or moved. A padding texel follows its nearest footprint texel. Keys that take whole
+    their `and`, `or`, `not`) is tested per (triangle, texel) pair at that triangle's own point for the texel centre
+    (barycentrics clamped to it for an edge texel; a texel whose centre lies inside some triangle reading it is judged
+    only by those). A triangle is touched when one of its texels is inside; a texel is coloured when a touched triangle
+    reads it inside. A touched triangle moves only when a texel that will change is also read by a triangle that is
+    not touched (a mirrored half outside the clip, the rest of the selection, the rest of the model), so a clip moves
+    far less than a selection of the same band. A padding texel follows its nearest footprint texel. Keys that take whole
     triangles (`selection`, `piece`, `paint`, `lasso`...) are refused in a clip with the advice to put them in the
     selection; a clip holding no texel of the selection is refused.
   - **`recolour` lands its colour.** Lightness still moves by the plain step (shading kept, D49). The colour (a, b)
@@ -1144,10 +1149,15 @@ These follow from the decisions above and the corrections below.
   the same target now lands within 0.009 in OKLab (it was 0.05 short). Run again over HTTP on fresh copies: the dog's
   neck (70 triangles, no subdivide) painted [220, 20, 30] with a 3 cm clip between two tilted planes, 6,907 texels, 49
   border triangles moved (1 turned), a straight band all round, 1,106 triangles, saved with check_master 0 FAIL, and
-  reopened with its paint (a second recolour moved nothing); the hen's comb (17 triangles) toward [135, 12, 24] landed
+  reopened with its paint (a second recolour moved nothing). Judged per pair (above), the same collar on a fresh copy
+  painted 5,515 texels with 20 border triangles moved (4,934 texels, none turned) and saved with 0 FAIL; the hen's comb (17 triangles) toward [135, 12, 24] landed
   at [133, 11, 26] with lightness correlation 1.00, saved with 0 FAIL and 0 WARN.
 - **Our picks, not the owner's words:** 12 passes and 0.001 for the colour step; the clamped nearest point for a texel
   whose centre lies outside every triangle that shows it; padding taking its nearest footprint texel's side of the clip.
+- **Not fixed:** 6 cm bands across the dog's body with a clip are still refused (2 to 11 large flank triangles find
+  no room): a mover copies its whole footprint. Growing the texture stays open for the owner (D49).
+- **A clash it does not separate:** a texel two touched triangles read, one inside the clip and one outside (a band
+  that crosses a mirror seam at an angle), is coloured for both.
 - **What it costs:** near pure black or white the lightness cannot move by the whole step, so shading is squeezed
   (toward [0, 0, 0] on a test atlas: lightness correlation 0.80, spread 0.57); `detail_kept` shows it, and the help
   says so. A clip is tested at each texel centre, so its edge is as fine as the texture

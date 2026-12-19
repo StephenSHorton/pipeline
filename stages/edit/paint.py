@@ -276,12 +276,13 @@ def _fit(occ: np.ndarray, mask: np.ndarray):
     return divmod(i, free.shape[1])
 
 
-def own(m: Model, mask: np.ndarray, pad: int = PAD) -> dict:
+def own(m: Model, mask: np.ndarray, pad: int = PAD, change: np.ndarray | None = None) -> dict:
     """Give the selected triangles texels of their own: every selected triangle whose footprint shares a texel with an
     unselected one (a MOVER) gets a copy of what it reads (all four maps) somewhere free, with `pad` texels of padding,
     and its texture points moved there (turned a quarter turn only when it fits no other way). Changes m (a clone).
     Answers {inplace: tris, targets: flat texels to colour, ref: flat footprint texels, moved, texels, turned}.
-    Refused, changing nothing it was given, when a mover has no room."""
+    Refused, changing nothing it was given, when a mover has no room. With `change` (flat texels, D51) a triangle
+    moves only when a texel it shares with an unselected one is among them."""
     from scipy import ndimage
     fp = footprints(m)
     H, W = fp["size"]
@@ -289,6 +290,8 @@ def own(m: Model, mask: np.ndarray, pad: int = PAD) -> dict:
     other = np.zeros(H * W, bool)
     other[fp["idx"][~sel[fp["tri"]]]] = True
     hit = other[fp["idx"]] & sel[fp["tri"]]
+    if change is not None:      # with a clip only texels that will change can clash (D51)
+        hit &= change[fp["idx"]]
     movers = np.unique(fp["tri"][hit])
     inplace = np.setdiff1d(np.where(sel)[0], movers)
     # units: one triangle; movers whose footprints lie within one and the same texel move together
@@ -442,16 +445,17 @@ def check_clip(w) -> None:
         check_clip(v)
 
 
-def texel_points(m: Model, mask: np.ndarray):
-    """(flat texel (k,), its point on the surface (k, 3)) for every texel in the selected triangles' footprints. A texel
-    in several footprints takes the triangle its centre lies most inside; an edge texel whose centre lies outside every
-    triangle takes the nearest point of the triangle (barycentrics clamped)."""
+def texel_pairs(m: Model, mask: np.ndarray):
+    """(tri (k,), flat texel (k,), point on the surface (k, 3), centred (k,)) for every (selected triangle, footprint
+    texel) pair: the texel centre's point in that triangle, barycentrics clamped to it when the centre lies outside (an
+    edge texel), and whether the centre lies inside it. A texel two triangles read (mirrored halves, a reused island)
+    has one point in each."""
     fp = footprints(m)
     H, W = fp["size"]
     keep = np.asarray(mask, bool)[fp["tri"]]
     tri, idx = fp["tri"][keep], fp["idx"][keep]
     if not len(tri):
-        return np.zeros(0, int), np.zeros((0, 3))
+        return tri, idx, np.zeros((0, 3)), np.zeros(0, bool)
     U = m.A["TEXCOORD_0"][m.F[tri]] * [W, H]                      # (k, 3, 2)
     px = np.stack([idx % W + 0.5, idx // W + 0.5], 1)
     a, b, c = U[:, 0], U[:, 1], U[:, 2]
@@ -460,49 +464,54 @@ def texel_points(m: Model, mask: np.ndarray):
     w0 = ((b[:, 1] - c[:, 1]) * (px[:, 0] - c[:, 0]) + (c[:, 0] - b[:, 0]) * (px[:, 1] - c[:, 1])) / den
     w1 = ((c[:, 1] - a[:, 1]) * (px[:, 0] - c[:, 0]) + (a[:, 0] - c[:, 0]) * (px[:, 1] - c[:, 1])) / den
     B = np.stack([w0, w1, 1 - w0 - w1], 1)
-    score = B.min(1)
+    centred = B.min(1) >= -1e-9
     B = np.clip(B, 0, None)
     B = B / np.maximum(B.sum(1, keepdims=True), 1e-12)
-    pts = np.einsum("kc,kcd->kd", B, m.P[m.F[tri]])
-    order = np.lexsort((-score, idx))
-    idx, pts = idx[order], pts[order]
-    first = np.r_[True, idx[1:] != idx[:-1]]
-    return idx[first], pts[first]
+    return tri, idx, np.einsum("kc,kcd->kd", B, m.P[m.F[tri]]), centred
 
 
-def _clip_tris(m: Model, mask: np.ndarray, clip) -> tuple[np.ndarray, int]:
-    """The selected triangles holding at least one texel inside the clip (only they need painting, or moving), and the
-    number of such texels. Refused when the clip holds none of the selection."""
+def _votes(m: Model, mask: np.ndarray, clip):
     import where as WH
+    tri, idx, pts, centred = texel_pairs(m, mask)
+    if not len(tri):
+        return tri, idx, np.zeros(0, bool)
+    # a texel whose centre lies inside one of the triangles reading it is judged only by those triangles' points; an
+    # edge texel no centre falls in, by every triangle's nearest point
+    has = np.zeros(int(idx.max()) + 1, bool)
+    has[idx[centred]] = True
+    return tri, idx, WH.evaluate(m, clip, C=pts) & (centred | ~has[idx])
+
+
+def _clip_tris(m: Model, mask: np.ndarray, clip):
+    """(the selected triangles with at least one texel inside the clip, the flat texels that will change). Each
+    (triangle, texel) pair is judged at that triangle's own point, so a texel a mirrored half shares counts inside only
+    for the half that is. Refused when the clip holds none of the selection."""
     check_clip(clip)
-    fp = footprints(m)
-    idx, pts = texel_points(m, mask)
-    inside = WH.evaluate(m, clip, C=pts)
+    tri, idx, inside = _votes(m, mask, clip)
     if not inside.any():
         raise Refused("no texel of the selection lies inside clip: check the clip against the selection's bounds")
-    on = np.zeros(fp["size"][0] * fp["size"][1], bool)
-    on[idx[inside]] = True
-    sel = np.asarray(mask, bool) & np.bincount(fp["tri"], weights=on[fp["idx"]] & np.asarray(mask, bool)[fp["tri"]],
-                                                 minlength=len(m.F)).astype(bool)
-    return sel, int(inside.sum())
+    touched = np.zeros(len(m.F), bool)
+    touched[tri[inside]] = True
+    H, W = footprints(m)["size"]
+    change = np.zeros(H * W, bool)
+    change[idx[inside]] = True
+    return touched & np.asarray(mask, bool), change
 
 
-def _clip_targets(m: Model, mask: np.ndarray, r: dict, clip) -> tuple[np.ndarray, np.ndarray]:
-    """After own(): the targets and footprint texels inside the clip. A padding texel follows its nearest footprint
-    texel."""
-    import where as WH
+def _clip_targets(m: Model, touched: np.ndarray, r: dict, clip) -> tuple[np.ndarray, np.ndarray]:
+    """After own(): the targets and footprint texels a touched triangle reads inside the clip. A padding texel follows
+    its nearest footprint texel."""
     from scipy import ndimage
     H, W = footprints(m)["size"]
-    idx, pts = texel_points(m, mask)
+    tri, idx, inside = _votes(m, touched, clip)
     grid = np.full(H * W, -1, np.int8)
-    grid[idx] = WH.evaluate(m, clip, C=pts).astype(np.int8)
+    grid[idx] = 0
+    grid[idx[inside]] = 1
     g2 = grid.reshape(H, W)
     _, (ny, nx) = ndimage.distance_transform_edt(g2 < 0, return_indices=True)
     t = r["targets"]
     near = g2[ny.ravel()[t], nx.ravel()[t]]
-    tk = t[near == 1]
-    rk = r["ref"][grid[r["ref"]] == 1]
-    return tk, rk
+    return t[near == 1], r["ref"][grid[r["ref"]] == 1]
 
 
 def paint(m: Model, mask: np.ndarray, colour, clip=None) -> dict:
@@ -514,9 +523,10 @@ def paint(m: Model, mask: np.ndarray, colour, clip=None) -> dict:
     col = snap(np.asarray(asked, float), bits)
     free0 = free_share(m)
     picked = int(mask.sum())
+    change = None
     if clip is not None:
-        mask, _ = _clip_tris(m, mask, clip)
-    r = own(m, mask)
+        mask, change = _clip_tris(m, mask, clip)
+    r = own(m, mask, change=change)
     targets = r["targets"] if clip is None else _clip_targets(m, mask, r, clip)[0]
     base = m.tex["baseColor"].copy()
     flat = base.reshape(-1, base.shape[2])
@@ -541,9 +551,10 @@ def recolour(m: Model, mask: np.ndarray, colour, strength: float = 1.0, clip=Non
         raise Refused("the selection holds no triangle")
     bits = color_bits(m)
     picked = int(mask.sum())
+    change = None
     if clip is not None:
-        mask, _ = _clip_tris(m, mask, clip)
-    r = own(m, mask)
+        mask, change = _clip_tris(m, mask, clip)
+    r = own(m, mask, change=change)
     targets, refs = (r["targets"], r["ref"]) if clip is None else _clip_targets(m, mask, r, clip)
     base = m.tex["baseColor"].copy()
     flat = base.reshape(-1, base.shape[2])
