@@ -25,10 +25,12 @@ ASSETS = Path(os.environ.get("PIPELINE_ASSETS") or Path(__file__).resolve().pare
 ASSET = Path(os.environ.get("PIPELINE_HEN_EXPORT") or ASSETS / "a3/export/hen")
 if not (ASSET / "master.glb").is_file() or not (ASSET / "unreal" / "manifest.json").is_file():
     pytest.skip(f"hen export not found at {ASSET} (set PIPELINE_ASSETS or PIPELINE_HEN_EXPORT)", allow_module_level=True)
-sys.path[:0] = [str(UNREAL), str(A3 / "master"), str(HERE)]
+sys.path[:0] = [str(UNREAL), str(A3 / "master"), str(HERE), str(A3 / "master" / "tests")]
 
 import check_unreal  # noqa: E402
 import export_unreal as X  # noqa: E402
+import make_rig  # noqa: E402
+import rig  # noqa: E402
 import ue_import as U  # noqa: E402
 import unreal_stub  # noqa: E402
 from glb import GLB  # noqa: E402
@@ -69,7 +71,13 @@ def test_rerun_is_byte_for_byte(out, tmp_path):
 
 
 def test_shipped_folder_matches_a_fresh_export(out):
-    assert sha_dir(ASSET / "unreal") == sha_dir(out)
+    # everything but the copy of the editor script, which follows ue_import.py in the repo: the shipped hen folder is shared
+    # by every branch, so it keeps the script of the day it was written (the script itself is tested below)
+    def made(d):
+        m = json.loads((d / "manifest.json").read_text())
+        m["files"].pop("import_unreal.py")
+        return {k: v for k, v in sha_dir(d).items() if k not in ("import_unreal.py", "manifest.json")}, m
+    assert made(ASSET / "unreal") == made(out)
 
 
 def test_cli_lists_files(tmp_path):
@@ -193,10 +201,88 @@ def test_front_plus_z_turns_to_plus_x(tmp_path):
     assert rows_failed(d / "unreal", d / "master.glb") == []
 
 
-def test_rigged_master_refused(tmp_path):
-    d = synthetic_asset(tmp_path, rig={"bones": 3})
-    with pytest.raises(X.ExportError, match="rigged"):
-        X.export(d, settings())
+# ------------------------------------------------------------------------------- a rigged master (D52): one SK_ glb ---
+@pytest.fixture(scope="module")
+def rigged(tmp_path_factory):
+    d = make_rig.rigged_asset(ASSET, tmp_path_factory.mktemp("rig") / "asset")
+    X.export(d, settings(), height=1.3)
+    return d
+
+
+def test_rigged_master_gives_one_skinned_glb_that_passes_the_checker(rigged):
+    out = rigged / "unreal"
+    assert sorted(p.name for p in out.iterdir()) == ["SK_thing.glb", "T_thing_BaseColor.png", "T_thing_Normal.png",
+                                                     "T_thing_ORM.png", "import_unreal.py", "manifest.json"]
+    rows = check_unreal.check(out, rigged / "master.glb").rows
+    assert [r for r in rows if r["status"] == "FAIL"] == []
+    assert {"pose", "joints", "weights", "clips", "inverse_binds"} <= {r["check"] for r in rows}
+
+
+def test_rigged_manifest(rigged):
+    m = json.loads((rigged / "unreal" / "manifest.json").read_text())["mesh"]
+    assert (m["kind"], m["file"], m["asset_name"]) == ("skeletal", "SK_thing.glb", "SK_thing")
+    assert [c["name"] for c in m["clips"]] == ["Wag", "Hop"] and m["clips"][0]["fps"] == 30 and m["clips"][0]["loop"]
+    assert m["skeleton"]["joints"] == ["root", "upper"] and m["skeleton"]["root"] == "root"
+    assert m["import"]["import_skeletal_meshes"] and m["import"]["import_animations"] and m["import"]["create_physics_asset"]
+    # metres, turned to +x as props are, and at the height asked
+    g = GLB.load(rigged / "unreal" / "SK_thing.glb")
+    P = g.accessor(g.J["meshes"][0]["primitives"][0]["attributes"]["POSITION"])
+    assert abs(float(np.ptp(P[:, 1])) - 1.3) < 1e-5
+
+
+def test_rigged_glb_carries_no_images_and_the_maps_are_the_props_maps(rigged, out):
+    g = GLB.load(rigged / "unreal" / "SK_thing.glb")
+    assert not any(k in g.J for k in ("images", "textures", "samplers"))
+    for f in ("T_thing_BaseColor.png", "T_thing_Normal.png", "T_thing_ORM.png"):
+        assert (rigged / "unreal" / f).read_bytes() == (out / f.replace("thing", "hen")).read_bytes()
+
+
+def test_checker_catches_a_clip_that_moves_wrongly(rigged, tmp_path):
+    d = copy_out(rigged / "unreal", tmp_path)
+    g = GLB.load(d / "SK_thing.glb")
+    r = rig.read(g)
+    ch = r.clips[0].channels[0]
+    acc = g.J["animations"][0]["samplers"][g.J["animations"][0]["channels"][0]["sampler"]]["output"]
+    v = g.J["bufferViews"][g.J["accessors"][acc]["bufferView"]]
+    blob = bytearray(g.bin)
+    bad = ch.values.copy()
+    bad[1] = [0, 0, 0, 1]
+    blob[v["byteOffset"]:v["byteOffset"] + v["byteLength"]] = bad.astype("<f4").tobytes()
+    data = GLB(g.json_text, bytes(blob), g.J).to_bytes()
+    (d / "SK_thing.glb").write_bytes(data)
+    m = json.loads((d / "manifest.json").read_text())
+    m["files"]["SK_thing.glb"] = {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    (d / "manifest.json").write_text(json.dumps(m))
+    assert rows_failed(d, rigged / "master.glb") == ["pose"]
+
+
+def test_props_manifest_has_no_rig_keys(out):
+    m = json.loads((out / "manifest.json").read_text())
+    assert "kind" not in m["mesh"] and "clips" not in m["mesh"] and "gltf_translator" not in m["sources"]
+
+
+def test_apply_skeletal_with_stub(rigged):
+    unreal_stub.reset()
+    ue = unreal_stub.make_module()
+    rep = U.main([str(rigged / "unreal" / "manifest.json")], ue=ue)
+    assert rep["ok"], rep
+    A = unreal_stub.STATE["assets"]
+    mesh = A["/Game/Pipeline/thing/SK_thing"]
+    assert isinstance(mesh, unreal_stub.SkeletalMesh)
+    assert mesh._p["materials"][0]._p["material_interface"] is A["/Game/Pipeline/thing/MI_thing"]
+    assert rep["mesh"]["clips"] == ["SK_thing_Anim_Wag", "SK_thing_Anim_Hop"]
+    pipe = unreal_stub.STATE["last_pipeline"]
+    assert pipe._p["mesh_pipeline"]._p["import_skeletal_meshes"] is True
+    assert pipe._p["animation_pipeline"]._p["import_animations"] is True
+    # no static-mesh steps: Nanite and box collision are never asked for
+    assert "build_nanite" not in pipe._p["mesh_pipeline"]._p
+    assert unreal_stub.STATE["unconfirmed"] <= set(U.UNCONFIRMED)
+
+
+def test_apply_skeletal_reports_a_missing_clip(rigged):
+    unreal_stub.reset(clips_kept=1)
+    with pytest.raises(U.ImportFailed, match="Hop"):
+        U.main([str(rigged / "unreal" / "manifest.json")], ue=unreal_stub.make_module())
 
 
 def test_master_sha_mismatch_refused(tmp_path):

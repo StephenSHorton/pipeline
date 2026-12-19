@@ -4,6 +4,8 @@
 
     SM_<stem>.glb            the mesh alone (positions, normals, MikkTSpace tangents, UVs; no images), metres, glTF axes,
                              turned about the up axis so the declared front lands on the chosen Unreal axis (setting)
+    SK_<stem>.glb            instead of SM_, for a rigged master (D52): the same mesh skinned, with its joints, inverse
+                             bind matrices and every clip, the turn and the height baked into all of them (../master/rig.py)
     T_<stem>_BaseColor.png   the master's base colour, texel for texel (sRGB)
     T_<stem>_Normal.png      the master's OpenGL normal map with green flipped: G' = 255 - G (DirectX, Unreal's rule)
     T_<stem>_ORM.png         R = occlusion R, G = roughness G (x roughnessFactor), B = metal B (x metallicFactor)
@@ -38,6 +40,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / "master"), str(HERE.parent)]
 from engines import factor, height_arg  # noqa: E402
 from glb import GLB, NEAREST, material_maps  # noqa: E402
+import rig  # noqa: E402
 
 FORMAT = "pipeline-unreal"
 VERSION = 1
@@ -52,6 +55,20 @@ SOURCES = {
     "axes_and_scale_third_party": "https://bake3d.ai/guides/animated-glb-unreal",
     "gltf_spec": "https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html",
 }
+# a rigged master's manifest adds these (static props' manifests are byte for byte what they were)
+RIG_SOURCES = {
+    "gltf_translator": "https://dev.epicgames.com/documentation/unreal-engine/API/Plugins/InterchangeImport/UInterchangeGLTFTranslator",
+    "interchange_import": "https://dev.epicgames.com/documentation/en-us/unreal-engine/importing-assets-using-interchange-in-unreal-engine",
+}
+RIG_ENGINE_ONLY = [
+    "Interchange's glTF translator makes one SkeletalMesh, one Skeleton and one AnimSequence per glTF clip from this file "
+    "(the translator says it supports skeletal meshes and gives animation payloads; one sequence per clip is not stated "
+    "for glTF; if only one comes in, import each further clip as its own glb against the Skeleton)",
+    "the clips' names as Unreal gives them (import_unreal.py looks for each clip's name in the AnimSequences' names)",
+    "the skeletal mesh's bounds against expected_ue_bounds_cm (the bind pose; the axes and x100 are assumed as for props)",
+    "the clips play in place and face the way the mesh faces (the turn is baked into every key)",
+    "the physics asset Interchange makes from the joints is usable as it is",
+]
 
 
 class ExportError(ValueError):
@@ -239,6 +256,23 @@ def sha256(b: bytes) -> str:
     return hashlib.sha256(b).hexdigest()
 
 
+def skinned_glb(g: GLB, baked: "rig.Rig", R: np.ndarray, name: str, material_name: str, factors: dict,
+                grow: float) -> bytes:
+    """The rigged master's one skinned mesh with its joints and every clip, turned by R and grown (all baked by rig.py);
+    no images, as SM_ files have none."""
+    prim = g.J["meshes"][0]["primitives"][0]
+    a = prim["attributes"]
+    T = g.accessor(a["TANGENT"]).astype(float)
+    mesh = {"POSITION": g.accessor(a["POSITION"]).astype(float) @ R.T * grow,
+            "NORMAL": g.accessor(a["NORMAL"]).astype(float) @ R.T,
+            "TANGENT": np.concatenate([T[:, :3] @ R.T, T[:, 3:]], 1),
+            "TEXCOORD_0": g.accessor(a["TEXCOORD_0"]), "indices": g.accessor(prim["indices"]).ravel()}
+    b = rig.Builder()
+    doc = rig.skinned_doc(b, baked, mesh, name, "pipeline export_unreal.py")
+    doc["materials"] = [{"name": material_name, "pbrMetallicRoughness": factors}]
+    return b.glb(doc)
+
+
 def read_master(asset_dir: Path) -> tuple[GLB, dict, bytes]:
     meta = json.loads((asset_dir / "asset.json").read_text())
     if meta.get("format") != "pipeline-asset":
@@ -251,10 +285,10 @@ def read_master(asset_dir: Path) -> tuple[GLB, dict, bytes]:
     g = GLB.read(raw)
     if len(g.J.get("meshes", [])) != 1 or len(g.J["meshes"][0]["primitives"]) != 1:
         raise ExportError("the Unreal exporter handles one mesh with one primitive (the M9 static-prop master)")
-    if meta.get("rig"):
-        raise ExportError("rigged masters are not handled by this exporter yet (FBX question, roadmap)")
+    rigged = bool(meta.get("rig") or g.J.get("skins"))
     for n in g.J.get("nodes", []):
-        if any(k in n for k in ("matrix", "rotation", "scale", "translation")):
+        # a rig's joints carry their rest pose; the mesh node never has a transform
+        if (not rigged or "mesh" in n) and any(k in n for k in ("matrix", "rotation", "scale", "translation")):
             raise ExportError("the master has node transforms; M9 says it should not")
     return g, meta, raw
 
@@ -319,14 +353,22 @@ def export(asset_dir: Path, settings: dict, out: Path | None = None, height: flo
     front_after_gltf = R @ axis_vector(front)
     front_ue = axis_name(M @ front_after_gltf)
 
-    mesh_name = f"SM_{stem}"
+    rigged = bool(meta.get("rig") or g.J.get("skins"))
+    mesh_name = f"{'SK' if rigged else 'SM'}_{stem}"
     mat_name = m.get("name") or "material"
     factors = {"metallicFactor": metal_f, "roughnessFactor": rough_f}
     if not np.allclose(bc_factor, 1):
         factors["baseColorFactor"] = [float(x) for x in bc_factor]
     P = g.accessor(g.J["meshes"][0]["primitives"][0]["attributes"]["POSITION"]).astype(float)
     grow = factor(height, P)
-    mesh_bytes = mesh_glb(g, R, mesh_name, mat_name, factors, grow)
+    if rigged:
+        try:
+            baked, baked_how = rig.bake(rig.read(g), R, grow)
+        except rig.RigError as e:
+            raise ExportError(f"rig: {e}") from e
+        mesh_bytes = skinned_glb(g, baked, R, mesh_name, mat_name, factors, grow)
+    else:
+        mesh_bytes = mesh_glb(g, R, mesh_name, mat_name, factors, grow)
     size_m = np.ptp(P, axis=0) * grow
     P = P @ R.T * grow
     ue = P @ M.T * float(settings["metres_to_ue"])
@@ -430,6 +472,19 @@ def export(asset_dir: Path, settings: dict, out: Path | None = None, height: flo
             "mirrored facing: the bounds check cannot tell +x from -x, so look at which way the head points",
         ],
     }
+    if rigged:
+        manifest["mesh"]["kind"] = "skeletal"
+        manifest["mesh"]["skeleton"] = {
+            "asset_name": f"{mesh_name}_Skeleton", "joints": [baked.nodes[j].get("name", str(j)) for j in baked.joints],
+            "root": baked.nodes[baked.root()].get("name"), "baked": baked_how}
+        manifest["mesh"]["clips"] = rig.clips_of(baked)
+        manifest["mesh"]["import"].update({"import_skeletal_meshes": True, "import_animations": True,
+                                           "import_bone_tracks": True,
+                                           "create_physics_asset": bool(settings.get("create_physics_asset", True))})
+        manifest["mesh"]["import"]["build_nanite"] = False  # Nanite and box collision are static-mesh steps
+        manifest["mesh"]["import"]["collision"] = "physics_asset"
+        manifest["sources"] = {**SOURCES, **RIG_SOURCES}
+        manifest["engine_only"] = manifest["engine_only"] + RIG_ENGINE_ONLY
     files["manifest.json"] = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()
 
     out.mkdir(parents=True, exist_ok=True)

@@ -1,8 +1,15 @@
 #!/usr/bin/env python3
-"""Write a finished version's game files again at a real height (docs/decisions.md D31): the three exporters and nothing else,
-from the master that is there. No model runs, nothing is baked.
+"""Write a finished version's game files again at a real height (docs/decisions.md D31), or for the first time (D52): the
+exporters and nothing else, from the master that is there. No model runs, nothing is baked.
 
-    python -B rewrite.py VERSION_DIR --stem STEM --height METRES --settings FILE
+    python -B rewrite.py VERSION_DIR --stem STEM [--height METRES] --settings FILE
+
+Again: every engine folder that is there is written again (at --height; without it, at the master's own size).
+First time (a version with no engine folder yet, such as one an AI edit saved): the exporters the settings name
+(`exporters`, as bin/make-asset runs them), at --height when the asset has one.
+
+An exporter that answers engines.NOT_MADE (a rigged model for s&box, D53) is not a failure: that engine's folder is left
+out and its words are printed in the result's `not_made`. Only when no engine is written does the run fail.
 
 All or nothing. The export folder is copied beside itself, the exporters write into the copy, each engine's mesh is read back
 and measured, and only then do the two folders change places in one step. Whatever goes wrong before that, the old files are
@@ -26,7 +33,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from engines import EXPORTERS, command, height_arg, measured, stands  # noqa: E402
+from engines import EXPORTERS, NOT_MADE, command, height_arg, measured, stands  # noqa: E402
 
 RENAME_SWAP = 2  # <sys/stdio.h>
 KEPT = ("master.glb", "asset.json")
@@ -81,7 +88,7 @@ def kept(folder: Path) -> list[str]:
     return [hashlib.sha256((folder / f).read_bytes()).hexdigest() for f in KEPT]
 
 
-def rewrite(version: Path, stem: str, height: float, settings: dict) -> dict:
+def rewrite(version: Path, stem: str, height: float | None, settings: dict) -> dict:
     export = version / "export"
     here, new = export / stem, export / f".{stem}.new"
     door = os.open(version, os.O_RDONLY)
@@ -93,23 +100,33 @@ def rewrite(version: Path, stem: str, height: float, settings: dict) -> dict:
         before = kept(here)
         # every one that is there, also one the settings no longer name: none keeps another size than the rest
         engines = [e for e in EXPORTERS if (here / e).is_dir()]
-        if not engines:
-            raise SystemExit("this version has no game files")
+        first = not engines
+        if first:
+            engines = [e for e in settings.get("exporters", list(EXPORTERS)) if e in EXPORTERS]
+            if not engines:
+                raise SystemExit("the settings name no engine to write game files for")
         try:
             # cp -c: clones on APFS, so the copy takes no room and no time; -p and -R as ever
             subprocess.run(["/bin/cp", "-cpR", here, new], check=True, capture_output=True, text=True)
             runs = [(e, subprocess.Popen([str(c) for c in command(sys.executable, e, new, settings, height)],
                                          stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)) for e in engines]
-            failed = []
+            failed, not_made = [], {}
             for e, p in runs:
                 said = p.communicate()[1].strip().splitlines()
-                if p.returncode:
+                if p.returncode == NOT_MADE:
+                    # by decision, not a failure: no folder for this engine (an old one would have another master's files)
+                    not_made[e] = said[-1].split(": ", 1)[-1] if said else "not made for this model"
+                    drop(new / e)
+                elif p.returncode:
                     # the copy is gone by the time this is read: the folder it was made from is the one to look at
                     failed.append(f"{e}: {said[-1].replace(str(new), str(here)) if said else f'stopped with {p.returncode}'}")
             if failed:
                 raise SystemExit("; ".join(failed))
+            engines = [e for e in engines if e not in not_made]
+            if not engines:
+                raise SystemExit("; ".join(f"{e}: {w}" for e, w in not_made.items()))
             tall = {e: measured(e, new / e) for e in engines}
-            wrong = [f"{e} stands {tall[e]:.4f} m" for e in engines if not stands(e, new / e, height)]
+            wrong = [f"{e} stands {tall[e]:.4f} m" for e in engines if height is not None and not stands(e, new / e, height)]
             if wrong:
                 raise SystemExit(f"not {height} m: {', '.join(wrong)}")
             if kept(new) != before or kept(here) != before:
@@ -117,7 +134,7 @@ def rewrite(version: Path, stem: str, height: float, settings: dict) -> dict:
             swap(new, here)
         finally:
             drop(new)
-        return {"height": height, "measured_m": tall}
+        return {"height": height, "measured_m": tall, "first": first, "written": engines, "not_made": not_made}
     finally:
         os.close(door)
 
@@ -126,7 +143,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("version", type=Path)
     ap.add_argument("--stem", required=True)
-    ap.add_argument("--height", type=height_arg, required=True)
+    ap.add_argument("--height", type=height_arg, help="metres; left out: the size the model was made at")
     ap.add_argument("--settings", type=Path, required=True)
     a = ap.parse_args(argv)
     try:

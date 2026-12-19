@@ -221,7 +221,7 @@ Stephen's own app: test it through the dev bridge (`POST /api/show`) and the uni
 | `list_set` | `set` (folder) | the pieces: `[{asset, name, stem, accepted, accepted_model, latest, state, making, making_step, waiting, to_judge, failed, height, picture}]`; `height` is `read_height`'s answer (pieces with none are guessed in the background, each with a `height-event`); `picture` is the version its card shows and that model (`{n, rel, bytes, modified, outline}`), or null; `state` is the newest version's, `accepted_model` is relative to the piece's folder; `waiting` lists every version waiting for an agent, `to_judge` the newest finished version newer than the accepted one and than any version made by going back, which Stephen chose himself (Needs you lists both, not only the newest version); `failed` is `{n, say, closed}` for a newest version that failed or that the app closed on |
 | `read_height` | `asset` | `{metres, by, said_by, asking}`: the asset's real height (null: not known), `you`, `guess` or null, who guessed, and whether a guess is on its way |
 | `set_height` | `asset`, `metres` (a number, 0.01 to 1000) | as `read_height`: the person's own value, saved at once, whatever runs. The used versions' game files follow in the background (watch `files` in `list_versions`) |
-| `write_files` | `asset`, `n` (a finished version) | `{height, state, problem, details}` once that version's game files stand at the asset's height; a few seconds, or at once when they do. An error says why, and the old files are still there |
+| `write_files` | `asset`, `n` (a finished version) | `{height, state, problem, details, note}` once that version's game files stand at the asset's height (a version with none yet gets them now, at the height or else the model's own size); a few seconds, or at once when they do. An error says why, and the old files are still there. `note`: an engine that gets no files by decision (a rigged model's s&box, D53) |
 | `read_set` | `set` (folder) | `{name, path, brief}` |
 | `create_set` | `name` (optional; default "My set") | `{name, path, brief}`: a new, empty set in the sets folder (below). Never writes into a folder that is there: the next free name is taken ("My set 2") |
 | `list_sets` | none | `[{name, path}]`: the sets this app knows that are still there, the one opened last first |
@@ -283,9 +283,11 @@ A session left open when the app closed is listed by `edit_list` and goes on at 
 keeps the session; an edit has no triangle budget, D41: the answer gives `triangles` and `triangles_from` as
 information, and the triangles row gives the two counts with no limit, D46), then takes the next number and renames it
 into place. `undo` and `rollback` answer `{changed, summary}` like every editing command.
-`version.json` says `why: {kind: "edit", text, by, from}`. A rigged version's game files read
-"Game files: not made for rigged models yet" (`files.state` `rigged`), never failed; `write_files` refuses it in those
-words. Events: `edit-event` `{asset, name, session, from, by, state (open, changed, looked, saved, closed), last, picture, n}`.
+`version.json` says `why: {kind: "edit", text, by, from}`. Its game files are then written in the background, as a
+made version's are (D52): `files.state` is `writing`, then `right`, or `failed` with the reason (the save stands; `write_files`
+tries again, and is also what gives an edit saved before this its first files). A rigged version's Unreal and Roblox files
+are one animated `.glb` each, with its bones and every clip; it gets no s&box files until D53 is decided, and `files.note`
+says so. Events: `edit-event` `{asset, name, session, from, by, state (open, changed, looked, saved, closed), last, picture, n}`.
 
 <!-- commands table: made from app/core/src/api.rs; PIPELINE_WRITE_README=1 cargo test -p pipeline-app-core readme rewrites it -->
 | Command | Group | Arguments (required in bold) | Served | Summary |

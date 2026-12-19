@@ -15,6 +15,10 @@ Output, all named after the asset's stem:
   manifest.json               what each file is, its sha256, the settings, the conversions, the facts and what
                               only Studio can confirm
 
+A rigged master (docs/decisions.md D52) gives the same files, and <stem>.glb is skinned: its joints, inverse bind matrices
+and every clip carry the same turn and stud scale (../master/rig.py), the root joint stands at 0, 0, 0 with no weight on
+it (Roblox's rule), and Studio's 3D Importer brings it in as a custom rig (the Animation Clip Editor brings in the clips).
+
 --height: how tall the asset stands in the real world, lowest point to highest. The mesh is written at that size (the
 master is not changed); without it, at the size the master has.
 
@@ -39,6 +43,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / "master"), str(HERE.parent)]
 from engines import factor, height_arg  # noqa: E402
 from glb import GLB, NEAREST, material_maps  # noqa: E402  (our own M9 reader)
+import rig  # noqa: E402
 
 FORMAT = "pipeline-engine-export"
 VERSION = 1
@@ -86,6 +91,36 @@ FACTS = [
      "url": "https://create.roblox.com/docs/reference/engine/datatypes/Content"},
     {"fact": "MeshPart CollisionFidelity: Box, Hull, Default (concave approximation), PreciseConvexDecomposition.",
      "url": "https://create.roblox.com/docs/parts/meshes"},
+]
+
+# What a rigged model relies on (D52). Quotes re-read 2026-12-18.
+RIG_FACTS = [
+    {"fact": "The 3D Importer imports 'meshes with rigging, skinning, and animation data'; .fbx and .gltf/.glb carry "
+             "rigs, avatar components, animation data and vertex colours. Rig Type is R15, Custom or No Rig, detected "
+             "on import; Anchored is turned off for meshes with rig data; 'Keep Zero Influence Bones' is off by default.",
+     "url": "https://create.roblox.com/docs/art/modeling/3d-importer"},
+    {"fact": "'A vertex can not be influenced by more than 4 bones or joints.' Bones 'must be frozen and have scale "
+             "values set to 1, 1, 1' (rotation 0, 0, 0). 'The root bone or joint should always be set to 0, 0, 0.' 'Do "
+             "not apply influences to the Root bone or joint.' The same page also says 'Only a single animation track "
+             "can be exported with a mesh or model' (older than the Clip Editor posts below).",
+     "url": "https://create.roblox.com/docs/art/modeling/specifications"},
+    {"fact": "'you can now import both FBX and glTF files from the Animation Editor'; 'We also now support importing "
+             "multiple animation clips in the same file at once'; imports are saved 'locally to the "
+             "ServerStorage/RBX_ANIMSAVES folder', and 'a separate step is still required to upload them to Roblox'.",
+     "url": "https://devforum.roblox.com/t/studio-beta-animation-clip-editor-improved-importing-and-gltf-support/4260501"},
+    {"fact": "'Custom is useful for when you want to create non-humanoid characters with custom rigs.' 'You can now "
+             "specify which animation track on the selected file you want'; 'which track to get the rest pose from' "
+             "(Imported Rig (Zeroed Rotations) zeroes every bone's rotations first); imports go to ServerStorage's "
+             "AnimSaves folder.",
+     "url": "https://devforum.roblox.com/t/animation-import-improvements/4775593"},
+]
+RIG_UNCONFIRMED = [
+    "Whether Studio keeps the root joint: it has no weight, and 'Keep Zero Influence Bones' is off by default. If the "
+    "imported rig is missing it, import again with that option on.",
+    "Whether every clip in the one .glb comes in (the Clip Editor posts say several clips per file; the older "
+    "specifications line says one track per FBX).",
+    "Whether a saved clip is a KeyframeSequence or a CurveAnimation (not stated).",
+    "That the clips play facing the way the mesh faces in Studio (the turn is baked into every key).",
 ]
 
 UNCONFIRMED = [
@@ -228,8 +263,10 @@ def build_mesh(g: GLB, s: dict, front: str, height: float | None = None) -> tupl
     if len(nodes) != 1 or len(g.J["meshes"]) != 1 or len(g.J["meshes"][0]["primitives"]) != 1:
         raise SystemExit("expected one mesh node with one primitive (a static prop); rigs are not handled here")
     n = nodes[0]
-    if any(k in n for k in ("matrix", "rotation", "scale", "translation")) or n.get("skin") is not None:
-        raise SystemExit("mesh node has a transform or skin; the M9 master contract forbids both for props")
+    if any(k in n for k in ("matrix", "rotation", "scale", "translation")):
+        raise SystemExit("mesh node has a transform; the M9 master contract forbids it")
+    if n.get("skin") is not None and not g.J.get("skins"):
+        raise SystemExit("mesh node names a skin the file does not have")
     p = g.J["meshes"][0]["primitives"][0]
     if p.get("mode", 4) != 4:
         raise SystemExit("primitive is not triangles")
@@ -264,7 +301,36 @@ def build_mesh(g: GLB, s: dict, front: str, height: float | None = None) -> tupl
                    "max": [round(float(x), 4) for x in out["POSITION"].max(0)]},
     }
     info["size"] = [round(b - a, 4) for a, b in zip(info["bounds"]["min"], info["bounds"]["max"])]
+    info["_turn"], info["_k"] = R, k
     return out, info
+
+
+def write_rigged_glb(mesh: dict, baked: "rig.Rig", maps: dict, mat_name: str, s: dict,
+                     occlusion: np.ndarray | None) -> bytes:
+    """The skinned mesh, its joints and every clip (all in studs, turned, root at the origin), with the maps embedded as
+    write_glb does."""
+    b = rig.Builder()
+    doc = rig.skinned_doc(b, baked, mesh, mat_name, "pipeline export_roblox.py")
+    metal_any = bool(maps["metalness"].any())
+    mat = {"name": mat_name, "pbrMetallicRoughness": {"metallicFactor": 1.0 if metal_any else 0.0, "roughnessFactor": 1.0}}
+    doc["materials"] = [mat]
+    if s["embed_textures_in_glb"]:
+        h, w = maps["roughness"].shape
+        packed = np.zeros((h, w, 3), np.uint8)
+        packed[..., 1] = maps["roughness"]
+        packed[..., 2] = maps["metalness"]
+        imgs = [("color", maps["color"]), ("normal", maps["normal"]), ("metallic_roughness", packed)]
+        if s["keep_occlusion_in_glb"] and occlusion is not None:
+            imgs.append(("occlusion", occlusion))
+        doc["images"] = [{"bufferView": b.view(png_bytes(a)), "mimeType": "image/png", "name": n} for n, a in imgs]
+        doc["samplers"] = [{"magFilter": NEAREST, "minFilter": NEAREST, "wrapS": CLAMP, "wrapT": CLAMP}]
+        doc["textures"] = [{"sampler": 0, "source": i} for i in range(len(imgs))]
+        mat["pbrMetallicRoughness"]["baseColorTexture"] = {"index": 0}
+        mat["normalTexture"] = {"index": 1}
+        mat["pbrMetallicRoughness"]["metallicRoughnessTexture"] = {"index": 2}
+        if len(imgs) == 4:
+            mat["occlusionTexture"] = {"index": 3}
+    return b.glb(doc)
 
 
 def write_glb(mesh: dict, maps: dict, mat_name: str, s: dict, occlusion: np.ndarray | None) -> bytes:
@@ -407,8 +473,6 @@ def export(export_dir: Path, s: dict, out: Path | None = None, height: float | N
     raw = master_file.read_bytes()
     if sha(raw) != asset["master"]["sha256"]:
         raise SystemExit("master.glb does not match the sha256 in asset.json; re-run the master step")
-    if asset.get("rig"):
-        raise SystemExit("rigged assets are not handled by this exporter yet")
     stem = asset["stem"]
     g = GLB.read(raw)
     if len(g.J.get("materials", [])) != 1:
@@ -419,6 +483,14 @@ def export(export_dir: Path, s: dict, out: Path | None = None, height: float | N
         raise SystemExit("asset.json says up is not +y; the master contract is glTF Y-up")
 
     mesh, mesh_info = build_mesh(g, s, front, height)
+    R, k = mesh_info.pop("_turn"), mesh_info.pop("_k")
+    rigged = bool(asset.get("rig") or g.J.get("skins"))
+    baked = rig_info = None
+    if rigged:
+        try:
+            baked, rig_how = rig.bake(rig.read(g), R, k, root_at_origin=True)
+        except rig.RigError as e:
+            raise SystemExit(f"rig: {e}")
     maps, map_log = build_maps(g, mat, s)
     occl = None
     if s["keep_occlusion_in_glb"] and "occlusion" in material_maps(mat):
@@ -434,8 +506,25 @@ def export(export_dir: Path, s: dict, out: Path | None = None, height: float | N
     names = {"mesh": f"{stem}.glb", "color": f"{stem}_color.png", "normal": f"{stem}_normal.png",
              "roughness": f"{stem}_roughness.png", "metalness": f"{stem}_metalness.png",
              "luau": f"{stem}_surface_appearance.luau"}
+    if rigged:
+        mesh_bytes = write_rigged_glb(mesh, baked, maps, mat.get("name", stem), s, occl)
+        rows = rig.check(GLB.read(mesh_bytes), root_at_origin=True)
+        bad = [f"[{r['check']}] {r['msg']}" for r in rows if r["status"] == "FAIL"]
+        if bad:
+            raise SystemExit("the rigged glb breaks Roblox's rules: " + "; ".join(bad))
+        rig_info = {
+            "rig_type": "Custom (not R15: the joints keep the model's own names)",
+            "joints": [baked.nodes[j].get("name", str(j)) for j in baked.joints],
+            "root": rig_how["root"], "baked": {kk: v for kk, v in rig_how.items() if kk != "root"},
+            "clips": rig.clips_of(baked), "checks": rows,
+            "clips_in_studio": "Studio's Animation Clip Editor imports the clips from this .glb (several per file); they are "
+                               "saved in ServerStorage/RBX_ANIMSAVES (AnimSaves) under each clip's name. Uploading them is "
+                               "a separate step the person does; this exporter uploads nothing.",
+        }
+    else:
+        mesh_bytes = write_glb(mesh, maps, mat.get("name", stem), s, occl)
     blobs = {
-        "mesh": write_glb(mesh, maps, mat.get("name", stem), s, occl),
+        "mesh": mesh_bytes,
         **{k: png_bytes(maps[k]) for k in ("color", "normal", "roughness", "metalness")},
         "luau": luau(stem, s, names, fid, anchored).encode(),
     }
@@ -481,6 +570,13 @@ def export(export_dir: Path, s: dict, out: Path | None = None, height: float | N
         "facts": FACTS,
         "only_in_studio": UNCONFIRMED,
     }
+    if rigged:
+        manifest["rig"] = rig_info
+        manifest["facts"] = FACTS + RIG_FACTS
+        manifest["only_in_studio"] = UNCONFIRMED + RIG_UNCONFIRMED
+        manifest["studio_steps"][0] += " (Rig Type: Custom; turn on Keep Zero Influence Bones so the root joint stays)"
+        manifest["studio_steps"].append(f"Animation Clip Editor: import {names['mesh']} to bring in its clips "
+                                        f"({', '.join(c['name'] for c in rig_info['clips'])}); upload them yourself")
     mp = out / "manifest.json"
     mp.write_bytes((json.dumps(manifest, indent=1, sort_keys=False) + "\n").encode())
     written.append(mp)

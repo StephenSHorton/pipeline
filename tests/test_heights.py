@@ -293,3 +293,64 @@ def test_the_assets_height_file(tmp_path, capsys):
         f.write_text(bad)
         assert engines.asset_height(tmp_path) is None, bad
         assert "keep the model's own size" in capsys.readouterr().out
+
+
+# ---- the first time (D52): a version with no game files yet, such as one an AI's edit saved ----
+sys.path.insert(0, str(EXPORT / "master" / "tests"))
+import make_rig  # noqa: E402
+
+
+def bare(tmp: Path, rigged: bool = False) -> Path:
+    """A finished version with a master and no game files, as edit_save leaves it."""
+    v = version(tmp)
+    d = v / "export" / "box"
+    for e in engines.EXPORTERS:
+        shutil.rmtree(d / e)
+    if rigged:
+        data = make_rig.rigged_master(GLB.read((d / "master.glb").read_bytes())).to_bytes()
+        (d / "master.glb").write_bytes(data)
+        a = json.loads((d / "asset.json").read_text())
+        a["master"]["sha256"] = hashlib.sha256(data).hexdigest()
+        a.update(rig={"skins": 1, "joints": 2, "clips": ["Wag", "Hop"]}, static=False)
+        (d / "asset.json").write_text(json.dumps(a))
+    return v
+
+
+def test_first_write_makes_every_engine_at_the_models_own_size(tmp_path):
+    v = bare(tmp_path)
+    r = rewrite.rewrite(v, "box", None, rewrite.settings_of(v / "settings.json"))
+    assert r["first"] and r["written"] == ["sbox", "unreal", "roblox"] and r["not_made"] == {}
+    assert all(abs(m - TALL) < 1e-4 for m in r["measured_m"].values())
+    # the same files make-asset would have written
+    w = version(tmp_path / "made")
+    assert {k: x for k, x in tree(v / "export" / "box").items()} == tree(w / "export" / "box")
+
+
+def test_first_write_at_a_height_from_the_command_line(tmp_path):
+    v = bare(tmp_path)
+    p = subprocess.run([sys.executable, "-B", str(EXPORT / "rewrite.py"), str(v), "--stem", "box", "--height", "1.7",
+                        "--settings", str(v / "settings.json")], capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr
+    assert json.loads(p.stdout)["first"]
+    assert all(engines.stands(e, v / "export" / "box" / e, 1.7) for e in engines.EXPORTERS)
+
+
+def test_first_write_of_a_rigged_version_leaves_sbox_out_by_decision(tmp_path):
+    v = bare(tmp_path, rigged=True)
+    r = rewrite.rewrite(v, "box", 1.2, rewrite.settings_of(v / "settings.json"))
+    assert r["written"] == ["unreal", "roblox"] and "D53" in r["not_made"]["sbox"]
+    d = v / "export" / "box"
+    assert not (d / "sbox").exists() and (d / "unreal" / "SK_box.glb").is_file() and (d / "roblox" / "box.glb").is_file()
+    assert all(engines.stands(e, d / e, 1.2) for e in ("unreal", "roblox"))
+    # again at another height: the two that are there, and still no s&box
+    r = rewrite.rewrite(v, "box", 0.9, rewrite.settings_of(v / "settings.json"))
+    assert not r["first"] and r["written"] == ["unreal", "roblox"] and not (d / "sbox").exists()
+
+
+def test_a_version_no_engine_takes_fails(tmp_path):
+    v = bare(tmp_path, rigged=True)
+    (v / "settings.json").write_text(json.dumps({"exporters": ["sbox"]}))
+    with pytest.raises(SystemExit, match="D53"):
+        rewrite.rewrite(v, "box", None, rewrite.settings_of(v / "settings.json"))
+    assert sorted(p.name for p in (v / "export").iterdir()) == ["box"]
+    assert sorted(p.name for p in (v / "export" / "box").iterdir()) == ["asset.json", "master.glb"]

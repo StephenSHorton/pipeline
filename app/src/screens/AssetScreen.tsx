@@ -3,7 +3,7 @@
 // model comes from the core (list_versions, read_version, read_file); nothing here is a sample.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
-import type { Asked, EditSession, Engine, Height, RunDetail, VersionEntry, VersionModel, VersionView } from "../api/contract";
+import type { Asked, EditSession, Engine, FilesSize, Height, RunDetail, VersionEntry, VersionModel, VersionView } from "../api/contract";
 import { Button } from "../kit/button/Button";
 import { ChangeLine } from "../kit/change-line/ChangeLine";
 import { changeBetween } from "../kit/change-line/change";
@@ -290,7 +290,23 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [a, asset, nowDir, nowChecks?.ok, nowChecks?.warn, nowChecks?.fail]);
   const stem = nowOut?.stem;
-  const engineAt = nowV?.engine_files_at ?? null;
+  // an edited version's files have no make time: they are there once the core says they stand (D52)
+  const engineAt = nowV?.engine_files_at ?? (nowV?.files?.state === "right" ? "written" : null);
+
+  // a finished version with no game files and nothing writing them (an edit saved before they were written by themselves,
+  // D52) gets them once, when it is shown; a failure is said by the core and not tried again by itself
+  const firstAsked = useRef(new Set<string>());
+  const nowDone = nowV?.state === "done";
+  const nowHasFiles = nowV?.files != null || !!nowOut?.export.some((e) => e.files > 0);
+  useEffect(() => {
+    if (now == null || !nowDone || nowHasFiles || !nowOut) return;
+    const key = `${asset}#${now}`;
+    if (firstAsked.current.has(key)) return;
+    firstAsked.current.add(key);
+    a.write_files(asset, now)
+      .catch(() => undefined)
+      .finally(() => setRev((r) => r + 1));
+  }, [a, asset, now, nowDone, nowHasFiles, nowOut]);
   useEffect(() => {
     setRoblox(undefined);
     if (!nowDir || !stem || !engineAt) return;
@@ -661,10 +677,17 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
                 }
               : null
           }
-          noFilesWhy={nowV?.files?.state === "rigged" ? nowV.files.problem : null}
+          noFilesWhy={filesWhy(nowV?.files ?? null)}
           onTypingChange={shell.setTyping}
         />
       )}
     </main>
   );
+}
+
+/** The line under the bar for a finished version with no game files yet (D52): being written, or the core's words why not. */
+function filesWhy(files: FilesSize | null): string | null {
+  if (files?.state === "writing" && files.height == null) return "Writing the game files";
+  if (files?.state === "failed" && files.height == null) return files.problem;
+  return null;
 }

@@ -36,8 +36,8 @@ export function isTyping(focusInBar: boolean, note: string): boolean {
 }
 
 /**
- * Where a version with no game files stands; the line under the bar says this alone. `why`: the core's own reason for a
- * finished one, such as "Game files: not made for rigged models yet" (D36); that is not a failure.
+ * Where a version with no game files stands; the line under the bar says this alone. `why`: what the core says of a
+ * finished one's files that are not there yet: being written for the first time (an AI's edit, D52), or why that failed.
  */
 export function noFiles(state: string | null, why?: string | null): string {
   if (state === "done" && why) return why;

@@ -81,16 +81,18 @@ export const HEIGHT_RANGE = { min: 0.01, max: 1000 } as const;
 
 /**
  * The size of one version's game files. "right": they have the asset's height, or none is known. "old": they have another
- * size. "writing": they are being written at it now. "failed": that went wrong (`problem`), and they kept their old size.
- * "rigged": none are made, because the master is rigged and no exporter takes a rig yet; `problem` says so. Not a failure (D36).
+ * size. "writing": they are being written at it now (or for the first time, as after an AI's edit: `height` is then null).
+ * "failed": that went wrong (`problem`), and they kept their old size (or, never written, there are none) (D52).
  */
 export type FilesSize = {
   /** How tall the model in them stands, in metres; null when the engines' files do not agree or do not say. */
   height: number | null;
-  state: "right" | "old" | "writing" | "failed" | "rigged";
+  state: "right" | "old" | "writing" | "failed";
   problem: string | null;
   /** The tool's own words then, for Details. */
   details: string | null;
+  /** An engine that gets no files for this version by decision, in the core's words (a rigged model's s&box, D53). */
+  note: string | null;
 };
 
 /** Sent on `height-event` when an asset's height, or the size of its game files, may have changed: read the versions again. */

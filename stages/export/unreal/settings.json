@@ -37,6 +37,9 @@
   "collision": "box",
   "_collision_note": "box: one simple box from the mesh bounds (StaticMeshEditorSubsystem.add_simple_collisions). none: no simple collision. asset.json's hull suggestion is not written yet.",
 
+  "create_physics_asset": true,
+  "_create_physics_asset_note": "rigged models only (D52): Interchange makes a physics asset from the joints (the import option Create Physics Asset). Props keep the collision setting above.",
+
   "build_nanite": false,
   "generate_lightmap_uvs": false,
   "parent_material": "M_PipelinePSX"

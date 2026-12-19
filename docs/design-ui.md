@@ -350,8 +350,10 @@ changes nothing on screen but one row, kept inside the light table:
 - **The saved version** is a version like any other (Accept, Go back, Before / Now). Its row's short mark is "Edited
   from Version 2 by Claude Code"; the what-changed line gives the AI's one-line why with its name ("Claude Code: Opened
   the mouth ..."), and never "Made again with the same settings".
-- **A rigged version** says why it has no game files on the line under the bar, in the core's words: "Game files: not
-  made for rigged models yet". It is not a failure, and the height line says nothing of its files.
+- **Its game files** are written after the save (D52); until then the line under the bar says "Writing the game files",
+  and if that fails, the core's words. Then it shows the engine buttons like any version. A rigged version has Unreal and
+  Roblox buttons and no s&box one; the height line says why after the files' size, in the core's words ("No s&box files
+  for a rigged model yet: which file s&box gets is still to be decided (D53)"). It is not a failure.
 - Nothing pops up and nothing takes focus. Not built yet: the `frames` sheet shown with the saved version, and playing
   its clip (the plan's Slice 2).
 

@@ -9,7 +9,10 @@ Checks (one line each, exit 1 on any FAIL):
   [normal]     T_*_Normal.png: R and B equal the master's, G = 255 - master G (OpenGL -> DirectX)
   [orm]        T_*_ORM.png: R = occlusion R, G = roughness G, B = metal B (after the factor rules)
   [upscale]    every k x k block of an upscaled PNG is one colour and equals the master texel
-  [mesh_bare]  the mesh GLB has one mesh, no images, textures or samplers, no node transforms
+  [mesh_bare]  the mesh GLB has one mesh, no images, textures or samplers, no node transforms (a rigged one's joints
+               carry their rest pose; its mesh node carries none)
+  [joints] [weights] [inverse_binds] [clips]   a rigged one (SK_): rig.py's structural rows on the written file
+  [pose]       a rigged one: skinned at rest and at every key of every clip, it is the master turned and grown
   [mesh_data]  positions, normals and tangent xyz equal the master's times the turn matrix, exactly; tangent w, UVs and
                indices equal the master's; POSITION min/max match the data
   [factors]    the manifest's baked factors equal the master material's (read here, glTF defaults)
@@ -36,6 +39,7 @@ HERE = Path(__file__).resolve().parent
 MASTER_DIR = HERE.parent / "master"
 sys.path.insert(0, str(MASTER_DIR))
 from glb import GLB, material_maps  # noqa: E402
+import rig  # noqa: E402
 from maps import green_convention  # noqa: E402
 
 PY = sys.executable
@@ -205,10 +209,15 @@ def check(folder: Path, master: Path, roundtrip_out: Path | None = None) -> Rows
     # mesh
     mesh_bytes = (folder / man["mesh"]["file"]).read_bytes()
     sm = GLB.read(mesh_bytes)
+    skeletal = man["mesh"].get("kind") == "skeletal"
     bare = (len(sm.J.get("meshes", [])) == 1 and not any(k in sm.J for k in ("images", "textures", "samplers"))
-            and not any(k in nd for nd in sm.J["nodes"] for k in ("matrix", "rotation", "scale", "translation"))
+            and not any(k in nd for nd in sm.J["nodes"] for k in ("matrix", "rotation", "scale", "translation")
+                        if not skeletal or "mesh" in nd)
             and "extensionsRequired" not in sm.J)
-    r.add("mesh_bare", bare, "one mesh, no images/textures/samplers, no node transforms, no required extensions")
+    r.add("mesh_bare", bare, "one mesh, no images/textures/samplers, no required extensions, "
+          + ("no transform on the mesh node" if skeletal else "no node transforms"))
+    r.add("mesh_bare", skeletal == bool(sm.J.get("skins")) == bool(g.J.get("skins")),
+          f"{'skinned' if sm.J.get('skins') else 'not skinned'}, as the master is and the manifest says ({man['mesh'].get('kind', 'static')})")
     R = np.asarray(man["mesh"]["turn"]["matrix"], float)
     pa, pb = g.J["meshes"][0]["primitives"][0], sm.J["meshes"][0]["primitives"][0]
     A = {k: g.accessor(pa["attributes"][k]) for k in ("POSITION", "NORMAL", "TANGENT", "TEXCOORD_0")}
@@ -230,6 +239,16 @@ def check(folder: Path, master: Path, roundtrip_out: Path | None = None) -> Rows
     r.add("mesh_data", all(same.values()), ", ".join(f"{k} {'equal' if v else 'DIFFER'}" for k, v in same.items()))
     tris = len(sm.accessor(pb["indices"])) // 3
     r.add("mesh_data", tris == man["mesh"]["triangles"], f"{tris} triangles")
+
+    if skeletal and sm.J.get("skins"):
+        for row in rig.check(sm):
+            r.rows.append(row)
+        names = [c["name"] for c in man["mesh"].get("clips", [])]
+        r.add("clips", names == [a.get("name") for a in g.J.get("animations", [])],
+              f"the manifest lists the master's clips in order: {names}")
+        ok, worst, n = rig.pose_match(g, sm, R, grow)
+        r.add("pose", ok, f"{n} poses (rest and every key of every clip) skin to the master's, turned and grown "
+                          f"(largest miss {worst:.2e} m)")
 
     if "height_m" in man:
         got = float(B["POSITION"][:, 1].max()) - float(B["POSITION"][:, 1].min())
@@ -283,7 +302,9 @@ def check(folder: Path, master: Path, roundtrip_out: Path | None = None) -> Rows
     tmp.write_bytes(rt)
     try:
         p = subprocess.run([PY, "-B", str(MASTER_DIR / "check_master.py"), str(tmp), "--no-asset", "--json",
-                            "--size", str(out["colour"].shape[0])], capture_output=True, text=True)
+                            "--size", str(out["colour"].shape[0]),
+                            # the model's own count: an edit has no triangle budget (D41), and this row is about the maps
+                            "--max-tris", str(max(tris, 1))], capture_output=True, text=True)
         rows = json.loads(p.stdout) if p.stdout.strip().startswith(("[", "{")) else []
         rows = rows.get("rows", rows) if isinstance(rows, dict) else rows
         # 'delit' is a declaration that lives only in asset.json, which a rebuilt file does not have

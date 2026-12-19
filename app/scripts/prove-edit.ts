@@ -72,7 +72,9 @@ try {
   await page.waitForSelector(".twv[data-ready]", { timeout: 60_000 }).catch(() => undefined);
   must(await says(".vcol", `Edited from Version ${from} by`), `Version ${saved}'s row says it was edited from Version ${from}`);
   must(await says(".chl, .asc-main", ":"), "the what-changed line is there");
-  must(await says(".dcb", "Game files: not made for rigged models yet"), "the line under the bar says why there are no game files, not failed");
+  // its game files are written after the save (D52): Unreal and Roblox buttons, no s&box, and the height line says why (D53)
+  must(await says(".dcb", "Game files for"), "the saved version shows its game files like any version");
+  must(await says(".hgt, .asc-main", "No s&box files for a rigged model yet"), "the s&box note is said, not as a failure");
   await shot("edit-saved");
 
   // an AI starts editing while the page is open: the row comes by edit-event

@@ -55,7 +55,11 @@ PROPS = {
     "StaticMesh": {"nanite_settings", "static_materials"},
 }
 # not on the fetched pages; allowed but recorded
-UNCONFIRMED_PROPS = {"MaterialExpressionAdd": {"const_a", "const_b"}, "MaterialExpressionConstant": {"r"}}
+UNCONFIRMED_PROPS = {"MaterialExpressionAdd": {"const_a", "const_b"}, "MaterialExpressionConstant": {"r"},
+                     # the rigged route (D52): Epic's Interchange option names, not read on the 5.8 Python pages
+                     "InterchangeGenericMeshPipeline": {"create_physics_asset"},
+                     "InterchangeGenericAnimationPipeline": {"import_animations", "import_bone_tracks"},
+                     "SkeletalMesh": {"materials"}, "SkeletalMaterial": {"material_interface"}}
 ENUMS = {
     "TextureCompressionSettings": {"TC_ALPHA", "TC_BC7", "TC_DEFAULT", "TC_DISPLACEMENTMAP", "TC_DISTANCE_FIELD_FONT",
                                    "TC_EDITOR_ICON", "TC_GRAYSCALE", "TC_HALF_FLOAT", "TC_HDR", "TC_HDR_COMPRESSED",
@@ -175,6 +179,10 @@ Material = kind("Material")
 MaterialInstanceConstant = kind("MaterialInstanceConstant")
 
 
+InterchangeGenericAnimationPipeline = kind("InterchangeGenericAnimationPipeline")
+SkeletalMaterial = kind("SkeletalMaterial")
+
+
 class InterchangeGenericMaterialPipeline(UObject):
     KIND = "InterchangeGenericMaterialPipeline"
 
@@ -187,8 +195,8 @@ class InterchangeGenericAssetsPipeline(UObject):
 
     def _default(self, k):
         return {"mesh_pipeline": InterchangeGenericMeshPipeline, "common_meshes_properties":
-                InterchangeGenericCommonMeshesProperties, "material_pipeline": InterchangeGenericMaterialPipeline
-                }.get(k, lambda: None)()
+                InterchangeGenericCommonMeshesProperties, "material_pipeline": InterchangeGenericMaterialPipeline,
+                "animation_pipeline": InterchangeGenericAnimationPipeline}.get(k, lambda: None)()
 
 
 class Vec:
@@ -225,6 +233,41 @@ class StaticMesh(UObject):
         return self._tris
 
 
+class Bounds:
+    def __init__(self, lo, hi):
+        self.origin = Vec(*[(a + b) / 2 for a, b in zip(lo, hi)])
+        self.box_extent = Vec(*[(b - a) / 2 for a, b in zip(lo, hi)])
+
+
+class SkeletalMesh(UObject):
+    """What Interchange is expected to make from a skinned glb: its bind-pose bounds, one material slot."""
+    KIND = "SkeletalMesh"
+
+    def __init__(self, path, glb_file, scale=100.0):
+        super().__init__(path)
+        J, P, _ = read_glb(glb_file)
+        ue = [[sum(GLTF_TO_UE[r][c] * p[c] for c in range(3)) * scale for r in range(3)] for p in P]
+        object.__setattr__(self, "_lo", [min(v[i] for v in ue) for i in range(3)])
+        object.__setattr__(self, "_hi", [max(v[i] for v in ue) for i in range(3)])
+        self._p["materials"] = [SkeletalMaterial()]
+
+    def get_bounds(self):
+        STATE["unconfirmed"].add("SkeletalMesh.get_bounds")
+        return Bounds(self._lo, self._hi)
+
+
+class Skeleton(UObject):
+    KIND = "Skeleton"
+
+
+class AnimSequence(UObject):
+    KIND = "AnimSequence"
+
+    def get_name(self):
+        STATE["unconfirmed"].add("Object.get_name")
+        return self._path.rsplit("/", 1)[-1]
+
+
 def read_glb(path):
     data = open(path, "rb").read()
     n = struct.unpack_from("<I", data, 12)[0]
@@ -240,12 +283,12 @@ def read_glb(path):
 
 # ------------------------------------------------------------------------------------------ libraries and state ---
 STATE = {"assets": {}, "unconfirmed": set(), "log": [], "interchange_gives_mesh": True, "scale": 100.0,
-         "compile_errors": []}
+         "compile_errors": [], "clips_kept": None}
 
 
 def reset(**kw):
     STATE.update({"assets": {}, "unconfirmed": set(), "log": [], "interchange_gives_mesh": True, "scale": 100.0,
-                  "compile_errors": []})
+                  "compile_errors": [], "clips_kept": None})
     STATE.update(kw)
 
 
@@ -317,7 +360,19 @@ class InterchangeManager:
         assert pipes and all(isinstance(p, SoftObjectPath) for p in pipes)
         if not STATE["interchange_gives_mesh"]:
             return None
-        name = str(STATE["last_pipeline"]._p.get("asset_name"))
+        pipe = STATE["last_pipeline"]
+        name = str(pipe._p.get("asset_name"))
+        mp = pipe._p.get("mesh_pipeline")
+        if mp is not None and mp._p.get("import_skeletal_meshes"):
+            assert mp._p.get("import_static_meshes") is False
+            path = f"{content_path}/{name}"
+            mesh = STATE["assets"][path] = SkeletalMesh(path, source_data["file"], STATE["scale"])
+            out = [mesh, Skeleton(f"{path}_Skeleton")]
+            ap = pipe._p.get("animation_pipeline")
+            if ap is not None and ap._p.get("import_animations"):
+                J = read_glb(source_data["file"])[0]
+                out += [AnimSequence(f"{path}_Anim_{a['name']}") for a in J.get("animations", [])[:STATE["clips_kept"]]]
+            return out
         return [_import_file(source_data["file"], content_path, name)]
 
 
@@ -425,7 +480,8 @@ def make_module():
     for name in ("AssetImportTask", "Texture2D", "InterchangeGenericAssetsPipeline", "ImportAssetParameters",
                  "MeshBuildSettings", "MeshNaniteSettings", "MaterialExpressionTextureSampleParameter2D",
                  "MaterialExpressionMultiply", "MaterialExpressionAdd", "MaterialExpressionConstant", "Material",
-                 "MaterialInstanceConstant", "StaticMesh", "AssetToolsHelpers", "EditorAssetLibrary",
+                 "MaterialInstanceConstant", "StaticMesh", "SkeletalMesh", "Skeleton", "AnimSequence",
+                 "AssetToolsHelpers", "EditorAssetLibrary",
                  "InterchangeManager", "SoftObjectPath", "MaterialEditingLibrary", "StaticMeshEditorSubsystem",
                  "get_editor_subsystem"):
         setattr(m, name, globals()[name])

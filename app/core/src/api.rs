@@ -435,7 +435,7 @@ fn build() -> Vec<Command> {
             "{metres, by, said_by, asking}", json!({"asset": "/path/to/My set/dog", "metres": 0.6}),
             |svc, _, a, ctx| to(svc.set_height(&s(a, "asset"), a["metres"].as_f64().unwrap_or(0.0), ctx.sink.clone()))),
         row("write_files", "Height", "Have a finished version's game files at the asset's height", asset_n(),
-            "{height, state, problem, details}", json!({"asset": "/path/to/My set/dog", "n": 2}),
+            "{height, state, problem, details, note}", json!({"asset": "/path/to/My set/dog", "n": 2}),
             |svc, _, a, ctx| to(svc.write_files(&s(a, "asset"), n(a, "n")?, ctx.sink.clone()))),
         row("open_files", "Height", "Where a version's game files are (the window's button also opens Finder)",
             props(json!({"asset": asset(), "n": version_n(), "engine": one_of(&["sbox", "unreal", "roblox"], "none: all of them")}), &["asset", "n"]),
@@ -565,7 +565,10 @@ edit_close with `asset` closes it in the one given."),
 settings.json and concept/ from the version it was opened from, edit.json (every call and answer) and edit/ (every \
 picture the session drew; `pictures` in the answer says where). version.json says why: {kind: \"edit\", text, by, from}. Refused, with the session kept open: while the asset is being made; \
 with no change; when check_master fails the new master (its rows are given). There is no triangle budget for an edit: the answer \
-gives triangles and triangles_from as information, and the triangles row says the two counts and no limit. A rigged version's game files read \"not made for rigged models yet\". The session is closed once saved."),
+gives triangles and triangles_from as information, and the triangles row says the two counts and no limit. Its game files are then written in the background for every engine, as a made version's are (`files` says so; \
+list_versions shows them writing, then right or failed; a failure does not undo the save, and write_files tries again). A rigged \
+version's Unreal and Roblox files are one animated .glb each with its bones and every clip (D52); it gets no s&box files until \
+D53 is decided, and its files.note says so. The session is closed once saved."),
         // ---- the edit worker's commands (docs/edit-worker.md) ----
         row("look", "Look", "Pictures of the model in the PSX look, textured, nearest texels",
             props(json!({"session": session(),

@@ -52,7 +52,7 @@ type Props = {
   set?: { name: string; standing: number | null } | null;
   /** The shown version's game files; null when it has none. */
   files: FilesProps | null;
-  /** Why a finished version has none, in the core's words ("Game files: not made for rigged models yet"). */
+  /** Why a finished version has none yet: they are being written (an AI's edit, D52), or the core's words for why that failed. */
   noFilesWhy?: string | null;
   onTypingChange?: (typing: boolean) => void;
   /** Lab only. */

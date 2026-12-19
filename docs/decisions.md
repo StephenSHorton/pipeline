@@ -591,7 +591,7 @@ These follow from the decisions above and the corrections below.
     is the owner's call.
   - A rigged version's game files read "Game files: not made for rigged models yet" (a state of its own, not failed),
     and `write_files` refuses it in those words. An edited version that is not rigged has no game files yet either:
-    nothing writes them for an edit in Slice 1.
+    nothing writes them for an edit in Slice 1. **Replaced by D52 and D53** (2026-12-18).
 - **Unchanged:** nothing overwrites a version (D16, D20); Go back is the undo after saving (D25).
 
 ### D37. The edit worker edits the shipped mesh in place and keeps its paint, rig and clips
@@ -1163,10 +1163,73 @@ These follow from the decisions above and the corrections below.
   says so. A clip is tested at each texel centre, so its edge is as fine as the texture
   (on the dog's 512 px atlas a few millimetres), stepped at that grain, as PSX textures are.
 
+### D52. Rigged models export as one animated .glb; every finished version gets its game files
+
+- **Decision:** a rigged version's Unreal and Roblox files hold one animated `.glb` (glTF binary with the skin, the
+  joints and every clip), made the same way the app makes a made version's files. Every finished version, rigged or
+  not, edited or not, gets its game files for each engine: `edit_save` writes them in the background after the save, and
+  `write_files` writes them for a version that has none (an edit saved before this). The state "not made for rigged
+  models yet" is gone; s&box alone is still open (D53).
+- **Reason:** the owner, 2026-12-18, asked "Before I build that, which file should rigged models export as?" with the
+  pick "one animated .glb (glTF) for all three engines" and the other option "animated FBX, the older standard every
+  engine takes. It is harder to make without Blender, and we keep Blender out of the flow", answered "Go with your pick".
+  The brief added: only an engine that truly cannot import an animated, skinned glTF gets something else, named as its
+  own decision.
+- **What the engines document** (each quote re-read at its source 2026-12-18):
+  - Unreal: Epic's glTF translator "support import of texture, material, static mesh, skeletal mesh" and implements
+    `GetAnimationPayloadData` (https://dev.epicgames.com/documentation/unreal-engine/API/Plugins/InterchangeImport/UInterchangeGLTFTranslator).
+    Whether each glTF clip becomes its own AnimSequence is not stated; `import_unreal.py` checks every clip came in.
+  - Roblox: the specifications page: "A vertex can not be influenced by more than 4 bones or joints", bones "must be
+    frozen", "The root bone or joint should always be set to 0, 0, 0", "Do not apply influences to the Root bone or
+    joint" (https://create.roblox.com/docs/art/modeling/specifications). The Animation Clip Editor: "you can now import
+    both FBX and glTF files", "We also now support importing multiple animation clips in the same file at once", saved
+    to `ServerStorage/RBX_ANIMSAVES`, and "a separate step is still required to upload them to Roblox"
+    (https://devforum.roblox.com/t/studio-beta-animation-clip-editor-improved-importing-and-gltf-support/4260501).
+    "Custom is useful for when you want to create non-humanoid characters with custom rigs"
+    (https://devforum.roblox.com/t/animation-import-improvements/4775593). The same specifications page still says "Only
+    a single animation track can be exported with a mesh or model"; the Clip Editor posts are newer.
+- **How:** `stages/export/master/rig.py` bakes the exporter's quarter turn about up and its scale (the real height, and
+  studs for Roblox) into the vertices, each joint's rest pose, the inverse bind matrices (S B S^-1: the bind is kept
+  exactly) and every key of every clip, CUBICSPLINE tangents included, with no turned or scaled parent node. Its tests
+  skin the written file at rest and at every key of every clip and compare it with the master turned and scaled (the dog
+  and its Bark: 50 poses; a made-up two-joint, two-clip box with a moving joint, CUBICSPLINE and STEP keys). Textures are
+  the props' maps texel for texel, nearest. `check_unreal.py` adds the rig and pose rows; its round trip now checks the
+  maps with the model's own triangle count (an edit has no budget, D41). `rewrite.py` writes a version with no engine
+  folders for the first time (the exporters `exporters` names, at the height when there is one); an exporter answering
+  `NOT_MADE` (3) is a note for that engine, not a failure of the run. Static props come out byte for byte as before.
+- **Our picks, not the owner's words:**
+  - File names: Unreal `SK_<stem>.glb` (props keep `SM_<stem>.glb`), Roblox `<stem>.glb` as props. Unreal imports with
+    Import Skeletal Meshes, Import Animations, Import Bone Tracks and Create Physics Asset (setting
+    `create_physics_asset`, on), and skips the static build, Nanite and box collision.
+  - Roblox's root at the origin: a root that moves no vertex (the dog's) is put at 0, 0, 0 and its children take its
+    offset; a root that moves vertices, or that a clip turns or scales (an edit may key the root bone), gets a new joint
+    `root` (or `Root` when that name is taken) with no weight at the origin above it. No joint moves in the world either way. Studio drops joints with no weight unless "Keep Zero
+    Influence Bones" is on; the manifest's steps say to turn it on, and whether the root survives is unconfirmed.
+  - A failed export after an edit does not undo the save: the version stays, its files read failed with the tool's words,
+    and `write_files` tries again. A version shown in the app with no files and nothing writing them asks once.
+- **Not tested in an engine:** nothing here was imported into Unreal or Studio. Each manifest lists what only the
+  engine can confirm (several clips from one file, the root kept, the facing, KeyframeSequence or CurveAnimation).
+
+### D53. s&box gets no rigged files until its own format is chosen (open)
+
+- **Decision:** a rigged version has no s&box folder. `export_sbox.py` answers "not made" (exit 3) with plain words
+  pointing here; the app shows its files for Unreal and Roblox and a note, never a failure.
+- **Reason:** the D52 brief: "Only if an engine truly cannot import an animated, skinned glTF does that engine alone get
+  something else (FBX), and that would be named as its own decision." s&box's ModelDoc page lists "DMX (should be
+  version 22?), and SMD (technically deprecated, but usable)" and "FBX, OBJ, VOX", "Multiple animations per FBX file",
+  and no glTF (https://sbox.game/dev/doc/editor/model-editor). In Facepunch's public source the skeleton and clip
+  importers take FBX, DMX or SMD only; the model file picker lists glb since a 2026-12-13 rewrite, but whether the
+  compiler reads a glb's skin and clips cannot be seen. s&box runs on Windows only, so nothing was tried here.
+- **Open for the owner:** FBX (our pick: the only format s&box documents with several clips per file; needs our own
+  writer or the Autodesk FBX SDK, whose licence must be checked), DMX (Valve's text format, version unclear), or SMD
+  (simplest, but only the clip importers take it). A cheap check on the Windows PC first: point a ModelDoc model at the
+  dog's `.glb` and see whether its bones and Bark come through.
+- **The owner on the PC check, 2026-12-18:** "don't have time for this". So s&box keeps no rigged files until a format is
+  picked without that check.
+
 ## Open (not decided)
 
-- **FBX for rigs.** sculta has no FBX export and BoneDry has none either. Keep a user-installed Blender for the
-  s&box FBX step, or build FBX export into the fork?
+- **FBX for rigs.** Narrowed by D52 to s&box alone: which file s&box gets for a rigged model is D53.
 - **Triangle count per asset class.** Settled for six kinds by D34; a finer split (a small prop against a large one) is open.
 - **One texture size across a set.** The size per asset class that was open here is replaced by a pick per asset with a
   512 px default (D28). Nothing holds the pieces of one set to the same size.

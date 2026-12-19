@@ -145,10 +145,11 @@ export const SAMPLE_HEIGHTS = {
 
 /** How a version's game files stand against the height. */
 export const SAMPLE_FILES = {
-  right: { height: 0.9, state: "right", problem: null, details: null },
-  old: { height: 1.003, state: "old", problem: null, details: null },
-  writing: { height: 1.003, state: "writing", problem: null, details: null },
-  failed: { height: 1.003, state: "failed", problem: "The game files could not be written at 90 cm, so they keep the size they had. This Mac is out of disk space. Free some up, then try again.", details: "OSError: [Errno 28] No space left on device" },
+  right: { height: 0.9, state: "right", problem: null, details: null, note: null },
+  old: { height: 1.003, state: "old", problem: null, details: null, note: null },
+  writing: { height: 1.003, state: "writing", problem: null, details: null, note: null },
+  failed: { height: 1.003, state: "failed", problem: "The game files could not be written at 90 cm, so they keep the size they had. This Mac is out of disk space. Free some up, then try again.", details: "OSError: [Errno 28] No space left on device", note: null },
+  rigged: { height: 0.733, state: "right", problem: null, details: null, note: "No s&box files for a rigged model yet: which file s&box gets is still to be decided (D53)" },
 } satisfies Record<string, FilesSize>;
 
 export const SAMPLE_PIECES: SetPiece[] = [

@@ -44,8 +44,12 @@ test("the game files as they are, not as they should be", () => {
   expect(say(4, { ...SAMPLE_FILES.old, height: null }, 0.9, false)).toBe("Version 4's game files are still another size until you open them");
   expect(say(4, SAMPLE_FILES.writing, 0.9, false)).toBe("Writing Version 4's game files at 90 cm");
   expect(filesSay(4, SAMPLE_FILES.failed, 0.9, false)).toEqual({ text: SAMPLE_FILES.failed.problem, bad: true });
-  // a rigged version has none: the line under the bar says why, and the height says nothing of them (D36)
-  expect(filesSay(4, { height: null, state: "rigged", problem: "Game files: not made for rigged models yet", details: null }, 0.9, false)).toBeNull();
+  // a rigged version has Unreal and Roblox files (D52); the core's note about s&box comes after, never as a failure (D53)
+  expect(filesSay(4, SAMPLE_FILES.rigged, 0.733, false)).toEqual({ text: `Version 4's game files are this tall. ${SAMPLE_FILES.rigged.note}` });
+  expect(say(4, SAMPLE_FILES.rigged, null, false)).toBe(`Version 4's game files are 73 cm tall, the size it was made at. ${SAMPLE_FILES.rigged.note}`);
+  // written for the first time (an AI's edit): none yet, so not "again"
+  expect(say(4, { ...SAMPLE_FILES.writing, height: null }, null, false)).toBe("Writing Version 4's game files");
+  expect(say(4, SAMPLE_FILES.writing, null, false)).toBe("Writing Version 4's game files again");
   expect(say(4, { ...SAMPLE_FILES.right, height: 1.003 }, null, false)).toBe("Version 4's game files are 1 m tall, the size it was made at");
   expect([say(5, null, 0.9, true), say(5, null, null, true), say(5, null, 0.9, false)]).toEqual(["Version 5's game files get this height when it is finished", null, null]);
 });

@@ -45,7 +45,7 @@ from PIL import Image
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / "master"), str(HERE.parent)]
-from engines import factor, height_arg  # noqa: E402
+from engines import NOT_MADE, factor, height_arg  # noqa: E402
 from glb import GLB, material_maps, world_matrices  # noqa: E402  (a3's own GLB reader)
 
 EXPORTER = "pipeline s&box exporter"
@@ -57,6 +57,14 @@ FMT_T = "{:.7f}"  # uv: 1e-7 against a texel of 1/4096 = 2.4e-4
 
 class ExportError(ValueError):
     pass
+
+
+class NotMade(ExportError):
+    """No s&box files for this model, by decision (exit code engines.NOT_MADE), not a failure."""
+
+
+RIG_NOT_MADE = ("s&box files are not made for rigged models: no documented s&box importer takes an animated glTF, and "
+                "which file s&box gets instead (FBX, DMX or SMD) is the owner's open decision (docs/decisions.md D53)")
 
 
 # settings ---------------------------------------------------------------------------------------------------------
@@ -102,7 +110,7 @@ def check_supported(asset: dict, g: GLB) -> None:
     """This exporter does static, single-material props. Say plainly what it refuses."""
     J = g.J
     if asset.get("rig") or J.get("skins") or J.get("animations"):
-        raise ExportError("rigged asset: s&box rigs go through FBX (roadmap M10), which this exporter does not write")
+        raise NotMade(RIG_NOT_MADE)
     mesh_nodes = [n for n in J.get("nodes", []) if "mesh" in n]
     if len(J.get("meshes", [])) != 1 or len(mesh_nodes) != 1 or len(J["meshes"][0]["primitives"]) != 1:
         raise ExportError("expected one mesh with one primitive on one node")
@@ -490,6 +498,9 @@ def main(argv=None) -> int:
     try:
         s = load_settings(a.settings, a.set)
         files, _ = build(a.export_dir, s, a.height)
+    except NotMade as e:
+        print(f"export_sbox: {e}", file=sys.stderr)
+        return NOT_MADE
     except (ExportError, OSError) as e:
         print(f"export_sbox: {e}", file=sys.stderr)
         return 1

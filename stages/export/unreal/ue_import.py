@@ -17,6 +17,10 @@ What it does, all from manifest.json (nothing asset-specific in this file):
   4. checks the imported mesh: triangle count, size and axes against expected_ue_bounds_cm, and logs where the long
      horizontal axis landed. Any mismatch is reported and the script exits non-zero (headless) or raises.
 
+A rigged model (manifest mesh.kind "skeletal", docs/decisions.md D52) imports as a SkeletalMesh with its Skeleton, a
+physics asset and one AnimSequence per clip: step 2 turns on Import Skeletal Meshes, Import Animations and Import Bone
+Tracks and skips the static-mesh build, Nanite and collision steps; step 4 checks the bounds and that every clip came in.
+
 Written against the Unreal Python API 5.8 pages (https://dev.epicgames.com/documentation/en-us/unreal-engine/python-api/).
 It has not been run in Unreal. The planning half is pure Python and tested outside the engine with a strict stub of the
 `unreal` module; the names that were NOT found on those pages are listed in UNCONFIRMED.
@@ -37,6 +41,11 @@ UNCONFIRMED = sorted([
     "SoftObjectPath", "Object.get_path_name", "get_editor_subsystem",
     "StaticMesh (isinstance)", "Vector.x/.y/.z on Box.min/.max",
     "log", "log_warning", "log_error",
+    # the rigged route (D52): from Epic's Interchange option names, not from the 5.8 Python pages
+    "InterchangeGenericMeshPipeline.create_physics_asset",
+    "InterchangeGenericAnimationPipeline.import_animations", "InterchangeGenericAnimationPipeline.import_bone_tracks",
+    "SkeletalMesh (isinstance)", "Skeleton (isinstance)", "AnimSequence (isinstance)",
+    "SkeletalMesh.get_bounds", "SkeletalMesh.materials", "Object.get_name", "SkeletalMaterial.material_interface",
 ])
 
 
@@ -136,10 +145,28 @@ def material_plan(manifest: dict) -> dict:
     }
 
 
+def skeletal(manifest: dict) -> bool:
+    return manifest["mesh"].get("kind") == "skeletal"
+
+
 def mesh_pipeline_props(manifest: dict) -> dict:
     """Interchange generic assets pipeline settings, by sub-object ('' = the pipeline itself)."""
     m = manifest["mesh"]
     i = m["import"]
+    if skeletal(manifest):
+        return {
+            "": [("asset_name", m["asset_name"]), ("import_offset_uniform_scale", float(i["import_offset_uniform_scale"])),
+                 ("use_source_name_for_asset", False)],
+            "mesh_pipeline": [("import_static_meshes", False), ("import_skeletal_meshes", True),
+                              ("create_physics_asset", bool(i["create_physics_asset"]))],
+            "animation_pipeline": [("import_animations", bool(i["import_animations"])),
+                                   ("import_bone_tracks", bool(i["import_bone_tracks"]))],
+            "common_meshes_properties": build_settings(manifest),
+            "material_pipeline": [("import_materials", bool(i["import_materials"]))],
+            "material_pipeline.texture_pipeline": [("import_textures", bool(i["import_textures"])),
+                                                   ("detect_normal_map_texture", False),
+                                                   ("flip_normal_map_green_channel", False)],
+        }
     return {
         "": [("asset_name", m["asset_name"]), ("import_offset_uniform_scale", float(i["import_offset_uniform_scale"])),
              ("use_source_name_for_asset", False)],
@@ -187,6 +214,29 @@ def check_mesh(manifest: dict, triangles: int, box_min, box_max, tol_cm: float =
     return {"ok": not problems, "problems": problems, "facts": facts}
 
 
+def check_skeletal(manifest: dict, box_min, box_max, anim_names, tol_cm: float = 0.5, tol_rel: float = 0.01) -> dict:
+    """A rigged import: the bind pose's bounds against the manifest, and every clip among the AnimSequences' names."""
+    exp = manifest["mesh"]["expected_ue_bounds_cm"]
+    problems = []
+    size = [b - a for a, b in zip(box_min, box_max)]
+    want = [b - a for a, b in zip(exp["min"], exp["max"])]
+    for ax, got, w in zip("xyz", size, want):
+        if abs(got - w) > tol_cm + tol_rel * max(abs(w), 1):
+            problems.append(f"{ax}: {got:.2f} cm across, expected {w:.2f} cm")
+    names = [str(n) for n in anim_names]
+    missing = [c["name"] for c in manifest["mesh"].get("clips", []) if not any(c["name"] in n for n in names)]
+    if missing:
+        problems.append(f"clips not imported as AnimSequences: {missing} (got {names})")
+    scale = [g / w for g, w in zip(size, want) if w > 1e-6]
+    if scale and all(abs(s - 100) < 5 for s in scale):
+        problems.append("the mesh is 100x too big: the x100 metres-to-centimetres was applied twice")
+    if scale and all(abs(s - 0.01) < 0.0005 for s in scale):
+        problems.append("the mesh is 100x too small: Interchange did not convert metres to centimetres")
+    return {"ok": not problems, "problems": problems,
+            "facts": {"size_cm": [round(s, 2) for s in size], "expected_size_cm": [round(s, 2) for s in want],
+                      "clips": names}}
+
+
 def plan(manifest: dict, folder: str) -> dict:
     if manifest.get("format") != "pipeline-unreal":
         raise ValueError("not a pipeline-unreal manifest")
@@ -203,7 +253,7 @@ def plan(manifest: dict, folder: str) -> dict:
         "mesh": {"file": os.path.join(folder, m["file"]), "asset_name": m["asset_name"],
                  "path": f"{cd}/{m['asset_name']}", "pipeline": mesh_pipeline_props(manifest),
                  "build": build_settings(manifest), "nanite": bool(m["import"]["build_nanite"]),
-                 "collision": m["import"]["collision"]},
+                 "collision": m["import"]["collision"], "skeletal": skeletal(manifest)},
         "material": material_plan(manifest),
     }
 
@@ -275,6 +325,8 @@ def apply(p: dict, ue, manifest: dict) -> dict:
             imported = list(imported or [])
         except TypeError:
             imported = []
+    if mp["skeletal"]:
+        return apply_skeletal(p, ue, manifest, imported, tex, tools, lib, problems)
     mesh = next((o for o in imported if isinstance(o, ue.StaticMesh)), None) or lib.load_asset(mp["path"])
     route = "interchange"
     if mesh is None:  # the pipeline override was refused: plain import, the settings below still apply
@@ -302,7 +354,52 @@ def apply(p: dict, ue, manifest: dict) -> dict:
     elif mp["collision"] != "none":
         problems.append(f"collision setting {mp['collision']!r} is not known")
 
-    # 3. material
+    mi = make_material(p, ue, tex, tools, lib, problems)
+    mesh.set_material(0, mi)
+
+    # 4. checks
+    box = mesh.get_bounding_box()
+    check = check_mesh(manifest, mesh.get_num_triangles(0), [box.min.x, box.min.y, box.min.z],
+                       [box.max.x, box.max.y, box.max.z])
+    problems += check["problems"]
+    lib.save_loaded_asset(mesh, False)
+    report = {"ok": not problems, "problems": problems, "route": route, "mesh": check["facts"],
+              "expected_front_ue": manifest["mesh"]["turn"]["front_in_ue_expected"]}
+    (ue.log if report["ok"] else ue.log_error)("pipeline import: " + json.dumps(report))
+    return report
+
+
+def apply_skeletal(p: dict, ue, manifest: dict, imported, tex, tools, lib, problems) -> dict:
+    """The rigged route: the SkeletalMesh, its Skeleton and every AnimSequence Interchange made; no static-mesh steps."""
+    mp = p["mesh"]
+    mesh = next((o for o in imported if isinstance(o, ue.SkeletalMesh)), None) or lib.load_asset(mp["path"])
+    if mesh is None:
+        raise ImportFailed(f"no skeletal mesh at {mp['path']} after importing {mp['file']}")
+    skeleton = next((o for o in imported if isinstance(o, ue.Skeleton)), None)
+    if skeleton is None:
+        problems.append("no Skeleton came in with the skeletal mesh")
+    anims = [o for o in imported if isinstance(o, ue.AnimSequence)]
+    mi = make_material(p, ue, tex, tools, lib, problems)
+    mats = list(mesh.get_editor_property("materials"))
+    if not mats:
+        problems.append("the skeletal mesh has no material slot")
+    else:
+        mats[0].set_editor_property("material_interface", mi)
+        mesh.set_editor_property("materials", mats)
+    b = mesh.get_bounds()
+    lo = [b.origin.x - b.box_extent.x, b.origin.y - b.box_extent.y, b.origin.z - b.box_extent.z]
+    hi = [b.origin.x + b.box_extent.x, b.origin.y + b.box_extent.y, b.origin.z + b.box_extent.z]
+    check = check_skeletal(manifest, lo, hi, [a.get_name() for a in anims])
+    problems += check["problems"]
+    lib.save_loaded_asset(mesh, False)
+    report = {"ok": not problems, "problems": problems, "route": "interchange", "mesh": check["facts"],
+              "expected_front_ue": manifest["mesh"]["turn"]["front_in_ue_expected"]}
+    (ue.log if report["ok"] else ue.log_error)("pipeline import: " + json.dumps(report))
+    return report
+
+
+def make_material(p: dict, ue, tex, tools, lib, problems):
+    """3. The shared parent material (made once) and this asset's instance."""
     mat_p = p["material"]
     if lib.does_asset_exist(mat_p["parent_path"]):
         parent = lib.load_asset(mat_p["parent_path"])
@@ -339,18 +436,7 @@ def apply(p: dict, ue, manifest: dict) -> dict:
             problems.append(f"{mat_p['instance']}: could not set {param}")
     mel.update_material_instance(mi)
     lib.save_loaded_asset(mi, False)
-    mesh.set_material(0, mi)
-
-    # 4. checks
-    box = mesh.get_bounding_box()
-    check = check_mesh(manifest, mesh.get_num_triangles(0), [box.min.x, box.min.y, box.min.z],
-                       [box.max.x, box.max.y, box.max.z])
-    problems += check["problems"]
-    lib.save_loaded_asset(mesh, False)
-    report = {"ok": not problems, "problems": problems, "route": route, "mesh": check["facts"],
-              "expected_front_ue": manifest["mesh"]["turn"]["front_in_ue_expected"]}
-    (ue.log if report["ok"] else ue.log_error)("pipeline import: " + json.dumps(report))
-    return report
+    return mi
 
 
 def manifest_path(argv=None) -> str:

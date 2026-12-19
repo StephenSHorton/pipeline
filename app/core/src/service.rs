@@ -62,8 +62,10 @@ struct Sizing {
     fresh: HashSet<PathBuf>,
 }
 
-/// What a rigged version's game files say (D33, Slice 1): no exporter takes a rig yet, and the master itself passed.
-pub const RIGGED: &str = "Game files: not made for rigged models yet";
+/// What a rigged version's game files say of s&box (D53): its Unreal and Roblox files are made (D52); which file s&box gets
+/// is the owner's open decision. Not a failure.
+pub const SBOX_RIGGED: &str =
+    "No s&box files for a rigged model yet: which file s&box gets is still to be decided (D53)";
 
 /// Is the master under `export` (`takes/<n>/export/<stem>`) rigged? Its asset.json says so (`rig` not null).
 pub fn rigged(export: &Path) -> bool {
@@ -71,6 +73,14 @@ pub fn rigged(export: &Path) -> bool {
         .ok()
         .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
         .is_some_and(|v| v["rig"].is_object())
+}
+
+/// A rigged version's files say that s&box has none, by decision (D53), once the others are there.
+fn noted(export: &Path, mut f: FilesSize) -> FilesSize {
+    if rigged(export) && !export.join("sbox").is_dir() && height::files_height(export).is_some() {
+        f.note = Some(SBOX_RIGGED.into());
+    }
+    f
 }
 
 /// One licence that still needs accepting, as the agreements screen lists it.
@@ -1405,11 +1415,9 @@ impl Service {
         }
     }
 
-    /// Write a version's game files at the asset's height, if it has one and they have another.
-    fn size_files(&self, a: &Path, n: u32, sink: Arc<dyn Sink>) {
-        if height::metres(a).is_none() {
-            return;
-        }
+    /// Write a version's game files at the asset's height, if it has one and they have another; or for the first time,
+    /// when it has none (a version an AI edit saved, D52), at that height or else the model's own size.
+    pub(crate) fn size_files(&self, a: &Path, n: u32, sink: Arc<dyn Sink>) {
         match self.rewrite_of(a, n) {
             Ok(w) => {
                 let (svc, a) = (self.clone(), a.to_path_buf());
@@ -1431,10 +1439,6 @@ impl Service {
             a,
             &state::merged_settings_from(&settings_file, st.flow_json().as_deref()).0,
         );
-        let export = a.join(&e.dir).join("export").join(&stem);
-        if rigged(&export) {
-            return Err(RIGGED.into());
-        }
         Ok(Rewrite {
             asset: a.to_path_buf(),
             n,
@@ -1460,19 +1464,14 @@ impl Service {
         }
         let stem = state::stem_of(a, settings);
         let export = a.join(&e.dir).join("export").join(stem);
-        if rigged(&export) {
-            return Some(FilesSize {
-                height: None,
-                state: height::FilesState::Rigged,
-                problem: Some(RIGGED.into()),
-                details: None,
-            });
-        }
-        self.files.size(a, e.version.n, &export)
+        self.files
+            .size(a, e.version.n, &export)
+            .map(|f| noted(&export, f))
     }
 
     /// Have a version's game files at the asset's real height, and wait for it (a few seconds; nothing when they have it).
     /// Any finished version: an older one keeps its old size until this is asked. An error leaves the files as they were.
+    /// A version with none yet (an AI edit saved it, D52) gets them now, at the height or else the model's own size.
     pub fn write_files(
         &self,
         asset: &str,
@@ -1482,13 +1481,18 @@ impl Service {
         let a = Self::asset_dir(asset)?;
         let w = self.rewrite_of(&a, n)?;
         let gone = || format!("Version {n}'s game files are not on this Mac any more");
-        height::files_height(&w.export).ok_or_else(gone)?;
+        if height::files_height(&w.export).is_none() && !w.export.join("master.glb").is_file() {
+            return Err(gone());
+        }
         let (svc, at) = (self.clone(), a.clone());
         self.files.write(w.clone(), move || {
             height::tell(&at, svc.height_of(&at), sink.as_ref())
         });
         self.files.wait(&a, n)?;
-        self.files.size(&a, n, &w.export).ok_or_else(gone)
+        self.files
+            .size(&a, n, &w.export)
+            .map(|f| noted(&w.export, f))
+            .ok_or_else(gone)
     }
 
     /// The Make field (docs/generator.md 9.1): a dense .glb becomes a new asset in `set` (default: the open asset's

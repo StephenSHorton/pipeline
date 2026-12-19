@@ -87,6 +87,24 @@ rows = [{"status": "ok", "id": "one_mesh", "text": "one mesh"},
 print(json.dumps({"file": f, "passed": t <= 1000, "rows": rows}))
 "#;
 
+/// As stages/export/rewrite.py: writes each engine's manifest in the version's export folder (first time or again), no
+/// s&box folder for a rigged master (D53), or fails when `fail` is beside it.
+const REWRITE: &str = r#"
+import json, os, sys
+v, a = sys.argv[1], sys.argv[2:]
+stem = a[a.index("--stem") + 1]
+h = float(a[a.index("--height") + 1]) if "--height" in a else None
+if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fail")):
+    sys.stderr.write("Traceback\nexport_unreal: the rig has two roots\n"); sys.exit(1)
+d = os.path.join(v, "export", stem)
+meta = json.load(open(os.path.join(d, "asset.json")))
+for e in ("sbox", "unreal", "roblox"):
+    if e == "sbox" and meta.get("rig"):
+        continue
+    os.makedirs(os.path.join(d, e), exist_ok=True)
+    json.dump({} if h is None else {"height_m": h}, open(os.path.join(d, e, "manifest.json"), "w"))
+"#;
+
 struct World {
     _d: tempfile::TempDir,
     root: PathBuf,
@@ -123,6 +141,7 @@ fn world() -> World {
     std::fs::create_dir_all(repo.join("stages/export/master")).unwrap();
     std::fs::write(repo.join("bin/make-asset"), "#!/bin/sh\n").unwrap();
     std::fs::write(repo.join("stages/export/master/check_master.py"), CHECK).unwrap();
+    std::fs::write(repo.join("stages/export/rewrite.py"), REWRITE).unwrap();
     std::fs::write(root.join("fake_worker.py"), FAKE).unwrap();
     let set = root.join("farm");
     let asset = set.join("dog");
@@ -202,6 +221,25 @@ fn service(settings: &Path, repo: &Path, root: &Path) -> Service {
 }
 
 impl World {
+    /// Version n in list_versions once its files are in this state (they are written in the background).
+    fn files_of(&self, n: usize, state: &str) -> Value {
+        let t = std::time::Instant::now();
+        loop {
+            let l = self
+                .call("list_versions", json!({"asset": self.a()}))
+                .unwrap();
+            if l[n - 1]["files"]["state"] == state {
+                return l[n - 1].clone();
+            }
+            assert!(
+                t.elapsed() < Duration::from_secs(20),
+                "Version {n}'s files: {}",
+                l[n - 1]["files"]
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     fn call(&self, name: &str, a: Value) -> Result<Value, Refusal> {
         dispatch(name, &a, &self.svc, &self.ctx)
     }
@@ -552,18 +590,35 @@ fn save_makes_the_next_version() {
         (json!("edit_save"), json!(3))
     );
     assert_eq!(last["answer"]["pictures"]["folder"], "takes/3/edit");
-    // the session is over; the list shows its model; its game files say rigged, not failed
+    // the session is over; the list shows its model; its game files are written by themselves (D52): Unreal and Roblox,
+    // and a note, not a failure, for s&box (D53)
     assert!(!w.asset.join("edits").exists());
     assert!(w.call("undo", json!({"session": id})).is_err());
-    let l = w.call("list_versions", json!({"asset": w.a()})).unwrap();
-    let three = &l[2];
+    assert!(
+        r["files"]
+            .as_str()
+            .unwrap()
+            .contains(crate::service::SBOX_RIGGED)
+    );
+    let three = w.files_of(3, "right");
     assert_eq!(three["model"]["rel"], "takes/3/dog.glb");
-    assert_eq!(three["files"]["state"], "rigged");
-    assert_eq!(three["files"]["problem"], crate::service::RIGGED);
+    assert_eq!(three["files"]["height"], 0.6);
+    assert_eq!(three["files"]["note"], crate::service::SBOX_RIGGED);
+    assert_eq!(three["files"]["problem"], Value::Null);
+    for (e, there) in [("unreal", true), ("roblox", true), ("sbox", false)] {
+        assert_eq!(
+            t.join("export/dog").join(e).join("manifest.json").is_file(),
+            there,
+            "{e}"
+        );
+    }
     let wf = w
         .call("write_files", json!({"asset": w.a(), "n": 3}))
-        .unwrap_err();
-    assert_eq!(wf.error, crate::service::RIGGED);
+        .unwrap();
+    assert_eq!(
+        (wf["state"].clone(), wf["note"].clone()),
+        (json!("right"), json!(crate::service::SBOX_RIGGED))
+    );
     let (evs, _) = w.ctx.events.after(0, Duration::ZERO);
     assert!(evs.iter().any(|e| e["channel"] == "edit-event"
         && e["event"]["state"] == "saved"
@@ -613,6 +668,68 @@ fn a_master_that_fails_is_not_saved() {
         .unwrap();
     assert_eq!(r["n"], 2);
     assert_eq!(r["rigged"], false);
+    // an edit that is not rigged gets all three engines' files, with no note
+    let two = w.files_of(2, "right");
+    assert_eq!(two["files"]["note"], Value::Null);
+    for e in ["sbox", "unreal", "roblox"] {
+        assert!(
+            w.asset
+                .join("takes/2/export/dog")
+                .join(e)
+                .join("manifest.json")
+                .is_file(),
+            "{e}"
+        );
+    }
+}
+
+#[test]
+fn files_that_fail_leave_the_version_saved_and_write_files_tries_again() {
+    let w = world();
+    let flag = w.root.join("repo/stages/export/fail");
+    std::fs::write(&flag, "").unwrap();
+    let id = w.open();
+    w.call(
+        "select",
+        json!({"session": id, "name": "s", "where": {"piece": 0}}),
+    )
+    .unwrap();
+    let r = w
+        .call("edit_save", json!({"session": id, "why": "one selection"}))
+        .unwrap();
+    assert_eq!(r["n"], 2);
+    let two = w.files_of(2, "failed");
+    assert_eq!(
+        versions::read(&w.asset, 2).unwrap().version.state,
+        VersionState::Done
+    );
+    assert!(
+        two["files"]["problem"]
+            .as_str()
+            .unwrap()
+            .contains("the rig has two roots"),
+        "{two}"
+    );
+    assert_eq!(two["files"]["height"], Value::Null);
+    let e = w
+        .call("write_files", json!({"asset": w.a(), "n": 2}))
+        .unwrap_err();
+    assert!(e.error.contains("could not be written"), "{e:?}");
+    std::fs::remove_file(&flag).unwrap();
+    let f = w
+        .call("write_files", json!({"asset": w.a(), "n": 2}))
+        .unwrap();
+    assert_eq!(f["state"], "right");
+    // an edit saved before its files were written by themselves (or a version that has none) gets them on write_files
+    let v1 = w
+        .call("write_files", json!({"asset": w.a(), "n": 1}))
+        .unwrap();
+    assert_eq!(v1["state"], "right");
+    assert!(
+        w.asset
+            .join("takes/1/export/dog/unreal/manifest.json")
+            .is_file()
+    );
 }
 
 #[test]

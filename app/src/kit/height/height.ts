@@ -82,11 +82,14 @@ export function filesSay(n: number, files: FilesSize | null, metres: number | nu
   if (made) return metres == null ? null : { text: `Version ${n}'s game files get this height when it is finished` };
   if (!files) return null;
   const now = files.height == null ? null : heightWords(files.height);
-  // a rigged version has no game files yet: the line under the bar says so, and the height changes nothing (D36)
-  if (files.state === "rigged") return null;
   if (files.state === "failed") return { text: files.problem ?? "The game files could not be written at this height", bad: true };
-  if (files.state === "writing") return { text: metres == null ? `Writing Version ${n}'s game files again` : `Writing Version ${n}'s game files at ${heightWords(metres)}` };
-  if (metres == null) return now ? { text: `Version ${n}'s game files are ${now} tall, the size it was made at` } : null;
-  if (files.state === "right") return { text: `Version ${n}'s game files are this tall` };
-  return { text: `Version ${n}'s game files are ${now ? `still ${now} tall` : "still another size"} until you open them` };
+  if (files.state === "writing") {
+    if (metres != null) return { text: `Writing Version ${n}'s game files at ${heightWords(metres)}` };
+    return { text: files.height == null ? `Writing Version ${n}'s game files` : `Writing Version ${n}'s game files again` };
+  }
+  // an engine with no files by decision (a rigged model's s&box, D53) is said after them, never as a failure
+  const and = (t: string) => ({ text: files.note ? `${t}. ${files.note}` : t });
+  if (metres == null) return now ? and(`Version ${n}'s game files are ${now} tall, the size it was made at`) : files.note ? { text: files.note } : null;
+  if (files.state === "right") return and(`Version ${n}'s game files are this tall`);
+  return and(`Version ${n}'s game files are ${now ? `still ${now} tall` : "still another size"} until you open them`);
 }

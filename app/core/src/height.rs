@@ -113,10 +113,8 @@ pub enum FilesState {
     Old,
     /// They are being written at it now.
     Writing,
-    /// That went wrong: they have the size they had.
+    /// That went wrong: they have the size they had (or, never written, there are none).
     Failed,
-    /// None are made: the master is rigged, and no exporter takes a rig yet (D33, Slice 1). Not a failure.
-    Rigged,
 }
 
 /// The size of one version's game files.
@@ -129,6 +127,9 @@ pub struct FilesSize {
     pub problem: Option<String>,
     /// What the tool said then, word for word, for Details.
     pub details: Option<String>,
+    /// An engine that gets no files for this version, by decision, in plain words (a rigged model's s&box files, D53).
+    /// Not a failure.
+    pub note: Option<String>,
 }
 
 fn sane(m: f64, most: f64) -> bool {
@@ -652,11 +653,27 @@ pub struct Files {
 }
 
 impl Files {
-    /// How the game files under `export` stand. None: it has none.
+    /// How the game files under `export` stand. None: it has none, and none are being written or failed to be.
     pub fn size(&self, asset: &Path, n: u32, export: &Path) -> Option<FilesSize> {
         let jobs = self.jobs.0.lock().unwrap();
         let job = jobs.all.get(&(asset.to_path_buf(), n));
-        let height = files_height(export)?;
+        let Some(height) = files_height(export) else {
+            // written for the first time (D52): there are none yet
+            let (state, why) = match job? {
+                Job::Writing => (FilesState::Writing, None),
+                Job::Failed { say, details } => {
+                    (FilesState::Failed, Some((say.clone(), details.clone())))
+                }
+            };
+            let (problem, details) = why.unzip();
+            return Some(FilesSize {
+                height: None,
+                state,
+                problem,
+                details,
+                note: None,
+            });
+        };
         let right = metres(asset).is_none_or(|want| height.is_some_and(|h| same(h, want)));
         let (state, why) = match job {
             Some(Job::Writing) => (FilesState::Writing, None),
@@ -672,10 +689,12 @@ impl Files {
             state,
             problem,
             details,
+            note: None,
         })
     }
 
-    /// Write these files at the asset's height if they have another, on a thread of its own. A height that changes while that
+    /// Write these files at the asset's height if they have another, or for the first time if there are none (D52), on a
+    /// thread of its own. A height that changes while that
     /// goes on is followed: the last one is what the files end with. `told` is called when it starts and when it is over.
     pub fn write(&self, w: Rewrite, told: impl Fn() + Send + 'static) {
         let key = (w.asset.clone(), w.n);
@@ -711,7 +730,7 @@ impl Files {
                     }
                     last = Some(h);
                 }
-                let h = last.unwrap_or_default();
+                let h = last.flatten();
                 if let Err(e) = me.run(&w, h) {
                     let mut jobs = me.jobs.0.lock().unwrap();
                     if stale(&w) == Some(h) {
@@ -741,7 +760,8 @@ impl Files {
         }
     }
 
-    fn run(&self, w: &Rewrite, height: f64) -> crate::Result<()> {
+    /// rewrite.py at `height`; None: the size the model was made at (only a first write, with no height known, asks that).
+    fn run(&self, w: &Rewrite, height: Option<f64>) -> crate::Result<()> {
         if !w.script.is_file() {
             return Err(format!("no {}", w.script.display()));
         }
@@ -751,17 +771,16 @@ impl Files {
                 return Err("the app is closing".into());
             }
             let version = versions::dir_of(&w.asset, w.n);
-            let c = Command::new(&w.python)
-                .arg("-B")
+            let mut c = Command::new(&w.python);
+            c.arg("-B")
                 .arg(&w.script)
                 .arg(version)
-                .args([
-                    "--stem",
-                    &w.stem,
-                    "--height",
-                    &height.to_string(),
-                    "--settings",
-                ])
+                .args(["--stem", &w.stem]);
+            if let Some(h) = height {
+                c.args(["--height", &h.to_string()]);
+            }
+            let c = c
+                .arg("--settings")
                 .arg(&w.settings_file)
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
@@ -815,22 +834,30 @@ pub(crate) fn in_words(m: f64) -> String {
     format!("{} {unit}", (n * places).round() / places)
 }
 
-fn failed(height: f64, details: String) -> Job {
-    let mut say = format!(
-        "The game files could not be written at {}, so they keep the size they had.",
-        in_words(height)
-    );
+fn failed(height: Option<f64>, details: String) -> Job {
+    let mut say = match height {
+        Some(h) => format!(
+            "The game files could not be written at {}, so they keep the size they had.",
+            in_words(h)
+        ),
+        None => format!("The game files could not be written: {details}"),
+    };
     if crate::trouble::disk_full(&details) {
         say = format!("{say} {}", crate::trouble::in_words(details.clone()));
     }
     Job::Failed { say, details }
 }
 
-/// The height these files should have and do not.
-fn stale(w: &Rewrite) -> Option<f64> {
-    let want = metres(&w.asset)?;
-    let has = files_height(&w.export)?;
-    (!has.is_some_and(|h| same(h, want))).then_some(want)
+/// What these files should be written at, if anything: Some(height) when they have another size than the asset's, and
+/// when there are none yet (a version an AI edit saved, D52) Some(the asset's height, or None for the model's own size).
+fn stale(w: &Rewrite) -> Option<Option<f64>> {
+    let want = metres(&w.asset);
+    let Some(has) = files_height(&w.export) else {
+        // none yet: only a version whose master is there can have them
+        return w.export.join("master.glb").is_file().then_some(want);
+    };
+    let want = want?;
+    (!has.is_some_and(|h| same(h, want))).then_some(Some(want))
 }
 
 /// Keep a version's game files as they are while this is held (rewrite.py takes the same lock on the version's folder).

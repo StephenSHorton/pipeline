@@ -19,7 +19,7 @@ function Live() {
         onSet={async (metres) => {
           setHeight({ metres, by: "you", said_by: null, asking: false });
           setFiles({ ...files, state: "writing" });
-          setTimeout(() => setFiles({ height: metres, state: "right", problem: null, details: null }), 1500);
+          setTimeout(() => setFiles({ height: metres, state: "right", problem: null, details: null, note: null }), 1500);
           return true;
         }}
         onTypingChange={setTyping}

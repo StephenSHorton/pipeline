@@ -12,6 +12,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 EXPORTERS = {"sbox": "export_sbox.py", "unreal": "export_unreal.py", "roblox": "export_roblox.py"}
+# An exporter's exit code for "this engine gets no files for this model, by decision": not a failure (D52, D53). Its
+# last line of stderr says why in plain words. rewrite.py writes the other engines and leaves this one's folder out.
+NOT_MADE = 3
 MIN_M, MAX_M = 0.01, 1000.0  # the same range as app/core/src/height.rs
 INCH = 0.0254
 

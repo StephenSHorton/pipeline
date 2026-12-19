@@ -400,9 +400,9 @@ describe("decision bar", () => {
     expect(noFiles("running")).toBe("Game files are written when the version finishes");
     expect(noFiles("failed")).toBe("No game files: this version did not finish");
     expect(noFiles("done")).toBe("This version has no game files");
-    // a rigged version: the core's words, never a failure (D36)
-    expect(noFiles("done", "Game files: not made for rigged models yet")).toBe("Game files: not made for rigged models yet");
-    expect(noFiles("running", "Game files: not made for rigged models yet")).toBe("Game files are written when the version finishes");
+    // an edited version's files are written after it is saved (D52): the line says so, then the core's words if that failed
+    expect(noFiles("done", "Writing the game files")).toBe("Writing the game files");
+    expect(noFiles("running", "Writing the game files")).toBe("Game files are written when the version finishes");
   });
   test("a button for each engine that has files, and no Roblox note until it is pressed", () => {
     const files = { n: 4, at: null, after: { roblox: "After import, set ResampleMode to Pixelated." }, onOpen: async () => null };

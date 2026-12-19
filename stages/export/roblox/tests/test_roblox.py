@@ -303,3 +303,65 @@ def test_mismatched_master_is_refused(tmp_path):
     shutil.copy(EXPORT / "asset.json", src / "asset.json")
     r = run(out=tmp_path / "out", export_dir=src, ok=False)
     assert "sha256" in r.stderr + r.stdout
+
+
+# a rigged master (D52): one skinned glb in studs, its root at the origin, every clip -----------------------------------
+sys.path[:0] = [str(ROOT.parent / "master"), str(ROOT.parent / "master" / "tests")]
+import make_rig  # noqa: E402
+import rig  # noqa: E402
+from glb import GLB  # noqa: E402
+
+
+@pytest.fixture(scope="module", params=[True, False], ids=["root_weighted", "root_unweighted"])
+def rigged(request, tmp_path_factory):
+    t = tmp_path_factory.mktemp("rig")
+    src = make_rig.rigged_asset(EXPORT, t / "asset", root_weighted=request.param)
+    a = json.loads((src / "asset.json").read_text())
+    a["axes"]["front"] = "+x"  # not Roblox's front, so the turn is baked into the rig too
+    (src / "asset.json").write_text(json.dumps(a))
+    run("--height", "1.5", out=t / "out", export_dir=src)
+    return src, t / "out", request.param
+
+
+def test_rigged_writes_the_same_files_and_a_skinned_glb(rigged):
+    src, out, _ = rigged
+    assert sorted(p.name for p in out.iterdir()) == sorted(
+        ["thing.glb", "thing_color.png", "thing_normal.png", "thing_roughness.png", "thing_metalness.png",
+         "thing_surface_appearance.luau", "manifest.json"])
+    g = GLB.load(out / "thing.glb")
+    rows = rig.check(g, root_at_origin=True)
+    assert [r for r in rows if r["status"] == "FAIL"] == [], rows
+    # the maps embedded nearest, as a prop's
+    assert g.J["samplers"] == [{"magFilter": 9728, "minFilter": 9728, "wrapS": 33071, "wrapT": 33071}]
+
+
+def test_rigged_moves_as_the_master_in_studs(rigged):
+    src, out, _ = rigged
+    m = json.loads((out / "manifest.json").read_text())
+    k = m["mesh"]["scale"]
+    deg = m["mesh"]["turned_about_y_deg"]
+    assert deg == 270  # +x front to +z
+    c, s = round(np.cos(np.radians(deg))), round(np.sin(np.radians(deg)))
+    R = np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
+    master_g, out_g = GLB.load(src / "master.glb"), GLB.load(out / "thing.glb")
+    ok, worst, n = rig.pose_match(master_g, out_g, R, k)
+    assert ok and n == 7, worst
+    P = out_g.accessor(out_g.J["meshes"][0]["primitives"][0]["attributes"]["POSITION"])
+    assert abs(float(np.ptp(P[:, 1])) * 0.28 - 1.5) < 1e-4  # 1.5 m tall, in studs
+
+
+def test_rigged_manifest_says_how_clips_come_in(rigged):
+    _, out, weighted = rigged
+    m = json.loads((out / "manifest.json").read_text())
+    r = m["rig"]
+    assert [c["name"] for c in r["clips"]] == ["Wag", "Hop"]
+    assert r["root"].get("added", False) == weighted
+    assert r["joints"][-1] == ("Root" if weighted else "upper")
+    assert "RBX_ANIMSAVES" in r["clips_in_studio"] and "uploads nothing" in r["clips_in_studio"]
+    assert m["anchored"] is False
+    assert any("devforum.roblox.com/t/animation-import-improvements" in f["url"] for f in m["facts"])
+    assert any("Keep Zero Influence Bones" in x for x in m["only_in_studio"])
+
+
+def test_props_manifest_has_no_rig():
+    assert "rig" not in json.loads((OUT / "manifest.json").read_text())

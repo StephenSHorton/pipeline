@@ -43,7 +43,7 @@ while [ $# -gt 0 ]; do case $1 in --stem) stem=$2; shift;; --height) h=$2; shift
 echo "$(basename "$v") $h" >> "$here/log"
 [ -e "$here/fail" ] && { echo "Traceback" >&2; echo "OSError: [Errno 28] No space left on device" >&2; exit 1; }
 while [ -e "$here/slow" ]; do sleep 0.02; done
-for e in sbox unreal roblox; do echo "{\"height_m\": $h}" > "$v/export/$stem/$e/manifest.json"; done
+for e in sbox unreal roblox; do mkdir -p "$v/export/$stem/$e"; echo "{${h:+\"height_m\": $h}}" > "$v/export/$stem/$e/manifest.json"; done
 "#;
 
 struct World {

@@ -1311,7 +1311,7 @@ fn save_locked(svc: &Service, s: &mut Session, a: &Value, ctx: &Ctx) -> Result<V
         json!({"pictures": {"kept": kept, "folder": format!("takes/{n}/edit"), "how": "GET /api/file?asset=<asset>&rel=<folder>/<name>: every picture the session drew"},
                "asset": m_asset, "name": m_name, "n": n, "from": m_from, "checks": checks, "rows": rows,
                "triangles": saved["summary"]["triangles"], "triangles_from": saved["summary"]["triangles_from"],
-               "rigged": rigged, "clips": saved["clips"], "files": if rigged { json!(crate::service::RIGGED) } else { json!("none written for an edited version yet: write_files makes none") }})
+               "rigged": rigged, "clips": saved["clips"], "files": files_words(rigged)})
     };
     // the log goes with the version, its last entry the save itself
     s.log("edit_save", a, &Ok(answer_of(0)), false);
@@ -1362,6 +1362,8 @@ fn save_locked(svc: &Service, s: &mut Session, a: &Value, ctx: &Ctx) -> Result<V
     if let Ok(e) = versions::read(&asset, n) {
         crate::make::tell(&asset, &e.version, ctx.sink.as_ref());
     }
+    // its game files are written now, in the background (D52); a failure there does not undo the save: the files say so
+    svc.size_files(&asset, n, ctx.sink.clone());
     let answer = answer_of(n);
     quit(s);
     let _ = std::fs::remove_dir_all(&s.dir);
@@ -1380,6 +1382,20 @@ fn save_locked(svc: &Service, s: &mut Session, a: &Value, ctx: &Ctx) -> Result<V
     }
     ctx.sink.edit(&s.event("saved", Some(n)));
     Ok(answer)
+}
+
+/// What `edit_save` says of the new version's game files (D52, D53).
+fn files_words(rigged: bool) -> String {
+    let mut w = "being written now for every engine, in the background: list_versions shows files.state \"writing\", \
+                 then \"right\", or \"failed\" with the reason (the version stays saved either way)"
+        .to_string();
+    if rigged {
+        w.push_str(&format!(
+            "; Unreal and Roblox get one animated .glb with its bones and every clip. {}",
+            crate::service::SBOX_RIGGED
+        ));
+    }
+    w
 }
 
 #[cfg(test)]
