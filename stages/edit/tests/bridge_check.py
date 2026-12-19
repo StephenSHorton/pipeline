@@ -24,7 +24,9 @@ import replay  # noqa: E402
 WORKER = ["look", "measure", "slice", "paint_at", "select", "selections", "cut", "rig_auto", "bone_add", "bone_set",
           "skin_auto", "weights", "clip", "keys", "frames", "check_motion",
           # Slice 3: shape edits that keep the paint
-          "transform", "thicken", "extrude", "inset", "delete", "add", "subdivide", "weld", "symmetrize", "fill", "reduce"]
+          "transform", "thicken", "extrude", "inset", "delete", "add", "subdivide", "weld", "symmetrize", "fill", "reduce",
+          # Slice 4: new colours
+          "paint", "recolour", "pick"]
 SESSION = ["edit_open", "edit_list", "undo", "checkpoint", "rollback", "edit_close", "edit_save"]
 
 
@@ -107,6 +109,56 @@ def run(c: Check, asset: str, frm: int) -> None:
     c.refused("measure", {"session": s, "what": "weight"}, "a value outside its list", "weight")
     c.works("slice", {"session": s, "axis": "y", "bins": 12, "within": replay.MUZZLE})
     c.works("paint_at", {"session": s, "box": {"min": [-0.07, 0.47, 0.40], "max": [0.07, 0.52, 0.47]}})
+
+    # new colours (D49) and selecting by a picture (D50); both paints then taken back
+    hit = None
+    for x, y in ((256, 256), (256, 200), (220, 256), (300, 256), (256, 300)):
+        pk = c.works("pick", {"session": s, "view": "right", "at": [x, y]}, f"pick [{x}, {y}] on right")
+        if pk and pk.get("triangle") is not None:
+            hit = (x, y, pk)
+            break
+    c.must(hit is not None and {"point", "normal", "colour", "selections"} <= set(hit[2]),
+           "pick answers the triangle, point, normal and colour under a pixel", hit and hit[2])
+    c.must((c.works("pick", {"session": s, "view": "right", "at": [1, 1]}) or {}).get("triangle", 0) is None,
+           "pick over the background answers no triangle")
+    c.refused("pick", {"session": s, "view": "under", "at": [1, 1]}, "an unknown view")
+    c.refused("pick", {"session": s, "view": "right", "at": [900, 1]}, "a pixel outside the picture", "outside")
+    if hit:
+        x, y, _ = hit
+        lk = c.works("select", {"session": s, "name": "patch", "where": {"linked": {"from": {"pick": {"view": "right", "at": [x, y]}}, "within": 40}}},
+                     "patch: linked from a pick")
+        c.must(bool(lk) and lk["triangles"] >= 1 and len(lk["pictures"]) == 2, "linked from a pick, with the view it was picked on", lk)
+        la = c.works("select", {"session": s, "name": "boxed", "where": {"lasso": {"view": "right", "points": [[x - 20, y - 20], [x + 20, y - 20], [x + 20, y + 20], [x - 20, y + 20]]}}},
+                     "boxed: a lasso on right")
+        c.must(bool(la) and la["triangles"] >= 1, "a lasso round the picked pixel holds triangles", la)
+        c.refused("select", {"session": s, "name": "x", "where": {"lasso": {"view": "right", "points": [[0, 0], [3, 0], [3, 3]]}}},
+                  "a lasso holding nothing seen", "through")
+        c.refused("select", {"session": s, "name": "x", "where": {"lasso": {"view": "right", "points": [[0, 0], [3, 0]]}}},
+                  "a lasso of two points (the schema)")
+        # a large triangle on the border of its island may find no room in the texture (refused, nothing changed):
+        # try picked triangles across the head until one is painted
+        pa, full = None, 0
+        for k, (x2, y2) in enumerate(((x, y), (256, 150), (256, 120), (240, 140), (270, 140), (256, 180), (230, 170))):
+            c.post("select", {"session": s, "name": f"dab{k}", "where": {"pick": {"view": "front", "at": [x2, y2]}}})
+            st, ans = c.post("paint", {"session": s, "select": f"dab{k}" if k else "patch", "colour": [180, 20, 40]})
+            if st == 200:
+                pa = ans
+                break
+            full += "no room in the texture" in json.dumps(ans)
+            c.must("no room in the texture" in json.dumps(ans) or "no selection named" in json.dumps(ans),
+                   "a paint that does not fit is refused in words", ans)
+        c.must(bool(pa) and pa["colour"] == [180, 20, 40] and pa["summary"]["changed"].startswith("painted "),
+               f"paint answers the colour painted and a line (after {full} refused for room)", pa)
+        rc = c.works("recolour", {"session": s, "select": "boxed", "colour": [40, 40, 120], "strength": 0.5}, "boxed halfway to blue")
+        c.must(bool(rc) and "lightness_corr" in rc["detail_kept"], "recolour says how much detail it kept", rc)
+        c.refused("recolour", {"session": s, "select": "boxed", "colour": [1, 2, 3], "strength": 0}, "strength 0", "nothing to do")
+        c.refused("paint", {"session": s, "select": "nope", "colour": [1, 2, 3]}, "an unknown selection")
+        c.refused("paint", {"session": s, "select": "patch", "colour": [1, 2, 300]}, "a colour over 255 (the schema)")
+        painted = pa["summary"]["changed"].split()[1] if pa else "patch"
+        c.works("undo", {"session": s})
+        c.works("undo", {"session": s})
+        back = c.works("paint_at", {"session": s, "select": painted})
+        c.must(bool(back) and back["colour"] != [180, 20, 40], "undo takes both paints back", back)
 
     # a part joined to the model by the sculta fork (add with join, D45), before any cut; then taken back
     hat = {"session": s, "shape": "cyl", "name": "hat", "at": [-0.008, 0.663, 0.351], "size": [0.12, 0.012, 0.11],

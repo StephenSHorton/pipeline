@@ -209,8 +209,24 @@ pub const EASES: [&str; 8] = [
 ];
 pub const CHANNELS_KEYED: [&str; 6] = ["rx", "ry", "rz", "x", "y", "z"];
 
+/// A view to draw or read a picture on: a named view, or a camera {from, at}.
+fn view_one() -> Value {
+    json!({"anyOf": [one_of(&VIEWS, "a named view, turned to the model's front as look turns it"),
+        {"type": "object", "properties": {"from": point("camera position"), "at": point("where it looks")}, "required": ["from", "at"], "additionalProperties": false}],
+        "description": "a named view or {from, at}, as look takes it"})
+}
+
+fn pic_size() -> Value {
+    json!({"type": "integer", "minimum": 64, "maximum": 2048, "description": "the picture's size in pixels, as look drew it (default 512)"})
+}
+
+fn pixel() -> Value {
+    json!({"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2,
+           "description": "[x, y] picture pixels, (0, 0) the top-left corner, y down; on a look sheet subtract k * size from x for the k-th view"})
+}
+
 fn where_() -> Value {
-    json!({"type": "object", "description": "which triangles: exactly one of box, sphere, plane, piece, selection, next_to, paint, and, or, not",
+    json!({"type": "object", "description": "which triangles: exactly one of box, sphere, plane, piece, selection, next_to, paint, lasso, pick, linked, and, or, not",
         "properties": {
             "box": box_(),
             "sphere": {"type": "object", "properties": {"centre": point("metres"), "radius": {"type": "number", "minimum": 0}},
@@ -224,6 +240,16 @@ fn where_() -> Value {
             "paint": {"type": "object", "properties": {"colour": colour(), "within": {"type": "integer", "minimum": 0, "maximum": 765,
                       "description": "how far from the colour a triangle's paint (the mean over its texture: a pixel texture is speckled) may be: the sum of the R, G and B differences, default 90"}},
                       "required": ["colour"], "additionalProperties": false, "description": "the triangles painted near this colour (paint_at finds the model's colours); with and/box for \"the red triangles above the head\""},
+            "lasso": {"type": "object", "properties": {"view": view_one(), "points": {"type": "array", "minItems": 3, "items": pixel(), "description": "the polygon's corners, in picture pixels"},
+                      "size": pic_size(), "through": t("boolean", "also the triangles hidden behind (default false: only those seen)")},
+                      "required": ["view", "points"], "additionalProperties": false,
+                      "description": "the triangles drawn inside a polygon on a view as look draws it (at rest): draw it on a look picture of the same size; not on select's zoomed pictures"},
+            "pick": {"type": "object", "properties": {"view": view_one(), "at": pixel(), "size": pic_size()}, "required": ["view", "at"], "additionalProperties": false,
+                     "description": "the one triangle seen under a pixel of a view as look draws it"},
+            "linked": {"type": "object", "properties": {"from": {"$where": true, "description": "a where to grow from (a pick on a view, a selection)"},
+                       "within": {"type": "integer", "minimum": 0, "maximum": 765, "description": "how far a neighbour's paint may be from the from triangles' mean paint: the sum of the R, G and B differences, default 90"}},
+                       "required": ["from"], "additionalProperties": false,
+                       "description": "grow from triangles across shared edges (never across a cut) while the paint stays near theirs: a whole leg from one pick"},
             "and": {"type": "array", "items": {"$where": true}, "minItems": 1, "description": "all of these (each a where)"},
             "or": {"type": "array", "items": {"$where": true}, "minItems": 1, "description": "any of these (each a where)"},
             "not": {"$where": true, "description": "everything but this (a where)"}
@@ -575,10 +601,55 @@ mesh a box follows the triangles' own edges. To get a border that runs exactly a
 of a top-level `and` (with a box): a later `cut` between this selection and \"rest\" first splits the triangles the plane \
 crosses inside the box, then cuts along that border. A plane keeps the side its normal points to (`above`, the default) or \
 `below`. `piece` counts separate pieces largest first (0), as the summary does. Naming \"rest\" is refused (cut uses it for \
-everything else). The answer has a picture of the selection from three sides (`pictures[0].path`).")
+everything else). The answer has a picture of the selection from three sides (`pictures[0].path`). By a picture (D50): `lasso` \
+{view, points, size} takes the triangles whose middles are drawn inside the polygon on that view as `look` draws it at rest, only \
+the ones seen there unless `through`; `pick` {view, at, size} the one triangle under a pixel; `linked` {from, within} grows from a \
+where across shared edges while the paint stays within `within` of theirs (a whole leg from one pick). Draw points on a `look` \
+picture of the same size (on a sheet subtract k * size from x for the k-th view), never on select's zoomed pictures. With a lasso \
+or pick the answer also has that view with the polygon or point drawn and the selection marked (`pictures[1]`). Refused: a lasso \
+of fewer than 3 points, one holding nothing seen (it says to try through), a pick on the background.")
             .changes().by_worker(),
         row("selections", "Select", "The named selections", props(json!({"session": session()}), &["session"]),
             "[{name, triangles}]", json!({"session": "dog-1a2b3c"}), worker).by_worker(),
+        // ---- new colours (Slice 4, D49 and D50) ----
+        row("paint", "Paint", "Give a selection one new colour (any RGB); nothing else on the model changes",
+            props(json!({"session": session(), "select": t("string", "a selection"), "colour": colour()}), &["session", "select", "colour"]),
+            "{triangles, texels_painted, colour, colour_asked, moved: {triangles, texels, turned}, in_place, free_before, free_after, pictures, summary}",
+            json!({"session": "bench-1a2b3c", "select": "legs", "colour": [24, 24, 28]}), worker)
+            .help("Paints every texel the selection's triangles show (their footprint) one flat colour, snapped to the texture's own \
+colour steps (6 bits a channel on a baked master: every value a multiple of 4; `colour` is what was painted, `colour_asked` what \
+was asked). Nothing outside the selection changes: a selected triangle that shares texels with an unselected one (on the border \
+of the part, inside one texture island) first gets its own copy of every texel it reads, in all four maps, in free space in the \
+texture, with one texel of padding (turned a quarter turn only when it fits no other way); the rest are painted where they are. \
+The normal, occlusion and metal-roughness maps are not changed, so the new colour is still shaded by the bake. To keep the drawn \
+shading and grain and only change the colour, use `recolour`. A moved triangle makes a texture seam, so `reduce` folds less freely \
+there afterwards. The answer has a before and after picture of the selection (`pictures[0].path`). Refused, changing nothing: an \
+unknown selection, a model with no base colour map, no room in the texture for the border triangles (it says how many and the \
+texels they need; growing the texture is not built).")
+            .changes().by_worker(),
+        row("recolour", "Paint", "Move a selection's paint toward a colour, keeping its drawn shading, grain and speckle",
+            props(json!({"session": session(), "select": t("string", "a selection"), "colour": colour(),
+                "strength": {"type": "number", "minimum": 0, "maximum": 1, "description": "1 (default) moves the part's mean colour all the way to `colour`, 0.5 halfway"}}), &["session", "select", "colour"]),
+            "{triangles, texels, mean_before, mean_after, colour, strength, detail_kept: {lightness_corr, lightness_spread_ratio}, clipped, moved, in_place, pictures, summary}",
+            json!({"session": "hen-1a2b3c", "select": "comb", "colour": [150, 20, 30], "strength": 1}), worker)
+            .help("Moves every texel the selection shows by the same step in OKLab (a colour space where equal steps look equal), so \
+the part's mean colour lands on `colour` (or `strength` of the way) and each texel keeps its difference from the mean: black iron \
+legs keep their drawn shading, a deeper red comb keeps its speckle. A colour the screen cannot show keeps its lightness and loses \
+some strength of colour. Results snap to the texture's colour steps. Nothing outside the selection changes (the same own-texels \
+step as `paint`). `detail_kept` says how much of the shading was kept (lightness correlation before and after; spread ratio), \
+`clipped` the share of texels at black or white in a channel: information, never a limit. Refused, changing nothing: strength 0 \
+(nothing to do), an unknown selection, no room in the texture (as paint).")
+            .changes().by_worker(),
+        row("pick", "Paint", "What lies under one pixel of a view: triangle, point, normal, colour, selections",
+            props(json!({"session": session(), "view": view_one(), "at": pixel(), "size": pic_size()}), &["session", "view", "at"]),
+            "{triangle, point, normal, colour, piece, selections, depth_m} or {triangle: null}",
+            json!({"session": "dog-1a2b3c", "view": "right", "at": [212, 148], "size": 512}), worker)
+            .help("Reads the pixel `at` of the view as `look` draws it at rest at `size` (default 512): the triangle seen there, the \
+point on it in metres, its face normal, the colour shown (nearest texel), its piece, the selections holding it, and how far it \
+lies behind the nearest point of the model in that view (`depth_m`). Over the background: {triangle: null}. Use it to check \
+your reading of a picture before a `select` with `pick`, `lasso` or `linked`. Refused: an unknown view, a pixel outside the \
+picture.")
+            .by_worker(),
         row("cut", "Mesh", "Cut a selection free (or along a plane) in place; split faces keep their UVs, caps take a painted texel",
             props(json!({"session": session(),
                 "between": {"type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": 2, "description": "[selection, \"rest\"]"},
@@ -592,8 +663,9 @@ plane first, so the border is the plane, not the triangles' edges (this is how a
 alone cuts the WHOLE model in two along the plane (selections `above` and `below`): it cannot be limited to a part; for that \
 use the selection form. Split triangles keep their texture; each opening is closed by a cap of new triangles painted one texel \
 (`darkest` under the cut, or the texel nearest [r, g, b]); `inside` sinks the caps into their own side, as a mouth's palate \
-and tongue. The caps are named <selection>_cap and <selection>_cap_rest. 0 open edges is expected. Refused: both forms or \
-neither, an unknown selection, two selections that do not touch, a gap over 5 cm, a colour the texture does not have.")
+and tongue. The caps are named <selection>_cap and <selection>_cap_rest. 0 open edges is expected. A cap takes a texel the \
+texture already has; then `paint` it any colour (D49). Refused: both forms or neither, an unknown selection, two selections that \
+do not touch, a gap over 5 cm, a colour the texture does not have.")
             .changes().by_worker(),
         // ---- shape edits that keep the paint (Slice 3, D41) ----
         row("transform", "Mesh", "Move, turn or scale a selection, with an optional soft falloff into its neighbours",
@@ -626,7 +698,7 @@ on top (<name>_cap) that should stay, so select {and: [{selection: lower_jaw}, {
 thicken that with direction [0, -1, 0]: the jaw grows down and its sides read from the side. Side faces take the paint beside \
 the edge they grow from (`neighbours`), or one texel. On a skinned model the moved corners keep their weights. Refused: side \
 in or both on a part of a closed surface (it would dent it: use extrude with a negative distance), a paint colour the texture \
-does not have.")
+does not have. New faces take a texel the texture already has; then `paint` them any colour (D49).")
             .changes().by_worker(),
         row("extrude", "Mesh", "Push a selection out (or in) with new side faces round it",
             props(json!({"session": session(), "select": t("string", "a selection"), "distance": t("number", "metres along each spot's normal; negative goes in"),
@@ -637,7 +709,8 @@ does not have.")
             .help("Moves the selection's triangles by `distance` along their normals or by the vector `along` (give one), and joins \
 its border to where its neighbours still are with side faces (<select>_sides). The moved faces keep their paint; the side faces \
 take the paint beside the edge they grow from (`neighbours`) or one texel (darkest under the part, or the texel nearest \
-[r, g, b]). Refused: both or neither of distance and along, a zero move, a colour the texture does not have.")
+[r, g, b]); then `paint` <select>_sides any colour (D49). Refused: both or neither of distance and along, a zero move, a colour \
+the texture does not have.")
             .changes().by_worker(),
         row("inset", "Mesh", "Set a selection's border in by a distance, making a ring of faces (and push it in or out)",
             props(json!({"session": session(), "select": t("string", "a selection"), "by": {"type": "number", "exclusiveMinimum": 0, "description": "metres in from the border"},
@@ -674,7 +747,7 @@ stays exactly as it was, and pieces does not go up; only the pieces of the model
 a union cannot work on the edge a cut leaves shared by four triangles, nor on a cut part lying in place (refused in sculta's \
 words, nothing added). The selection names only the part's outside that shows. It takes \
 one texel of the texture as it is: the model's paint nearest `at`, the darkest, or the texel nearest [r, g, b]; a colour the \
-texture does not have within 90 is refused (painting new texels comes with the paint commands). On a skinned model its corners \
+texture does not have within 90 is refused; then `paint` the part's selection any colour (D49). On a skinned model its corners \
 take the weights of the nearest point of the model's surface (a hat follows the head). Refused: an unknown shape, a name already \
 used, a colour the texture does not have; with join, a part wholly inside the model, one that touches no part of it, and no \
 sculta fork built (bin/build-sculta, or the sculta binary in Settings).")
@@ -711,7 +784,7 @@ _r, left and right). Selections hold both halves. Refused: a plane that does not
             "{holes_filled, triangles_added, open_edges, selection, triangles, summary}", json!({"session": "dog-1a2b3c", "hole": 0}), worker)
             .help("Closes the opening with a fan of faces to its middle. The summary lists holes when open_edges is above 0: \
 {hole, edges, centre, across}, the longest first. Give one of hole, near or all. `neighbours` paints each new face with the strip \
-beside the edge it closes. Refused: no holes, an unknown hole, more or less than one of hole, near and all.")
+beside the edge it closes. New faces take a texel the texture already has; then `paint` the fill's selection any colour (D49). Refused: no holes, an unknown hole, more or less than one of hole, near and all.")
             .changes().by_worker(),
         row("reduce", "Mesh", "Fewer triangles, keeping the paint and the outline (a tool to choose, never forced)",
             props(json!({"session": session(), "to": {"type": "integer", "minimum": 4, "description": "the triangle count to reach"}, "select": t("string", "only inside a selection (its border stays)")}), &["session", "to"]),
@@ -1041,12 +1114,22 @@ pub fn recipes() -> Value {
         ]},
         {"ask": "add a part (hat, horn, collar)", "calls": [
             {"name": "look", "args": {"views": ["right", "front"], "ticks": true, "sheet": true}, "why": "where the part goes, in the model's own metres"},
-            {"name": "paint_at", "args": {"box": "a part of the model with the colour wanted"}, "why": "added parts take a texel the texture already has: find one near the colour wanted"},
+            {"name": "paint_at", "args": {"box": "a part of the model with the colour wanted"}, "why": "added parts take a texel the texture already has: find one near the colour wanted, then `paint` the part any colour"},
             {"name": "add", "args": {"shape": "cyl", "name": "hat_brim", "at": "on top of the head, sunk in a little", "size": "[wide, thin, wide]", "paint": "[r, g, b]", "join": true}, "why": "a hat is a flat cylinder (brim) and a taller one (crown); a horn is a cone turned with rot; a collar is a tube round the neck. join makes it one surface with the model (no seam, no extra piece); join before any cut"},
             {"name": "add", "args": {"shape": "cyl", "name": "hat_crown", "at": "on the brim", "size": "[narrower, tall, narrower]", "paint": "[r, g, b]", "join": true}},
             {"name": "look", "args": {"views": ["right", "front", "three_quarter"], "highlight": "hat_crown", "sheet": true}, "why": "it sits on the head, not floating or sunk"},
             {"name": "undo", "args": {}, "why": "a joined part is placed by adding it again: undo, then add with a better at, size or rot (without join, transform moves it instead)"},
             {"name": "weights", "args": {"bone": "head", "select": "hat_crown", "value": 1}, "why": "on a rigged model only, when it should follow one bone exactly (it already takes the weights of the surface nearest it)"}
+        ]},
+        {"ask": "change a part's colour", "calls": [
+            {"name": "look", "args": {"views": ["front", "right", "three_quarter"], "sheet": true}, "why": "see the part"},
+            {"name": "paint_at", "args": {"box": "around the part"}, "why": "its colour now"},
+            {"name": "select", "args": {"name": "legs", "where": "by paint with a box: {and: [{paint: {colour}}, {box}]}; or {linked: {from: {pick: {view, at}}}} from one point on a look picture; or {lasso: {view, points}}"}, "why": "check the select picture; fix the edges with next_to and not"},
+            {"name": "checkpoint", "args": {"tag": "before-paint"}},
+            {"name": "recolour", "args": {"select": "legs", "colour": "[r, g, b]"}, "why": "keeps the drawn shading and grain (\"black iron legs\", \"a deeper red comb\"); it never changes another part"},
+            {"name": "paint", "args": {"select": "band", "colour": "[r, g, b]"}, "why": "or: one flat new colour (a red collar band, a stripe); it never changes another part"},
+            {"name": "look", "args": {"views": ["front", "right", "three_quarter"], "sheet": true}, "why": "compare from the same views; rollback before-paint if it is wrong"},
+            {"name": "edit_save", "args": {"why": "one line: what changed", "by": "your name"}}
         ]},
         {"ask": "save and show", "calls": [
             {"name": "edit_save", "args": {"why": "one line: what changed", "by": "your name"}},
@@ -1252,6 +1335,9 @@ mod tests {
             "symmetrize",
             "fill",
             "reduce",
+            "paint",
+            "recolour",
+            "pick",
             "list_sets",
             "list_set",
             "list_versions",
@@ -1319,6 +1405,32 @@ mod tests {
             r.valid.contains(&"plane".to_string()),
             "nested forms are checked too: {r:?}"
         );
+        // select by a picture (D50): lasso, pick and linked, nested ones too
+        w(json!({"lasso": {"view": "front", "points": [[1, 2], [30, 2], [30, 40]], "size": 512, "through": true}})).unwrap();
+        w(json!({"lasso": {"view": {"from": [1, 1, 1], "at": [0, 0, 0]}, "points": [[1, 2], [30, 2], [30, 40]]}})).unwrap();
+        assert!(w(json!({"lasso": {"view": "front", "points": [[1, 2], [30, 2]]}})).is_err());
+        assert!(w(json!({"lasso": {"view": "front", "points": [[1, 2, 3], [30, 2], [3, 4]]}})).is_err());
+        assert!(w(json!({"lasso": {"view": "sideways", "points": [[1, 2], [30, 2], [3, 4]]}})).is_err());
+        assert!(w(json!({"lasso": {"points": [[1, 2], [30, 2], [3, 4]]}})).is_err());
+        w(json!({"pick": {"view": "right", "at": [212, 148]}})).unwrap();
+        assert!(w(json!({"pick": {"view": "right", "at": [212, 148], "through": true}})).is_err());
+        w(json!({"linked": {"from": {"pick": {"view": "right", "at": [212, 148]}}, "within": 60}})).unwrap();
+        w(json!({"and": [{"linked": {"from": {"selection": "a"}}}, {"not": {"lasso": {"view": "top", "points": [[0, 0], [9, 0], [9, 9]]}}}]})).unwrap();
+        let r = w(json!({"linked": {"from": {"cube": 1}}})).unwrap_err();
+        assert!(r.valid.contains(&"lasso".to_string()), "linked's from is a where: {r:?}");
+        assert!(w(json!({"linked": {"within": 3}})).is_err());
+        assert!(w(json!({"not": {"pick": {"view": "front", "at": [1, 2], "size": 9}}})).is_err());
+        // paint, recolour and pick (D49)
+        let paint = &find("paint").unwrap().args;
+        check(paint, &json!({"session": "s", "select": "legs", "colour": [24, 24, 28]}), "").unwrap();
+        assert!(check(paint, &json!({"session": "s", "select": "legs", "colour": [24, 24, 300]}), "").is_err());
+        assert!(check(paint, &json!({"session": "s", "select": "legs"}), "").is_err());
+        let rc = &find("recolour").unwrap().args;
+        check(rc, &json!({"session": "s", "select": "comb", "colour": [150, 20, 30], "strength": 0.5}), "").unwrap();
+        assert!(check(rc, &json!({"session": "s", "select": "comb", "colour": [150, 20, 30], "strength": 2}), "").is_err());
+        let pk = &find("pick").unwrap().args;
+        assert!(check(pk, &json!({"session": "s", "view": "front"}), "").is_err());
+        assert!(find("paint").unwrap().changes_model && find("recolour").unwrap().changes_model && !find("pick").unwrap().changes_model);
         // views: a name or a camera; colour_by: the four forms
         let look = &find("look").unwrap().args;
         check(look, &json!({"session": "s", "views": ["front", {"from": [1, 1, 1], "at": [0, 0, 0]}], "colour_by": "weight:jaw"}), "").unwrap();
@@ -1416,6 +1528,11 @@ mod tests {
                 && !names.contains(&"read_file")
         );
         assert_eq!(i["recipes"][0]["ask"], "open a mouth");
+        assert!(
+            i["recipes"].as_array().unwrap().iter().any(|r| r["ask"] == "change a part's colour"
+                && r["calls"].as_array().unwrap().iter().any(|c| c["name"] == "recolour")),
+            "the recipe for a part's colour is listed"
+        );
         let h = help("keys", &ctx).unwrap();
         assert_eq!(h["args"], find("keys").unwrap().args);
         assert!(h["call"].as_str().unwrap().contains("/api/keys"));

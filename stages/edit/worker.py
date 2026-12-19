@@ -25,6 +25,7 @@ import numpy as np  # noqa: E402
 import paths  # noqa: E402,F401
 import carve  # noqa: E402
 import clips as CL  # noqa: E402
+import lasso as LS  # noqa: E402
 import pack  # noqa: E402
 import paint as PT  # noqa: E402
 import raster as RA  # noqa: E402
@@ -51,8 +52,10 @@ class Worker:
         self.changing = {"select", "cut", "rig_auto", "bone_add", "bone_set", "skin_auto", "weights", "clip", "keys",
                          # Slice 3: shape edits that keep the paint (shape.py)
                          "transform", "thicken", "extrude", "inset", "delete", "add", "subdivide", "weld",
-                         "symmetrize", "fill", "reduce"}
-        self.reading = {"look", "measure", "slice", "paint_at", "selections", "frames", "check_motion", "summary"}
+                         "symmetrize", "fill", "reduce",
+                         # Slice 4: new colours (paint.py, D49)
+                         "paint", "recolour"}
+        self.reading = {"look", "measure", "slice", "paint_at", "selections", "frames", "check_motion", "summary", "pick"}
 
     @property
     def commands(self) -> list[str]:
@@ -127,11 +130,7 @@ class Worker:
 
     # ---- look -------------------------------------------------------------------------------------------------------
     def _frame(self, m: Model, X=None):
-        lo, hi = np.array(m.meta["frame"]["min"]), np.array(m.meta["frame"]["max"])
-        if X is not None:
-            used = X[np.unique(m.F)]
-            lo, hi = np.minimum(lo, used.min(0)), np.maximum(hi, used.max(0))
-        return lo, hi
+        return LS.frame(m, X)
 
     def _colour_by(self, m: Model, cb: str) -> str:
         if cb in ("bone",) or cb.startswith("weight:"):
@@ -157,16 +156,7 @@ class Worker:
         return heads, tails, m.bone_names()
 
     def _camera(self, v, lo, hi):
-        if isinstance(v, str):
-            if v not in RA.VIEWS:
-                raise Refused(f"no view named {v!r}", VIEWS)
-            return v, RA.named(v, lo, hi, self.model().front())
-        if isinstance(v, dict) and set(v) == {"from", "at"}:
-            try:
-                return "camera", RA.custom(v["from"], v["at"])
-            except ValueError as e:
-                raise Refused(str(e)) from e
-        raise Refused("a view is a name or {from, at}", [*VIEWS, "{from, at}"])
+        return LS.camera(self.model(), v, lo, hi)
 
     def r_look(self, a):
         m = self.model()
@@ -286,8 +276,8 @@ class Worker:
                 **near}, False
 
     # ---- select -----------------------------------------------------------------------------------------------------
-    def _sel_picture(self, m: Model, mask: np.ndarray, name: str) -> dict:
-        C = m.P[m.F[mask]].reshape(-1, 3)
+    def _sel_tiles(self, m: Model, mask: np.ndarray, name: str, hl: bool = True, around=None) -> list:
+        C = m.P[m.F[mask if around is None else around]].reshape(-1, 3)
         lo, hi = C.min(0), C.max(0)
         mlo, mhi = m.bounds()
         ctr = (lo + hi) / 2
@@ -296,11 +286,40 @@ class Worker:
         for v in ("right", "front", "three_quarter"):
             cam = RA.named(v, mlo, mhi, m.front())
             cam.c, cam.half = ctr, half
-            tiles.append(RA.picture(m, m.P, cam, 320, "paint", mask, False, f"{name}: {v}"))
+            tiles.append(RA.picture(m, m.P, cam, 320, "paint", mask if hl else None, False, f"{name}: {v}"))
+        return tiles
+
+    def _sel_picture(self, m: Model, mask: np.ndarray, name: str) -> dict:
+        tiles = self._sel_tiles(m, mask, name)
         sheet = Image.new("RGB", (320 * len(tiles), 320))
         for k, t in enumerate(tiles):
             sheet.paste(t, (320 * k, 0))
         return self.pic(f"select-{name}", sheet)
+
+    def _before_after(self, before: Model, after: Model, mask_before, mask_after, name: str, what: str) -> dict:
+        """The selection's three zoomed tiles from before (top row) and after (bottom row), no highlight: the paint itself."""
+        rows = [self._sel_tiles(before, mask_before, f"{name} before", hl=False),
+                self._sel_tiles(after, mask_after, f"{name} after", hl=False, around=mask_after)]
+        sheet = Image.new("RGB", (320 * 3, 640))
+        for r, tiles in enumerate(rows):
+            for k, t in enumerate(tiles):
+                sheet.paste(t, (320 * k, 320 * r))
+        return self.pic(f"{what}-{name}", sheet)
+
+    def _lasso_picture(self, m: Model, mask: np.ndarray, key: str, v: dict, name: str) -> dict:
+        """The view the lasso or pick was drawn on, as look draws it, with the polygon or point and the selection."""
+        from PIL import ImageDraw
+        size = int(v.get("size") or 512)
+        view, cam = LS.rest_camera(m, v.get("view"))
+        im = RA.picture(m, m.P, cam, size, "paint", mask, False, f"{name}: {key} on {view}")
+        dr = ImageDraw.Draw(im)
+        if key == "lasso":
+            pts = [tuple(map(float, p)) for p in v["points"]]
+            dr.line(pts + [pts[0]], fill=(255, 90, 60), width=2)
+        else:
+            x, y = map(float, v["at"])
+            dr.ellipse([x - 4, y - 4, x + 4, y + 4], outline=(255, 90, 60), width=2)
+        return self.pic(f"{key}-{name}", im)
 
     def c_select(self, m: Model, a):
         name = a["name"]
@@ -316,7 +335,42 @@ class Worker:
         b = m.P[m.F[mask]].reshape(-1, 3)
         res = {"name": name, "triangles": int(mask.sum()), "bounds": {"min": r4(b.min(0)), "max": r4(b.max(0))},
                "pictures": [self._sel_picture(m, mask, name)]}
+        drawn = WH.drawn_on(a["where"])
+        if drawn:
+            res["pictures"].append(self._lasso_picture(m, mask, drawn[0], drawn[1], name))
         return res, f"selected {name}: {int(mask.sum())} triangles" + (" (named again)" if again else "")
+
+    # ---- paint new colours (Slice 4, paint.py, D49) --------------------------------------------------------------------
+    def _paint_cmd(self, m: Model, a, fn):
+        name = a["select"]
+        mask = m.selection(name).copy()
+        before = self.model()
+        if "baseColor" not in m.tex:
+            raise Refused("the model has no base colour map to paint")
+        res = fn(m, mask)
+        res["pictures"] = [self._before_after(before, m, mask, m.selection(name), name, a.get("_what", "paint"))]
+        return res
+
+    def c_paint(self, m: Model, a):
+        col = a["colour"]
+        res = self._paint_cmd(m, a, lambda mm, k: PT.paint(mm, k, col))
+        mv = res["moved"]["triangles"]
+        return res, (f"painted {a['select']} {res['colour']} on {res['triangles']} triangles"
+                     + (f" ({mv} on the border given their own texels" + (f", {res['moved']['turned']} turned" if res['moved']['turned'] else "") + ")" if mv else "")
+                     + f"; {res['free_after']:.0%} of the texture free")
+
+    def c_recolour(self, m: Model, a):
+        s = float(a.get("strength", 1))
+        if s == 0:
+            raise Refused("strength 0 changes nothing: nothing to do")
+        a = dict(a, _what="recolour")
+        res = self._paint_cmd(m, a, lambda mm, k: PT.recolour(mm, k, a["colour"], s))
+        corr = res["detail_kept"]["lightness_corr"]
+        return res, (f"recoloured {a['select']} toward {list(a['colour'])}: mean {res['mean_before']} → {res['mean_after']}"
+                     + (f", shading kept (lightness corr {corr:.3f})" if corr is not None else ""))
+
+    def r_pick(self, a):
+        return LS.pick_at(self.model(), a), False
 
     def r_selections(self, a):
         m = self.model()

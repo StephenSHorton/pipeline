@@ -20,7 +20,7 @@ def summary(changed=None):
     return {"triangles": st["triangles"], "triangles_from": 100, "selections": sorted(st["selections"]),
             "joints": st["bones"], "clips": st["clips"], "skinned": bool(st["bones"]), "changed": changed}
 print(json.dumps({"hello": "pipeline-edit-worker", "protocol": int(os.environ.get("FAKE_PROTOCOL", "1")),
-                  "commands": ["open", "load", "save", "summary", "look", "select", "selections", "keys", "bone_add", "clip", "cut"]}), flush=True)
+                  "commands": ["open", "load", "save", "summary", "look", "select", "selections", "keys", "bone_add", "clip", "cut", "paint"]}), flush=True)
 for line in sys.stdin:
     q = json.loads(line); cmd, a = q["cmd"], q["args"]
     out = {"id": q["id"], "ok": True, "changed": False, "result": None}
@@ -34,6 +34,12 @@ for line in sys.stdin:
     elif cmd == "select":
         st["selections"][a["name"]] = 12; st["triangles"] += 2; save()
         out.update(changed=True, result={"name": a["name"], "triangles": 12, "summary": summary("selected " + a["name"])})
+    elif cmd == "paint":
+        # a paint writes the map it changed into model/tex/ (docs/edit-worker.md section 3)
+        os.makedirs(os.path.join(model, "tex"), exist_ok=True)
+        open(os.path.join(model, "tex", "baseColor.png"), "w").write(json.dumps(a["colour"]))
+        st["maps_changed"] = ["baseColor"]; save()
+        out.update(changed=True, result={"summary": summary("painted " + a["select"])})
     elif cmd == "selections":
         out["result"] = [{"name": k, "triangles": v} for k, v in st["selections"].items()]
     elif cmd == "bone_add":
@@ -837,4 +843,31 @@ fn list_and_stop_do_not_wait_for_a_long_call() {
         assert!(long.join().unwrap().is_err());
     });
     assert!(!w.asset.join("edits").exists());
+}
+
+#[test]
+fn undo_after_a_paint_puts_the_maps_back() {
+    let w = world();
+    let id = w.open();
+    let dir = w.asset.join("edits").join(&id);
+    let tex = dir.join("model/tex/baseColor.png");
+    let paint = |c: [u8; 3]| {
+        w.call("paint", json!({"session": id, "select": "legs", "colour": c}))
+            .unwrap()
+    };
+    paint([24, 24, 28]);
+    assert_eq!(std::fs::read_to_string(&tex).unwrap(), "[24, 24, 28]");
+    paint([200, 10, 10]);
+    assert_eq!(std::fs::read_to_string(&tex).unwrap(), "[200, 10, 10]");
+    w.call("undo", json!({"session": id})).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&tex).unwrap(),
+        "[24, 24, 28]",
+        "undo puts the first paint's map back"
+    );
+    w.call("undo", json!({"session": id})).unwrap();
+    assert!(!tex.exists(), "undo past the first paint gives the opened maps");
+    let state: Value =
+        serde_json::from_slice(&std::fs::read(dir.join("model/state.json")).unwrap()).unwrap();
+    assert!(state.get("maps_changed").is_none());
 }

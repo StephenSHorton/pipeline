@@ -148,7 +148,10 @@ enum Trouble {
 
 fn timeout_of(cmd: &str) -> Duration {
     Duration::from_secs(match cmd {
-        "look" | "frames" => 120,
+        // a select may draw a lasso's view (D50); pick draws one view
+        "look" | "frames" | "select" | "pick" => 120,
+        // our pick (D49): the footprints loop over triangles in Python; a subdivided model of 90,000 takes tens of seconds
+        "paint" | "recolour" => 180,
         "open" | "save" | "load" | "subdivide" => 180,
         // folding a large mesh down runs in Python: 149 s for 90,000 triangles to 2,000 on this Mac (2026-12-18)
         "reduce" => 600,

@@ -351,6 +351,9 @@ words. Events: `edit-event` `{asset, name, session, from, by, state (open, chang
 | `paint_at` | Inspect | `box`, `point`, `select`, **`session`** | everywhere | The paint at a point, box or selection, and the darkest spot there |
 | `select` | Select | **`name`**, **`session`**, **`where`** | everywhere | Name a set of triangles by place; later commands use the name (changes the model) |
 | `selections` | Select | **`session`** | everywhere | The named selections |
+| `paint` | Paint | **`colour`**, **`select`**, **`session`** | everywhere | Give a selection one new colour (any RGB); nothing else on the model changes (changes the model) |
+| `recolour` | Paint | **`colour`**, **`select`**, **`session`**, `strength` | everywhere | Move a selection's paint toward a colour, keeping its drawn shading, grain and speckle (changes the model) |
+| `pick` | Paint | **`at`**, **`session`**, `size`, **`view`** | everywhere | What lies under one pixel of a view: triangle, point, normal, colour, selections |
 | `cut` | Mesh | `between`, `cap`, `gap`, `plane`, **`session`** | everywhere | Cut a selection free (or along a plane) in place; split faces keep their UVs, caps take a painted texel (changes the model) |
 | `transform` | Mesh | `falloff`, `move`, `pivot`, `rotate`, `scale`, **`select`**, **`session`** | everywhere | Move, turn or scale a selection, with an optional soft falloff into its neighbours (changes the model) |
 | `thicken` | Mesh | **`depth`**, `direction`, `paint`, **`select`**, **`session`**, `side` | everywhere | Give a thin part depth along its normals (or one way), closing its rim (changes the model) |
