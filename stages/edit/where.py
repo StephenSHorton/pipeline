@@ -11,6 +11,11 @@ A cut's two sides are apart (their spots 5e-5 m from each other), so next_to a c
 the cut: {"and": [{"selection": "jaw_skin"}, {"not": {"next_to": "lower_jaw_cap"}}]} is the jaw without that rim.
 
 A plane {point, normal, side} keeps the side the normal points to (`above`, the default) or the other (`below`).
+lasso {view, points, size, through}, pick {view, at, size} and linked {from, within} select by what a picture shows
+(lasso.py, D50): the triangles drawn inside a polygon on a named view as `look` draws it (only those seen there unless
+through), the one triangle under a pixel, and the triangles grown from a where across shared edges while the paint stays
+within `within` of theirs.
+
 Pieces are numbered by size, the largest first (0), as the summary counts them. Unknown keys and names are refused
 with the valid ones, never ignored. No model, CPU only.
 """
@@ -20,7 +25,7 @@ import numpy as np
 
 from model import Model, Refused
 
-KEYS = ("box", "sphere", "plane", "piece", "selection", "next_to", "paint", "and", "or", "not")
+KEYS = ("box", "sphere", "plane", "piece", "selection", "next_to", "paint", "lasso", "pick", "linked", "and", "or", "not")
 
 
 def _vec(v, what):
@@ -79,21 +84,20 @@ def evaluate(m: Model, w, C: np.ndarray | None = None, planes: dict | None = Non
         col = np.asarray(v["colour"], float)
         if col.shape != (3,):
             raise Refused("paint.colour must be three numbers [r, g, b], 0 to 255")
-        if "baseColor" not in m.tex or "TEXCOORD_0" not in m.A:
-            raise Refused("the model has no base colour texture to select by paint")
-        tex = m.tex["baseColor"]
-        H, W = tex.shape[:2]
-        # a pixel texture is speckled: a triangle's paint is the mean of 28 points spread over its texture
-        k = np.arange(7)
-        a, b = np.meshgrid(k, k, indexing="ij")
-        keep = a + b <= 6
-        bary = np.c_[a[keep], b[keep], 6 - a[keep] - b[keep]] / 6.0
-        bary = (bary + 1 / 3) / 2                       # pulled halfway to the middle: off the triangle's edges
-        uv = np.einsum("pk,tkc->tpc", bary, m.A["TEXCOORD_0"][m.F])
-        i = np.clip((uv[..., 1] * H).astype(int), 0, H - 1)
-        j = np.clip((uv[..., 0] * W).astype(int), 0, W - 1)
-        off = np.abs(tex[i, j, :3].astype(float).mean(1) - col).sum(-1)
+        import lasso as LS
+        off = np.abs(LS.tri_paint(m) - col).sum(-1)
         return off <= float(v.get("within", 90))
+    if k in ("lasso", "pick", "linked"):
+        import lasso as LS
+        if not isinstance(v, dict):
+            raise Refused(f"{k} takes an object")
+        if k == "lasso":
+            return LS.lasso(m, v)
+        if k == "pick":
+            return LS.pick(m, v)
+        if "from" not in v:
+            raise Refused("linked takes {from: <a where>, within}", ["from", "within"])
+        return LS.linked(m, evaluate(m, v["from"], C, planes), float(v.get("within", 90)))
     if k in ("and", "or"):
         if not isinstance(v, list) or not v:
             raise Refused(f"{k} takes a list of wheres")
@@ -126,3 +130,19 @@ def without_planes(w):
         rest = [x for x in v if not (isinstance(x, dict) and set(x) == {"plane"})]
         return {"and": rest} if rest else None
     return w
+
+
+def drawn_on(w):
+    """The first lasso or pick in a where (searched through and, or, not and linked's from), as (key, its object)."""
+    if not isinstance(w, dict) or len(w) != 1:
+        return None
+    (k, v), = w.items()
+    if k in ("lasso", "pick") and isinstance(v, dict):
+        return k, v
+    kids = v if k in ("and", "or") and isinstance(v, list) else [v] if k == "not" else \
+        [v.get("from")] if k == "linked" and isinstance(v, dict) else []
+    for x in kids:
+        r = drawn_on(x)
+        if r:
+            return r
+    return None

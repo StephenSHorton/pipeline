@@ -95,8 +95,9 @@ def custom(frm, at) -> Camera:
     return Camera(frm - at, (0, 1, 0), at, dist / 2)
 
 
-def rasterise(X: np.ndarray, F: np.ndarray, cam: Camera, size: int):
-    """(tri id (H, W) or -1, barycentrics (H, W, 3)) for the corners X (n, 3) and triangles F."""
+def rasterise(X: np.ndarray, F: np.ndarray, cam: Camera, size: int, depth: bool = False):
+    """(tri id (H, W) or -1, barycentrics (H, W, 3)) for the corners X (n, 3) and triangles F; with depth, also the
+    depth buffer (H, W): q . d, larger is nearer the camera, -inf over the background."""
     sx, sy, sz = cam.project(X, size)
     tid = np.full((size, size), -1, np.int64)
     bary = np.zeros((size, size, 3))
@@ -128,7 +129,7 @@ def rasterise(X: np.ndarray, F: np.ndarray, cam: Camera, size: int):
         sub[mk] = z[mk]
         tid[y0:y1 + 1, x0:x1 + 1][mk] = t
         bary[y0:y1 + 1, x0:x1 + 1][mk] = np.stack([w0, w1, w2], -1)[mk]
-    return tid, bary
+    return (tid, bary, zb) if depth else (tid, bary)
 
 
 def texel(tex: np.ndarray, uv: np.ndarray) -> np.ndarray:
