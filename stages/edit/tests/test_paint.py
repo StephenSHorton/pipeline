@@ -454,3 +454,41 @@ def test_paint_after_the_bark_keeps_weights_and_clips(made, tmp_path):
     w.ok("save", dir=str(out))
     rep = check_master(out / "master.glb", 64, 100000)
     assert rep["passed"], fails(rep)
+
+
+# ---- the farm dog, when the set is there (read only: only in memory and a save to the test's own folder) ------------
+ASSETS = Path(os.environ.get("PIPELINE_ASSETS") or ROOT.parent / "pipeline-assets")
+DOG = ASSETS / "app" / "farm-gen" / "dog" / "takes" / "2" / "export" / "dog"
+
+
+@pytest.mark.skipif(not (DOG / "master.glb").is_file(), reason="the farm dog is not there (PIPELINE_ASSETS)")
+def test_bands_round_the_dog_fit_and_a_turned_save_passes(tmp_path):
+    import pack
+    m = Model.from_master(DOG / "master.glb", DOG / "asset.json", "dog", "animal", None, 1107)
+    lo, hi = m.bounds()
+    C = m.centroids()
+    turned = None
+    for f in (0.62, 0.67, 0.72, 0.77, 0.82):        # 3 cm bands across the body, front to back
+        z = lo[2] + f * (hi[2] - lo[2])
+        band = np.abs(C[:, 2] - z) <= 0.015
+        c = m.clone()
+        r = PT.paint(c, band, [180, 20, 40])
+        assert r["moved"]["triangles"] > 0
+        if f == 0.62:
+            unselected_same(m, c, band)
+        if r["moved"]["turned"] and turned is None:
+            turned = c
+    assert turned is not None, "at least one band needs a quarter turn"
+    pack.save(turned, tmp_path / "out")
+    rep = check_master(tmp_path / "out" / "master.glb", 512, 100000)
+    assert rep["passed"], fails(rep)
+    ids = {r["id"]: r["status"] for r in rep["rows"]}
+    assert ids.get("normal_green") == "ok"
+    # recolour keeps the fur's drawn pattern
+    c = m.clone()
+    body = np.abs(C[:, 2] - (lo[2] + 0.5 * (hi[2] - lo[2]))) <= 0.05
+    try:
+        r = PT.recolour(c, body, [90, 60, 40], 1)
+        assert r["detail_kept"]["lightness_corr"] >= 0.95
+    except Refused as e:
+        assert "no room" in e.error

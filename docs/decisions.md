@@ -1040,7 +1040,7 @@ These follow from the decisions above and the corrections below.
   - **The other maps.** Normal, occlusion and metal-roughness are never changed in place, only copied with a moved
     triangle, so a painted part is still shaded by the bake. Paint never makes anything metal. Nothing is baked again.
   - **The colour grid.** Painted and recoloured values snap to the bake's colour depth (`bake.sculta_bake.color_bits`,
-    6 on every baked master: multiples of 4, at most 252); with none, to whole numbers.
+    6 on the three copies measured: multiples of 4, at most 252); with none, to whole numbers.
   - **Recolour's maths.** In OKLab (Björn Ottosson's): L' = L + s (t_L - r_L) and (a', b') = (a, b) + s (t_ab - r_ab),
     r the part's mean, t the target, s the strength. A colour out of gamut keeps L' and loses chroma (bisection
     toward grey). The answer gives the lightness correlation and spread ratio before and after, and the share at a
@@ -1066,21 +1066,31 @@ These follow from the decisions above and the corrections below.
     same island (74 on the bench's iron, 19 on a band round the dog's neck); none with another island. Moving whole
     islands as boxes, the first try, failed on all three (bench iron 4 of 14 groups, the hen's red parts 2 of 6, the
     dog's neck bands 2 of 2: their padded boxes reach 70 x 125 texels where the largest free square is about 47).
-    Moving each border triangle's shape fitted every test selection: bench iron (74 movers of 650), the bench's legs
-    (71 of 491), the hen's red (23 of 26), and 8 of 10 dog bands straight, all 10 with quarter turns. Moving the
-    border's corners inward instead cleared only 29 of the bench's 74 conflicts and 3 of the dog's 19.
+    Moving each border triangle's shape fitted the scratch script's test selections: bench iron (74 movers of 650),
+    the bench's legs (71 of 491), the hen's red (23 of 26), and dog bands (8 of 10 straight, all 10 with quarter
+    turns). Moving the border's corners inward instead cleared only 29 of the bench's 74 conflicts and 3 of the dog's
+    19. **The built commands fit less on the dog:** bands across its body at 0.62 to 0.82 of its length, 3 cm deep,
+    all 5 fit (25 to 74 movers, 3 of them with 2 to 5 turned); 6 cm deep, only 1 of 5 (the others refused, 3 to 27
+    border triangles with no room). A saved master holding turned triangles passes check_master with MikkTSpace,
+    normal_green OpenGL.
   - **Padding 1 texel.** Nearest sampling needs none; one keeps a part's own colours beside it if an engine makes
     mipmaps anyway (C10, untested on Roblox); 2 failed one dog band even with turns.
   - **The bake's own grid**, so a painted part does not read as finer than the rest.
-  - **Additive OKLab lightness.** Bench iron toward [20, 20, 22]: lightness correlation 0.989 and spread ratio 1.03
-    (multiplicative L: 0.947 and 0.45, the shading flattened). The hen's comb toward [150, 20, 30]: 0.996 and 0.95
-    (multiplicative 0.993 and 0.77).
+  - **Additive OKLab lightness.** In the scratch script, bench iron toward [20, 20, 22]: lightness correlation 0.989
+    and spread ratio 1.03 (multiplicative L: 0.947 and 0.45, the shading flattened); the hen's comb toward
+    [150, 20, 30]: 0.996 and 0.95 (multiplicative 0.993 and 0.77). With the built `recolour`: the bench's grey legs
+    (515 triangles) toward [20, 20, 22], mean [81, 79, 72] to [20, 19, 21], correlation 0.996, spread 1.03, 0.2% at a
+    channel's end, saved over HTTP as the next version with 0 FAIL; the hen's red (26 triangles, `paint` within 90 of
+    [216, 54, 62]) toward [150, 20, 30], mean [176, 66, 73] to [138, 29, 41], correlation 1.00, spread 1.01, but 75% of
+    its texels at a channel's end: that red is out of gamut darker, so its chroma is cut and it lands short of the target.
   - **180 s for paint and recolour** in the core: the footprints loop over triangles in Python.
 - **What it costs:** a moved triangle makes a texture seam along its edges (exact copies, so nothing shows under
   nearest sampling), and `reduce` never folds across a seam (D42), so a painted part reduces less freely. Repeated
   paints use free space; texels a mover left behind come back only when no triangle reads them. Free space measured
-  at least 2 texels from anything in use: bench 26%, hen 19%, dog 17%. One large triangle of the dog's flank
-  (about 670 texels with padding) finds no room on its own: the largest free square there is about 51.
+  at least 2 texels from anything in use: bench 26%, hen 19%, dog 17%. On the dog the room runs out first: one large
+  triangle of its flank (about 670 texels with padding) finds no place on its own (the largest free square is about
+  51), and 4 of 5 bands 6 cm deep are refused. A red collar band on the dog fits only narrow (3 cm), until the
+  texture can grow.
 - **Open for the owner:** growing the texture when it is full (it changes the asset's texture size, a choice per asset,
   D28, and needs every map, `settings.size`, the save's `--size` and asset.json's `textures` changed together), and
   whether painted iron should be metal (paint never makes metal today; metal on parts not declared metal fails the
