@@ -1,4 +1,4 @@
-# The edit worker protocol (D33, Slices 1 and 3)
+# The edit worker protocol (D33, Slices 1, 3 and 4)
 
 How the app's core (Rust, `app/core/src/edit.rs`) talks to the Python edit worker (`stages/edit/worker.py`). The core
 owns the HTTP side, the command table, argument checks, sessions, snapshots, undo, the log and saving a version. The
@@ -85,6 +85,7 @@ A refusal:
     session.json        core: {id, asset, from, stem, by, opened, history, tags, seq}
     edit.json           core: the log, one entry per call (section 5)
     model/              worker: the live model, everything needed to go on (format the worker's own)
+    model/tex/<map>.png worker: each map a paint changed (D49), lossless; state.json maps_changed lists them
     snaps/<k>/          core: a copy of model/ after change k (k = 0 is the model as opened)
     pictures/           worker: every PNG a call drew
     worker.log          core: the worker's stderr
@@ -93,6 +94,11 @@ A refusal:
 - **`model/` is the whole state.** Before it answers a request with `changed: true`, the worker writes everything it
   holds to `model/`: a later worker started with `load` must carry on exactly where this one stopped. Requests answered
   with `changed: false` never write in `model/`.
+- **The maps.** Until a paint, the maps are read from the opened file (`model/source.glb`). A command that writes
+  texels (`paint`, `recolour`) writes each changed map to `model/tex/<map>.png` and lists it in `state.json`
+  `maps_changed`; `load` reads exactly the maps that list names from `tex/` over the opened file's, never by which
+  files happen to be there. So a snapshot, undo, rollback and a new worker carry the paint, and a snapshot from
+  before any paint (an empty list) gives the opened maps.
 - **Snapshots are the core's.** After each `changed: true` answer the core copies `model/` to `snaps/<k>/` (clones on
   APFS). `undo` and `rollback` copy a snapshot back over `model/` and send `load`. A worker that dies loses nothing: the
   core puts the newest snapshot back and starts a new worker with `load`.
@@ -110,7 +116,7 @@ The core sends these; callers never see them by these names.
 | `open` | `master` (absolute path of the version's `export/<stem>/master.glb`, else `<stem>.glb`), `asset_json` (its asset.json or null), `stem`, `kind` (D34, or null), `height_m` (the asset's real height, D31, or null), `budget` (the kind's triangle budget), `faces` (the setting, or null), `settings` (the version's merged settings) | the summary (section 6). The worker resolves the kind as make-asset does (`stages/common/kinds.py`: the setting, the guess kept with the height, the asset's own words, else prop) and answers it with `kind_from`. It keeps the budget (`faces` when it is a number, else the kind's) with the model but does not answer it: an edit has no triangle budget (D41). The core keeps the worker's kind; its own budget is only the floor of check_master's limit at save. Reads the GLB with every map and extra, writes `model/`. A model it cannot hold is refused in words ("this model has 2 meshes; only one is supported") |
 | `load` | none | the summary, read back from `model/` |
 | `summary` | none | the summary |
-| `save` | `dir` (absolute, an empty folder the core made: the new version's `export/<stem>/`) | `{files: ["master.glb", "asset.json"], rigged, clips: [names], summary}`. Writes `dir/master.glb` **compacted** (no unused corners or bytes, so `check_master`'s `no_dense` and `no_extra_bytes` pass), with the material and all four maps kept, plus the skin and clips when there are any; and `dir/asset.json`: the opened asset.json (or, with none, what `stages/export/master/master.py` writes) with these fields brought up to date, named as master.py names them: `master.bytes` and `master.sha256` (of the new file; `master.from` = `{path, bytes, sha256}` of the opened master, `master.changes` = `[]`, `master.proof` = null), `size_m {x, y, z}` (rounded to 4 places, as check_master compares them), `bounds_m {min, max}`, `mesh {meshes, primitives, triangles, vertices, attributes}`, `rig` = `{skins, joints (a count), clips: [names]}` when skinned else null, `static` = not skinned, `collider` (worked out again as master.py does), `engines` = `{}`. Everything else (material, delit, textures, bake) is kept as it was. It never runs check_master itself: the core does, and the core also copies `dir/master.glb` to the new version's `<stem>.glb`, the model the app shows |
+| `save` | `dir` (absolute, an empty folder the core made: the new version's `export/<stem>/`) | `{files: ["master.glb", "asset.json"], rigged, clips: [names], summary}`. Writes `dir/master.glb` **compacted** (no unused corners or bytes, so `check_master`'s `no_dense` and `no_extra_bytes` pass), with the material and all four maps kept, plus the skin and clips when there are any; and `dir/asset.json`: the opened asset.json (or, with none, what `stages/export/master/master.py` writes) with these fields brought up to date, named as master.py names them: `master.bytes` and `master.sha256` (of the new file; `master.from` = `{path, bytes, sha256}` of the opened master, `master.changes` = `[]`, `master.proof` = null), `size_m {x, y, z}` (rounded to 4 places, as check_master compares them), `bounds_m {min, max}`, `mesh {meshes, primitives, triangles, vertices, attributes}`, `rig` = `{skins, joints (a count), clips: [names]}` when skinned else null, `static` = not skinned, `collider` (worked out again as master.py does), `engines` = `{}`. Everything else (material, delit, textures, bake) is kept as it was. Each image a changed map is drawn from (`maps_changed`) is written again from the session's pixels as PNG in the image's own mode; every other image keeps its bytes exactly; asset.json's `master.maps_changed` lists the maps written again and `master.unchanged` names what is not. It never runs check_master itself: the core does, and the core also copies `dir/master.glb` to the new version's `<stem>.glb`, the model the app shows |
 | `quit` | none | null |
 
 ### How the core saves (for reference; the worker does not do this)
@@ -163,11 +169,13 @@ lists the openings when `open_edges` is above 0, `front` is the way the model fa
 says `-z`, `+x` or `-x`, else `+z`; the named views turn with it, so `front` shows the face and `right` its right side, D46), `{hole, edges, centre, across}`, the longest first; `fill` takes
 `hole` by that number. A session opened before `triangles_from` was kept reads it from the opened file.
 
+`maps` is unchanged by a paint: the same four maps, at the same size.
+
 `changed` is one plain line for this command (null for `open`, `load` and `summary`); the app shows it on the open
 session's row (D33, plan section 5). `open`, `load` and `summary` answer the summary itself as `result`; every request
 answered with `changed: true` puts it at `result.summary`.
 
-## 7. The commands the worker serves (Slices 1 and 3)
+## 7. The commands the worker serves (Slices 1, 3 and 4)
 
 The arguments are the table's (`GET /api/<name>`), which is the source of truth for names, types and defaults. In short:
 
@@ -177,7 +185,7 @@ The arguments are the table's (`GET /api/<name>`), which is the source of truth 
 | `measure` | no | `what` (`bounds`, `height`, `distance`), `a`, `b` (points, for distance) | metres |
 | `slice` | no | `axis`, `bins`, `within` (`{min, max}`) | `bands: [{from, to, triangles, gap}]` |
 | `paint_at` | no | one of `point`, `box`, `select` | `{colour, brightness, darkest: {point, colour}}` |
-| `select` | yes | `name`, `where` (`box`, `sphere`, `plane {point, normal, side}`, `piece`, `selection`, `next_to` (a selection and every triangle with a corner on one of its spots: a cut part's rim along the cut), `paint {colour, within}` (a triangle's paint, the mean of 28 points over its texture, within `within`, default 90, of the colour; paint_at on a part gives its mean), `and`, `or`, `not`) | `{name, triangles, bounds, pictures}` |
+| `select` | yes | `name`, `where` (`box`, `sphere`, `plane {point, normal, side}`, `piece`, `selection`, `next_to` (a selection and every triangle with a corner on one of its spots: a cut part's rim along the cut), `paint {colour, within}` (a triangle's paint, the mean of 28 points over its texture, within `within`, default 90, of the colour; paint_at on a part gives its mean), `lasso {view, points, size, through}`, `pick {view, at, size}`, `linked {from, within}` (Slice 4, D50), `and`, `or`, `not`) | `{name, triangles, bounds, pictures}`; with a lasso or pick, `pictures[1]` is that view with the polygon or point and the selection |
 | `selections` | no | none | `[{name, triangles}]` |
 | `cut` | yes | `between` (`[selection, "rest"]`) or `plane`, `cap` (`{paint: "darkest" or [r, g, b], inside}`), `gap` | `{triangles_added, open_edges, caps: [names]}` |
 | `rig_auto` | yes | `kind` | `{joints: [{name, parent, head, tail}]}`, or a refusal naming why ("four-legged animals only in Slice 1") |
@@ -230,11 +238,25 @@ is `SCULTA` (the Settings field) else `target/release/sculta`; none is a refusal
 own refusals come back in its words: a model edge shared by more than two triangles (the hinge a `cut` leaves, D37)
 or pieces that overlap (a cut part lying in place) cannot be joined, so join parts before a cut.
 
+### Slice 4: new colours (`paint.py`, `lasso.py`, D49 and D50)
+
+`paint` and `recolour` change the model and write the maps they change to `model/tex/` (section 3). Neither changes
+anything outside the selection: a selected triangle sharing a texel with an unselected one first gets its own copy of
+every texel it reads, in all four maps, in free texture space with one texel of padding (turned a quarter turn only when
+it fits no other way, the normal map's vectors turned with it); its texture points move and its shared corners get
+copies. Colours snap to the bake's `color_bits`. A texture with no room refuses the whole command, changing nothing.
+
+| cmd | changes | args (besides `session`) | result |
+|---|---|---|---|
+| `paint` | yes | `select`, `colour` | `{triangles, texels_painted, colour (snapped), colour_asked, moved: {triangles, texels, turned}, in_place: {triangles}, free_before, free_after, grid_bits, pictures}` (pictures: the selection's three zoomed tiles before, top row, and after) |
+| `recolour` | yes | `select`, `colour`, `strength` (0 to 1, default 1; 0 refused: nothing to do) | `{triangles, texels, mean_before, mean_after, colour, strength, detail_kept: {lightness_corr, lightness_spread_ratio}, clipped, moved, in_place, grid_bits, pictures}` |
+| `pick` | no | `view` (a named view or `{from, at}`), `at` ([x, y] pixels), `size` (default 512) | `{triangle, view, at, point, normal, colour, piece, selections, depth_m}`, or `{triangle: null, view, at}` over the background |
+
 ## 8. When things go wrong
 
 | What | The core |
 |---|---|
 | The worker exits or its stdout closes mid-request | refuses the call ("the edit worker stopped: <last stderr line>; the session is as it was after the last change"), puts the newest snapshot back, starts a new worker with `load` at the next call |
-| No answer within the command's time (`look`/`frames` 120 s, others 60 s, `open`/`save` 180 s) | kills the worker, then as above |
+| No answer within the command's time (`look`, `frames`, `select`, `pick` 120 s; `open`, `save`, `load`, `subdivide`, `paint`, `recolour` 180 s; `reduce` 600 s; others 60 s) | kills the worker, then as above |
 | A line that is not JSON, or an answer with another `id` | as above, "the edit worker answered something that is not the protocol" |
 | A refusal | answers 400 `{error, valid}` to the caller and puts the snapshot back (section 2) |

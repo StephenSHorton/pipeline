@@ -1021,6 +1021,95 @@ These follow from the decisions above and the corrections below.
   to 96% flat (94% to 97% in the first try). At 2,000 the front hubs keep a small pit. Only the truck has round parts
   found, so it is the only evidence.
 
+### D49. Paint new colours: `paint` and `recolour` change one part and nothing else
+
+- **Decision:** two edit commands give a selection a colour the texture does not have. `paint` lays one flat colour.
+  `recolour` moves the part's paint toward a colour and keeps each texel's difference from the part's mean, so drawn
+  shading, grain and speckle stay. Neither changes anything outside the selection:
+  - **Footprint.** A triangle's footprint is every texel square its texture triangle overlaps by more than 1e-6 of a
+    texel: what nearest sampling can show on it.
+  - **Owned or moved.** A selected triangle whose footprint shares no texel with an unselected one is painted where
+    it is. One that does (on the part's border inside its texture island, a mirrored half, a cap or added part that
+    took one texel of the body) gets its own copy of every texel it reads, in all four maps, in free space. Its
+    texture points move with it; its corners shared with other triangles get copies. Faces of one texel that share
+    the same texel move together.
+  - **Placement.** Each mover's own shape (not its box), grown by the padding, goes to the first place in row order
+    where it lands only on texels no triangle touches (one FFT correlation per mover, largest first). Only when no
+    straight place fits is it tried turned 90, 180 and 270 degrees. A turn turns the normal map's tangent-space x and
+    y with it (exact in 8 bits: a swap and one 255 - v). The moved triangles' tangents are worked out again.
+  - **The other maps.** Normal, occlusion and metal-roughness are never changed in place, only copied with a moved
+    triangle, so a painted part is still shaded by the bake. Paint never makes anything metal. Nothing is baked again.
+  - **The colour grid.** Painted and recoloured values snap to the bake's colour depth (`bake.sculta_bake.color_bits`,
+    6 on every baked master: multiples of 4, at most 252); with none, to whole numbers.
+  - **Recolour's maths.** In OKLab (Björn Ottosson's): L' = L + s (t_L - r_L) and (a', b') = (a, b) + s (t_ab - r_ab),
+    r the part's mean, t the target, s the strength. A colour out of gamut keeps L' and loses chroma (bisection
+    toward grey). The answer gives the lightness correlation and spread ratio before and after, and the share at a
+    channel's end: information, never a limit.
+  - **The session holds the maps.** A changed map is kept in `model/tex/<map>.png` and listed in `state.json`
+    `maps_changed`, so undo, rollback, a new worker and save carry the paint with no change in the core. Save writes
+    the changed images from the session's pixels as PNG in the image's own mode and keeps every other image's bytes.
+    asset.json gains `master.maps_changed`; `material.delit` stays as declared (an AI's paint carries no light).
+  - **A full texture refuses.** No place for a mover refuses the whole command, changing nothing, and says how many
+    triangles did not fit and the texels they need.
+  - Edited versions still get no game files when saved (unchanged, D36). A painted master is a plain master (same size,
+    four maps, nearest), so whatever makes them later needs nothing for paint.
+- **Reason:** the editing plan (D33 to D36) and the rows after it name new colours as the next slice: "painting new texels
+  is Slice 4" (D42), "new colours need Slice 4's paint" (D43), and D47 ends "Black legs need their own decision". The
+  owner's own words for this work are not on record. The yes relayed with this build ("next editing step: yea")
+  answered a note that named rigged game files as the next editing step, so it is not a yes to painting; whether
+  painting is the step meant is open with the owner before this lands.
+- **Our picks, not the owner's words** (measured 2026-12-18 on copies of a park bench, the farm dog and the hen, with
+  scratch scripts while the slice was specified; the built commands were then run on the bench copy: the grey iron below
+  0.3 m, 515 triangles, painted [24, 24, 28] with 87 border triangles moved, none turned, no texel an unselected
+  triangle reads changed in any map, and check_master passed the saved master with MikkTSpace):
+  - **Only border triangles move, each by its own shape.** Every texel conflict was with an unselected triangle in the
+    same island (74 on the bench's iron, 19 on a band round the dog's neck); none with another island. Moving whole
+    islands as boxes, the first try, failed on all three (bench iron 4 of 14 groups, the hen's red parts 2 of 6, the
+    dog's neck bands 2 of 2: their padded boxes reach 70 x 125 texels where the largest free square is about 47).
+    Moving each border triangle's shape fitted every test selection: bench iron (74 movers of 650), the bench's legs
+    (71 of 491), the hen's red (23 of 26), and 8 of 10 dog bands straight, all 10 with quarter turns. Moving the
+    border's corners inward instead cleared only 29 of the bench's 74 conflicts and 3 of the dog's 19.
+  - **Padding 1 texel.** Nearest sampling needs none; one keeps a part's own colours beside it if an engine makes
+    mipmaps anyway (C10, untested on Roblox); 2 failed one dog band even with turns.
+  - **The bake's own grid**, so a painted part does not read as finer than the rest.
+  - **Additive OKLab lightness.** Bench iron toward [20, 20, 22]: lightness correlation 0.989 and spread ratio 1.03
+    (multiplicative L: 0.947 and 0.45, the shading flattened). The hen's comb toward [150, 20, 30]: 0.996 and 0.95
+    (multiplicative 0.993 and 0.77).
+  - **180 s for paint and recolour** in the core: the footprints loop over triangles in Python.
+- **What it costs:** a moved triangle makes a texture seam along its edges (exact copies, so nothing shows under
+  nearest sampling), and `reduce` never folds across a seam (D42), so a painted part reduces less freely. Repeated
+  paints use free space; texels a mover left behind come back only when no triangle reads them. Free space measured
+  at least 2 texels from anything in use: bench 26%, hen 19%, dog 17%. One large triangle of the dog's flank
+  (about 670 texels with padding) finds no room on its own: the largest free square there is about 51.
+- **Open for the owner:** growing the texture when it is full (it changes the asset's texture size, a choice per asset,
+  D28, and needs every map, `settings.size`, the save's `--size` and asset.json's `textures` changed together), and
+  whether painted iron should be metal (paint never makes metal today; metal on parts not declared metal fails the
+  check's `metal` row).
+
+### D50. Select by a picture: `lasso`, `pick` and `linked`, and the `pick` command
+
+- **Decision:** three `where` keys select what a picture shows, so any command takes the result by its selection name,
+  and one read-only command, `pick`, says what lies under a pixel.
+  - **One camera.** `look`, `lasso` and `pick` share one camera function (`lasso.py`): the frame when opened joined
+    with the bounds, the named view turned to the model's front, or `{from, at}`. At rest only.
+  - **`lasso {view, points, size, through}`.** A triangle is inside when its middle projects inside the polygon
+    (even-odd rule, picture pixels, (0, 0) the top-left, y down), as every `where` takes a triangle by its middle.
+    With `through: false` (the default) only the triangles seen there: those owning a pixel whose centre is inside the
+    polygon, or, for one smaller than a pixel, with its middle within 0.5% of the view's depth span of the nearest
+    surface there.
+  - **`pick {view, at, size}`.** The one triangle seen under that pixel.
+  - **`linked {from, within}`.** Grows from a where across shared edges (welded spots, so never across a cut or onto
+    another piece) to each neighbour whose paint is within `within` of the start triangles' mean paint.
+  - **The `pick` command** answers the triangle, the point and face normal, the colour shown, its piece, the selections
+    holding it and `depth_m` (metres behind the model's nearest point in that view), or `{triangle: null}`.
+  - **Pictures.** A `select` with a lasso or pick also answers that view with the polygon or point drawn and the
+    selection marked, so an AI sees what its pixels meant. On a `look` sheet the k-th view starts at x = k * size;
+    `select`'s zoomed pictures are no view's camera, and the help says not to lasso on them.
+- **Reason:** the same plan as D49: "paint the bench legs black" needs the legs selected, and a part drawn in a picture
+  is how someone who does not code, and an AI reading a picture, names one.
+- **Our picks, not the owner's words:** the 0.5% depth rule for triangles smaller than a pixel; `linked`'s default
+  within 90, the same as `paint`'s; 120 s in the core for `pick` and `select` (a select may now draw a view).
+
 ## Open (not decided)
 
 - **FBX for rigs.** sculta has no FBX export and BoneDry has none either. Keep a user-installed Blender for the
