@@ -119,10 +119,25 @@ def test_the_back_follows_the_spine_not_the_legs(parts):
     z = (m.V[:, 2] > p("hips")[2]) & (m.V[:, 2] < p("chest")[2])
     top = z & (m.V[:, 1] > m.V[z, 1].max() - 1e-6)
     assert top.sum() > 10 and W[np.ix_(top, legs)].sum(1).max() < 0.1
-    hold = SKIN.leg_hold(m, sk, b)
     for leg in sk.legs:
-        assert np.allclose(hold[b.parts[leg]], 1)
         assert W[np.ix_(b.parts[leg], [j for j in legs if sk.names[j].endswith(leg[-2:])])].sum(1).mean() > 0.7
+
+
+def test_the_haunch_swings_with_its_thigh_and_the_belly_does_not(parts):
+    """The outer skin beside the thigh follows that thigh; the line between the legs follows neither (two legs would
+    pull it opposite ways), and no spot follows a leg of the other side."""
+    m, b, sk = parts
+    W, _ = SKIN.weights(m, sk, b)
+    p = lambda n: sk.pos[sk.ix(n)]
+    of = lambda pre, end: [j for j, n in enumerate(sk.names) if n.startswith(pre) and n.endswith(end)]
+    trunk = ~np.any([b.parts[k] for k in b.parts], 0)
+    out = trunk & (m.V[:, 0] > 0.9 * p("back_shin_l")[0]) & (np.abs(m.V[:, 2] - p("back_thigh_l")[2]) < 0.03) \
+        & (m.V[:, 1] < (p("back_thigh_l")[1] + p("back_shin_l")[1]) / 2)
+    assert out.any() and W[np.ix_(out, of("back_", "_l"))].sum(1).min() > 0.5
+    middle = trunk & (np.abs(m.V[:, 0]) < 1e-3 + 0.15 * p("back_shin_l")[0])
+    assert middle.any() and W[np.ix_(middle, of(("front_", "back_"), ("_l", "_r")))].sum(1).max() < 0.05
+    left = trunk & (m.V[:, 0] > 0.02)
+    assert W[np.ix_(left, of(("front_", "back_"), "_r"))].max() < 0.05
 
 
 def test_froude_timing_slows_a_bigger_animal(parts):

@@ -2,13 +2,13 @@
 written here on scipy: each bone's weight is the steady temperature when the bone nearest each spot heats it and heat
 spreads over the surface. Each body part may only take the bones that belong to it (a leg its own leg's bones, the tail
 its tail's, the lower jaw the jaw and head), so a tail lying against a leg or a hanging ear never follows the wrong
-bone; heat still flows across the borders, so the bends stay soft. The trunk follows the spine, and the leg
-bones let go of it with distance from each leg (docs/decisions.md D56). At most four bones per spot, as glTF carries.
+bone; heat still flows across the borders, so the bends stay soft. The trunk follows the spine; the outer skin round
+each upper leg follows that leg, the belly's middle none (docs/decisions.md D56, D57). At most four bones per spot, as glTF carries.
 """
 from __future__ import annotations
 
 import numpy as np
-from scipy.sparse import coo_matrix, csgraph, diags
+from scipy.sparse import diags
 from scipy.sparse.linalg import splu
 
 from body import Body
@@ -16,24 +16,54 @@ from mesh import Mesh
 from skeleton import Skeleton
 
 
-LET_GO = 0.5     # of the leg's length: how far from the top of a leg, over the skin, its bones still move the trunk
+# where the trunk's skin follows a leg, as (all of it, none of it): shares of the way from the body's middle out to the
+# leg (ACROSS), of the way from the knee up to the leg's own joint (UP), and of half the leg's depth at its top (ALONG)
+ACROSS = (0.85, 0.25)
+UP = (0.7, 1.5)
+ALONG = (0.5, 2.6)
+MIDDLE = (0.8, 0.2)  # the same way out as ACROSS, after the evening out: the belly's middle line stays with the body
+EVEN = 0.14        # of the leg's length: how far that is evened out over the skin
 
 
-def leg_hold(m: Mesh, sk: Skeleton, b: Body) -> np.ndarray:
-    """Per spot, how much of the leg bones' pull it keeps: 1 on a leg and where the leg joins the trunk, fading to 0
-    over LET_GO of the leg's length, measured over the surface."""
-    e = np.unique(np.sort(np.r_[m.T[:, :2], m.T[:, 1:], m.T[:, [0, 2]]], 1), axis=0)
-    ln = np.linalg.norm(m.V[e[:, 0]] - m.V[e[:, 1]], axis=1) + 1e-12
-    G = coo_matrix((np.r_[ln, ln], (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), shape=(len(m.V),) * 2).tocsr()
-    hold = np.zeros(len(m.V))
-    for leg, chain in sk.legs.items():
-        if not b.parts[leg].any():
+def _ease(x, full, none):
+    t = np.clip((x - none) / (full - none), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def leg_hold(m: Mesh, sk: Skeleton, b: Body, L, area) -> np.ndarray:
+    """(spots, legs): how much of each spot follows each leg. A leg holds itself, and on the trunk the haunch (or
+    shoulder) round its upper bone on its own side, so that is seen to swing; not the belly, nor the skin between the
+    legs, which two legs would pull opposite ways."""
+    V = m.V
+    legs = list(sk.legs)
+    parts = np.array([b.parts[leg] for leg in legs])
+    other = np.any([b.parts[k] for k in b.parts if k not in legs], 0) & ~parts.any(0)
+    a, z = sk.pos[sk.ix("hips")], sk.pos[sk.ix("chest")]
+    mid = np.interp(V[:, 2], *zip(*sorted([(a[2], a[0]), (z[2], z[0])])))
+    out = np.zeros((len(V), len(legs)))
+    for i, leg in enumerate(legs):
+        root, knee = sk.pos[sk.legs[leg][0]], sk.pos[sk.legs[leg][1]]
+        own = parts[i]
+        if not own.any():
             continue
-        far = LET_GO * sk.pos[chain[0]][1]
-        d = csgraph.dijkstra(G, indices=np.where(b.parts[leg])[0], min_only=True, limit=far)
-        t = np.clip(1 - d / far, 0, 1)
-        hold = np.maximum(hold, t * t * (3 - 2 * t))
-    return hold
+        band = own & (V[:, 1] > 0.75 * knee[1])
+        half = max(float(np.ptp(V[band if band.sum() > 3 else own, 2])) / 2, 0.05 * knee[1])
+        side = 1.0 if leg.endswith("_l") else -1.0
+        reach = max(side * float(knee[0] - np.interp(knee[2], *zip(*sorted([(a[2], a[0]), (z[2], z[0])])))), 1e-6)
+        across = side * (V[:, 0] - mid) / reach
+        u = (V[:, 1] - knee[1]) / max(root[1] - knee[1], 1e-6)
+        axis = knee[2] + (root[2] - knee[2]) * np.clip(u, 0, 1)
+        h = (_ease(across, *ACROSS) * _ease(u, *UP) * _ease(np.abs(V[:, 2] - axis) / half, *ALONG))
+        h[other | (parts.any(0) & ~own)] = 0
+        h[own] = 1
+        t = (EVEN * knee[1]) ** 2
+        h = splu((diags(area) + t * L).tocsc()).solve(area * h)
+        h = np.where(own, h, h * _ease(across, *MIDDLE))
+        low = own & (V[:, 1] < 0.7 * knee[1])
+        h[low] = 1
+        h[other | (parts.any(0) & ~own)] = 0
+        out[:, i] = np.clip(h, 0, 1)
+    return out / np.maximum(out.sum(1, keepdims=True), 1.0)
 
 
 def seg_dist(P, a, b):
@@ -121,20 +151,27 @@ def weights(m: Mesh, sk: Skeleton, b: Body, top: int = 4) -> tuple[np.ndarray, d
     W, near = _heat(m, sk, b, D, A, L, area)
     # the nearest bone is a poor guide on the trunk: a shoulder blade lies just under the skin and the spine runs
     # through the middle, so the blades and thighs took most of the back and every step squeezed it. The trunk is
-    # weighed a second time without the leg bones, and theirs fade into that away from each leg
+    # weighed without the leg bones, and each leg's own bones come in only where leg_hold says
+    names = sk.names
     legless = A.copy()
-    on_leg = np.any([b.parts[leg] for leg in sk.legs], 0)
-    legless[np.ix_(~on_leg, [j for j, x in enumerate(sk.names) if x.startswith(("front_", "back_"))])] = False
-    hold = leg_hold(m, sk, b)[:, None]
+    legless[:, [j for j, x in enumerate(names) if x.startswith(("front_", "back_"))]] = False
+    for leg, chain in sk.legs.items():                        # a leg's own top fades into the bone it hangs from
+        legless[b.parts[leg], sk.parent[chain[0]]] = True
     T = _heat(m, sk, b, D, legless, L, area)[0]
-    # what a leg lets go of goes to the body, not to a tail hanging beside it: the tail keeps at most what it had
-    tail = [j for j, x in enumerate(sk.names) if x.startswith("tail")]
+    # what a leg does not hold goes to the body, not to a tail hanging beside it: the tail keeps at most what it had
+    tail = [j for j, x in enumerate(names) if x.startswith("tail")]
     if tail:
         T[:, tail] = np.minimum(T[:, tail], W[:, tail])
         T[T.sum(1) < 1e-9, sk.ix("hips")] = 1.0
         body = [j for j in range(nj) if j not in tail]
         T[:, body] *= ((1 - T[:, tail].sum(1)) / np.maximum(T[:, body].sum(1), 1e-12))[:, None]
-    W = hold * W + (1 - hold) * T
+    hold = leg_hold(m, sk, b, L, area)
+    W = (1 - hold.sum(1, keepdims=True)) * T
+    for i, (leg, chain) in enumerate(sk.legs.items()):
+        mine = np.zeros_like(A)
+        up = [sk.parent[chain[0]]] if leg.startswith("front") else []
+        mine[:, list(chain) + up] = True
+        W += hold[:, i:i + 1] * _heat(m, sk, b, D, mine, L, area)[0]
     W /= np.maximum(W.sum(1, keepdims=True), 1e-12)
     # the sole goes with the toe bone alone: a paw that is down must not be pulled along by the wrist or hock above
     # it (a blend of the two slid the planted paw forward as the paw rolled off its toes), easing into the blend
