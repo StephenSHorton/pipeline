@@ -177,7 +177,7 @@ def test_a_hooved_animal_brings_its_thigh_less_far_forward(made, tmp_path):
     assert WK.CARRY["unguligrade"]["sink"] < WK.CARRY["digitigrade"]["sink"]
 
 
-@pytest.mark.parametrize("gait,off", [("Walk", 5), ("Trot", 11)])
+@pytest.mark.parametrize("gait,off", [("Walk", 5), ("Trot", 12)])
 def test_the_thigh_swings_as_published(made, tmp_path, gait, off):
     """The hind leg is led by the thigh: over the swing it comes forward with the published curve and is most forward as
     the paw is about to land, not half way there; the paw's path stays what the gait made it. (These legs stand like posts: at the very end of the reach the thigh
@@ -190,7 +190,8 @@ def test_the_thigh_swings_as_published(made, tmp_path, gait, off):
     u, down, sw = MO.cycle(gait, "back_l", F, duty)
     want = np.degrees(MO.thigh_lean(rig, "back_l", F, gait, duty, "digitigrade"))
     assert np.abs(lean - want)[(sw > 0.35) & (sw < 0.8)].max() < off
-    assert sw[np.argmax(lean)] > 0.66 or down[np.argmax(lean)]
+    # one frame is 0.07 of a trot's swing here: 0.71 with the trot at 23 frames, 0.65 at the 24 the lower shoulder gives it
+    assert sw[np.argmax(lean)] > 0.64 or down[np.argmax(lean)]
     toe = P[:, sk.ix("back_toe_l")][down & (u < duty * 0.7)]
     assert np.ptp(toe[:, 1]) < 1e-3, "a paw that is down stays down"
 

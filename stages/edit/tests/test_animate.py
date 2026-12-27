@@ -122,7 +122,9 @@ def test_the_upper_joints_lie_in_the_flesh_at_real_proportions(words):
             assert ratio == pytest.approx(plan.thigh, rel=0.15), leg
         else:
             top = b.joints["front_shoulder_" + leg[-1]]
-            assert joint_angle(top, j["root"], j["knee"]) < 145, "the shoulder is a bend, not a post"
+            # a bend, not a post, and a paw's upper leg already leans: standing more upright, its elbow went 11 cm back into
+            # the flank at every step
+            assert joint_angle(top, j["root"], j["knee"]) < (125 if plan is B.DIGITIGRADE else 145)
 
 
 def test_a_point_is_put_in_the_flesh_nearby():

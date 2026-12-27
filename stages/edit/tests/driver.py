@@ -14,10 +14,13 @@ ROOT = EDIT.parents[1]
 
 
 class Worker:
-    def __init__(self, session: Path, env: dict | None = None):
+    def __init__(self, session: Path, env: dict | None = None, muscle: bool = False):
+        """muscle: skin as the app does. It takes minutes on the made-up animal's 4,000 triangles, so only the tests of the
+        skin itself and of the real dog ask for it."""
         self.session = Path(session)
         self.session.mkdir(parents=True, exist_ok=True)
-        self.p = subprocess.Popen([sys.executable, "-B", "-u", str(EDIT / "worker.py"), "--session", str(self.session)],
+        self.p = subprocess.Popen([sys.executable, "-B", "-u", str(EDIT / "worker.py"), "--session", str(self.session),
+                                   *([] if muscle else ["--no-muscle"])],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(self.session / "worker.log", "a"),
                                   text=True, cwd=ROOT, env={**os.environ, "PYTHONUNBUFFERED": "1", **(env or {})})
         self.hello = json.loads(self.p.stdout.readline())

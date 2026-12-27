@@ -1,0 +1,265 @@
+"""Skin weights with muscle under them, for any four-legged rig of skeleton.py.
+
+`skin(...)` fills the animal with soft tissue (muscle_tissue.py), poses it by its bones at moments of the clips given and
+in a fixed set of poses (muscle_poses.py), and finds the weights on those same bones, at most four a spot, whose plain
+blend comes nearest the skin over that tissue (muscle_fit.py), pushed clear of the body where it would go in
+(muscle_contact.py). Nothing is added to the file: no bones, no shapes, nothing an engine must know about.
+
+When the tissue cannot be made, does not settle, or gives a worse skin than the weights it began from, the plain rule is
+used: the outer skin of the thigh and upper fore leg goes with its bone and the rest relaxes round it; and when that is
+no better either, the weights it began from. The answer says which was used and why. The same input gives the same weights: there is no chance in it and no clock.
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+
+import numpy as np
+
+import muscle_geom as G
+import muscle_poses as PO
+import muscle_tissue as TS
+from muscle_contact import Finder
+from muscle_fit import Fit, blend
+
+SOFT = ("tail", "head", "jaw", "ear_l", "ear_r")    # the parts that keep the weights they came with
+NECK = 0.3           # so does skin that follows the neck or head more than this: the throat folds when the head goes down
+LOW = 0.62           # so does a leg below this share of its elbow's or stifle's height
+HOLD = 6.0           # how firmly the skin stays on the muscle, against keeping its own shape
+SLIDE = 0.15         # the share of that along the surface: skin slides over muscle
+LOOSE = 0.3          # where the muscle's surface is strained this much, the skin holds to it half as firmly: loose skin
+OUTER = {"back": 5.0, "front": 0.7}   # held this much more: the outside of the thigh and upper fore leg, where muscle shows
+FIRM = 0.1           # below the elbow and stifle the skin keeps its own shape more than it follows the muscle's
+SHARP = 2.0          # how much more a badly stretched edge counts than a slightly stretched one
+TURN = 6.0           # and an edge of a triangle about to turn over
+TIED = 8.0           # the plain rule: how firmly the outside of an upper leg goes with its bone
+ROUNDS = (None, 6, 4, 4)     # how many bones a spot may keep, round after round of looking for buried skin
+PRESS = 8.0          # how hard skin found inside the body is pushed out; much more pinches the leg
+GAP = 0.002          # and how far, as a share of the height
+FIXED = 0.35         # how much the fixed poses count together, beside the clips
+MOST = 8000          # triangles: past this the search for buried skin takes too much memory and time
+KEEP = 2e-3          # a slight pull to the weights it began from, where nothing else decides
+
+
+@dataclass
+class Skin:
+    weights: np.ndarray              # (spots, bones), at most four a spot, each row summing to 1
+    used: str                        # "muscle", "tied" (the plain rule) or "base" (the weights it was given)
+    why: str = ""                    # why it is not muscle
+    report: dict = field(default_factory=dict)
+
+
+@dataclass
+class _Job:
+    """What every step needs: the mesh, the skeleton, the poses and what the plain weights make of them."""
+    m: object
+    sk: object
+    parts: dict
+    base: np.ndarray
+    Pw: np.ndarray
+    Qw: np.ndarray
+    share: np.ndarray                # (poses,) how much each counts
+    clips: int                       # how many of the poses are moments of the clips
+    free: np.ndarray                 # (spots,) weights to find
+    allow: np.ndarray                # (spots, bones) which bones each may take
+    left: np.ndarray                 # (spots,) no tissue under these
+    legs: dict                       # leg -> how far up its upper bone each spot is, how far outside it, how far along
+    R: np.ndarray = None
+    plain: np.ndarray = None         # (poses, spots, 3) the skin of the base weights
+    look: Finder = None
+
+
+def _job(m, parts, sk, clips, base) -> _Job:
+    V, names = m.V, sk.names
+    Pw, Qw = PO.fixed(sk)
+    share, n = np.full(len(Pw), 1 / len(Pw)), 0
+    if clips:
+        Pc, Qc = PO.moments(clips)
+        n = len(Pc)
+        share = np.r_[np.full(n, (1 - FIXED) / n), share * FIXED]
+        Pw, Qw = np.concatenate([Pc, Pw]), np.concatenate([Qc, Qw])
+    soft = np.any([parts[k] for k in SOFT if k in parts] or [np.zeros(len(V), bool)], 0)
+    soft = soft | (base[:, [j for j, x in enumerate(names) if x.startswith("tail")]].sum(1) > 0.5)
+    neck = [names.index(x) for x in ("neck_1", "neck_2", "head", "jaw") if x in names]    # kept where a spot has some
+    high = base[:, neck].sum(1) > NECK
+    low = np.zeros(len(V), bool)
+    for leg, ch in sk.legs.items():
+        low |= (parts[leg] | (base[:, ch[1:]].sum(1) > 0.9)) & (V[:, 1] < LOW * sk.pos[ch[1]][1])
+    mid = middle(sk, V[:, 2])
+    allow = np.zeros((len(V), len(names)), bool)
+    allow[:, [sk.ix(x) for x in ("hips", "spine_1", "spine_2", "chest")]] = True
+    allow[:, neck] = base[:, neck] > 0.02
+    legs, near = {}, np.zeros(len(V), bool)
+    for leg, ch in sk.legs.items():
+        r, k = sk.pos[ch[0]], sk.pos[ch[1]]
+        side = 1.0 if leg.endswith("_l") else -1.0
+        size = float(np.linalg.norm(r - k))
+        u = ((V - k) @ (r - k)) / size ** 2
+        on = k + np.clip(u, 0, 1)[:, None] * (r - k)
+        along = np.abs(V[:, 2] - on[:, 2]) / size
+        legs[leg] = (u, side * (V[:, 0] - on[:, 0]), along)
+        # a spot on the trunk takes the bones of a leg on its own side, one near the middle line none
+        apart = side * (V[:, 0] - mid) > 0.12 * abs(r[0] - middle(sk, r[2]))
+        mine = parts[leg] | (apart & (along < 1.0) & (u < 1.9))
+        blade = sk.parent[ch[0]]
+        allow[np.ix_(mine, list(ch[:3]) + ([blade] if "shoulder" in names[blade] else []))] = True
+        near |= (along < 1.05) & (u > -0.6) & (u < 1.9)
+    free = near & ~soft & ~low & ~high
+    allow[~free] = False
+    j = _Job(m, sk, parts, base, Pw, Qw, share, n, free, allow, soft | low, legs)
+    j.R = G.quat_mat(Qw)
+    j.plain = blend(V, base, sk.pos, Pw, j.R)
+    j.look = Finder(V, m.T, free[m.T].any(1), m.height)
+    return j
+
+
+def middle(sk, z):
+    return TS.middle(sk.pos[sk.ix("hips")], sk.pos[sk.ix("chest")], z)
+
+
+def tissue_skin(j: _Job):
+    """The skin the muscle gives in every pose, how firmly each spot is held to it, and the tissue's own report."""
+    m = j.m
+    t = TS.build(m.V, m.T, j.sk, j.left, j.base, m.height)
+    n = len(t.spots)
+
+    def apart(x):
+        """How far the tissue's skin has to move so that none is buried; the parts without tissue stand as they are."""
+        whole = j.plain.copy()
+        whole[:, t.spots] = x[:, :n]
+        out = np.zeros_like(x)
+        out[:, :n] = j.look.apart(whole, GAP * m.height)[:, t.spots]
+        return out
+
+    X, note = TS.solve(t, j.sk, j.Pw, j.Qw, apart)
+    goal = j.plain.copy()
+    kept = j.left[t.spots] | ~t.bound
+    goal[:, t.spots] = np.where(kept[None, :, None], goal[:, t.spots], X[:, :n])
+    outer, shank = np.zeros(len(m.V)), np.zeros(len(m.V))
+    for leg, (u, out, along) in j.legs.items():
+        outer = np.maximum(outer, OUTER[leg.split("_")[0]] * np.clip((u + 0.1) / 0.2, 0, 1) * np.clip((1.05 - u) / 0.3, 0, 1)
+                           * np.clip((0.5 - along) / 0.15, 0, 1) * (out > 0))
+        shank = np.maximum(shank, j.parts[leg] * np.clip((0.1 - u) / 0.3, 0, 1))
+    under = np.zeros(len(m.V))
+    under[t.spots[~kept]] = 1
+    # where the tissue's own skin still lies in the body, and the skin over that place, nothing is asked for
+    lost = np.zeros(goal.shape[:2], bool)
+    f, a, _, b, *_ = j.look.find(goal)
+    for k in range(3):
+        lost[f, m.T[a, k]] = lost[f, m.T[b, k]] = True
+    loose = 1 / (1 + (_strain(m, goal) / LOOSE) ** 2)
+    return goal, HOLD * under * j.free * ~lost * ((loose + outer) * (1 - shank) + FIRM * shank), note
+
+
+def tied_skin(j: _Job):
+    """The plain rule: the outside of each upper leg goes with its bone; no other spot is asked for anything."""
+    goal, on = j.plain.copy(), np.zeros(len(j.m.V))
+    for leg, (u, out, along) in j.legs.items():
+        k = (u > 0.1) & (u < 0.75) & (out > 0) & (along < 0.35) & j.free
+        b = j.sk.legs[leg][0]
+        goal[:, k] = np.einsum("fab,vb->fva", j.R[:, b], j.m.V[k] - j.sk.pos[b]) + j.Pw[:, None, b]
+        on[k] = TIED
+    return goal, np.tile(on, (len(j.Pw), 1))
+
+
+def weights_for(j: _Job, goal, on, slide) -> np.ndarray:
+    """The weights nearest that skin, brought down to four a spot while skin found in the body is pushed out."""
+    L, area = j.m.laplacian()
+    f = Fit(j.m.V, j.m.T, L, area, j.sk.pos, j.Pw, j.R, j.base, j.free, j.allow, j.share)
+    f.sharp, f.turned = SHARP, TURN
+    N = np.stack([G.normals(x, j.m.T) for x in goal])
+    f.sweep(goal, N, on, slide, KEEP, 12)
+    for most in ROUNDS:
+        if most:
+            f.strongest(most)
+        f.contacts(j.look.find(f.X), PRESS, GAP * j.m.height)
+        f.sweep(goal, N, on, slide, KEEP, 8)
+    return f.weights()
+
+
+def judge(j: _Job, W) -> dict:
+    """What a skin does at the moments of the clips (of the fixed poses when there are none): the share of the skin round
+    the leg tops stretched over 1.5 times or under 0.67, skin buried (share of the height squared, in 1/10,000), and the
+    most triangles turned over at once."""
+    k = slice(0, j.clips or len(j.Pw))
+    T = j.m.T[j.look.look]
+    X = blend(j.m.V, W, j.sk.pos, j.Pw[k], j.R[k])
+    s = G.stretches(j.m.V, T, X)
+    n0 = np.cross(j.m.V[T[:, 1]] - j.m.V[T[:, 0]], j.m.V[T[:, 2]] - j.m.V[T[:, 0]])
+    n = np.cross(X[:, T[:, 1]] - X[:, T[:, 0]], X[:, T[:, 2]] - X[:, T[:, 0]])
+    a, b = np.linalg.norm(n0, axis=1), np.linalg.norm(n, axis=2)
+    over = ((n * n0).sum(2) < -0.5 * a * b) & (a > np.percentile(a, 10))
+    return dict(stretched=round(float((((s[..., 0] > 1.5) | (s[..., 1] < 0.67)) @ (a / a.sum())).mean()), 4),
+                buried=round(float(j.look.buried(j.look.find(X), len(X)).mean() / j.m.height ** 2 * 1e4), 2),
+                turned_over=int(over.sum(1).max()))
+
+
+def _strain(m, X):
+    """(poses, spots) how far the skin round each spot is from its rest shape."""
+    e = np.sqrt(((G.stretches(m.V, m.T, X) - 1) ** 2).sum(2))
+    a = np.linalg.norm(np.cross(m.V[m.T[:, 1]] - m.V[m.T[:, 0]], m.V[m.T[:, 2]] - m.V[m.T[:, 0]]), axis=1)
+    top, bot = np.zeros((len(m.V), len(X))), np.zeros(len(m.V))
+    for k in range(3):
+        np.add.at(top, m.T[:, k], (e * a).T)
+        np.add.at(bot, m.T[:, k], a)
+    return (top / np.maximum(bot, 1e-12)[:, None]).T
+
+
+def worse(now: dict, first: dict) -> bool:
+    """More skin buried, or more stretched; a third more stretched is still better when half the buried skin came out."""
+    room = 1.33 if first["buried"] > 1 and now["buried"] < 0.5 * first["buried"] else 1.0
+    return now["buried"] > first["buried"] + 0.5 or now["stretched"] > room * first["stretched"]
+
+
+def skin(m, parts, sk, clips, base, muscle: bool = True) -> Skin:
+    """m: the welded mesh (mesh.Mesh). parts: body.read's part masks over its spots. sk: the skeleton, joints at rest.
+    clips: (joint places (frames, bones, 3), turns (frames, bones, 4)) of each clip, in the model's space; may be empty.
+    base: (spots, bones) weights to begin from (skin.weights), kept on the head, tail and lower legs.
+    muscle: False goes straight to the plain rule."""
+    clock = time.process_time()
+    if len(m.T) > MOST:
+        return Skin(base, "base", f"the model has {len(m.T)} triangles and the muscle is made for at most {MOST}")
+    whys, rep = [] if muscle else ["the plain rule was asked for"], {}
+
+    def made(name, make) -> np.ndarray | None:
+        """The weights make() gives when they are better than the first ones; else None, and why."""
+        try:
+            W = make()
+            if isinstance(W, str):
+                whys.append(W)
+                return None
+            now = judge(j, W)
+        except (np.linalg.LinAlgError, ValueError, IndexError, RuntimeError, MemoryError) as e:     # Qhull's is a RuntimeError
+            whys.append(f"the {name} skin could not be made ({type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''})")
+            return None
+        rep[name] = now
+        if not np.isfinite(W).all() or worse(now, first):
+            whys.append(f"the {name} skin was worse than the one before ({now} against {first})")
+            return None
+        return W
+
+    def tissue():
+        goal, on, note = tissue_skin(j)
+        rep["tissue"] = note
+        if not np.isfinite(goal).all() or note["last_step"] > 0.02:
+            return "the muscle did not settle"
+        if note["inverted_worst"] > 0.01 * note["cells"]:
+            return f"{note['inverted_worst']} of the muscle's {note['cells']} cells turned inside out"
+        return weights_for(j, goal, on, SLIDE)
+
+    used, W = "base", base
+    try:
+        j = _job(m, parts, sk, clips, base)
+        if not j.free.any():
+            raise ValueError("no skin round the leg tops was found")
+        first = judge(j, base)
+    except (ValueError, IndexError, MemoryError) as e:
+        return Skin(base, "base", f"the skin could not be posed ({type(e).__name__}: {e})")
+    rep.update(poses=len(j.Pw), spots=int(j.free.sum()), before=first)
+    for name, make in ([("muscle", tissue)] if muscle else []) + [("tied", lambda: weights_for(j, *tied_skin(j), 1.0))]:
+        found = made(name, make)
+        if found is not None:
+            used, W = name, found
+            break
+    rep["cpu_seconds"] = round(time.process_time() - clock, 1)
+    return Skin(W, used, "" if used == "muscle" else "; ".join(whys), rep)

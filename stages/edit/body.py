@@ -44,7 +44,7 @@ class Plan:
 # thigh over shin: pig 18.3 / 16.0 cm (PMC2014752); horse and dog from second-hand figures, so those are less sure. The
 # standing angles are picks inside the ranges published for a walk (docs/decisions.md D60)
 DIGITIGRADE = Plan("digitigrade", wrist=0.33, hock=0.45, fetlock=0.10, toe_fold=1.0, head_share=0.45,
-                   thigh=0.95, stifle=138.0, shoulder=132.0)
+                   thigh=0.95, stifle=138.0, shoulder=116.0)
 UNGULIGRADE = Plan("unguligrade", wrist=0.50, hock=0.58, fetlock=0.17, toe_fold=1.2, head_share=0.5,
                    thigh=1.14, stifle=142.0, shoulder=126.0)
 HOOVED = ("horse", "pony", "foal", "donkey", "mule", "zebra", "cow", "bull", "calf", "ox", "cattle", "pig", "piglet",
@@ -292,7 +292,7 @@ def bend_at(a: np.ndarray, c: np.ndarray, ratio: float, angle: float) -> np.ndar
 
 HIP_BACK = 0.12     # of the thigh's length: the hip joint sits this much behind where the leg leaves the body
 ELBOW_UP = 0.12     # of the upper fore leg's length: the elbow is this much above where the leg leaves the body
-ELBOW_BACK = 0.06   # of the same: and this much further back
+ELBOW_BACK = 0.12   # of the same: and this much further back
 FLESH = 0.55        # of the leg's half width at its top: how deep under the skin its upper joints lie, where there is room
 
 

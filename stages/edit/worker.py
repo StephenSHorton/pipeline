@@ -44,7 +44,8 @@ def r4(v):
 
 
 class Worker:
-    def __init__(self, session: Path):
+    def __init__(self, session: Path, muscle: bool = True):
+        self.muscle = muscle
         self.dir = Path(session)
         self.asset = self.dir.parent.parent
         self.m: Model | None = None
@@ -469,8 +470,9 @@ class Worker:
         return res, f"moved bone {a['name']}"
 
     def c_skin_auto(self, m, a):
-        res = RG.skin_auto(m, a)
-        return res, f"weighted {res['corners_weighted']} of {res['corners']} corners to {len(res['bones_used'])} bones"
+        res = RG.skin_auto(m, a, self.muscle)
+        over = {"muscle": ", the leg tops over muscle", "tied": ", the leg tops tied to their bones"}.get(res["leg_tops"]["used"], "")
+        return res, f"weighted {res['corners_weighted']} of {res['corners']} corners to {len(res['bones_used'])} bones{over}"
 
     def c_weights(self, m, a):
         res = RG.weights(m, a)
@@ -707,8 +709,9 @@ def _plain(o):
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--session", type=Path, required=True)
+    ap.add_argument("--no-muscle", action="store_true", help="skin_auto leaves the muscle out: quick, for tests of other things")
     a = ap.parse_args(argv)
-    w = Worker(a.session)
+    w = Worker(a.session, muscle=not a.no_muscle)
     say({"hello": "pipeline-edit-worker", "protocol": PROTOCOL, "commands": w.commands})
     for line in sys.stdin:
         line = line.strip()

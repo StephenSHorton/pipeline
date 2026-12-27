@@ -5,7 +5,7 @@ animate work); other kinds are refused by name in Slice 1. bone_add and bone_set
 rest turn is zero (as skeleton.py has it), so a bone is its head, its tail (where it points) and its parent.
 
 skin_auto weights every corner: on a rig_auto skeleton by heat diffusion per body part (skin.py), each part taking
-only its own bones; on any other skeleton by the same heat diffusion with every bone allowed. Bones the body reader
+only its own bones, and then round the tops of the legs by a muscle the bones move (muscle.py); on any other skeleton by the same heat diffusion with every bone allowed. Bones the body reader
 has no part for (added by hand) take no weight from it: give them weight with `weights`.
 
 weights sets one bone's weight on a selection. Every spot (welded corner) of the selection's triangles takes `value`;
@@ -20,8 +20,10 @@ import numpy as np
 
 import body as B
 import mesh as M
+import muscle as MU
 import skeleton as SK
 import skin as SKIN
+import walk as WK
 from model import Model, Refused, good_name
 
 FOUR_LEGGED = ("animal",)
@@ -195,13 +197,24 @@ def _heat(mesh: M.Mesh, sk: SK.Skeleton) -> np.ndarray:
     return W / W.sum(1, keepdims=True)
 
 
-def skin_auto(m: Model, args: dict) -> dict:
+def _muscled(m: Model, mesh: M.Mesh, body: B.Body, sk: SK.Skeleton, Ws: np.ndarray) -> tuple[np.ndarray, dict]:
+    """The skin round the leg tops made over muscle in this animal's own walk and trot, and what was used and why."""
+    moved = WK.unfit(m)
+    if moved:
+        return Ws, {"used": "heat", "why": moved}
+    m.W = Ws[mesh.corner_of]                            # the gaits read from it how high each paw stands
+    s = MU.skin(mesh, body.parts, sk, WK.poses(m), Ws)
+    return s.weights, {"used": "heat" if s.used == "base" else s.used, "why": s.why or None, **s.report}
+
+
+def skin_auto(m: Model, args: dict, muscle: bool = True) -> dict:
     if not m.bones:
         raise Refused("no skeleton to weight to: rig_auto or bone_add first")
     mesh = surface(m)
     sk = _skeleton(m)
     how = "heat diffusion, every bone allowed"
-    Ws = None
+    Ws, body = None, None
+    leg_tops = {"used": "heat", "why": "only a four-legged rig from rig_auto has muscle" if muscle else "left out"}
     if m.rig.get("auto"):
         try:
             body = B.read(mesh, m.rig.get("words"))
@@ -213,12 +226,14 @@ def skin_auto(m: Model, args: dict) -> dict:
             how = f"heat diffusion, every bone allowed (the body could not be read again: {e})"
     if Ws is None:
         Ws = _heat(mesh, sk)
+    elif muscle:
+        Ws, leg_tops = _muscled(m, mesh, body, sk, Ws)
     # mesh.from_arrays welded P the same way the model's topo does: spot weights to corners
     W = Ws[mesh.corner_of]
     m.W = W
     used = np.unique(m.F)
     return {"corners_weighted": int((W[used].sum(1) > 0.5).sum()), "corners": int(len(used)),
-            "largest_jump": largest_jump(m, W), "how": how,
+            "largest_jump": largest_jump(m, W), "how": how, "leg_tops": leg_tops,
             "bones_used": [n for n, v in zip(m.bone_names(), W[used].max(0)) if v > 0]}
 
 

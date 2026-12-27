@@ -43,7 +43,7 @@ def test_the_dog_opens_its_mouth_and_barks(tmp_path):
     src.mkdir()
     for f in ("master.glb", "asset.json"):
         shutil.copyfile(DOG / f, src / f)
-    w = Worker(tmp_path / "dog" / "edits" / "bark")
+    w = Worker(tmp_path / "dog" / "edits" / "bark", muscle=True)
     ans = RP.run_worker(w, {"master": str(src / "master.glb"), "asset_json": str(src / "asset.json"), "stem": "dog",
                             "kind": "animal", "height_m": 0.7, "budget": 1107})
     by = {k.split("-", 1)[1] if "-" in k else k: v for k, v in ans.items()}
@@ -51,6 +51,7 @@ def test_the_dog_opens_its_mouth_and_barks(tmp_path):
     assert cut["open_edges"] == 0 and cut["cap_triangles"] > 0 and cut["cap_paint"]["rgb"][0] < 40
     assert cut["pieces"] == 1, "cut only along the lip line: the jaw stays joined at its hinge"
     assert by["rig_auto"]["plan"] == "digitigrade"
+    assert by["skin_auto"]["leg_tops"]["used"] == "muscle", by["skin_auto"]["leg_tops"]
     assert by["skin_auto"]["corners_weighted"] == by["skin_auto"]["corners"]
     rows = by["check_motion"]["rows"]
     assert not [r for r in rows if r["status"] == "fail"], rows
@@ -91,7 +92,7 @@ def test_a_jaw_cut_free_saves_as_two_pieces(tmp_path):
     src.mkdir()
     for f in ("master.glb", "asset.json"):
         shutil.copyfile(DOG / f, src / f)
-    w = Worker(tmp_path / "dog" / "edits" / "free")
+    w = Worker(tmp_path / "dog" / "edits" / "free", muscle=True)
     w.ok("open", master=str(src / "master.glb"), asset_json=str(src / "asset.json"), stem="dog", kind="animal",
          height_m=0.7, budget=1107)
     w.ok("select", name="lower_jaw", where=RP.JAW)

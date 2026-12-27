@@ -65,10 +65,10 @@ def back_bend(Pw, ix):
     return s(c - b) - s(b - a)
 
 
-def on_model(m, name="Walk", bend=None):
-    """The walk for an edit session's model (rigged by rig_auto): (clip in clips.py's form, info)."""
+def _measured(m):
+    """What the gaits need of an edit session's model: (skeleton, real metres per file metre, how high each paw stands,
+    body plan)."""
     import body as B
-    import clips as CL
     import rigging as RG
     sk = RG._skeleton(m)
     dom = np.asarray(m.W).argmax(1)
@@ -77,12 +77,33 @@ def on_model(m, name="Walk", bend=None):
     height = float(np.ptp(m.P[np.unique(m.F), 1]))
     real = m.meta.get("height_m")
     plan = m.rig.get("plan") or B.plan_for(m.meta.get("stem")).name      # a rig made before the plan was kept
+    return sk, real / height if real else 1.0, sole, plan
+
+
+def _hanging(m) -> float:
+    return HANGING if any("hangs down" in n for n in m.rig.get("notes", [])) else 1.0
+
+
+def on_model(m, name="Walk", bend=None):
+    """The walk for an edit session's model (rigged by rig_auto): (clip in clips.py's form, info)."""
+    import clips as CL
+    sk, scale, sole, plan = _measured(m)
     bend = BEND[plan] if bend is None else float(bend)
-    hangs = any("hangs down" in n for n in m.rig.get("notes", []))
-    clip = fitted(sk, real / height if real else 1.0, sole, bend, HANGING if hangs else 1.0, name, plan)
+    clip = fitted(sk, scale, sole, bend, _hanging(m), name, plan)
     ears = {k: (c, 4.0) for k, c in sk.chains.items() if k.startswith("ear")}
     clip = MO.close(MO.springs(sk, clip, ears))
-    return CL.keyed(sk, clip), dict(clip.info, plan=plan, real_height_m=real)
+    return CL.keyed(sk, clip), dict(clip.info, plan=plan, real_height_m=m.meta.get("height_m"))
+
+
+def poses(m) -> list:
+    """The walk and the trot this model's skeleton makes, as (joint places, turns) over one cycle: what its skin is made
+    for (muscle.py). Needs weights only to tell how high each paw stands."""
+    sk, scale, sole, plan = _measured(m)
+    out = []
+    for clip in (fitted(sk, scale, sole, BEND[plan], _hanging(m), plan=plan), MO.gait(MO.Rig(sk, scale, sole, 1.0), "Trot", plan=plan)):
+        Pw, Qw = MO.fk(sk, clip.local, clip.hips_t)
+        out.append((Pw[:-1], Qw[:-1]))
+    return out
 
 
 def fitted(sk, scale: float, sole: dict, bend: float, tail: float, name: str = "Walk",
