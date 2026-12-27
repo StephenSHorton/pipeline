@@ -140,6 +140,19 @@ def test_the_haunch_swings_with_its_thigh_and_the_belly_does_not(parts):
     assert W[np.ix_(left, of(("front_", "back_"), "_r"))].max() < 0.05
 
 
+def test_the_barrel_stays_stiff_between_the_legs(parts):
+    """The skin between the haunch and the fore leg follows the spine: a thigh coming forward slides past it, it does not
+    drag it along and fold it up."""
+    m, b, sk = parts
+    W, _ = SKIN.weights(m, sk, b)
+    trunk = ~np.any([b.parts[k] for k in b.parts], 0)
+    part = lambda leg: m.V[b.parts[leg], 2]
+    depth = max(np.ptp(part("back_l")), np.ptp(part("front_l")))
+    barrel = trunk & (m.V[:, 2] > part("back_l").max() + 0.3 * depth) & (m.V[:, 2] < part("front_l").min() - 0.3 * depth)
+    legs = [j for j, n in enumerate(sk.names) if n.startswith(("front_", "back_"))]
+    assert barrel.sum() > 20 and W[np.ix_(barrel, legs)].sum(1).max() < 0.1
+
+
 def test_froude_timing_slows_a_bigger_animal(parts):
     m, b, sk = parts
     sole = {leg: 0.0 for leg in sk.legs}
@@ -208,7 +221,7 @@ def test_the_made_file_passes_its_checks(made):
         assert clips[c]["speed_m_per_s"] == 0
     info = doc["clips"]
     assert info["Trot"]["crouch_share_of_hip"] <= 0.08 + 1e-9, "the body sinks at most 8% of hip height, where a leg reaches"
-    assert info["Walk"]["crouch_share_of_hip"] <= WK.SINK + WK.CROUCH + 1e-4, "carried low, then dips at most CROUCH"
+    assert info["Walk"]["crouch_share_of_hip"] <= max(c["sink"] for c in WK.CARRY.values()) + WK.CROUCH + 1e-4, "carried low, then dips at most CROUCH"
     assert info["Sit"]["body_tip_deg"] > 5 and info["Sit"]["depth"] > 0
 
 

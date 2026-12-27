@@ -1310,6 +1310,25 @@ These follow from the decisions above and the corrections below.
 - **Left out:** accepting, notes and a list of past presentations. It is for looking; judging stays on the light table.
 - **Known limit:** an agent gives its own name (`by`), so `replace` stops a mix-up, not a liar.
 
+### D59. The barrel stays stiff, and a hooved animal walks on straighter legs
+
+After D57 the horse's belly still crumpled in front of the haunch each time a hind leg came forward. Two causes, both
+general:
+
+- **Skin** (`skin_auto`): a leg's hold faded out over 2.6 half-widths along the body, so the flank was dragged along by the
+  thigh. It now holds fully to 0.8 and is gone by 1.6, with less evening out afterwards (0.08, was 0.14). The thigh
+  slides past the barrel instead of folding it.
+- **Carriage** (`walk`): every animal walked in a dog's crouch, which keeps the knees forward and in the belly. `CARRY`
+  now holds the carriage per body plan. Hooved: body 2% of hip height lower than standing (paws 4.6%), hind hooves
+  lifted 8% (12.5%) and set down 11% further back.
+
+Median and worst movement of the barrel's skin against the spine, mm: horse 56 and 100 (90th percentile and worst) to
+16 and 43; pig 56 and 171 to 14 and 144; dog 45 and 195 to 31 and 165. The horse's thigh now swings from 24 degrees
+back to 43 forward (was 7 back to 63 forward).
+
+The cost: the change from leg to barrel is sharper, so on the dog the skin right at that edge folds more (10.4 degrees
+on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride is 6% shorter than asked.
+
 ## Open (not decided)
 
 - **FBX for rigs.** Narrowed by D52 to s&box alone: which file s&box gets for a rigged model is D53.

@@ -138,7 +138,8 @@ def make(model: Path, out: Path, words: str | None = None, real_height: float | 
     out_clips = []
     for c in names:
         if c == "Walk":
-            clip = WK.fitted(sk, scale, sole, WK.BEND[b.plan.name], WK.HANGING if any("hangs down" in n for n in b.notes) else 1.0)
+            clip = WK.fitted(sk, scale, sole, WK.BEND[b.plan.name], WK.HANGING if any("hangs down" in n for n in b.notes) else 1.0,
+                             plan=b.plan.name)
         elif c in MO.GAITS:
             clip = MO.gait(rig, c)
         elif c == "Idle":

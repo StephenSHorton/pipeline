@@ -28,11 +28,14 @@ BEND = {"digitigrade": 7.0, "unguligrade": 3.0}   # degrees, least to most, by b
 MOST_BEND = 15.0
 NEEDS = ("root", "hips", "spine_1", "spine_2", "chest", "neck_1", "neck_2", "head", "front_shoulder_l", "front_shoulder_r")
 DUTY = {"front": 0.60, "back": 0.58}              # share of the cycle a paw is down
-LIFT = {"front": 0.14, "back": 0.125}             # of hip height
 STRIDE = 0.8       # the longest stride tried, as a share of Alexander's for this size (motion.stride)
-SINK = 0.046       # of hip height: how much lower than standing the body is carried
+# how each body plan carries itself, in shares of hip height: how high a paw swings (front, back), how much lower than
+# standing the body is carried, and how much further back than the model stands its hind feet they are set down. A hooved
+# animal walks on straighter legs: a dog's crouch keeps its knees forward, pushed into the belly
+CARRY = {"digitigrade": dict(front=0.14, back=0.125, sink=0.046, behind=0.0),
+         "unguligrade": dict(front=0.12, back=0.08, sink=0.02, behind=0.11)}
 FRONT_BACK = 0.077  # of hip height: the fore paws' stance is centred this much further back
-CROUCH = 0.05      # of hip height: the most the body may dip on top of SINK before the stride is cut
+CROUCH = 0.05      # of hip height: the most the body may dip below that before the stride is cut
 SHUFFLE = 0.6      # a stride cut below this share of STRIDE is no walk
 DOWN = 0.94        # of the swing: the paw is over its spot by then, and comes straight down
 WRIST = 80.0       # degrees: the most a fore foot folds from rest
@@ -73,18 +76,19 @@ def on_model(m, name="Walk", bend=None):
     plan = m.rig.get("plan") or B.plan_for(m.meta.get("stem")).name      # a rig made before the plan was kept
     bend = BEND[plan] if bend is None else float(bend)
     hangs = any("hangs down" in n for n in m.rig.get("notes", []))
-    clip = fitted(sk, real / height if real else 1.0, sole, bend, HANGING if hangs else 1.0, name)
+    clip = fitted(sk, real / height if real else 1.0, sole, bend, HANGING if hangs else 1.0, name, plan)
     ears = {k: (c, 4.0) for k, c in sk.chains.items() if k.startswith("ear")}
     clip = MO.close(MO.springs(sk, clip, ears))
     return CL.keyed(sk, clip), dict(clip.info, plan=plan, real_height_m=real)
 
 
-def fitted(sk, scale: float, sole: dict, bend: float, tail: float, name: str = "Walk") -> MO.Clip:
+def fitted(sk, scale: float, sole: dict, bend: float, tail: float, name: str = "Walk",
+           plan: str = "digitigrade") -> MO.Clip:
     """The walk with a stride worth the name. sole: how high each paw stands at rest. Every paw is set down on the
     ground, but one that stands high on a short leg cannot get there and stride too: then each paw is set down only
     part of the way, and the clip's info says in `notes` which paw stays up and by how much."""
     for share in (1.0, 0.75, 0.5, 0.25, 0.0):
-        clip = walk(MO.Rig(sk, scale, {k: v * share for k, v in sole.items()}, 1.0), bend, tail, name)
+        clip = walk(MO.Rig(sk, scale, {k: v * share for k, v in sole.items()}, 1.0), bend, tail, name, plan)
         if clip.info["stride_cut"] >= SHUFFLE:
             break
     notes = []
@@ -119,7 +123,7 @@ def _wave(ph, k, amp, peak):
     return amp * np.cos(2 * np.pi * k * (ph - peak))
 
 
-def _feet(rig, stride, F):
+def _feet(rig, stride, F, carry):
     """Per leg over F + 1 keys: the toe joint's place, the foot's and the toe's turn, down or not, reaching or not."""
     ph = np.arange(F + 1) / F
     h = rig.hip_h
@@ -134,10 +138,10 @@ def _feet(rig, stride, F):
         st = u < d
         sw = np.clip((u - d) / (1 - d), 0, 1)
         S = stride * d                                       # how far the body goes by while the paw is down
-        z0 = float(np.mean([stand(p) for p in pair])) - (FRONT_BACK * h if L["front"] else 0.0)
+        z0 = float(np.mean([stand(p) for p in pair])) - (FRONT_BACK if L["front"] else carry["behind"]) * h
         g = (MO.smooth(sw / DOWN) - sw * (1 - d)) / d        # in place: the smooth step less the ground going by
         z = np.where(st, z0 + S / 2 - u / d * S, z0 - S / 2 + g * S)
-        y = L["down"][1] + np.where(st, 0.0, LIFT[end] * h * np.sin(np.pi * sw ** 0.85) ** 1.6)
+        y = L["down"][1] + np.where(st, 0.0, carry[end] * h * np.sin(np.pi * sw ** 0.85) ** 1.6)
         foot = np.radians(np.where(st, HEEL[end] * MO.smooth((u / d - 0.5) / 0.5), MO.keys(sw, [(0, HEEL[end])] + FOOT[end])))
         toe = np.radians(np.where(st, 0.0, MO.keys(sw, TOE[end])))
         # a curled toe turns about its tip (the heel rises); one tipped up turns about its joint (the tip rises)
@@ -152,13 +156,13 @@ def _feet(rig, stride, F):
     return out
 
 
-def _body(rig, F, bend, tail):
+def _body(rig, F, bend, tail, carry):
     """The trunk's, head's and tail's turns and the hips' path, over F + 1 keys."""
     sk = rig.sk
     ph = np.arange(F + 1) / F
     local, hips_t = rig.blank(F + 1)
     hips_t[:, 0] += _wave(ph, 1, SWAY[0] * rig.hip_h, SWAY[1])
-    hips_t[:, 1] -= SINK * rig.hip_h
+    hips_t[:, 1] -= carry["sink"] * rig.hip_h
     yaw = np.radians(_wave(ph, 1, YAW[0], YAW[1]))
     MO.turn(local, sk, "hips", Q.axis(Y, yaw))
     for name in ("spine_1", "spine_2", "chest"):             # shared, so the back curves and has no kink
@@ -179,9 +183,10 @@ def _body(rig, F, bend, tail):
     return local, hips_t
 
 
-def walk(rig: MO.Rig, bend: float = BEND["digitigrade"], tail: float = 1.0, name: str = "Walk") -> MO.Clip:
-    """bend: the back's, in degrees. tail: how much of its sway the tail makes (a tail hanging on the hind legs: little)."""
-    sk, h = rig.sk, rig.hip_h
+def walk(rig: MO.Rig, bend: float = BEND["digitigrade"], tail: float = 1.0, name: str = "Walk",
+         plan: str = "digitigrade") -> MO.Clip:
+    """bend: the back's, in degrees. plan: how it carries itself (CARRY). tail: how much of its sway the tail makes (a tail hanging on the hind legs: little)."""
+    sk, h, carry = rig.sk, rig.hip_h, CARRY[plan]
     v, period0, _ = MO.stride(rig, MO.GAITS["Walk"])
     body_len = abs(sk.pos[sk.ix("chest")][2] - sk.pos[sk.ix("hips")][2])
     k = STRIDE
@@ -189,8 +194,8 @@ def walk(rig: MO.Rig, bend: float = BEND["digitigrade"], tail: float = 1.0, name
         # a stride too long for these legs is cut, and the step quickens with its square root (as motion.gait)
         F = max(12, 4 * int(round(period0 * np.sqrt(k) * MO.GAIT_FPS / 4)))   # every landing falls on a key
         stride = v * period0 * k
-        ft = _feet(rig, stride, F)
-        local, hips_t = _body(rig, F, bend, tail)
+        ft = _feet(rig, stride, F, carry)
+        local, hips_t = _body(rig, F, bend, tail, carry)
         for leg, L in rig.legs.items():                      # the shoulder blades swing with the fore legs (motion.gait)
             if L["front"]:
                 sc = sk.ix("front_shoulder_" + leg[-1])
@@ -224,6 +229,6 @@ def walk(rig: MO.Rig, bend: float = BEND["digitigrade"], tail: float = 1.0, name
                        "(file metres) while it plays.")
     info = dict(hip_height_m=round(float(h), 4), period_s=round(F / MO.GAIT_FPS, 3), stride_m=round(float(stride), 4), stride_over_hip=round(float(stride / h), 3),
                 stride_cut=round(k / STRIDE, 3), back_bend_degrees=round(float(bend), 2), duty=DUTY,
-                crouch_share_of_hip=round(SINK + dip / h, 4), short_share_of_hip=round(float(short / h), 4),
+                crouch_share_of_hip=round(carry["sink"] + dip / h, 4), short_share_of_hip=round(float(short / h), 4),
                 max_reach={q: round(float(r.max()), 3) for q, r in reach.items()})
     return MO.close(MO.Clip(name, MO.GAIT_FPS, local, hips_t, extras, ft["planted"], info))

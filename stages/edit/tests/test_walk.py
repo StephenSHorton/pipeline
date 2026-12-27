@@ -152,6 +152,19 @@ def test_footfalls_heel_sway_and_timing(made, tmp_path):
     assert turn(WK.HANGING) == pytest.approx(WK.HANGING * turn(1.0), rel=0.05), "a hanging tail sways less"
 
 
+def test_a_hooved_animal_walks_on_straighter_legs(made, tmp_path):
+    """Its thighs swing about as far behind it as a dog's crouch brings them forward: less into the belly."""
+    _, m, sk = skeleton(made, tmp_path)
+    def swing(plan):
+        c = WK.walk(MO.Rig(sk, 1.0, {}, 1.0), plan=plan)
+        P, _ = MO.fk(sk, c.local, c.hips_t)
+        d = P[:, sk.ix("back_shin_l")] - P[:, sk.ix("back_thigh_l")]
+        return c, np.degrees(np.arctan2(d[:, 2], -d[:, 1]))
+    (paws, a), (hooves, h) = swing("digitigrade"), swing("unguligrade")
+    assert h.max() < a.max() - 5 and h.min() < a.min() - 5
+    assert hooves.info["crouch_share_of_hip"] < paws.info["crouch_share_of_hip"] and hooves.info["stride_cut"] >= WK.SHUFFLE
+
+
 def test_a_high_paw_keeps_the_stride_and_is_named(made, tmp_path):
     """One fore leg stands 6% of the height up: the walk does not shrink to a shuffle, and the answer says so."""
     _, m, sk = skeleton(made, tmp_path)

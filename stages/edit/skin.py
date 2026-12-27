@@ -20,9 +20,9 @@ from skeleton import Skeleton
 # leg (ACROSS), of the way from the knee up to the leg's own joint (UP), and of half the leg's depth at its top (ALONG)
 ACROSS = (0.85, 0.25)
 UP = (0.7, 1.5)
-ALONG = (0.5, 2.6)
+ALONG = (0.8, 1.6)
 MIDDLE = (0.8, 0.2)  # the same way out as ACROSS, after the evening out: the belly's middle line stays with the body
-EVEN = 0.14        # of the leg's length: how far that is evened out over the skin
+EVEN = 0.08        # of the leg's length: how far that is evened out over the skin
 
 
 def _ease(x, full, none):
