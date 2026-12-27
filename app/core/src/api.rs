@@ -862,6 +862,15 @@ the bone: give them their own side's bone (value 1 for head on lower_jaw_cap_res
                     "description": "[[time, value, ease]]"}}), &["session", "clip", "bone", "channel", "keys"]),
             "the keys, summary", json!({"session": "dog-1a2b3c", "clip": "Bark", "bone": "jaw", "channel": "rx", "keys": [[0.33, 0, "in"], [0.39, 30, "back"], [0.65, 0, "out"]]}), worker)
             .changes().by_worker(),
+        row("walk", "Animate", "Make a walk for a four-legged animal, from its own legs and real size",
+            props(json!({"session": session(), "name": t("string", "the clip's name (default Walk)"),
+                "back_bend": {"type": "number", "minimum": 0, "maximum": 15, "description": "degrees the back bends each step; default 7 for an animal with paws, 3 for one with hooves"}}), &["session"]),
+            "{clip, stride_m, period_s, back_bend_degrees, max_reach, notes, plan, summary}", json!({"session": "dog-1a2b3c"}), worker)
+            .help("Needs rig_auto and skin_auto first. Adds a looping clip that walks in place; made again, it replaces the clip of that \
+name. Both sides step alike, half a cycle apart. `speed_m_per_s` is how fast the game must move the model for the feet to stay \
+still on the ground; it is saved in the file with the clip. The step's timing comes from the asset's real height. Then: frames \
+to see it, check_motion to check it (read `notes` first: it names a paw or a stride that did not fit), keys to change one bone (a channel keyed by hand replaces the walk's own).")
+            .changes().by_worker(),
         row("frames", "Animate", "One sheet of the posed, textured model through a clip",
             props(json!({"session": session(), "clip": t("string", ""), "count": {"type": "integer", "minimum": 1, "maximum": 64, "description": "default 8"},
                 "view": {"anyOf": [one_of(&VIEWS, "")]}}), &["session", "clip"]),
@@ -1123,6 +1132,12 @@ pub fn recipes() -> Value {
             {"name": "select", "args": {"name": "head_not_jaw", "where": {"and": [{"box": "the head"}, {"not": {"selection": "lower_jaw"}}, {"not": {"selection": "lower_jaw_cap"}}]}}},
             {"name": "weights", "args": {"bone": "jaw", "select": "head_not_jaw", "value": 0}, "why": "nothing but the jaw follows the jaw"}
         ]},
+        {"ask": "make an animal walk", "calls": [
+            {"name": "rig_auto"}, {"name": "skin_auto"},
+            {"name": "walk", "why": "one call: the steps are sized to this animal's legs and its real height"},
+            {"name": "frames", "args": {"clip": "Walk", "count": 8, "view": "right"}},
+            {"name": "check_motion", "args": {"clip": "Walk"}, "why": "stretch names the bone where the skin pulls most"}
+        ]},
         {"ask": "add a clip", "calls": [
             {"name": "clip", "args": {"name": "Bark", "seconds": 1.6, "loop": true}},
             {"name": "keys", "args": {"clip": "Bark", "bone": "jaw", "channel": "rx", "keys": [[0, 0, "linear"], [0.4, 25, "back"], [0.7, 0, "out"]]}},
@@ -1348,6 +1363,7 @@ mod tests {
             "weights",
             "clip",
             "keys",
+            "walk",
             "frames",
             "check_motion",
             "transform",

@@ -62,6 +62,9 @@ def served(tmp_path):
             shutil.copy2(f, farm / f.name)
     subprocess.run(["cp", "-Rc", str(FARM / "dog"), str(farm / "dog")], check=True)
     shutil.rmtree(farm / "dog" / "edits", ignore_errors=True)
+    for take in (farm / "dog" / "takes").iterdir():      # the replay edits Version 2 and saves the next one, 3
+        if take.name.isdigit() and int(take.name) > 2:
+            shutil.rmtree(take)
     cfg = tmp_path / "cfg"
     cfg.mkdir()
     py = os.environ.get("PY") or sys.executable
@@ -87,9 +90,11 @@ def served(tmp_path):
 
 def test_every_command_over_http_then_the_bark(served, tmp_path):
     url, dog = served
+    real = lambda: {str(p.relative_to(FARM)): p.stat().st_mtime_ns for p in (FARM / "dog" / "takes").rglob("*")}
+    before = real()
     out = tmp_path / "out"
     code = bridge_check.main(["--url", url, "--asset", str(dog), "--from", "2", "--replay", "--out", str(out)])
     assert code == 0, (out / "bridge_check.json").read_text()[-4000:] if (out / "bridge_check.json").is_file() else code
     v3 = dog / "takes" / "3"
     assert (v3 / "version.json").is_file() and (v3 / "export" / "dog" / "master.glb").is_file()
-    assert not (FARM / "dog" / "takes" / "3").exists(), "the real farm set is not written"
+    assert real() == before, "the real farm set is not written"

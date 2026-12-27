@@ -1236,6 +1236,25 @@ These follow from the decisions above and the corrections below.
   views do not have, and it flapped when the dog walked. No tool could take it off: `transform` moves a part whole, and
   `delete` with `fill` loses the paint there.
 
+### D55. `walk` makes a walk for any four-legged rig
+
+- **What:** one edit command makes a looping walk from the animal's own legs and real height (`stages/edit/walk.py`). It
+  replaces the walk in the animate step too, where the tail also swings on that step's springs. The trot is still the old
+  one.
+- **Even:** both sides do the same thing half a cycle apart. A generated model stands its feet unevenly, and a walk built
+  on that limps, so a pair of legs shares one place to stand and one resting foot angle.
+- **Paws:** one smooth arc over the ground, the heel up before the paw leaves. The walks before this let a paw hang and
+  then dropped it about 4 cm in one frame.
+- **Back:** it bends once a step, 7 degrees with paws and 3 with hooves (a hooved animal's back is stiffer). `back_bend`
+  changes it. A pick by eye, not a measurement of real animals.
+- **Speed:** the clip is saved with its forward speed. Clips made in a session were all marked as standing still before.
+- **Read on:** a dog, a horse and a pig, all generated. No clip, video or model is read; the angles are picks, set by eye
+  against a CC0 fox walk (Mesh2Motion) and a generated video of the dog.
+- **When it does not fit:** a paw that stands high on a short leg is set down only as far as a real stride allows, and
+  `notes` in the answer names it. A bone put between a leg's bones, or between root and hips, is refused by name.
+- **Known limits:** skin at the top of a leg still stretches about 3 times at worst (the weights, not the walk). Two-legged
+  animals are refused.
+
 ## Open (not decided)
 
 - **FBX for rigs.** Narrowed by D52 to s&box alone: which file s&box gets for a rigged model is D53.

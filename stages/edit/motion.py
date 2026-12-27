@@ -67,12 +67,21 @@ def settle(s, k=10.0, w=14.0):
 
 # ---------------------------------------------------------------------------------------------- forward kinematics
 
+def parents_first(parent) -> list[int]:
+    """Bone numbers with every parent before its children (a bone added by hand comes last in the list, also when
+    others hang from it)."""
+    def depth(j):
+        return 0 if parent[j] < 0 else 1 + depth(parent[j])
+    return sorted(range(len(parent)), key=depth)
+
+
 def fk(sk: Skeleton, local, hips_t):
     F, J = local.shape[:2]
     off = sk.local_offsets()
     Pw, Qw = np.zeros((F, J, 3)), np.zeros((F, J, 4))
     hj = sk.ix("hips")
-    for j, p in enumerate(sk.parent):
+    for j in parents_first(sk.parent):
+        p = sk.parent[j]
         if p < 0:
             Pw[:, j] = sk.pos[j]
             Qw[:, j] = local[:, j]
@@ -167,8 +176,8 @@ class Rig:
 GAITS = {
     # Froude number, duty factor (share of the cycle a foot is down), footfall phase per leg, swing lift (share of
     # hip height), body bob (share of hip height), and the lowest body point after each footfall
-    "Walk": dict(fr=0.2, duty=0.66, phase=dict(back_l=0.0, front_l=0.25, back_r=0.5, front_r=0.75), lift=0.10, bob=0.012,
-                 roll=1.5, yaw=2.0, nod=4.0, fold=0.5),
+    # The walk itself is walk.py's; its speed and footfalls are kept here with the trot's
+    "Walk": dict(fr=0.2, phase=dict(back_l=0.0, front_l=0.25, back_r=0.5, front_r=0.75)),
     "Trot": dict(fr=0.75, duty=0.40, phase=dict(back_l=0.0, front_r=0.02, back_r=0.5, front_l=0.52), lift=0.14, bob=0.03,
                  roll=2.0, yaw=1.0, nod=2.5, fold=0.85),
 }
@@ -270,6 +279,7 @@ def body_drop(rig: Rig, local, hips_t, toe_at, planted, body_len, fp=None, reach
 
 
 def gait(rig: Rig, name: str, speed_scale: float = 1.0, crouch_budget: float = 0.08) -> Clip:
+    """A gait built from GAITS' numbers: the trot. The walk has its own maker (walk.py)."""
     g = GAITS[name]
     sk = rig.sk
     v, period0, _ = stride(rig, g)

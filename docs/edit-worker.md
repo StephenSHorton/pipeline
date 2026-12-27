@@ -194,6 +194,7 @@ The arguments are the table's (`GET /api/<name>`), which is the source of truth 
 | `weights` | yes | `bone`, `select`, `value`, `blend` | `{spots_set, corners_changed, across_cut, largest_jump}` |
 | `clip` | yes | `name`, `seconds`, `fps`, `loop` | the clip; clips already there are kept |
 | `keys` | yes | `clip`, `bone`, `channel` (`rx`, `ry`, `rz`, `x`, `y`, `z`), `keys: [[time, value, ease]]`, eases `linear`, `in`, `out`, `inout`, `hold`, `step`, `back`, `spring` | the keys |
+| `walk` | yes | `name` (default `Walk`), `back_bend` (degrees, 0 to 15; default 7 for paws, 3 for hooves) | `{clip, stride_m, stride_over_hip, stride_cut, period_s, back_bend_degrees, duty, crouch_share_of_hip, max_reach, notes, plan, real_height_m}`; `notes` names a paw that cannot reach the ground or a stride cut to a shuffle; a looping walk in place for a four-legged rig from `rig_auto`, remade when the name is taken (D55) |
 | `frames` | no | `clip`, `count`, `view` | `pictures`: one sheet of the posed, textured model |
 | `check_motion` | no | `clip` | `{rows: [{check, value, status: ok/warn/fail, text}]}` |
 

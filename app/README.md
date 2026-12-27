@@ -376,6 +376,7 @@ says so. Events: `edit-event` `{asset, name, session, from, by, state (open, cha
 | `weights` | Rig | `blend`, **`bone`**, **`select`**, **`session`**, **`value`** | everywhere | Set a bone's weight on a selection (changes the model) |
 | `clip` | Animate | `fps`, `loop`, **`name`**, **`seconds`**, **`session`** | everywhere | Add a clip (the clips already there are kept) (changes the model) |
 | `keys` | Animate | **`bone`**, **`channel`**, **`clip`**, **`keys`**, **`session`** | everywhere | Key one channel of one bone in a clip (changes the model) |
+| `walk` | Animate | `back_bend`, `name`, **`session`** | everywhere | Make a walk for a four-legged animal, from its own legs and real size (changes the model) |
 | `frames` | Animate | **`clip`**, `count`, **`session`**, `view` | everywhere | One sheet of the posed, textured model through a clip |
 | `check_motion` | Animate | **`clip`**, **`session`** | everywhere | Tearing, stretch, foot slide, loop ends and joint ranges, each ok, warn or fail |
 <!-- end of the commands table -->

@@ -62,7 +62,7 @@ def rig_auto(m: Model, args: dict) -> dict:
                       if n.startswith("the mouth is closed in the model") else n for n in body.notes]
     m.bones = [{"name": n, "parent": sk.names[p] if p >= 0 else None, "head": sk.pos[j].tolist(), "tail": sk.tip[j].tolist()}
                for j, (n, p) in enumerate(zip(sk.names, sk.parent))]
-    m.rig = {"auto": True, "words": m.meta.get("stem"),
+    m.rig = {"auto": True, "words": m.meta.get("stem"), "plan": body.plan.name,
              "legs": {leg: [sk.names[j] for j in ch] for leg, ch in sk.legs.items()},
              "chains": {k: [sk.names[j] for j in ch] for k, ch in sk.chains.items()}, "notes": body.notes}
     if m.W is not None:

@@ -49,7 +49,7 @@ class Worker:
         self.asset = self.dir.parent.parent
         self.m: Model | None = None
         self.id = 0
-        self.changing = {"select", "cut", "rig_auto", "bone_add", "bone_set", "skin_auto", "weights", "clip", "keys",
+        self.changing = {"select", "cut", "rig_auto", "bone_add", "bone_set", "skin_auto", "weights", "clip", "keys", "walk",
                          # Slice 3: shape edits that keep the paint (shape.py)
                          "transform", "smooth", "thicken", "extrude", "inset", "delete", "add", "subdivide", "weld",
                          "symmetrize", "fill", "reduce",
@@ -496,6 +496,31 @@ class Worker:
         return ({"clip": {k: c[k] for k in ("name", "seconds", "fps", "loop")}, "frames": n, "clips": m.clip_names()},
                 f"added clip {name} ({sec:g} s, {fps} fps{', looping' if c['loop'] else ''})")
 
+    def c_walk(self, m: Model, a):
+        import walk as WK
+        name = a.get("name") or "Walk"
+        if m.W is None or not m.bones:
+            raise Refused("walk moves a skinned model: rig_auto and skin_auto first")
+        if set(m.rig.get("legs") or {}) != {"front_l", "front_r", "back_l", "back_r"}:
+            raise Refused("walk is for four-legged animals rigged by rig_auto")
+        lost = sorted(set(WK.NEEDS) - set(m.bone_names()))
+        if lost:
+            raise Refused(f"walk needs the bones rig_auto makes; missing: {', '.join(lost)}")
+        if WK.unfit(m):
+            raise Refused(WK.unfit(m))
+        if not good_name(name):
+            raise Refused(f"{name!r} is not a clip name: use letters, digits, _ and -")
+        bend = a.get("back_bend")
+        if bend is not None and not 0 <= float(bend) <= WK.MOST_BEND:
+            raise Refused(f"back_bend is from 0 to {WK.MOST_BEND:g} degrees")
+        c, info = WK.on_model(m, name, bend)
+        again = name in m.clip_names()
+        m.clips = [x for x in m.clips if x["name"] != name] + [c]
+        return ({"clip": {k: c[k] for k in ("name", "seconds", "fps", "loop", "locomotion", "speed_m_per_s")}, **info,
+                 "clips": m.clip_names()},
+                f"{'remade' if again else 'made'} {name}: {info['stride_m'] * 100:.0f} cm a stride, {c['speed_m_per_s']:.2f} m/s, "
+                f"back bends {info['back_bend_degrees']:g} degrees" + "".join("; " + n for n in info["notes"]))
+
     def c_keys(self, m: Model, a):
         c = CL.clip_of(m, a["clip"])
         bone, ch = a["bone"], a["channel"]
@@ -600,7 +625,10 @@ class Worker:
             row("body_off_ground", round(body, 4), "ok" if body > 0 else "fail", f"the body's lowest point (all but legs and tail) {body * 100:.2f} cm")
         for leg, f in cc["feet"].items():
             mm = (f["slide_cm_s_max"] or 0) * 10 / c["fps"]
-            ok = f["contact_share"] >= 0.999 and (f["slide_cm_s_max"] or 0) <= CK.SLIDE_CM_S
+            if c.get("locomotion") == "in_place":      # a gait: paws lift, and those that are down keep still on the ground
+                ok = 0.2 <= f["contact_share"] < 0.999 and (f["slide_cm_s_p90"] or 0) <= CK.SLIDE_CM_S
+            else:
+                ok = f["contact_share"] >= 0.999 and (f["slide_cm_s_max"] or 0) <= CK.SLIDE_CM_S
             row(f"foot_{leg}", round(mm, 3), "ok" if ok else "warn",
                 f"{leg} down {f['contact_share']:.0%} of the clip, slides up to {mm:.2f} mm a frame")
         row("stretch", cc["stretch_max"], "ok" if cc["stretch_max"] < CK.STRETCH else "warn",

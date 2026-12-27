@@ -24,6 +24,7 @@ import run as R  # noqa: E402
 import skeleton as SK  # noqa: E402
 import skin as SKIN  # noqa: E402
 import views as VW  # noqa: E402
+import walk as WK  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -118,7 +119,7 @@ def test_froude_timing_slows_a_bigger_animal(parts):
     assert pb > ps * 1.5, "three times the size: a slower step (period ~ sqrt(size))"
     assert vs * ps == pytest.approx(vb * pb, rel=0.05), "in the file's own metres both strides are the same share of the body"
     vt, pt, _ = MO.stride(small, MO.GAITS["Trot"])
-    assert pt < ps and MO.GAITS["Trot"]["duty"] < 0.5 < MO.GAITS["Walk"]["duty"]
+    assert pt < ps and MO.GAITS["Trot"]["duty"] < 0.5 < min(WK.DUTY.values())
 
 
 def test_principles_are_in_the_curves():
@@ -175,8 +176,8 @@ def test_the_made_file_passes_its_checks(made):
     for c in ("Idle", "Bark", "Sit"):
         assert clips[c]["speed_m_per_s"] == 0
     info = doc["clips"]
-    for c in ("Walk", "Trot"):
-        assert info[c]["crouch_share_of_hip"] <= 0.08 + 1e-9, "the body sinks at most 8% of hip height, where a leg reaches"
+    assert info["Trot"]["crouch_share_of_hip"] <= 0.08 + 1e-9, "the body sinks at most 8% of hip height, where a leg reaches"
+    assert info["Walk"]["crouch_share_of_hip"] <= WK.SINK + WK.CROUCH + 1e-4, "carried low, then dips at most CROUCH"
     assert info["Sit"]["body_tip_deg"] > 5 and info["Sit"]["depth"] > 0
 
 

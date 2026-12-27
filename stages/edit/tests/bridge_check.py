@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import replay  # noqa: E402
 
 WORKER = ["look", "measure", "slice", "paint_at", "select", "selections", "cut", "rig_auto", "bone_add", "bone_set",
-          "skin_auto", "weights", "clip", "keys", "frames", "check_motion",
+          "skin_auto", "weights", "clip", "keys", "walk", "frames", "check_motion",
           # Slice 3: shape edits that keep the paint
           "transform", "smooth", "thicken", "extrude", "inset", "delete", "add", "subdivide", "weld", "symmetrize", "fill", "reduce",
           # Slice 4: new colours
@@ -242,6 +242,9 @@ def run(c: Check, asset: str, frm: int) -> None:
     c.works("keys", {"session": s, "clip": "Bark", "bone": "jaw", "channel": "rx", "keys": jaw})
     fr = c.works("frames", {"session": s, "clip": "Bark", "count": 4, "view": "right"})
     c.must(bool(fr) and len(fr.get("pictures", [])) >= 1, "frames gives a sheet", fr)
+    wk = c.works("walk", {"session": s})
+    c.must(bool(wk) and wk["clip"]["speed_m_per_s"] > 0 and wk["clip"]["loop"] and wk["notes"] == [], "walk makes a looping clip with its speed", wk)
+    c.refused("walk", {"session": s, "back_bend": 40}, "a back bend past 15 degrees")
     cm = c.works("check_motion", {"session": s, "clip": "Bark"})
     c.must(bool(cm) and "rows" in json.dumps(cm), "check_motion gives its rows", cm)
 

@@ -1,0 +1,227 @@
+"""The walk, made for any four-legged skeleton from its own leg lengths and real size. No clip is read.
+
+It is an even four-beat walk (hind, fore on the same side, a quarter cycle apart). The left and right sides do the
+same thing half a cycle apart, also where the model stands its feet unevenly: a pair shares one place to stand and one
+resting foot angle. Lengths are shares of the hip height, times are shares of the cycle or of the swing:
+
+  - over the ground a swinging paw starts and ends still, and its height is one arc with flat ends, so it neither
+    drags nor drops onto its spot
+  - the heel comes up over the planted toe through the last half of the stance, so the leg never locks straight
+  - the back bends and straightens once a step (twice a cycle): `bend` degrees from least to most. A hooved animal's
+    back is stiffer than a dog's (BEND)
+  - the hips swing towards the hind paw that is down and turn with it, the loin turning back so the shoulders face ahead
+  - the body is carried a little low, which leaves the legs reach to spare; what they still lack comes from
+    motion.body_drop, and only then is the stride cut
+
+The angles and timings are picks, set by eye on one dog and read on a horse and a pig (docs/decisions.md D55).
+"""
+from __future__ import annotations
+
+import numpy as np
+
+import motion as MO
+import quat as Q
+from motion import X, Y
+
+BEND = {"digitigrade": 7.0, "unguligrade": 3.0}   # degrees, least to most, by body plan
+MOST_BEND = 15.0
+NEEDS = ("root", "hips", "spine_1", "spine_2", "chest", "neck_1", "neck_2", "head", "front_shoulder_l", "front_shoulder_r")
+DUTY = {"front": 0.60, "back": 0.58}              # share of the cycle a paw is down
+LIFT = {"front": 0.14, "back": 0.125}             # of hip height
+STRIDE = 0.8       # the longest stride tried, as a share of Alexander's for this size (motion.stride)
+SINK = 0.046       # of hip height: how much lower than standing the body is carried
+FRONT_BACK = 0.077  # of hip height: the fore paws' stance is centred this much further back
+CROUCH = 0.05      # of hip height: the most the body may dip on top of SINK before the stride is cut
+SHUFFLE = 0.6      # a stride cut below this share of STRIDE is no walk
+DOWN = 0.94        # of the swing: the paw is over its spot by then, and comes straight down
+WRIST = 80.0       # degrees: the most a fore foot folds from rest
+# the foot's and the toe's turn over the swing, degrees (+ : heel up, toe curled under), from lift-off (0) to landing
+# (1): they fold early, then tip up a little to land. The foot starts from HEEL, where the stance leaves it
+HEEL = {"front": 15.0, "back": 22.0}
+FOOT = {"front": [(0.22, 27), (0.42, 22), (0.6, 4), (0.76, -9), (1, 0)], "back": [(0.2, 21), (0.4, 6), (0.6, -9), (0.78, -12), (1, 0)]}
+TOE = {"front": [(0, 0), (0.25, 18), (0.45, 24), (0.62, 4), (0.76, -8), (1, 0)], "back": [(0, 0), (0.3, 20), (0.5, 30), (0.7, 12), (0.82, -2), (1, 0)]}
+# the back's bend, shared over the chain so that it adds up to nothing at the head
+BACK = {"hips": -0.5, "spine_1": 0.3, "spine_2": 0.4, "chest": 0.3, "neck_1": -0.5}
+BEND_AT = 0.025    # phase of the most bent back after a hind landing
+# the head's nod and the tail's sway, twice a cycle: (degrees, phase of the most after a hind landing)
+NOD = {"neck_1": (3.2, 0.33), "neck_2": (2.4, 0.28), "head": (-2.0, 0.30)}
+TAIL = [(5.0, 0.15), (1.4, 0.13), (5.0, 0.40), (4.6, 0.20)]
+HANGING = 0.3            # a tail that hangs against the hind legs sways this much of TAIL
+SWAY = (0.024, 0.537)    # the hips' side move: of hip height, phase of the most to the left
+YAW = (4.2, 0.538)       # the hips' turn about the up axis: degrees, phase
+
+
+def back_bend(Pw, ix):
+    """The side-plane angle (radians) between the back's fore half and its hind half, from bone heads (F, J, 3)."""
+    a, b, c = (Pw[:, ix(n)] for n in ("hips", "spine_2", "chest"))
+    s = lambda v: np.arctan2(v[:, 2], v[:, 1])
+    return s(c - b) - s(b - a)
+
+
+def on_model(m, name="Walk", bend=None):
+    """The walk for an edit session's model (rigged by rig_auto): (clip in clips.py's form, info)."""
+    import body as B
+    import clips as CL
+    import rigging as RG
+    sk = RG._skeleton(m)
+    dom = np.asarray(m.W).argmax(1)
+    low = {leg: np.isin(dom, ch[2:]) for leg, ch in sk.legs.items()}      # the corners each paw is made of
+    sole = {leg: float(m.P[x, 1].min()) if x.any() else 0.0 for leg, x in low.items()}
+    height = float(np.ptp(m.P[np.unique(m.F), 1]))
+    real = m.meta.get("height_m")
+    plan = m.rig.get("plan") or B.plan_for(m.meta.get("stem")).name      # a rig made before the plan was kept
+    bend = BEND[plan] if bend is None else float(bend)
+    hangs = any("hangs down" in n for n in m.rig.get("notes", []))
+    clip = fitted(sk, real / height if real else 1.0, sole, bend, HANGING if hangs else 1.0, name)
+    ears = {k: (c, 4.0) for k, c in sk.chains.items() if k.startswith("ear")}
+    clip = MO.close(MO.springs(sk, clip, ears))
+    return CL.keyed(sk, clip), dict(clip.info, plan=plan, real_height_m=real)
+
+
+def fitted(sk, scale: float, sole: dict, bend: float, tail: float, name: str = "Walk") -> MO.Clip:
+    """The walk with a stride worth the name. sole: how high each paw stands at rest. Every paw is set down on the
+    ground, but one that stands high on a short leg cannot get there and stride too: then each paw is set down only
+    part of the way, and the clip's info says in `notes` which paw stays up and by how much."""
+    for share in (1.0, 0.75, 0.5, 0.25, 0.0):
+        clip = walk(MO.Rig(sk, scale, {k: v * share for k, v in sole.items()}, 1.0), bend, tail, name)
+        if clip.info["stride_cut"] >= SHUFFLE:
+            break
+    notes = []
+    if share < 1:
+        up = {k: v * (1 - share) for k, v in sole.items() if v * (1 - share) > 0.002 * clip.info["hip_height_m"]}
+        notes += [f"{k} stands high in the model and its leg is too short to reach the ground in a stride: it stays "
+                  f"{v * 1000:.0f} mm up when it is down" for k, v in up.items()]
+    if clip.info["stride_cut"] < SHUFFLE:
+        notes.append(f"the legs do not reach a normal stride: it was cut to {clip.info['stride_cut']:.0%}, a shuffle. "
+                     "Look at the leg bones (look colour_by bone) and move one that is out of place with bone_set")
+    clip.info["notes"] = notes
+    return clip
+
+
+def unfit(m) -> str | None:
+    """Why a skeleton with a hand-made bone in the wrong place cannot be walked, or None."""
+    parent = {b["name"]: b["parent"] for b in m.bones}
+    if parent["hips"] != "root":
+        return "walk needs hips to hang from root: set its parent back with bone_set"
+    for leg, chain in m.rig["legs"].items():
+        for a, b in zip(chain, chain[1:]):
+            if parent.get(b) != a:
+                return f"walk needs {b} to hang from {a} (leg {leg}): set its parent back with bone_set"
+    return None
+
+
+def _angle(v):
+    return float(np.arctan2(v[2], v[1]))
+
+
+def _wave(ph, k, amp, peak):
+    return amp * np.cos(2 * np.pi * k * (ph - peak))
+
+
+def _feet(rig, stride, F):
+    """Per leg over F + 1 keys: the toe joint's place, the foot's and the toe's turn, down or not, reaching or not."""
+    ph = np.arange(F + 1) / F
+    h = rig.hip_h
+    out = {k: {} for k in ("toe_at", "foot", "toe", "planted", "reaching")}
+    stand = lambda L: 0.3 * L["T"][2] + 0.7 * (L["R"][2] + L["T"][2] - L["A"][2])
+    for leg, L in rig.legs.items():
+        end = "front" if L["front"] else "back"
+        pair = [rig.legs[f"{end}_{s}"] for s in "lr"]
+        d = DUTY[end]
+        # rounded, so a landing that falls on a key is not lost to the last bit of a float
+        u = np.round(np.mod(ph - MO.GAITS["Walk"]["phase"][leg], 1.0), 9) % 1.0
+        st = u < d
+        sw = np.clip((u - d) / (1 - d), 0, 1)
+        S = stride * d                                       # how far the body goes by while the paw is down
+        z0 = float(np.mean([stand(p) for p in pair])) - (FRONT_BACK * h if L["front"] else 0.0)
+        g = (MO.smooth(sw / DOWN) - sw * (1 - d)) / d        # in place: the smooth step less the ground going by
+        z = np.where(st, z0 + S / 2 - u / d * S, z0 - S / 2 + g * S)
+        y = L["down"][1] + np.where(st, 0.0, LIFT[end] * h * np.sin(np.pi * sw ** 0.85) ** 1.6)
+        foot = np.radians(np.where(st, HEEL[end] * MO.smooth((u / d - 0.5) / 0.5), MO.keys(sw, [(0, HEEL[end])] + FOOT[end])))
+        toe = np.radians(np.where(st, 0.0, MO.keys(sw, TOE[end])))
+        # a curled toe turns about its tip (the heel rises); one tipped up turns about its joint (the tip rises)
+        tip = L["E"] - L["T"]
+        p = np.stack([np.full(F + 1, L["T"][0]), y, z], 1) + tip - Q.rot(Q.axis(X, np.maximum(toe, 0)), tip)
+        own = _angle(L["A"] - L["T"])
+        out["toe_at"][leg] = p
+        out["foot"][leg] = foot + np.mean([_angle(q["A"] - q["T"]) for q in pair]) - own
+        out["toe"][leg] = toe
+        out["planted"][leg] = st
+        out["reaching"][leg] = ~st & (sw > 0.5)
+    return out
+
+
+def _body(rig, F, bend, tail):
+    """The trunk's, head's and tail's turns and the hips' path, over F + 1 keys."""
+    sk = rig.sk
+    ph = np.arange(F + 1) / F
+    local, hips_t = rig.blank(F + 1)
+    hips_t[:, 0] += _wave(ph, 1, SWAY[0] * rig.hip_h, SWAY[1])
+    hips_t[:, 1] -= SINK * rig.hip_h
+    yaw = np.radians(_wave(ph, 1, YAW[0], YAW[1]))
+    MO.turn(local, sk, "hips", Q.axis(Y, yaw))
+    MO.turn(local, sk, "spine_1", Q.axis(Y, -yaw))
+    if bend > 0:
+        still = local
+        b = _wave(ph, 2, 1.0, BEND_AT) + _wave(ph, 4, 0.15, BEND_AT + 0.05)
+        b *= np.radians(bend) / np.ptp(b)
+        for _ in range(4):                                   # the measured bend brought to what was asked
+            local = still.copy()
+            for name, k in BACK.items():
+                MO.turn(local, sk, name, Q.axis(X, k * b))
+            b = b * np.radians(bend) / max(np.ptp(back_bend(MO.fk(sk, local, hips_t)[0], sk.ix)), 1e-9)
+    for name, (amp, at) in NOD.items():
+        MO.turn(local, sk, name, Q.axis(X, np.radians(_wave(ph, 2, amp, at))))
+    for j, (amp, at) in zip(sk.chains.get("tail", []), TAIL):
+        MO.turn(local, sk, sk.names[j], Q.axis(X, np.radians(tail * _wave(ph, 2, amp, at))))
+    return local, hips_t
+
+
+def walk(rig: MO.Rig, bend: float = BEND["digitigrade"], tail: float = 1.0, name: str = "Walk") -> MO.Clip:
+    """bend: the back's, in degrees. tail: how much of its sway the tail makes (a tail hanging on the hind legs: little)."""
+    sk, h = rig.sk, rig.hip_h
+    v, period0, _ = MO.stride(rig, MO.GAITS["Walk"])
+    body_len = abs(sk.pos[sk.ix("chest")][2] - sk.pos[sk.ix("hips")][2])
+    k = STRIDE
+    for attempt in range(96):
+        # a stride too long for these legs is cut, and the step quickens with its square root (as motion.gait)
+        F = max(12, 4 * int(round(period0 * np.sqrt(k) * MO.GAIT_FPS / 4)))   # every landing falls on a key
+        stride = v * period0 * k
+        ft = _feet(rig, stride, F)
+        local, hips_t = _body(rig, F, bend, tail)
+        for leg, L in rig.legs.items():                      # the shoulder blades swing with the fore legs (motion.gait)
+            if L["front"]:
+                sc = sk.ix("front_shoulder_" + leg[-1])
+                dz = ft["toe_at"][leg][:, 2] - L["T"][2]
+                a = np.clip(np.arctan2(dz, max(float(np.linalg.norm(L["R"] - sk.pos[sc])), 1e-6)) * 0.6, -0.4, MO.FWD_BLADE)
+                MO.turn(local, sk, sk.names[sc], Q.axis(X, -a))
+        drop = MO.body_drop(rig, local, hips_t, ft["toe_at"], ft["planted"], body_len, ft["foot"], ft["reaching"])
+        short = drop.pop("short")
+        dip = float(max(d.max() for d in drop.values()))
+        if (dip <= CROUCH * h and short <= 0.002 * h) or attempt == 95:
+            break
+        k *= 0.98
+    hips_t[:, 1] -= drop["back"]
+    MO.turn(local, sk, "hips", Q.axis(X, np.arctan2(drop["front"] - drop["back"], body_len)))
+    before = local
+    for _ in range(6):                                       # a wrist folded past WRIST has its foot's turn eased
+        local, reach = rig.legs_ik(before.copy(), hips_t, ft["toe_at"], ft["foot"], ft["toe"])
+        worst = 0.0
+        for leg, L in rig.legs.items():
+            if L["front"]:
+                a = np.degrees(Q.angle(local[:, L["chain"][2]]))
+                worst = max(worst, float(a.max()))
+                s = np.where(ft["planted"][leg], 1.0, np.minimum(1.0, WRIST / np.maximum(a, 1e-9)))
+                ft["foot"][leg] = ft["foot"][leg] * s
+        if worst <= WRIST + 0.5:
+            break
+    speed = stride * MO.GAIT_FPS / F
+    extras = dict(loop=True, fps=MO.GAIT_FPS, frames=F, locomotion="in_place", speed_m_per_s=round(float(speed), 4),
+                  speed_at_real_height_m_per_s=round(float(speed * rig.scale), 4), gait="walk",
+                  note="Feet are locked to the ground at this forward speed: move the model forward at speed_m_per_s "
+                       "(file metres) while it plays.")
+    info = dict(hip_height_m=round(float(h), 4), period_s=round(F / MO.GAIT_FPS, 3), stride_m=round(float(stride), 4), stride_over_hip=round(float(stride / h), 3),
+                stride_cut=round(k / STRIDE, 3), back_bend_degrees=round(float(bend), 2), duty=DUTY,
+                crouch_share_of_hip=round(SINK + dip / h, 4), short_share_of_hip=round(float(short / h), 4),
+                max_reach={q: round(float(r.max()), 3) for q, r in reach.items()})
+    return MO.close(MO.Clip(name, MO.GAIT_FPS, local, hips_t, extras, ft["planted"], info))
