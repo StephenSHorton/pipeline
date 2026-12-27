@@ -1271,6 +1271,22 @@ These follow from the decisions above and the corrections below.
   tops still stretches (2.4x to 3.2x at worst) and a few more triangles fold over there (4 to 7, from 1 to 5). The base of the horse's tail
   still stretches 3.6x.
 
+### D57. The haunch swings from the hip and the belly stays with the body
+
+- **Problem:** Stephen, after D56: the pig's and horse's thighs do not look as if they move, only what is below them, and
+  the under belly and crotch still squeeze. The upper half of the haunch followed its thigh by 3% (pig), and the skin
+  between the legs was held up to 80% by legs that pull it opposite ways.
+- **Decision:** what each leg moves on the trunk is a region in the animal's own proportions, not a distance over the skin
+  (this replaces D56's `LET_GO`): the outer side round the thigh or upper fore leg, from the knee to just above the
+  leg's own joint, evened out over the skin, and nothing at the middle line (`leg_hold` in `stages/edit/skin.py`). The leg's own bones share
+  that skin alone. `rig_auto` puts the hip joint 65% of the way from the stifle to the top of the rump (it was 45%, a
+  thigh so short that it had to swing 89 degrees on the horse; now 70).
+- **Measured** in the walk, D56 against now, median mm at master size (thigh skin half way up; crotch): pig 48 to 74, 50 to 5;
+  horse 73 to 99, 49 to 24; dog 44 to 57, 14 to 8. The belly moves 3 to 4 (horse 24 before). The back is as it was in D56.
+- **Known limits:** the skin gives over a shorter way, so the most stretched edge is worse on the pig (3.2x to 4.7x) and
+  dog (2.4x to 3.8x), inside the leg tops, and the pig's flank shows a small crease at full forward swing. The shares are picks,
+  read on a dog, a horse and a pig. Animals rigged before this need `rig_auto` again for the hip joint, `skin_auto` for the skin.
+
 ## Open (not decided)
 
 - **FBX for rigs.** Narrowed by D52 to s&box alone: which file s&box gets for a rigged model is D53.

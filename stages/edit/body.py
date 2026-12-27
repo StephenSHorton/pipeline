@@ -22,6 +22,7 @@ import numpy as np
 
 from mesh import Mesh, inside
 
+HIP_UP = 0.65      # the hip joint, as a share of the way from the stifle up to the top of the rump
 LEGS = ("front_l", "front_r", "back_l", "back_r")  # "_l" is the animal's own left: +X when it faces +Z
 
 
@@ -321,7 +322,7 @@ def read(m: Mesh, words: str | None = None, drawing: dict | None = None) -> Body
         sole = foot[V[foot, 1] < V[foot, 1].min() + 0.01 * H]
         tip = np.array([toe[0], V[foot, 1].min(), V[sole, 2].max()])
         rz = kz[2] + (0.08 if front else -0.03) * leglen
-        root = np.array([cx(kz[2]) + 0.75 * (kz[0] - cx(kz[2])), knee_y + 0.45 * (top_at(rz) - knee_y), rz])
+        root = np.array([cx(kz[2]) + 0.75 * (kz[0] - cx(kz[2])), knee_y + (0.45 if front else HIP_UP) * (top_at(rz) - knee_y), rz])
         L.joints = dict(root=root, knee=knee, ankle=ankle, toe=toe, tip=tip)
         L.found = dict(knee="mesh", ankle=how, toe="plan", root="mesh+plan")
         found[leg] = L.found
