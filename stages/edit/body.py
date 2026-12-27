@@ -11,7 +11,8 @@ pieces as they are reached, and a piece's end is where it first joins a larger o
 
 Joint heights along a leg are a mix of what the mesh says and a body plan: the knee (elbow or stifle) is where the leg
 leaves the body; the wrist or hock and the fetlock or paw come from the plan's shares of that height, unless the
-mesh or the drawing shows the hock as a clear bend (the rearmost point of the hind leg's back edge).
+mesh or the drawing shows the hock as a clear bend (the rearmost point of the hind leg's back edge). The shoulder, elbow,
+hip and stifle are then put at real proportions inside the flesh, each side by itself (upper_joints).
 """
 from __future__ import annotations
 
@@ -35,10 +36,17 @@ class Plan:
     fetlock: float    # paw base or fetlock height / knee height
     toe_fold: float   # how far the foot folds back in swing, radians
     head_share: float  # head length / (nose to chest) when no ears say where the skull ends
+    thigh: float      # thigh bone length / shin bone length
+    stifle: float     # the standing stifle's inner angle, degrees (180: straight)
+    shoulder: float   # the standing shoulder joint's inner angle, degrees
 
 
-DIGITIGRADE = Plan("digitigrade", wrist=0.33, hock=0.45, fetlock=0.10, toe_fold=1.0, head_share=0.45)
-UNGULIGRADE = Plan("unguligrade", wrist=0.50, hock=0.58, fetlock=0.17, toe_fold=1.2, head_share=0.5)
+# thigh over shin: pig 18.3 / 16.0 cm (PMC2014752); horse and dog from second-hand figures, so those are less sure. The
+# standing angles are picks inside the ranges published for a walk (docs/decisions.md D60)
+DIGITIGRADE = Plan("digitigrade", wrist=0.33, hock=0.45, fetlock=0.10, toe_fold=1.0, head_share=0.45,
+                   thigh=0.95, stifle=138.0, shoulder=132.0)
+UNGULIGRADE = Plan("unguligrade", wrist=0.50, hock=0.58, fetlock=0.17, toe_fold=1.2, head_share=0.5,
+                   thigh=1.14, stifle=142.0, shoulder=126.0)
 HOOVED = ("horse", "pony", "foal", "donkey", "mule", "zebra", "cow", "bull", "calf", "ox", "cattle", "pig", "piglet",
           "boar", "hog", "sheep", "lamb", "ram", "goat", "deer", "stag", "elk", "moose", "reindeer", "camel", "llama",
           "alpaca", "buffalo", "bison", "yak", "giraffe", "antelope", "gazelle")
@@ -230,6 +238,94 @@ def nudge_in(m: Mesh, p: np.ndarray, r: float) -> np.ndarray:
         if ok.any():
             return p + chunk[np.argmax(ok)]
     return p
+
+
+def skin_depth(m: Mesh, P: np.ndarray) -> np.ndarray:
+    """How far each point is from the skin: + inside the body, - outside it."""
+    P = np.atleast_2d(np.asarray(P, float))
+    t = m.V[m.T]
+    n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+    ln = np.linalg.norm(n, axis=1)
+    t, n = t[ln > 1e-12], n[ln > 1e-12] / ln[ln > 1e-12, None]
+    out = np.zeros(len(P))
+    for i, p in enumerate(P):
+        h = ((p - t[:, 0]) * n).sum(1)
+        on = p - h[:, None] * n
+        over = np.ones(len(t), bool)
+        d = np.full(len(t), np.inf)
+        for a, b in ((0, 1), (1, 2), (2, 0)):
+            e = t[:, b] - t[:, a]
+            over &= (np.cross(e, on - t[:, a]) * n).sum(1) >= 0
+            k = np.clip(((p - t[:, a]) * e).sum(1) / (e * e).sum(1), 0, 1)
+            d = np.minimum(d, np.linalg.norm(p - t[:, a] - k[:, None] * e, axis=1))
+        out[i] = np.where(over, np.abs(h), d).min()
+    return np.where(inside(m.V, m.T, P), out, -out)
+
+
+def into_flesh(m: Mesh, p: np.ndarray, depth: float, reach: float) -> np.ndarray:
+    """The point nearest p, within reach, that lies at least `depth` under the skin; where the limb is too thin for that,
+    the deepest one."""
+    if skin_depth(m, p)[0] >= depth:
+        return np.asarray(p, float)
+    g = np.linspace(-reach, reach, 9)
+    off = np.array([[x, y, z] for x in g for y in g for z in g])
+    off = off[np.linalg.norm(off, axis=1) <= reach * 1.0001]
+    d = skin_depth(m, p + off)
+    ok = d >= depth
+    if not ok.any():
+        return p + off[np.argmax(d)]
+    return p + off[ok][np.argmin(np.linalg.norm(off[ok], axis=1))]
+
+
+def bend_at(a: np.ndarray, c: np.ndarray, ratio: float, angle: float) -> np.ndarray:
+    """Where the joint between a (above) and c (below) lies, in the side plane and in front of the line a-c, when the bone
+    above is `ratio` times the bone below and the joint's inner angle is `angle` degrees."""
+    v = (c - a)[1:]
+    d = float(np.linalg.norm(v))
+    low = d / np.sqrt(ratio * ratio + 1 - 2 * ratio * np.cos(np.radians(angle)))
+    up = ratio * low
+    along = (up * up - low * low + d * d) / (2 * d)
+    out = np.array([-v[1], v[0]]) / d
+    q = a[1:] + v / d * along + (out if out[1] > 0 else -out) * np.sqrt(max(up * up - along * along, 0.0))
+    return np.array([0.0, q[0], q[1]])
+
+
+HIP_BACK = 0.12     # of the thigh's length: the hip joint sits this much behind where the leg leaves the body
+ELBOW_UP = 0.12     # of the upper fore leg's length: the elbow is this much above where the leg leaves the body
+ELBOW_BACK = 0.06   # of the same: and this much further back
+FLESH = 0.55        # of the leg's half width at its top: how deep under the skin its upper joints lie, where there is room
+
+
+def upper_joints(m: Mesh, legs: dict, J: dict, plan: Plan) -> None:
+    """The shoulder, elbow, hip and stifle at the proportions of a real leg, each side by itself, inside the flesh. The
+    mesh shows where a leg leaves the body, which on a pig is just above the hock: its knee is not there."""
+    V = m.V
+    for leg, L in legs.items():
+        j = L.joints
+        ring = V[L.spots[V[L.spots, 1] > 0.75 * L.top]]
+        half = float(np.ptp(ring[:, 0])) / 2 if len(ring) > 3 else 0.1 * L.top
+        deep, reach = FLESH * half, 1.6 * half
+        long = float(np.linalg.norm(j["root"] - j["knee"]))
+        if leg.startswith("front"):
+            top = J["front_shoulder_" + leg[-1]]
+            elbow = into_flesh(m, j["knee"] + long * np.array([0, ELBOW_UP, -ELBOW_BACK]), deep, reach)
+            point = bend_at(top, elbow, 1.0, plan.shoulder)
+            point[0] = j["root"][0]
+            j["knee"], j["root"] = elbow, into_flesh(m, point, deep, reach)
+        else:
+            hip = into_flesh(m, j["root"] - [0, 0, HIP_BACK * long], deep, reach)
+            knee = bend_at(hip, j["ankle"], plan.thigh, plan.stifle)
+            # no further back than where the leg leaves the body, no further forward than the front of the thigh there: the
+            # same proportion of the bones, with the joint as open as that makes it
+            front = float(ring[:, 2].max() - 0.2 * np.ptp(ring[:, 2])) if len(ring) > 3 else np.inf
+            z = float(np.clip(knee[2], j["knee"][2], max(front, j["knee"][2])))
+            if z != knee[2]:
+                ys = np.linspace(j["ankle"][1], hip[1], 400)
+                up, low = np.hypot(hip[1] - ys, hip[2] - z), np.hypot(ys - j["ankle"][1], z - j["ankle"][2])
+                knee = np.array([0.0, ys[np.argmin(np.abs(up - plan.thigh * low))], z])
+            knee[0] = j["knee"][0]
+            j["root"], j["knee"] = hip, into_flesh(m, knee, deep, reach)
+        L.found["knee"] = "mesh+plan"
 
 
 def read(m: Mesh, words: str | None = None, drawing: dict | None = None) -> Body:
@@ -536,6 +632,7 @@ def read(m: Mesh, words: str | None = None, drawing: dict | None = None) -> Body
         if k in ("hips", "chest", "head"):
             continue
         J[k] = pull_in(m, J[k], to)
+    upper_joints(m, legs, J, plan)
     for leg, L in legs.items():
         parts[leg] = np.isin(np.arange(len(V)), L.spots)
     for side, (p, *_rest) in ears.items():

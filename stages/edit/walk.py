@@ -11,10 +11,12 @@ resting foot angle. Lengths are shares of the hip height, times are shares of th
     back is stiffer than a dog's (BEND)
   - the hips swing towards the hind paw that is down and turn with it, the back turning it off again along its length so the
     shoulders face ahead
+  - the hind legs are led by the thigh, which swings as a published walk's does (motion.THIGH); the foot turns to fit, the paw
+    stays on its path. The shoulder blade turns about as far as a real one (motion.BLADE)
   - the body is carried a little low, which leaves the legs reach to spare; what they still lack comes from
     motion.body_drop, and only then is the stride cut
 
-The angles and timings are picks, set by eye on one dog and read on a horse and a pig (docs/decisions.md D55).
+The other angles and timings are picks, set by eye on one dog and read on a horse and a pig (docs/decisions.md D55, D60).
 """
 from __future__ import annotations
 
@@ -32,8 +34,8 @@ STRIDE = 0.8       # the longest stride tried, as a share of Alexander's for thi
 # how each body plan carries itself, in shares of hip height: how high a paw swings (front, back), how much lower than
 # standing the body is carried, and how much further back than the model stands its hind feet they are set down. A hooved
 # animal walks on straighter legs: a dog's crouch keeps its knees forward, pushed into the belly
-CARRY = {"digitigrade": dict(front=0.14, back=0.125, sink=0.046, behind=0.0),
-         "unguligrade": dict(front=0.12, back=0.08, sink=0.02, behind=0.11)}
+CARRY = {"digitigrade": dict(front=0.14, back=0.11, sink=0.046, behind=0.06),
+         "unguligrade": dict(front=0.12, back=0.08, sink=0.02, behind=0.03)}
 FRONT_BACK = 0.077  # of hip height: the fore paws' stance is centred this much further back
 CROUCH = 0.05      # of hip height: the most the body may dip below that before the stride is cut
 SHUFFLE = 0.6      # a stride cut below this share of STRIDE is no walk
@@ -41,9 +43,10 @@ DOWN = 0.94        # of the swing: the paw is over its spot by then, and comes s
 WRIST = 80.0       # degrees: the most a fore foot folds from rest
 # the foot's and the toe's turn over the swing, degrees (+ : heel up, toe curled under), from lift-off (0) to landing
 # (1): they fold early, then tip up a little to land. The foot starts from HEEL, where the stance leaves it
-HEEL = {"front": 15.0, "back": 22.0}
-FOOT = {"front": [(0.22, 27), (0.42, 22), (0.6, 4), (0.76, -9), (1, 0)], "back": [(0.2, 21), (0.4, 6), (0.6, -9), (0.78, -12), (1, 0)]}
+HEEL = {"front": 24.0, "back": 22.0}
+FOOT = {"front": [(0.22, 30), (0.42, 22), (0.6, 4), (0.76, -9), (1, 0)], "back": [(0.2, 21), (0.4, 6), (0.6, -9), (0.78, -12), (1, 0)]}
 TOE = {"front": [(0, 0), (0.25, 18), (0.45, 24), (0.62, 4), (0.76, -8), (1, 0)], "back": [(0, 0), (0.3, 20), (0.5, 30), (0.7, 12), (0.82, -2), (1, 0)]}
+LAG = 1.2          # above 1: a swinging hind foot trails the hip a little longer, then comes through, as a real hock does
 # the back's bend, shared over the chain so that it adds up to nothing at the head
 BACK = {"hips": -0.5, "spine_1": 0.3, "spine_2": 0.4, "chest": 0.3, "neck_1": -0.5}
 BEND_AT = 0.025    # phase of the most bent back after a hind landing
@@ -125,7 +128,6 @@ def _wave(ph, k, amp, peak):
 
 def _feet(rig, stride, F, carry):
     """Per leg over F + 1 keys: the toe joint's place, the foot's and the toe's turn, down or not, reaching or not."""
-    ph = np.arange(F + 1) / F
     h = rig.hip_h
     out = {k: {} for k in ("toe_at", "foot", "toe", "planted", "reaching")}
     stand = lambda L: 0.3 * L["T"][2] + 0.7 * (L["R"][2] + L["T"][2] - L["A"][2])
@@ -133,13 +135,11 @@ def _feet(rig, stride, F, carry):
         end = "front" if L["front"] else "back"
         pair = [rig.legs[f"{end}_{s}"] for s in "lr"]
         d = DUTY[end]
-        # rounded, so a landing that falls on a key is not lost to the last bit of a float
-        u = np.round(np.mod(ph - MO.GAITS["Walk"]["phase"][leg], 1.0), 9) % 1.0
-        st = u < d
-        sw = np.clip((u - d) / (1 - d), 0, 1)
+        u, st, sw = MO.cycle("Walk", leg, F, d)
         S = stride * d                                       # how far the body goes by while the paw is down
         z0 = float(np.mean([stand(p) for p in pair])) - (FRONT_BACK if L["front"] else carry["behind"]) * h
-        g = (MO.smooth(sw / DOWN) - sw * (1 - d)) / d        # in place: the smooth step less the ground going by
+        # in place: the smooth step over the ground, less the ground going by
+        g = (MO.smooth((sw / DOWN) ** (1.0 if L["front"] else LAG)) - sw * (1 - d)) / d
         z = np.where(st, z0 + S / 2 - u / d * S, z0 - S / 2 + g * S)
         y = L["down"][1] + np.where(st, 0.0, carry[end] * h * np.sin(np.pi * sw ** 0.85) ** 1.6)
         foot = np.radians(np.where(st, HEEL[end] * MO.smooth((u / d - 0.5) / 0.5), MO.keys(sw, [(0, HEEL[end])] + FOOT[end])))
@@ -200,16 +200,15 @@ def walk(rig: MO.Rig, bend: float = BEND["digitigrade"], tail: float = 1.0, name
             if L["front"]:
                 sc = sk.ix("front_shoulder_" + leg[-1])
                 dz = ft["toe_at"][leg][:, 2] - L["T"][2]
-                a = np.clip(np.arctan2(dz, max(float(np.linalg.norm(L["R"] - sk.pos[sc])), 1e-6)) * 0.6, -0.4, MO.FWD_BLADE)
-                MO.turn(local, sk, sk.names[sc], Q.axis(X, -a))
-        drop = MO.body_drop(rig, local, hips_t, ft["toe_at"], ft["planted"], body_len, ft["foot"], ft["reaching"])
+                MO.turn(local, sk, sk.names[sc], Q.axis(X, -MO.blade_turn("Walk", dz, float(np.linalg.norm(L["R"] - sk.pos[sc])))))
+        ft["foot"], drop = MO.led(rig, local, hips_t, ft["toe_at"], ft["foot"], ft["planted"], ft["reaching"], body_len,
+                                  "Walk", DUTY["back"], plan)
         short = drop.pop("short")
         dip = float(max(d.max() for d in drop.values()))
         if (dip <= CROUCH * h and short <= 0.002 * h) or attempt == 95:
             break
         k *= 0.98
-    hips_t[:, 1] -= drop["back"]
-    MO.turn(local, sk, "hips", Q.axis(X, np.arctan2(drop["front"] - drop["back"], body_len)))
+    hips_t, local = MO.lowered(rig, local, hips_t, drop, body_len)
     before = local
     for _ in range(6):                                       # a wrist folded past WRIST has its foot's turn eased
         local, reach = rig.legs_ik(before.copy(), hips_t, ft["toe_at"], ft["foot"], ft["toe"])

@@ -183,7 +183,108 @@ GAITS = {
 }
 
 
-FWD_BLADE = 0.2  # radians a shoulder blade may turn forward with a reaching fore leg
+# a shoulder blade's turn: its share of the paw's lean along the stride, and the most back and forward in radians. It comes to
+# 18 to 20 degrees in all in the walk and 19 to 24 in the trot. Published: dogs 17 and 21, then 24 and 23 (skin markers,
+# right and left, doi 10.17221/178/2019-VETMED); one pony by X-ray 28, then 23
+BLADE = {"Walk": (0.3, -0.2, 0.1), "Trot": (0.45, -0.3, 0.15)}
+
+# how the thigh swings through the stride, by gait and body plan: its lean in degrees (+ : knee ahead of the hip) at
+# landing, a quarter, half and three quarters of the stance, and at lift-off and the same quarters of the swing.
+# Paws: a Whippet, X-ray based (Fischer and others 2018, table 1, PMC6242825). Hooves: no full curve is published in the open,
+# so these are keys with a horse's range (25 to 30 at a walk, 33 at a trot) and its turning points: most back as the foot
+# leaves, most forward shortly before it lands (Hodson and others 2001, doi 10.2746/042516401776767485); their leans
+# are told from the animal's own standing thigh
+THIGH = {("Walk", "digitigrade"): (44.0, 32.6, 21.4, 7.7, 2.4, 14.1, 32.0, 44.3),
+         ("Trot", "digitigrade"): (43.7, 35.1, 26.2, 15.1, 1.5, 1.0, 31.6, 51.3),
+         ("Walk", "unguligrade"): (15.0, 8.0, 0.0, -7.5, -12.0, -7.0, 6.0, 14.5),
+         ("Trot", "unguligrade"): (15.0, 9.0, 1.0, -8.0, -15.0, -14.0, 5.0, 18.0)}
+# what else a led hind leg keeps to, in degrees: how freely the thigh and the foot may leave their own curves, the least
+# the stifle closes to (the tightest published at a walk: dog 103, horse 134, pig 102), and the hock's least and most
+THIGH_GIVE, FOOT_GIVE = 3.0, 18.0
+STIFLE_LEAST = {"digitigrade": 103.0, "unguligrade": 112.0}
+HOCK = {"digitigrade": (100.0, 160.0), "unguligrade": (112.0, 165.0)}
+
+
+def blade_turn(gait_name, dz, length):
+    """How far a shoulder blade turns with its fore paw `dz` ahead of where it stands: back freely, forward a little
+    (turned forward, a blade that slopes forward lifts the shoulder joint as it brings it forward)."""
+    share, back, fwd = BLADE[gait_name]
+    return np.clip(np.arctan2(dz, max(length, 1e-6)) * share, back, fwd)
+
+
+def cycle(gait_name, leg, F, duty):
+    """Where in its own cycle a leg is at each of F + 1 keys: the share since landing, down or not, the share of its swing."""
+    # rounded, so a landing that falls on a key is not lost to the last bit of a float
+    u = np.round(np.mod(np.arange(F + 1) / F - GAITS[gait_name]["phase"][leg], 1.0), 9) % 1.0
+    return u, u < duty, np.clip((u - duty) / (1 - duty), 0, 1)
+
+
+def thigh_lean(rig, leg, F, gait_name, duty, plan):
+    """The led thigh's lean (radians) over F + 1 keys."""
+    at = [duty * k for k in (0, 0.25, 0.5, 0.75)] + [duty + (1 - duty) * k for k in (0, 0.25, 0.5, 0.75)]
+    lean = np.radians(keys(cycle(gait_name, leg, F, duty)[0], list(zip(at, THIGH[gait_name, plan])), period=1.0))
+    if plan == "digitigrade":
+        return lean
+    pair = [rig.legs[f"back_{s}"] for s in "lr"]
+    return lean + np.mean([np.arctan2(p["K"][2] - p["R"][2], p["R"][1] - p["K"][1]) for p in pair])
+
+
+def lead_thighs(rig, local, hips_t, toe_at, foot, gait_name, duty, plan):
+    """The feet's turns with the hind ones chosen so that the thighs swing as thigh_lean says. The paw's path is not
+    touched, so a planted paw stays planted: with its toe joint held and the thigh's lean chosen, the shin and the foot
+    have one way to reach, and that is the foot's turn. Where the leg cannot do it the thigh gives way, not the paw."""
+    F = len(hips_t) - 1
+    Pw, _ = fk(rig.sk, local, hips_t)
+    tries = np.radians(np.arange(-60.0, 75.0, 1.0))
+    lean_of = lambda v: np.arctan2(v[..., 2], -v[..., 1])
+    corner = lambda a, b, c: np.arccos(np.clip((a * a + b * b - c * c) / (2 * a * b), -1, 1))
+    out = dict(foot)
+    for leg, L in rig.legs.items():
+        if L["front"]:
+            continue
+        want, own = thigh_lean(rig, leg, F, gait_name, duty, plan)[:-1], foot[leg][:-1]
+        l1, l2 = L["l1"], L["l2"]
+        T = toe_at[leg][:-1, None]
+        A = T + Q.rot(Q.axis(X, tries), L["A"] - L["T"])[None]                    # keys x tries
+        v = A - Pw[:-1, L["chain"][0]][:, None]
+        far = np.linalg.norm(v, axis=2)
+        d = np.clip(far, abs(l1 - l2) + 1e-6, 0.9999 * (l1 + l2))
+        lean = lean_of(v) + corner(l1, d, l2)
+        stifle = np.degrees(corner(l1, l2, d))
+        shin = v - l1 * np.stack([0 * lean, -np.cos(lean), np.sin(lean)], -1)
+        hock = 180 - np.degrees(lean_of(T - A) - lean_of(shin))
+        low, high = HOCK[plan]
+        cost = ((np.degrees(lean - want[:, None]) / THIGH_GIVE) ** 2 + (np.degrees(tries - own[:, None]) / FOOT_GIVE) ** 2
+                + (np.maximum(STIFLE_LEAST[plan] - stifle, 0) / THIGH_GIVE) ** 2
+                + ((np.maximum(low - hock, 0) + np.maximum(hock - high, 0)) / THIGH_GIVE) ** 2
+                + (np.maximum(far - leg_limit(rig, L), 0) / (0.002 * rig.hip_h)) ** 2)
+        # the best try, between tries too, then evened out over the loop
+        k = np.clip(np.argmin(cost, 1), 1, len(tries) - 2)
+        a, b, c = (cost[np.arange(F), k + i] for i in (-1, 0, 1))
+        best = tries[k] + np.clip((a - c) / np.maximum(2 * (a - 2 * b + c), 1e-9), -0.5, 0.5) * (tries[1] - tries[0])
+        w = np.exp(-0.5 * (((np.arange(F) + F // 2) % F - F // 2) / (0.03 * F)) ** 2)
+        best = np.real(np.fft.ifft(np.fft.fft(best) * np.fft.fft(w / w.sum())))
+        out[leg] = np.r_[best, best[0]]
+    return out
+
+
+def lowered(rig, local, hips_t, drop, body_len):
+    """The hips' path and the turns with the body brought down by `drop` (body_drop) at each end."""
+    hips_t, local = hips_t.copy(), local.copy()
+    hips_t[:, 1] -= drop["back"]
+    turn(local, rig.sk, "hips", Q.axis(X, np.arctan2(drop["front"] - drop["back"], body_len)))  # + tips the nose down
+    return hips_t, local
+
+
+def led(rig, local, hips_t, toe_at, foot, planted, reaching, body_len, gait_name, duty, plan):
+    """The feet's turns with the thighs led, and the drop of the body that goes with them: the thighs hang from hips that
+    the legs' reach lowers, so the two are found in turn."""
+    drop = {"front": np.zeros(len(hips_t)), "back": np.zeros(len(hips_t))}
+    for _ in range(3):
+        low, tipped = lowered(rig, local, hips_t, drop, body_len)
+        turned = lead_thighs(rig, tipped, low, toe_at, foot, gait_name, duty, plan)
+        drop = body_drop(rig, local, hips_t, toe_at, planted, body_len, turned, reaching)
+    return turned, drop
 
 
 def stride(rig: Rig, g: dict):
@@ -278,7 +379,7 @@ def body_drop(rig: Rig, local, hips_t, toe_at, planted, body_len, fp=None, reach
     return drop
 
 
-def gait(rig: Rig, name: str, speed_scale: float = 1.0, crouch_budget: float = 0.08) -> Clip:
+def gait(rig: Rig, name: str, speed_scale: float = 1.0, crouch_budget: float = 0.08, plan: str = "digitigrade") -> Clip:
     """A gait built from GAITS' numbers: the trot. The walk has its own maker (walk.py)."""
     g = GAITS[name]
     sk = rig.sk
@@ -351,21 +452,17 @@ def gait(rig: Rig, name: str, speed_scale: float = 1.0, crouch_budget: float = 0
                 sc = sk.ix("front_shoulder_" + leg[-1])
                 sc_len = float(np.linalg.norm(L["R"] - sk.pos[sc]))
                 dz = toe_at[leg][:, 2] - L["T"][2]
-                # back freely; forward a little (turned forward, a shoulder blade sloping forward lifts the shoulder
-                # joint as it brings it forward)
-                ang = np.clip(np.arctan2(dz, max(sc_len, 1e-6)) * 0.6, -0.4, FWD_BLADE)
-                turn(local, sk, sk.names[sc], Q.axis(X, -ang))
+                turn(local, sk, sk.names[sc], Q.axis(X, -blade_turn(name, dz, sc_len)))
         # reach: key by key, the hips and the shoulders come down as far as a planted leg there needs (a leg reaching
         # forward or back is longer than one standing under its hip), so the body rides high mid-stance and low at
         # the stride's ends, as a real one does; the stride is cut only past the crouch budget
-        drop = body_drop(rig, local, hips_t, toe_at, planted, body_len, fp, reaching)
+        fp, drop = led(rig, local, hips_t, toe_at, fp, planted, reaching, body_len, name, g["duty"], plan)
         short = drop.pop("short")
         if (max(d.max() for d in drop.values()) <= crouch_budget * rig.hip_h and short <= 0.002 * rig.hip_h) \
                 or attempt == 23:
             break
         speed_scale *= 0.93
-    hips_t[:, 1] -= drop["back"]
-    turn(local, sk, "hips", Q.axis(X, np.arctan2(drop["front"] - drop["back"], body_len)))  # + tips the nose down
+    hips_t, local = lowered(rig, local, hips_t, drop, body_len)
     local, reach = rig.legs_ik(local, hips_t, toe_at, fp, tp)
     extras = dict(loop=True, fps=GAIT_FPS, frames=F, locomotion="in_place", speed_m_per_s=round(float(vv), 4),
                   speed_at_real_height_m_per_s=round(float(vv * rig.scale), 4), gait=name.lower(),

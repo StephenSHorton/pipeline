@@ -12,6 +12,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 import clips as CL  # noqa: E402
 import motion as MO  # noqa: E402
+import quat as Q  # noqa: E402
 import rigging as RG  # noqa: E402
 import textured as TX  # noqa: E402
 import walk as WK  # noqa: E402
@@ -118,7 +119,8 @@ def skeleton(made, d):
 
 
 def test_uneven_feet_in_the_model_still_step_alike(made, tmp_path):
-    """A generator stands one hind foot further back, at another angle: both paws still take the same places."""
+    """A generator stands one hind foot further back, at another angle: both paws still take the same places, and both
+    thighs swing alike (a foot's own turn may differ by the little its other bone lengths ask for)."""
     _, m, sk = skeleton(made, tmp_path)
     ft, toe = sk.ix("back_foot_l"), sk.ix("back_toe_l")
     sk.pos[ft] += [0, 0, -0.015]
@@ -130,7 +132,9 @@ def test_uneven_feet_in_the_model_still_step_alike(made, tmp_path):
     z = {s: P[:, sk.ix(f"back_toe_{s}"), 2] for s in "lr"}
     assert np.allclose(z["l"], np.roll(z["r"], -h), atol=0.002)
     lean = {s: np.degrees(np.arctan2(*(P[:, sk.ix(f"back_foot_{s}")] - P[:, sk.ix(f"back_toe_{s}")])[:, [2, 1]].T)) for s in "lr"}
-    assert np.allclose(lean["l"], np.roll(lean["r"], -h), atol=1)
+    assert np.allclose(lean["l"], np.roll(lean["r"], -h), atol=3)
+    thigh = {s: thigh_of(sk, P, s) for s in "lr"}
+    assert np.allclose(thigh["l"], np.roll(thigh["r"], -h), atol=2.5)
 
 
 def test_footfalls_heel_sway_and_timing(made, tmp_path):
@@ -152,17 +156,66 @@ def test_footfalls_heel_sway_and_timing(made, tmp_path):
     assert turn(WK.HANGING) == pytest.approx(WK.HANGING * turn(1.0), rel=0.05), "a hanging tail sways less"
 
 
-def test_a_hooved_animal_walks_on_straighter_legs(made, tmp_path):
-    """Its thighs swing about as far behind it as a dog's crouch brings them forward: less into the belly."""
+def thigh_of(sk, P, side="l"):
+    """The thigh's lean in degrees, + with the knee ahead of the hip."""
+    d = P[:, sk.ix(f"back_shin_{side}")] - P[:, sk.ix(f"back_thigh_{side}")]
+    return np.degrees(np.arctan2(d[:, 2], -d[:, 1]))
+
+
+def made_gait(sk, gait, plan):
+    rig = MO.Rig(sk, 1.0, {}, 1.0)
+    c = WK.walk(rig, plan=plan) if gait == "Walk" else MO.gait(rig, gait, plan=plan)
+    return rig, c, MO.fk(sk, c.local, c.hips_t)[0]
+
+
+def test_a_hooved_animal_brings_its_thigh_less_far_forward(made, tmp_path):
+    """Less into the belly than a dog's, over a smaller swing, and with the body carried higher."""
     _, m, sk = skeleton(made, tmp_path)
-    def swing(plan):
-        c = WK.walk(MO.Rig(sk, 1.0, {}, 1.0), plan=plan)
-        P, _ = MO.fk(sk, c.local, c.hips_t)
-        d = P[:, sk.ix("back_shin_l")] - P[:, sk.ix("back_thigh_l")]
-        return c, np.degrees(np.arctan2(d[:, 2], -d[:, 1]))
-    (paws, a), (hooves, h) = swing("digitigrade"), swing("unguligrade")
-    assert h.max() < a.max() - 5 and h.min() < a.min() - 5
-    assert hooves.info["crouch_share_of_hip"] < paws.info["crouch_share_of_hip"] and hooves.info["stride_cut"] >= WK.SHUFFLE
+    a, h = (thigh_of(sk, made_gait(sk, "Walk", p)[2]) for p in ("digitigrade", "unguligrade"))
+    assert h.max() < a.max() - 5 and np.ptp(h) < np.ptp(a) - 8
+    assert np.ptp(h) > 20, "and it is still seen to swing"
+    assert WK.CARRY["unguligrade"]["sink"] < WK.CARRY["digitigrade"]["sink"]
+
+
+@pytest.mark.parametrize("gait,off", [("Walk", 5), ("Trot", 11)])
+def test_the_thigh_swings_as_published(made, tmp_path, gait, off):
+    """The hind leg is led by the thigh: over the swing it comes forward with the published curve and is most forward as
+    the paw is about to land, not half way there; the paw's path stays what the gait made it. (These legs stand like posts: at the very end of the reach the thigh
+    has to give way.)"""
+    _, m, sk = skeleton(made, tmp_path)
+    rig, c, P = made_gait(sk, gait, "digitigrade")
+    F = len(P) - 1
+    duty = WK.DUTY["back"] if gait == "Walk" else MO.GAITS[gait]["duty"]
+    lean = thigh_of(sk, P)
+    u, down, sw = MO.cycle(gait, "back_l", F, duty)
+    want = np.degrees(MO.thigh_lean(rig, "back_l", F, gait, duty, "digitigrade"))
+    assert np.abs(lean - want)[(sw > 0.35) & (sw < 0.8)].max() < off
+    assert sw[np.argmax(lean)] > 0.66 or down[np.argmax(lean)]
+    toe = P[:, sk.ix("back_toe_l")][down & (u < duty * 0.7)]
+    assert np.ptp(toe[:, 1]) < 1e-3, "a paw that is down stays down"
+
+
+@pytest.mark.parametrize("gait,most", [("Walk", 22), ("Trot", 27)])
+def test_the_shoulder_blade_turns_as_far_as_a_real_one(made, tmp_path, gait, most):
+    _, m, sk = skeleton(made, tmp_path)
+    _, c, P = made_gait(sk, gait, "digitigrade")
+    d = P[:, sk.ix("front_upper_l")] - P[:, sk.ix("front_shoulder_l")]
+    assert 12 < np.ptp(np.degrees(np.arctan2(d[:, 2], -d[:, 1]))) < most
+
+
+@pytest.mark.parametrize("plan", ["digitigrade", "unguligrade"])
+def test_a_swinging_paw_clears_the_ground(made, tmp_path, plan):
+    """Its toe joint and its toe's tip both, through the middle of the swing, by 3% of hip height or more."""
+    _, m, sk = skeleton(made, tmp_path)
+    rig, c, _ = made_gait(sk, "Walk", plan)
+    P, Qw = MO.fk(sk, c.local, c.hips_t)
+    for leg, ch in sk.legs.items():
+        j = ch[3]
+        tip = P[:, j] + Q.rot(Qw[:, j], np.broadcast_to(sk.tip[j] - sk.pos[j], (len(P), 3)))
+        _, _, sw = MO.cycle("Walk", leg, len(P) - 1, WK.DUTY[leg.split("_")[0]])
+        mid = (sw > 0.25) & (sw < 0.75)
+        up = np.minimum(P[mid, j, 1] - sk.pos[j][1], tip[mid, 1] - sk.tip[j][1])
+        assert up.min() > 0.03 * rig.hip_h, (leg, up.min() / rig.hip_h)
 
 
 def test_a_high_paw_keeps_the_stride_and_is_named(made, tmp_path):

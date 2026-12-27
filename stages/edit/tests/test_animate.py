@@ -97,6 +97,45 @@ def test_skeleton_names_and_rest(parts):
     assert len(sk.legs) == 4 and all(len(c) == 4 for c in sk.legs.values())
 
 
+def joint_angle(a, b, c):
+    u, v = (a - b)[1:], (c - b)[1:]
+    return float(np.degrees(np.arccos(u @ v / np.linalg.norm(u) / np.linalg.norm(v))))
+
+
+@pytest.mark.parametrize("words", ["a dog", "a pig"])
+def test_the_upper_joints_lie_in_the_flesh_at_real_proportions(words):
+    """Also where the leg leaves a deep belly just above the hock, as a pig's does: the knee is up in the haunch, not
+    there. Each side by itself: one hind foot stands further back."""
+    g = QD.blocks()
+    if words == "a pig":
+        g[2:10, 6:10, 6:34] = True
+    P, F = QD.surface(g)
+    m = M.from_arrays(P, F)
+    b = B.read(m, words)
+    plan = b.plan
+    for leg, L in b.legs.items():
+        j = L.joints
+        deep = B.skin_depth(m, [j["root"], j["knee"]])
+        assert deep.min() > 0.4 * QD.CELL, (leg, deep)
+        if leg.startswith("back"):
+            ratio = np.linalg.norm(j["root"] - j["knee"]) / np.linalg.norm(j["knee"] - j["ankle"])
+            assert ratio == pytest.approx(plan.thigh, rel=0.15), leg
+        else:
+            top = b.joints["front_shoulder_" + leg[-1]]
+            assert joint_angle(top, j["root"], j["knee"]) < 145, "the shoulder is a bend, not a post"
+
+
+def test_a_point_is_put_in_the_flesh_nearby():
+    P, F = QD.surface(QD.blocks())
+    m = M.from_arrays(P, F)
+    out = np.array([0.11, 0.35, 0.0])        # 1 cm outside the trunk's side
+    assert B.skin_depth(m, out)[0] == pytest.approx(-0.01, abs=1e-6)
+    p = B.into_flesh(m, out, 0.02, 0.05)
+    assert B.skin_depth(m, p)[0] >= 0.02 and np.linalg.norm(p - out) < 0.045
+    leg = np.array([0.075, 0.1, 0.2])        # a leg 5 cm wide holds nothing 4 cm deep: its middle is the best there is
+    assert B.skin_depth(m, B.into_flesh(m, leg, 0.04, 0.05))[0] > 0.02
+
+
 def test_skin_weights_belong_to_their_part(parts):
     m, b, sk = parts
     W, rep = SKIN.weights(m, sk, b)
@@ -131,7 +170,7 @@ def test_the_haunch_swings_with_its_thigh_and_the_belly_does_not(parts):
     p = lambda n: sk.pos[sk.ix(n)]
     of = lambda pre, end: [j for j, n in enumerate(sk.names) if n.startswith(pre) and n.endswith(end)]
     trunk = ~np.any([b.parts[k] for k in b.parts], 0)
-    out = trunk & (m.V[:, 0] > 0.9 * p("back_shin_l")[0]) & (np.abs(m.V[:, 2] - p("back_thigh_l")[2]) < 0.03) \
+    out = trunk & (m.V[:, 0] > 0.9 * p("back_shin_l")[0]) & (np.abs(m.V[:, 2] - (p("back_thigh_l") + p("back_shin_l"))[2] / 2) < 0.03) \
         & (m.V[:, 1] < (p("back_thigh_l")[1] + p("back_shin_l")[1]) / 2)
     assert out.any() and W[np.ix_(out, of("back_", "_l"))].sum(1).min() > 0.5
     middle = trunk & (np.abs(m.V[:, 0]) < 1e-3 + 0.15 * p("back_shin_l")[0])

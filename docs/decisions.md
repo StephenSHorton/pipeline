@@ -1329,6 +1329,28 @@ back to 43 forward (was 7 back to 63 forward).
 The cost: the change from leg to barrel is sharper, so on the dog the skin right at that edge folds more (10.4 degrees
 on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride is 6% shorter than asked.
 
+### D60. Upper leg joints in the flesh, and a hind leg led by its thigh
+
+- **Problem:** the front leg was stacked like a post with its elbow at the skin, the pig's knee sat almost on its hock
+  (thigh 2.4 times the shin; a real pig 1.14), the shoulder blade turned 34 to 39 degrees (a dog's about 17 to 21), and the
+  thigh got whatever was left once the paw's path was drawn: the dog's was most forward half way through the swing, the
+  horse's swung 70 degrees (published 25 to 30). Stephen on a prototype with moved joints and a led hind swing:
+  "insanely better".
+- **Joints** (`upper_joints` in `stages/edit/body.py`): shoulder, elbow, hip and stifle at a plan's proportions and standing
+  angles, each side by itself, at least half the leg's half width under the skin where there is room.
+- **Motion** (`motion.py`, used by the walk and the trot): the blade turns about half as far in the walk, two thirds in
+  the trot. The thigh follows a curve per gait and plan (`THIGH`): paws, a Whippet by X-ray; hooves, keys inside a horse's published
+  range and turning points, because no full curve is open. The paw keeps its path; the foot's own turn makes the thigh's lean
+  fit (`lead_thighs`), and where the leg cannot reach the thigh gives way. Footfalls and stance shares are as before.
+- **Measured** in the walk, left / right, degrees: thigh swing dog 50 / 45 to 44 / 43 (published 42), horse 68 / 70 to 37 / 38, pig 48 / 48
+  to 32 / 32 (published 20). Tightest stifle 82 / 79 to 95 / 89, 88 / 87 to 102 / 104, 82 / 85 to 99 / 101. Blade 34 to 39 down
+  to 18 to 20. Hind paws clear the ground by at least 5.7% of hip height (dog), 3.3% and 3.8% through the middle of the swing.
+- **Known limits:** horse and pig thighs still swing more than published (their legs run out of reach at push-off; the
+  horse values are skin markers, a direction and not a law), and their hocks fold about twice as far as published. The dog's
+  elbow still closes to 83 degrees (published 111 to 116). With the skin weights as they were the dog's front legs clip more than
+  before (34 cm2 buried, was 9) until the skin is made for these joints. The seat of `sit` is a little shallower (19
+  degrees, was 23, on the dog). Animals rigged before this need `rig_auto`, `skin_auto` and `walk` again.
+
 ## Open (not decided)
 
 - **FBX for rigs.** Narrowed by D52 to s&box alone: which file s&box gets for a rigged model is D53.
