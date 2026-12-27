@@ -31,7 +31,7 @@ HEN = (ASSETS / "app" / "farm-gen" / "a-ps1-style-graphics-of-a-chicken-2" / "ta
 if not os.environ.get("PIPELINE_MIKK") and (ROOT / "target" / "mikk.dylib").is_file():
     os.environ["PIPELINE_MIKK"] = str(ROOT / "target" / "mikk.dylib")
 
-SHAPE = ("transform", "thicken", "extrude", "inset", "delete", "add", "subdivide", "weld", "symmetrize", "fill", "reduce")
+SHAPE = ("transform", "smooth", "thicken", "extrude", "inset", "delete", "add", "subdivide", "weld", "symmetrize", "fill", "reduce")
 TOP = {"box": {"min": [-0.1, 0.49, -0.1], "max": [0.1, 0.51, 0.1]}}     # the flat middle of the back
 EAR = {"box": {"min": [-0.1, 0.67, 0.3], "max": [0.0, 0.8, 0.5]}}
 
@@ -75,11 +75,15 @@ def test_refusals_change_nothing(made, tmp_path):
     w = start(made, tmp_path)
     w.ok("select", name="top", where=TOP)
     w.ok("select", name="ear", where=EAR)
+    w.ok("select", name="all", where={"box": {"min": [-9, -9, -9], "max": [9, 9, 9]}})
     before = state(w)
     for cmd, args, word in (
             ("transform", dict(select="top"), "move"),
             ("transform", dict(select="nope", move=[0, 1, 0]), "no selection"),
             ("transform", dict(select="top", scale=0), "scale of 0"),
+            ("smooth", dict(select="top", amount=0), "share of the way"),
+            ("smooth", dict(select="nope"), "no selection"),
+            ("smooth", dict(select="all"), "whole piece"),
             ("thicken", dict(select="top", depth=0.02, side="in"), "dent"),
             ("extrude", dict(select="top"), "one of distance"),
             ("extrude", dict(select="top", distance=0.02, paint=[0, 255, 0]), "no texel near"),
@@ -323,6 +327,31 @@ def skinned_ok(w: Worker, clip: str = "Bark", holes: bool = False, crowded: int 
     assert all(x["status"] != "fail" for x in rows.values()), rows
 
 
+def test_smooth_settles_a_ledge_and_leaves_the_rest(made, tmp_path):
+    w = start(made, tmp_path)
+    # two rings in from the back's edges, where the surroundings are flat too
+    w.ok("select", name="top", where={"box": {"min": [-0.05, 0.49, -0.05], "max": [0.05, 0.51, 0.05]}})
+    flat = model(w)
+    w.ok("select", name="spot", where={"sphere": {"centre": [0, 0.5, 0], "radius": 0.03}})
+    w.ok("transform", select="spot", move=[0, 0.04, 0])            # a bump on the flat back
+    bump = model(w)
+    r = w.ok("smooth", select="top", amount=0.5)
+    half = model(w)
+    assert r["summary"]["open_edges"] == 0 and r["summary"]["triangles"] == len(flat.F)
+
+    def rise(m):
+        return float(m.P[m.F[m.sel["top"]["tris"]].ravel(), 1].max() - 0.5)
+    assert np.isclose(rise(bump), 0.04)
+    assert rise(half) < 0.75 * rise(bump)
+    w.ok("smooth", select="top")
+    m = model(w)
+    assert abs(rise(m)) < 1e-6, "all the way, a bump on a flat place is flat again"
+    out = np.setdiff1d(np.arange(len(m.F)), np.where(m.sel["top"]["tris"])[0])
+    assert (m.P[m.F[out]] == bump.P[bump.F[out]]).all(), "nothing outside the selection moves"
+    assert (m.A["TEXCOORD_0"][m.F] == bump.A["TEXCOORD_0"][bump.F]).all()
+    saved_ok(w, made, tmp_path)
+
+
 def test_every_shape_edit_carries_the_skin(made, tmp_path):
     w = start(made, tmp_path)
     rig_and_bark(w)
@@ -330,6 +359,7 @@ def test_every_shape_edit_carries_the_skin(made, tmp_path):
     w.ok("select", name="top", where=TOP)
     w.ok("select", name="head", where={"box": {"min": [-0.1, 0.6, 0.3], "max": [0.1, 0.8, 0.45]}})
     for cmd, args in (("transform", dict(select="ear", move=[0, 0.02, 0], falloff={"radius": 0.04})),
+                      ("smooth", dict(select="head")),
                       ("subdivide", dict(select="head")),
                       ("extrude", dict(select="top", distance=0.02)),
                       ("inset", dict(select="top", by=0.01)),

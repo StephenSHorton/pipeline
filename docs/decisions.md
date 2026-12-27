@@ -1227,6 +1227,15 @@ These follow from the decisions above and the corrections below.
 - **The owner on the PC check, 2026-12-18:** "don't have time for this". So s&box keeps no rigged files until a format is
   picked without that check.
 
+### D54. `smooth` evens out a selection
+
+- **Decision:** the edit tools (D41) gain `smooth`: the spots inside a selection move to the smoothest surface that meets
+  its surroundings (the bi-Laplacian over the edges is zero at each), all the way or a share of it (`amount`). The
+  selection's border and open edges stay, and no triangle, texture point or skin weight changes.
+- **Reason:** the farm dog's chest. The generator built a ledge across it, in the dense mesh too, that the four drawn
+  views do not have, and it flapped when the dog walked. No tool could take it off: `transform` moves a part whole, and
+  `delete` with `fill` loses the paint there.
+
 ## Open (not decided)
 
 - **FBX for rigs.** Narrowed by D52 to s&box alone: which file s&box gets for a rigged model is D53.

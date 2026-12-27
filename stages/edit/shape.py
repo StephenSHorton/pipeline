@@ -1,4 +1,4 @@
-"""Shape edits that keep the paint (Slice 3 of the editing plan, D33): transform, thicken, extrude, inset, delete, add,
+"""Shape edits that keep the paint (Slice 3 of the editing plan, D33): transform, smooth, thicken, extrude, inset, delete, add,
 subdivide, weld, symmetrize, fill and reduce, on the session's low-poly mesh in place. No model, CPU only, numpy.
 
 Every command here keeps the material and all four maps byte for byte (it never writes a texel) and gives every new
@@ -502,6 +502,71 @@ def transform(m: Model, a: dict) -> tuple[dict, str]:
         f" ({res['spots_partly']} partly, falloff {float(fo['radius']) * 100:.1f} cm)" if fo else "") + (
         f"; edges stretch up to {smax:.2f}x" if smax > 1.5 else "") + (f"; {turned} triangles turned inside out" if turned else "")
     return res, line
+
+
+# ---- smooth ---------------------------------------------------------------------------------------------------------
+
+SMOOTH_PASSES = 8     # by the eighth the farm dog's chest moves under 0.03 mm more
+
+
+def smooth(m: Model, a: dict) -> tuple[dict, str]:
+    """Even out a selection: the spots inside it settle on the smoothest surface that meets its surroundings (the
+    bi-Laplacian over the edges is zero at each), and `amount` goes that share of the way. The spots on the selection's
+    border, and on an open edge, stay, so nothing outside changes. The texture goes with the surface."""
+    mask = region(m, a["select"])
+    amount = float(a.get("amount", 1))
+    if not 0 < amount <= 1:
+        raise Refused("amount is a share of the way, above 0 and at most 1")
+    unshare(m)
+    V, corner_of = spots(m)
+    T = corner_of[m.F]
+    n = len(V)
+    e = np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1)
+    e, uses = np.unique(e[e[:, 0] != e[:, 1]], axis=0, return_counts=True)
+    free = np.zeros(n, bool)
+    free[T[mask]] = True
+    free[T[~mask]] = False
+    free[e[uses == 1]] = False
+    if not free.any():
+        raise Refused("no spot lies inside the selection (every one is on its border, which stays): select a wider part, "
+                      "or subdivide it first")
+    from scipy import sparse
+    from scipy.sparse import csgraph
+    from scipy.sparse.linalg import spsolve
+
+    def graph(w):
+        return sparse.coo_matrix((np.r_[w, w], (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), shape=(n, n)).tocsr()
+
+    _, piece = csgraph.connected_components(graph(np.ones(len(e))), directed=False)
+    if np.setdiff1d(piece[free], piece[~free]).size:
+        raise Refused("the selection holds a whole piece of the model, so nothing holds it in place: leave part of the "
+                      "piece out of the selection")
+    f, k = np.where(free)[0], np.where(~free)[0]
+    # first with every edge alike, which opens a fold out; then with each edge weighed by how short it now is, so a few
+    # spots close together (a ledge's lip) lie on the surface between their neighbours and leave no step
+    X, w = V.copy(), np.ones(len(e))
+    for _ in range(SMOOTH_PASSES):
+        G = graph(w)
+        L = sparse.diags(np.asarray(G.sum(1)).ravel()) - G
+        B = (L @ L).tocsr()[f]
+        X[f] = np.asarray(spsolve(B[:, f].tocsc(), -(B[:, k] @ V[k]))).reshape(len(f), 3)
+        ln = np.linalg.norm(X[e[:, 0]] - X[e[:, 1]], axis=1)
+        w = 1 / np.sqrt(np.maximum(ln / np.median(ln), 0.1))    # the root settles; the plain length does not
+    goal = X[f]
+    newV = V.copy()
+    newV[f] += amount * (goal - V[f])
+    changed = free[T].any(1)
+    before = m.P.copy()
+    n0, n1 = face_normals(V[T[changed]]), face_normals(newV[T[changed]])
+    folds = int(((n0 * n1).sum(1) < 0).sum())
+    m.P = newV[corner_of]
+    smax, smin, _ = _stretch(m, before, changed)
+    rebuild(m, np.ones(len(m.F), bool), changed)
+    far = np.linalg.norm(newV - V, axis=1)
+    res = {"spots_moved": int(free.sum()), "largest_move": round(float(far.max()), 4), "faces_turned_past_90": folds,
+           "largest_stretch": round(smax, 3), "most_squash": round(smin, 3)}
+    return res, (f"{a['select']}: smoothed{f' {amount:g} of the way' if amount < 1 else ''}; {res['spots_moved']} spots "
+                 f"moved, at most {far.max() * 100:.1f} cm; its border stayed")
 
 
 # ---- extrude, thicken, inset: a region lifted, with walls at its border -----------------------------------------------

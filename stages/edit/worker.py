@@ -51,7 +51,7 @@ class Worker:
         self.id = 0
         self.changing = {"select", "cut", "rig_auto", "bone_add", "bone_set", "skin_auto", "weights", "clip", "keys",
                          # Slice 3: shape edits that keep the paint (shape.py)
-                         "transform", "thicken", "extrude", "inset", "delete", "add", "subdivide", "weld",
+                         "transform", "smooth", "thicken", "extrude", "inset", "delete", "add", "subdivide", "weld",
                          "symmetrize", "fill", "reduce",
                          # Slice 4: new colours (paint.py, D49)
                          "paint", "recolour"}
@@ -418,6 +418,9 @@ class Worker:
 
     def c_transform(self, m, a):
         return self._shape(SH.transform, m, a)
+
+    def c_smooth(self, m, a):
+        return self._shape(SH.smooth, m, a, a["select"])
 
     def c_thicken(self, m, a):
         return self._shape(SH.thicken, m, a, a["select"])

@@ -699,6 +699,16 @@ part of the way: smooth, sharp (quick fade) or linear. The texture goes with the
 largest stretch of an edge and how many triangles turned inside out (a fold: undo and use a falloff or a smaller turn); a \
 negative scale mirrors the part and turns its faces back the right way. Refused: no move, rotate or scale; a scale of 0.")
             .changes().by_worker(),
+        row("smooth", "Mesh", "Even out a selection: bumps, ledges and spikes settle into the surface round them",
+            props(json!({"session": session(), "select": t("string", "a selection; its border stays where it is"),
+                "amount": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "how far to go, default 1 (all the way)"}}), &["session", "select"]),
+            "{spots_moved, largest_move, faces_turned_past_90, largest_stretch, most_squash, triangles, summary}",
+            json!({"session": "dog-1a2b3c", "select": "chest_ledge"}), worker)
+            .help("Moves the spots inside the selection to the smoothest surface that meets its surroundings; the spots on the \
+selection's border and on open edges stay, so nothing outside changes. Select a little wider than the fault, so the border lies on \
+good surface. The triangles, the texture and the skin weights stay as they are. A sharp ledge's faces turn past 90 degrees as it \
+opens out: `faces_turned_past_90` counts them, so look at the result. Refused: no spot inside the selection, a whole piece.")
+            .changes().by_worker(),
         row("thicken", "Mesh", "Give a thin part depth along its normals (or one way), closing its rim",
             props(json!({"session": session(), "select": t("string", "a selection"), "depth": {"type": "number", "exclusiveMinimum": 0, "description": "metres"},
                 "side": one_of(&["out", "in", "both"], "for an open sheet: grow out (default), in behind it, or half each way"),
@@ -1341,6 +1351,7 @@ mod tests {
             "frames",
             "check_motion",
             "transform",
+            "smooth",
             "thicken",
             "extrude",
             "inset",

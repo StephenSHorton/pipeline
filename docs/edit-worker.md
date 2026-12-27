@@ -208,6 +208,7 @@ skinned model new corners take weights as D42 says, and every spot's corners end
 | cmd | args (besides `session`) | result |
 |---|---|---|
 | `transform` | `select`, `move`, `rotate` (degrees, x then y then z), `scale` (number or [x, y, z]), `pivot` (default the selection's bounds middle), `falloff {radius (metres along the surface), curve: smooth, sharp, linear}` | `{spots_moved, spots_whole, spots_partly, corners_moved, pivot, largest_stretch, most_squash, turned_over}`; a fold is refused naming the smallest falloff radius it measured to fold nothing (in `valid`, as JSON), D46 |
+| `smooth` | `select`, `amount` (above 0 to 1, default 1) | `{spots_moved, largest_move, faces_turned_past_90, largest_stretch, most_squash}`; the selection's border and open edges stay (D54) |
 | `thicken` | `select`, `depth`, `side` (out, in, both: open sheets only), `direction`, `paint` | `{walls, back, sheet, rim, back_selection, open_edges, triangles_added}`; selections `<select>_rim`, `<select>_back` |
 | `extrude` | `select`, `distance` or `along`, `paint` | `{walls, sides, open_edges, triangles_added}`; selection `<select>_sides` |
 | `inset` | `select`, `by`, `depth` | `{walls, ring, triangles_added}`; selection `<select>_ring` |

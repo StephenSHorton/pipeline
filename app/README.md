@@ -358,6 +358,7 @@ says so. Events: `edit-event` `{asset, name, session, from, by, state (open, cha
 | `pick` | Paint | **`at`**, **`session`**, `size`, **`view`** | everywhere | What lies under one pixel of a view: triangle, point, normal, colour, selections |
 | `cut` | Mesh | `between`, `cap`, `gap`, `plane`, **`session`** | everywhere | Cut a selection free (or along a plane) in place; split faces keep their UVs, caps take a painted texel (changes the model) |
 | `transform` | Mesh | `falloff`, `move`, `pivot`, `rotate`, `scale`, **`select`**, **`session`** | everywhere | Move, turn or scale a selection, with an optional soft falloff into its neighbours (changes the model) |
+| `smooth` | Mesh | `amount`, **`select`**, **`session`** | everywhere | Even out a selection: bumps, ledges and spikes settle into the surface round them (changes the model) |
 | `thicken` | Mesh | **`depth`**, `direction`, `paint`, **`select`**, **`session`**, `side` | everywhere | Give a thin part depth along its normals (or one way), closing its rim (changes the model) |
 | `extrude` | Mesh | `along`, `distance`, `paint`, **`select`**, **`session`** | everywhere | Push a selection out (or in) with new side faces round it (changes the model) |
 | `inset` | Mesh | **`by`**, `depth`, **`select`**, **`session`** | everywhere | Set a selection's border in by a distance, making a ring of faces (and push it in or out) (changes the model) |

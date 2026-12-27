@@ -24,7 +24,7 @@ import replay  # noqa: E402
 WORKER = ["look", "measure", "slice", "paint_at", "select", "selections", "cut", "rig_auto", "bone_add", "bone_set",
           "skin_auto", "weights", "clip", "keys", "frames", "check_motion",
           # Slice 3: shape edits that keep the paint
-          "transform", "thicken", "extrude", "inset", "delete", "add", "subdivide", "weld", "symmetrize", "fill", "reduce",
+          "transform", "smooth", "thicken", "extrude", "inset", "delete", "add", "subdivide", "weld", "symmetrize", "fill", "reduce",
           # Slice 4: new colours
           "paint", "recolour", "pick"]
 SESSION = ["edit_open", "edit_list", "undo", "checkpoint", "rollback", "edit_close", "edit_save"]
