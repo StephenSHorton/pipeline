@@ -11,6 +11,7 @@ use crate::licences::{self, AcceptRecord, Agreed};
 use crate::line::{Line, Waiting, Want};
 use crate::make::{self, MakeFromFile, MakeRequest, Maker, MakingInfo, More, Route};
 use crate::models;
+use crate::present::Presents;
 use crate::runner::{RunEvent, Runner, Sink};
 use crate::sets::{self, KnownSet, LastPlace, OpenedSet, Piece, SetJson, SetView};
 use crate::settings::Settings;
@@ -40,6 +41,8 @@ pub struct Service {
     pub maker: Maker,
     /// `pipeline show` requests and the typing hold (D19).
     pub shows: Arc<ShowBoard>,
+    /// Models agents put in front of the person, with the app's own copies of them (D58).
+    pub presents: Arc<Presents>,
     /// Model installs, one at a time (docs/generator.md 5.3).
     pub installer: Installer,
     /// Guesses of real heights, and game files being written at them (height.rs).
@@ -257,6 +260,7 @@ impl Service {
             runner: Runner::guarded(&dir),
             maker: Maker::default(),
             shows: Arc::default(),
+            presents: Arc::new(Presents::load(&dir.join("presented"))),
             installer: Installer::default(),
             guesser: Guesser::default(),
             files: Files::default(),

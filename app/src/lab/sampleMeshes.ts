@@ -138,14 +138,86 @@ const texture = () =>
     return c.map((v) => Math.min(255, Math.round(v * k))) as V3;
   });
 
+/** Joints of a rigid skin, and clips that turn them (degrees, about X). `of` is each corner's joint; places are of the model. */
+type Rig = {
+  of: number[];
+  joints: { name: string; at: V3; parent: number | null }[];
+  clips: { name: string; times: number[]; turn: Record<number, number[]> }[];
+};
+
+/** A body, four legs and a head as boxes on seven bones. The old build's back sinks with every step; both walk in step. */
+function walker(build: "new" | "old"): { s: Solid; rig: Rig } {
+  const s = solid();
+  const of: number[] = [];
+  const part = (joint: number, ...b: [V3, V3, Swatch, number?]) => {
+    box(s, ...b);
+    while (of.length < s.pos.length / 3) of.push(joint);
+  };
+  part(0, [0, 0.62, -0.3], [0.36, 0.34, 0.4], 2);
+  part(1, [0, 0.6, 0.1], [0.38, 0.38, 0.44], 2);
+  part(6, [0, 0.86, 0.36], [0.2, 0.36, 0.2], 2);
+  part(6, [0, 1.1, 0.5], [0.24, 0.22, 0.42], 3);
+  const legs: V3[] = [[-0.13, 0.66, 0.22], [0.13, 0.66, 0.22], [-0.13, 0.66, -0.4], [0.13, 0.66, -0.4]];
+  legs.forEach(([x, , z], i) => part(2 + i, [x, 0, z], [0.12, 0.66, 0.12], 0));
+  const times = [0, 0.25, 0.5, 0.75, 1];
+  const sinks: Record<number, number[]> = build === "old" ? { 1: [0, 14, 0, 14, 0], 6: [0, -14, 0, -14, 0] } : {};
+  const swing = (k: number) => [0, 1, 0, -1, 0].map((v) => v * k * 26);
+  return {
+    s,
+    rig: {
+      of,
+      joints: [
+        { name: "hips", at: [0, 0.78, -0.3], parent: null },
+        { name: "chest", at: [0, 0.78, 0.1], parent: 0 },
+        ...legs.map((at, i) => ({ name: `leg${i + 1}`, at, parent: i < 2 ? 1 : 0 })),
+        { name: "neck", at: [0, 0.92, 0.36], parent: 1 },
+      ],
+      clips: [
+        { name: "Walk", times, turn: { 2: swing(1), 3: swing(-1), 4: swing(-1), 5: swing(1), ...sinks } },
+        { name: "Nod", times: times.map((t) => t * 1.6), turn: { 6: [0, 24, 6, 24, 0] } },
+      ],
+    },
+  };
+}
+
 /** A .glb of one mesh. `bare`: positions only, no normals and no material, like the reduce cut the flow writes. */
-function glb(s: Solid, bare = false): ArrayBuffer {
+function glb(s: Solid, bare = false, rig?: Rig): ArrayBuffer {
   const f32 = (a: number[]) => new Uint8Array(new Float32Array(a).buffer);
   const pad = (b: Uint8Array, fill: number) => join([b, new Uint8Array((4 - (b.length % 4)) % 4).fill(fill)]);
   const count = s.pos.length / 3;
   const axis = (f: (...n: number[]) => number) => [0, 1, 2].map((k) => Math.fround(s.pos.reduce((m, v, i) => (i % 3 === k ? f(m, v) : m), s.pos[k]!)));
   const image = texture();
   const parts = bare ? [f32(s.pos)] : [f32(s.pos), f32(s.nrm), f32(s.uv), image];
+  // the rig's own data follows: joints, weights, inverse binds, then each clip's times and turns
+  const extra: { type: string; componentType: number; count: number; min?: number[]; max?: number[] }[] = [];
+  const add = (b: Uint8Array, a: (typeof extra)[number]) => {
+    parts.push(b as Uint8Array<ArrayBuffer>);
+    return 3 + extra.push(a) - 1;
+  };
+  const float = (a: number[], type: string, wide: number, range = false) =>
+    add(f32(a), { type, componentType: 5126, count: a.length / wide, ...(range ? { min: [a[0]!], max: [a.at(-1)!] } : {}) });
+  const bones = rig && {
+    joints: add(new Uint8Array(rig.of.flatMap((j) => [j, 0, 0, 0])), { type: "VEC4", componentType: 5121, count }),
+    weights: float(rig.of.flatMap(() => [1, 0, 0, 0]), "VEC4", 4),
+    binds: float(rig.joints.flatMap(({ at: [x, y, z] }) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -x, -y, -z, 1]), "MAT4", 16),
+    clips: rig.clips.map((c) => {
+      const input = float(c.times, "SCALAR", 1, true);
+      const turns = Object.entries(c.turn).map(([j, degrees]) => ({
+        node: 1 + Number(j),
+        output: float(degrees.flatMap((d) => [Math.sin((d * Math.PI) / 360), 0, 0, Math.cos((d * Math.PI) / 360)]), "VEC4", 4),
+      }));
+      return {
+        name: c.name,
+        samplers: turns.map((t) => ({ input, output: t.output, interpolation: "LINEAR" })),
+        channels: turns.map((t, sampler) => ({ sampler, target: { node: t.node, path: "rotation" } })),
+      };
+    }),
+  };
+  const place = (i: number): V3 => {
+    const { at: p, parent } = rig!.joints[i]!;
+    const q = parent == null ? [0, 0, 0] : rig!.joints[parent]!.at;
+    return [p[0] - q[0]!, p[1] - q[1]!, p[2] - q[2]!];
+  };
   let at = 0;
   const views = parts.map((p) => {
     const v = { buffer: 0, byteOffset: at, byteLength: p.length };
@@ -156,12 +228,21 @@ function glb(s: Solid, bare = false): ArrayBuffer {
   const json = {
     asset: { version: "2.0", generator: "Pipeline lab sample" },
     scene: 0,
-    scenes: [{ nodes: [0] }],
-    nodes: [{ mesh: 0 }],
-    meshes: [{ primitives: [bare ? { attributes: { POSITION: 0 } } : { attributes: { POSITION: 0, NORMAL: 1, TEXCOORD_0: 2 }, material: 0 }] }],
+    scenes: [{ nodes: rig ? [0, 1] : [0] }],
+    nodes: [
+      { mesh: 0, ...(rig ? { skin: 0 } : {}) },
+      ...(rig?.joints ?? []).map((j, i, all) => {
+        const children = all.flatMap((c, k) => (c.parent === i ? [k + 1] : []));
+        return { name: j.name, translation: place(i), ...(children.length ? { children } : {}) };
+      }),
+    ],
+    ...(bones ? { skins: [{ joints: rig.joints.map((_, i) => i + 1), inverseBindMatrices: bones.binds }], animations: bones.clips } : {}),
+    meshes: [{ primitives: [bare ? { attributes: { POSITION: 0 } } : { attributes: { POSITION: 0, NORMAL: 1, TEXCOORD_0: 2, ...(bones ? { JOINTS_0: bones.joints, WEIGHTS_0: bones.weights } : {}) }, material: 0 }] }],
     accessors: [
       { bufferView: 0, componentType: 5126, count, type: "VEC3", min: axis(Math.min), max: axis(Math.max) },
       ...(bare ? [] : [{ bufferView: 1, componentType: 5126, count, type: "VEC3" }, { bufferView: 2, componentType: 5126, count, type: "VEC2" }]),
+      // the picture is part 3, so the rig's parts start at 4
+      ...extra.map((a, i) => ({ bufferView: 4 + i, ...a })),
     ],
     ...(bare
       ? {}
@@ -189,6 +270,11 @@ function glb(s: Solid, bare = false): ArrayBuffer {
   return out.buffer;
 }
 
+const walks = (b: "new" | "old") => {
+  const { s, rig } = walker(b);
+  return glb(s, false, rig);
+};
+
 /** Built once: the 3D parts read a model again whenever its buffer is another one. */
 export const SAMPLE_GLB = {
   lamp: glb(lamp("new")),
@@ -197,4 +283,8 @@ export const SAMPLE_GLB = {
   lampCut: glb(lamp("new"), true),
   crate: glb(crate()),
   barrel: glb(barrel()),
+  /** Skinned, with the clips Walk and Nod. */
+  walker: walks("new"),
+  /** The same whose back sinks as it walks. */
+  walkerOld: walks("old"),
 };

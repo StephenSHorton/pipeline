@@ -1,11 +1,11 @@
 // The app (docs/design-ui.md, "Screens"): the top bar on every screen, then the Asset screen (the light table) or the
 // Set screen (the lineup). Routes: #/asset?asset=<folder>&before=N&now=M and #/set?set=<folder>; an empty hash opens
-// the last asset (no home screen in between, D16), and with nothing open the start screen: the Make field alone (D30). Everything is read from the core through src/api/client.ts:
+// the last asset (no home screen in between, D16), and with nothing open the start screen: the Make field alone (D30). #/present?id=<id> is what an agent presents (D58). Everything is read from the core through src/api/client.ts:
 // Tauri invoke in the window, the dev bridge in a browser.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import { listenForDrops, type PickedFile, pickFile, pickFolder } from "../api/files";
-import type { AppEvent, HardwareReport, KnownSet, Making, ModelView, PendingShow, SetPiece, Waiting } from "../api/contract";
+import type { AppEvent, HardwareReport, KnownSet, Making, ModelView, PendingShow, Presentation, SetPiece, Waiting } from "../api/contract";
 import { NEW_ASSET_SIZE } from "../kit/size-picker/sizes";
 import type { MakeField } from "../kit/start-make/field";
 import { StartMake } from "../kit/start-make/StartMake";
@@ -14,12 +14,13 @@ import { MakeLine } from "../kit/make-line/MakeLine";
 import { HardwareLine } from "../kit/this-mac/HardwareLine";
 import { bannerShown } from "../kit/this-mac/mac";
 import { TopBar } from "../kit/top-bar/TopBar";
-import { statusLine } from "../kit/top-bar/top";
+import { presentLine, showLine, statusLine } from "../kit/top-bar/top";
 import { stillWaiting } from "../kit/models/models";
 import { assetWords, dropKind, SAVE_AS_PNG, shortName, startsWhen, waitingName } from "../kit/words";
 import { AssetScreen } from "./AssetScreen";
-import { assetHash, baseName, leadsToSettings, LINE_NEED, makingStep, modelsRefusal, needsList, parentDir, type Route, secondsSince, setHash, settingsHash } from "./logic";
+import { assetHash, backHash, backWords, baseName, leadsToSettings, LINE_NEED, makingStep, modelsRefusal, needsList, onTrail, parentDir, parseRoute, presentHash, type Route, secondsSince, setHash, settingsHash, type Trail } from "./logic";
 import { useLicenceGate } from "./LicenceGate";
+import { PresentScreen } from "./PresentScreen";
 import { SetScreen } from "./SetScreen";
 import { SettingsScreen } from "./SettingsScreen";
 import "./screens.css";
@@ -56,6 +57,7 @@ export function App({ route }: { route: Route }) {
   const [line, setLine] = useState<Waiting[]>([]);
   const [lineOpen, setLineOpen] = useState(false);
   const [shows, setShows] = useState<PendingShow[]>([]);
+  const [presents, setPresents] = useState<Presentation[]>([]);
   const [pieces, setPieces] = useState<SetPiece[]>([]);
   const [setName, setSetName] = useState<string | null>(null);
   const [sets, setSets] = useState<KnownSet[]>([]);
@@ -89,14 +91,14 @@ export function App({ route }: { route: Route }) {
     return () => subs.current.delete(cb);
   }, []);
 
-  // the set a make goes into: the open asset's or the open set; Settings keeps the one open before it
+  // the set a make goes into: the open asset's or the open set; Settings and a presentation keep the one open before them
   const lastSet = useRef<string | null>(null);
   const here = route.kind === "asset" ? parentDir(route.asset) : route.kind === "set" ? route.set : null;
   if (here) lastSet.current = here;
-  const set = here ?? (route.kind === "settings" ? lastSet.current : null);
-  // where Settings was opened from: closing it goes back there (the window has no back button)
-  const cameFrom = useRef("#/");
-  if (route.kind !== "settings") cameFrom.current = window.location.hash || "#/";
+  const set = here ?? (route.kind === "settings" || route.kind === "present" ? lastSet.current : null);
+  // where Settings or a presentation was opened from: closing it goes back there (the window has no back button)
+  const trail = useRef<Trail>([]);
+  trail.current = onTrail(trail.current, route.kind, window.location.hash);
 
   const refreshMaking = useCallback(() => a.making().then(setMaking).catch(() => undefined), [a]);
   const refreshShows = useCallback(() => a.pending_show().then(setShows).catch(() => undefined), [a]);
@@ -111,6 +113,21 @@ export function App({ route }: { route: Route }) {
     // gone already (React mounts twice in development): nothing left to dismiss
     void a.dismiss_show(s.id).catch(() => undefined).then(refreshShows);
   }, [a, refreshShows]);
+
+  const refreshPresents = useCallback(() => a.pending_presentations().then(setPresents).catch(() => undefined), [a]);
+  const openPresent = useCallback((p: Presentation) => {
+    // over the one it takes the place of, if that is open: Back still leads to where the person was
+    go(presentHash(p.id), parseRoute(window.location.hash)?.kind === "present");
+    void a.dismiss_presentation(p.id).catch(() => undefined).then(refreshPresents);
+  }, [a, refreshPresents]);
+  // as a show: one that is not held is open at once, one that is waits in the top bar (D58)
+  const takePresents = useCallback((l: Presentation[]) => {
+    const forward = l.filter((p) => !p.held);
+    const last = forward.pop();
+    if (last) openPresent(last);
+    // those before it still wait, so none is lost unseen
+    if (forward.length) void refreshPresents();
+  }, [openPresent, refreshPresents]);
 
   // a show that is not held came forward: open it at once (D19); a held one waits in the top bar
   const take = useCallback((list: PendingShow[]) => {
@@ -130,10 +147,18 @@ export function App({ route }: { route: Route }) {
       setShows(l);
       take(l);
     }).catch(() => undefined);
+    a.pending_presentations().then((l) => {
+      setPresents(l);
+      takePresents(l);
+    }).catch(() => undefined);
     const stop = a.listen((e) => {
       if (e.channel === "show") {
         if (e.event.held) void refreshShows();
         else take([e.event]);
+      } else if (e.channel === "present") {
+        // also when it is held: it may have taken the place of one that waits
+        void refreshPresents();
+        if (!e.event.held) openPresent(e.event);
       } else if (e.channel === "line-event") {
         setLine(e.event);
         void refreshMaking();
@@ -152,7 +177,7 @@ export function App({ route }: { route: Route }) {
       for (const s of subs.current) s(e);
     });
     return stop;
-  }, [a, refreshMaking, refreshShows, refreshSet, take, refreshHardware]);
+  }, [a, refreshMaking, refreshShows, refreshSet, take, refreshHardware, refreshPresents, openPresent, takePresents]);
 
   useEffect(refreshSet, [refreshSet]);
   // the set menu's list: here before it is opened, and read again each time it is
@@ -318,7 +343,7 @@ export function App({ route }: { route: Route }) {
         onOpen: () => go(assetHash(making.asset, null, making.n)),
       }
     : null;
-  const needs = needsList(pieces, shows, line);
+  const needs = needsList(pieces, shows, line, presents);
   // the refusal stays true as models get ready, and needs no "Open Settings" there
   const shown: MakeMessage | null =
     msg && msg === waits.current && needed.length > 0
@@ -336,7 +361,13 @@ export function App({ route }: { route: Route }) {
     onMake: make,
   };
   const starting = route.kind === "home" && nothing;
-  const held = [...shows].reverse().find((s) => s.held) ?? null;
+  // the newest that waits, a show or a presentation; the others are in Needs you
+  const heldShow = [...shows].reverse().find((s) => s.held);
+  const heldPresent = [...presents].reverse().find((p) => p.held);
+  const held =
+    heldPresent && (heldShow?.at ?? "") <= heldPresent.at
+      ? { text: presentLine(heldPresent), open: () => openPresent(heldPresent), drop: () => a.dismiss_presentation(heldPresent.id).then(refreshPresents) }
+      : heldShow && { text: showLine(heldShow), open: () => open(heldShow), drop: () => a.dismiss_show(heldShow.id).then(refreshShows) };
 
   return (
     <ShellContext.Provider value={shell}>
@@ -345,7 +376,7 @@ export function App({ route }: { route: Route }) {
           <TopBar
             set={set ? { name: setName ?? baseName(set), path: set, sets, onGo: openSet, onNew: newSet, onFolder: () => openSet(), onOpening: refreshSets } : null}
             assetTitle={route.kind === "asset" ? baseName(route.asset) : undefined}
-            assetName={route.kind === "asset" ? assetWords(baseName(route.asset)) : route.kind === "settings" ? "Settings" : null}
+            assetName={route.kind === "asset" ? assetWords(baseName(route.asset)) : route.kind === "settings" ? "Settings" : route.kind === "present" ? "Presentation" : null}
             make={starting ? null : field}
             status={status}
             line={
@@ -368,10 +399,12 @@ export function App({ route }: { route: Route }) {
               const n = needs.find((x) => x.id === id);
               if (!n) return;
               const s = id.startsWith("show:") ? shows.find((x) => `show:${x.id}` === id) : null;
-              if (s) open(s);
+              const p = presents.find((x) => `present:${x.id}` === id);
+              if (p) openPresent(p);
+              else if (s) open(s);
               else go(assetHash(n.asset, n.before, n.now));
             }}
-            onSettings={() => go(route.kind === "settings" ? cameFrom.current : settingsHash(needed))}
+            onSettings={() => go(route.kind === "settings" ? backHash(trail.current) : settingsHash(needed))}
             settingsOpen={route.kind === "settings"}
           />
           {/* this Mac first: it is about every make, and stands on the start screen too, where a new person lands */}
@@ -386,11 +419,12 @@ export function App({ route }: { route: Route }) {
             />
           )}
           {/* the start screen says its own answers, under its field */}
-          {held && <ShowLine show={held} onShowMe={open} onDismiss={(s) => void a.dismiss_show(s.id).then(refreshShows)} />}
+          {held && <ShowLine text={held.text} onShowMe={held.open} onDismiss={() => void held.drop()} />}
           {shown && !starting && <MessageLine message={shown} onClose={() => setMsg(null)} />}
         </div>
         {route.kind === "asset" && <AssetScreen key={route.asset} asset={route.asset} before={route.before} now={route.now} />}
         {route.kind === "set" && <SetScreen key={route.set} set={route.set} />}
+        {route.kind === "present" && <PresentScreen key={route.id} id={route.id} back={backWords(trail.current)} onBack={() => go(backHash(trail.current))} />}
         {route.kind === "settings" && (
           <SettingsScreen
             api={a}

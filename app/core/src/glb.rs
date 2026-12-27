@@ -34,7 +34,8 @@ fn u32le(b: &[u8], at: usize) -> Option<u32> {
         .map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
 }
 
-pub fn parse(b: &[u8]) -> crate::Result<GlbSummary> {
+/// A GLB's JSON chunk.
+pub fn json(b: &[u8]) -> crate::Result<Value> {
     if b.get(0..4) != Some(b"glTF") {
         return Err("not a GLB file".into());
     }
@@ -45,7 +46,12 @@ pub fn parse(b: &[u8]) -> crate::Result<GlbSummary> {
     let json = b
         .get(20..20 + jlen)
         .ok_or("GLB JSON chunk runs past the end")?;
-    let j: Value = serde_json::from_slice(json).map_err(|e| format!("GLB JSON: {e}"))?;
+    serde_json::from_slice(json).map_err(|e| format!("GLB JSON: {e}"))
+}
+
+pub fn parse(b: &[u8]) -> crate::Result<GlbSummary> {
+    let j = json(b)?;
+    let jlen = u32le(b, 12).ok_or("short GLB")? as usize;
     let bin_at = 20 + jlen;
     let bin = match (u32le(b, bin_at), b.get(bin_at + 4..bin_at + 8)) {
         (Some(n), Some(t)) if t == b"BIN\0" => b.get(bin_at + 8..bin_at + 8 + n as usize),

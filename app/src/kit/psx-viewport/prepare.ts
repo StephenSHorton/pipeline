@@ -36,6 +36,8 @@ export function prepareModel(gltf: GLTF, opts: { wires?: boolean } = {}): Prepar
   model.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
+    // a clip moves the mesh out of the bounds it is culled by
+    if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) mesh.frustumCulled = false;
     const g = mesh.geometry;
     triangles += (g.index ? g.index.count : g.attributes.position!.count) / 3;
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];

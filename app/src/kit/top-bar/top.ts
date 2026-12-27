@@ -1,4 +1,4 @@
-import type { PendingShow } from "../../api/contract";
+import type { PendingShow, Presentation } from "../../api/contract";
 import { assetWords } from "../words";
 
 /** "Pipeline Lead wants to show you Hen, Version 4 against 5". */
@@ -8,6 +8,9 @@ export function showLine(s: PendingShow): string {
   if (s.now != null) return `${s.by} wants to show you ${name}, Version ${s.now}`;
   return `${s.by} wants to show you ${name}`;
 }
+
+/** "Claude Code wants to show you “The back no longer squeezes”": its title in full, whatever its length. */
+export const presentLine = (p: Pick<Presentation, "by" | "title">): string => `${p.by} wants to show you “${p.title}”`;
 
 /** The running make in full: "Hen · Version 5 · bake maps · 2:14". */
 export function statusLine(asset: string, n: number, step: string | null, seconds: number): string {

@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { RunDetail, SetPiece } from "../api/contract";
-import { SAMPLE_LINE, SAMPLE_TROUBLE } from "../api/samples";
+import { SAMPLE_LINE, SAMPLE_PRESENTATION, SAMPLE_TROUBLE } from "../api/samples";
 import { READING } from "../kit/words";
-import { assetHash, attempt, baseName, besideRetry, canRedraw, checkItems, doingWords, goBackTo, heard, leadsToSettings, makingStep, modelsRefusal, needsList, nextNumber, parentDir, parseRoute, pickPair, putOn, robloxNote, samePath, saying, setHash, settingsHash, stepLine, stepsDone, tileState, unpainted } from "./logic";
+import { assetHash, attempt, backHash, backWords, baseName, besideRetry, canRedraw, checkItems, doingWords, goBackTo, heard, leadsToSettings, makingStep, modelsRefusal, needsList, nextNumber, onTrail, parentDir, parseRoute, pickPair, presentHash, putOn, robloxNote, samePath, saying, setHash, settingsHash, stepLine, stepsDone, tileState, type Trail, unpainted } from "./logic";
 
 describe("routes", () => {
   test("asset and set routes round-trip; other hashes are the lab", () => {
@@ -15,6 +15,28 @@ describe("routes", () => {
     expect(parseRoute("#/asset")).toEqual({ kind: "home" });
     expect(parseRoute("#/twin-view")).toBeNull();
     expect(parseRoute("#/asset?asset=x&before=one")).toEqual({ kind: "asset", asset: "x", before: null, now: null });
+  });
+  test("a presentation, and the way back from it", () => {
+    expect(parseRoute(presentHash("p-1a2b"))).toEqual({ kind: "present", id: "p-1a2b" });
+    expect(parseRoute("#/present")).toEqual({ kind: "home" });
+    const go = (...hashes: string[]) => hashes.reduce<Trail>((t, h) => onTrail(t, parseRoute(h)!.kind, h), []);
+    const hen = assetHash("/a/farm/my-hen", 1, 2);
+    expect(backHash(go(setHash("/a/farm"), hen, presentHash("p-1")))).toBe(hen);
+    expect(backWords(go(hen, presentHash("p-1")))).toBe("Back to My hen");
+    expect(backWords(go(setHash("/a/farm"), presentHash("p-1")))).toBe("Back to farm");
+    // one that takes the first one's place is the same step
+    expect(backHash(go(hen, presentHash("p-1"), presentHash("p-2")))).toBe(hen);
+    // over Settings: back to Settings, and from there to the hen
+    const over = go(hen, settingsHash(), presentHash("p-1"));
+    expect([backHash(over), backWords(over)]).toEqual([settingsHash(), "Back to Settings"]);
+    expect(backHash(onTrail(over, "settings", settingsHash()))).toBe(hen);
+    // the app started with it
+    expect([backHash(go(presentHash("p-1"))), backWords(go(presentHash("p-1")))]).toEqual(["#/", "Back"]);
+  });
+  test("a presentation that waits is in Needs you", () => {
+    expect(needsList([], [], [], [SAMPLE_PRESENTATION])).toEqual([
+      { id: "present:p-1", text: "Claude Code wants to show you “The back no longer sinks in the walk”", sub: "3 models", asset: "", before: null, now: null },
+    ]);
   });
   test("paths", () => {
     expect(parentDir("/a/farm/hen/")).toBe("/a/farm");

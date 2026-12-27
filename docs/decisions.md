@@ -1271,6 +1271,25 @@ These follow from the decisions above and the corrections below.
   tops still stretches (2.4x to 3.2x at worst) and a few more triangles fold over there (4 to 7, from 1 to 5). The base of the horse's tail
   still stretches 3.6x.
 
+### D58. An agent presents models, before and now, in the app: `present`
+
+- **Problem:** Stephen: "I also wish that this before and after could be shown in the pipeline app, as this kind of work
+  will always be part of the pipeline process. Feels like there should be drive toolls for that for claude's to be able
+  to present stuff to me, even if it's multiple different models". `show` (D19) puts two saved versions of one asset
+  side by side, standing still. A changed walk on three animals, not saved yet, could only be shown as pictures outside the app.
+- **Decision:** one command, `present {title, by, items}`: 1 to 12 items, each a name, a `now` and maybe a `before`. A
+  model is a saved version, an open edit session (as it is now, or as it was: as opened, at a checkpoint, some changes
+  ago) or a .glb file. Nothing has to be saved to be shown. The app copies every model as it is asked, so a
+  presentation outlives its session or file. It keeps the newest 20.
+- **It comes forward as `show` does:** at once, or as one line under the top bar while a note is typed. A window that
+  opens later finds it. An agent that corrected something sends `replace` with the first one's id; only its own.
+- **The screen:** one row per model, Before and Now under one camera and on one clock. Both sides of a row are always at the
+  same share of the clip, also when one is longer; then both lengths stand under its name. Each row is framed to its own size,
+  before and now at one scale, for the whole clip and from every side. The light goes round with the camera. Play or
+  pause, normal or slow (a third), and a clip picker when there is more than one clip.
+- **Left out:** accepting, notes and a list of past presentations. It is for looking; judging stays on the light table.
+- **Known limit:** an agent gives its own name (`by`), so `replace` stops a mix-up, not a liar.
+
 ## Open (not decided)
 
 - **FBX for rigs.** Narrowed by D52 to s&box alone: which file s&box gets for a rigged model is D53.

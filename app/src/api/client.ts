@@ -20,6 +20,7 @@ import type {
   OpenedSet,
   PendingShow,
   Pin,
+  Presentation,
   SetInfo,
   SetPiece,
   SetView,
@@ -47,7 +48,7 @@ const bridgeCall =
     return v as T;
   };
 
-const CHANNELS = ["run-event", "version-event", "show", "model-event", "line-event", "height-event", "edit-event"] as const;
+const CHANNELS = ["run-event", "version-event", "show", "present", "model-event", "line-event", "height-event", "edit-event"] as const;
 
 /** Tauri: one `listen` per event name. */
 function tauriListen(cb: (e: AppEvent) => void): () => void {
@@ -91,8 +92,9 @@ function bridgeListen(base = "/api") {
   };
 }
 
-async function bridgeFile(rel: string, asset?: string | null, base = "/api"): Promise<ArrayBuffer> {
-  const q = `rel=${encodeURIComponent(rel)}${asset ? `&asset=${encodeURIComponent(asset)}` : ""}`;
+async function bridgeFile(rel: string, from: { asset?: string | null; presentation?: string } = {}, base = "/api"): Promise<ArrayBuffer> {
+  const q = new URLSearchParams({ rel });
+  for (const [k, v] of Object.entries(from)) if (v) q.set(k, v);
   const r = await fetch(`${base}/file?${q}`);
   if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? `${rel}: ${r.status}`);
   return r.arrayBuffer();
@@ -133,10 +135,14 @@ export function versionsApi(call: Call = inTauri() ? tauriCall : bridgeCall()): 
     last_place: () => call<LastPlace>("last_place"),
     pending_show: () => call<PendingShow[]>("pending_show"),
     dismiss_show: (id) => call<void>("dismiss_show", { id }),
+    pending_presentations: () => call<Presentation[]>("pending_presentations"),
+    read_presentation: (id) => call<Presentation>("read_presentation", { id }),
+    dismiss_presentation: (id) => call<void>("dismiss_presentation", { id }),
+    read_presented: (id, file) => (tauri ? call<ArrayBuffer>("read_file", { rel: file, presentation: id }) : bridgeFile(file, { presentation: id })),
     // an older core answers without `needs`
     start_make_from_file: (path, set, size) => call<MakeFromFile>("start_make_from_file", { path, set: set ?? null, size: size ?? null }).then((r) => ({ ...r, needs: r.needs ?? [] })),
     set_typing: (typing) => call<void>("set_typing", { typing }),
-    read_file: (rel, asset) => (tauri ? call<ArrayBuffer>("read_file", { rel, asset: asset ?? null }) : bridgeFile(rel, asset)),
+    read_file: (rel, asset) => (tauri ? call<ArrayBuffer>("read_file", { rel, asset: asset ?? null }) : bridgeFile(rel, { asset })),
     get_settings: () => call<{ last_asset?: string | null }>("get_settings"),
     list_models: () => call<ModelView[]>("list_models"),
     read_licence: (id) => call<LicenceText>("read_licence", { id }),

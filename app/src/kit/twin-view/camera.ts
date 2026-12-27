@@ -41,6 +41,46 @@ export function fitPoints(points: Vec3[], view: { az: number; el: number }, aspe
   return { ...view, dist: Math.max(x.dist, y.dist), target: [0, 1, 2].map((k) => right[k]! * x.mid + up[k]! * y.mid) as Vec3 };
 }
 
+/**
+ * The rings a model fills when it turns once round `axis`: for each band of its height, a circle as wide as it gets there.
+ * Framed by these, a model keeps its size while it is orbited and no side of it is ever cut off.
+ */
+export function rings(points: Vec3[], axis: [number, number] = [0, 0], bands = 16, sides = 16): Vec3[] {
+  if (!points.length) return [];
+  const lo = points.reduce((m, p) => Math.min(m, p[1]), Infinity);
+  const hi = points.reduce((m, p) => Math.max(m, p[1]), -Infinity);
+  const step = (hi - lo) / bands || 1;
+  const band = Array.from({ length: bands }, () => ({ r: 0, lo: Infinity, hi: -Infinity }));
+  for (const [x, y, z] of points) {
+    const b = band[Math.min(bands - 1, Math.floor((y - lo) / step))]!;
+    b.r = Math.max(b.r, Math.hypot(x - axis[0], z - axis[1]));
+    b.lo = Math.min(b.lo, y);
+    b.hi = Math.max(b.hi, y);
+  }
+  // a flat ring of `sides` corners would cut the circle between them
+  const out = 1 / Math.cos(Math.PI / sides);
+  return band.flatMap((b) =>
+    b.hi < b.lo
+      ? []
+      : [b.lo, b.hi].flatMap((y) =>
+          Array.from({ length: sides }, (_, i): Vec3 => {
+            const a = (i / sides) * Math.PI * 2;
+            return [axis[0] + Math.sin(a) * b.r * out, y, axis[1] + Math.cos(a) * b.r * out];
+          }),
+        ),
+  );
+}
+
+/** The one camera of many tiles before anyone moves it: distances and pans in it are shares of each tile's own framing. */
+export const SHARED_START: CameraState = { az: 68, el: 10, dist: 1, target: [0, 0, 0] };
+export const SHARED_LIMITS: ZoomLimits = { min: 0.2, max: 3 };
+
+/** The shared camera on one tile's model: turned as every other tile, as close as frames this model, zoom and pan in proportion. */
+export function sharedOn(shared: CameraState, fit: Vec3[], aspect: number): CameraState {
+  const f = fitPoints(fit, shared, aspect, 1.08);
+  return { ...f, dist: f.dist * shared.dist, target: [0, 1, 2].map((k) => f.target[k]! + shared.target[k]! * f.dist) as Vec3 };
+}
+
 /** How much of the world's height a tile shows at the target, from `dist` away; and the other way round. */
 export const seenHeight = (dist: number): number => 2 * dist * Math.tan((FOV * Math.PI) / 360);
 export const distFor = (height: number): number => height / seenHeight(1);

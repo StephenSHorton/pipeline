@@ -69,6 +69,7 @@ Re-checked on 2026-12-13 against the installed 0.1.0-beta.25 (its bundled docs i
 | What changed (the line under the two views, D30) | none close: searched "one line summary of what changed between two versions with a button that opens the full list" (reply-versions, pay-button, access-request) | `Popover` with the kit soft scroll (`More.tsx`) | built: `app/src/kit/change-line/` (`change.ts` writes the words) | `#/change-line` |
 | Checks (under the now tile, D30) | (the what-changed line's quiet word and list) | `Popover` | built: `app/src/kit/checks/` | `#/change-line` |
 | Message line (under the top bar, D30) | none close: searched "full width notice bar under a header with an action link and a close button" (format-bar, tab-bar) | UI SDK `Button` for the link, kit `Button` for Show me and the close button | built: `app/src/kit/message-line/` | `#/message-line` |
+| Presentation (models an agent shows, before and now, D58) | none: searched "before and after grid of 3D models compared side by side, rows and two columns" (nothing draws 3D), "play pause button media control" (`simple-player`, Bencho Pro: read as a reference, not copied), "playback speed normal or slow segmented switch", "back button to previous screen" (nothing close) | UI SDK `SegmentedControl` (speed), `Select` (clip), `ScrollArea` through Soft scroll; kit `Button` | built: `app/src/kit/presentation/` | `#/presentation` |
 | Decision bar | `ai-chat-input`, `feedback-bar` read (searched "bottom bar text input note with primary action button"); chat and feedback widgets, Bencho Pro: not used | `Input` for the note; kit `Button` (UI SDK `Button`) for Pin, Make, Accept, Undo (searched "undo button after confirm action": `confirm`, Bencho Pro, an undo on a timer: not used) | built: `app/src/kit/decision-bar/` | `#/decision-bar` |
 | Game files (the line under the decision bar, D30) | none close: searched "row of open folder buttons with a small note after press" (`notify-widget`, `status-picker`, `goo-record`) | kit `Button` per engine and for All files; `Popover` with no trigger for the note, opened once Finder did; it ignores the window losing focus, because Finder has just taken it | built: `app/src/kit/game-files/` | `#/decision-bar` |
 | Start screen (the Make field in the middle while nothing is open, D30) | `ai-chat-input`, `upload-dropzone` read (searched "large prompt box in the middle of an empty screen with attach file and send button", "empty state first run screen, one big input and a primary button, drop a file anywhere"); Bencho Pro, gestures of their own: not used | `Textarea`, the texture size picker, kit `Button` for Choose and Make (the screen's one yellow button), UI SDK `Button` for the links | built: `app/src/kit/start-make/` (`field.ts` is the Make field's state, shared with the top bar) | `#/start-make` |
@@ -158,6 +159,7 @@ still takes its behaviour from the UI SDK and still gets a lab page.
 | Version pictures (`app/src/kit/version-thumbs/`) | Nothing in bencho draws 3D. One offscreen three.js renderer, shared by every screen. | none (pictures) |
 | What changed (`app/src/kit/change-line/`), checks (`app/src/kit/checks/`) | Nothing close (searches above). | `Popover`, soft scroll |
 | Message line (`app/src/kit/message-line/`) | Nothing close (search above). | `Button` |
+| Presentation (`app/src/kit/presentation/`) | Nothing in bencho draws 3D. The twin view's `PsxStage` with one camera shared by proportion (`sharedOn` in `camera.ts`); the clock, clips and row height are `play.ts`, the skinned clips three.js's `AnimationMixer` in `pose.ts`. | `Button`, `SegmentedControl`, `Select`, `ScrollArea` |
 | Decision bar (`app/src/kit/decision-bar/`) | Nothing close; the input blocks are chat widgets. | `Input`, `Button` |
 | Top bar (`app/src/kit/top-bar/`) | The drop blocks are Bencho Pro and big gestures; design-ui.md asks for a plain field. | `Input`, `Menu`, `Button` |
 | Step line (`app/src/kit/step-line/`) | design-ui.md asks for a plain line, not the list or checkboxes of the bencho matches. | `Progress`, `Button` (line display-only) |
@@ -193,8 +195,8 @@ Small pieces of behaviour that the UI SDK does not provide, added on top of a UI
 
 ### Light Table parts: notes (2026-12-13)
 
-- **Shared 3D.** The twin view and the lineup draw with one `PsxStage` (`app/src/kit/twin-view/stage.ts`): one
-  WebGLRenderer, one camera, one key light, drawn only when something changes (no frame loop). The PSX viewport, twin
+- **Shared 3D.** The twin view, the lineup and the presentation draw with one `PsxStage` (`app/src/kit/twin-view/stage.ts`): one
+  WebGLRenderer, one camera, one key light, drawn only when something changes (no frame loop, but for a presentation that plays). The PSX viewport, twin
   view and lineup share the model prep (`psx-viewport/prepare.ts`: nearest, no mipmaps, bare geometry as grey clay).
 - **Frame rate.** Measured only in headless Chrome (SwiftShader): one draw of both hen-size tiles took about 0.3 to
   0.4 ms of script time. A real GPU frame rate on the Mac is **untested**.

@@ -256,6 +256,18 @@ fn where_() -> Value {
         }, "additionalProperties": false, "minProperties": 1, "maxProperties": 1})
 }
 
+/// A model to present, named one of three ways (D58). One flat object, so a refusal can say what is wrong with it.
+fn shown(d: &str) -> Value {
+    json!({"type": "object", "properties": {
+            "asset": t("string", "an asset folder, with n"),
+            "n": version_n(),
+            "session": t("string", "an open edit session's id: the model as it is now, not saved"),
+            "at": t("string", "with session: \"opened\" (as it was opened) or a checkpoint's tag"),
+            "back": {"type": "integer", "minimum": 1, "description": "with session: this many changes ago"},
+            "file": t("string", "a .glb file, absolute path")},
+        "additionalProperties": false, "description": format!("{d}: {{asset, n}}, {{session}} or {{file}}")})
+}
+
 /// The paint of new faces: one of `words`, or a colour [r, g, b] (the texel nearest it).
 fn paint_new(words: &[&str], d: &str) -> Value {
     json!({"anyOf": [one_of(words, ""), colour()], "description": d})
@@ -467,10 +479,41 @@ fn build() -> Vec<Command> {
                 let id = match &a["id"] { Value::Number(n) => n.to_string(), v => v.as_str().unwrap_or("").to_string() };
                 to(svc.dismiss_show(&id))
             }),
-        row("set_typing", "App", "The note field is being typed in (show requests wait)", props(json!({"typing": t("boolean", "")}), &["typing"]),
+        row("present", "App", "Put models in front of the person: before and now side by side, playing their clip together (waits while they type a note)",
+            props(json!({
+                "title": t("string", "what this shows, in a few plain words"),
+                "by": t("string", "who asks (default \"An agent\")"),
+                "items": {"type": "array", "minItems": 1, "maxItems": 12, "description": "one row per model, in order", "items": {
+                    "type": "object", "properties": {
+                        "name": t("string", "what the model is (\"Horse\")"),
+                        "before": shown("the model before the change (leave it out to show the new one alone)"),
+                        "now": shown("the model now"),
+                        "clip": t("string", "the clip to play first (default: the first both have)")},
+                    "required": ["name", "now"], "additionalProperties": false}},
+                "replace": t("string", "the id of an earlier presentation of yours that this one takes the place of")}), &["title", "items"]),
+            "{id, title, by, at, held, items: [{name, clip, before: {file, what, clips}, now: {file, what, clips}}]}",
+            json!({"title": "The back no longer squeezes in the walk", "by": "Claude Code", "items": [
+                {"name": "Horse", "before": {"session": "horse-1a2b3c", "at": "opened"}, "now": {"session": "horse-1a2b3c"}, "clip": "Walk"},
+                {"name": "Pig", "before": {"asset": "/path/to/My set/pig", "n": 2}, "now": {"asset": "/path/to/My set/pig", "n": 3}},
+                {"name": "Dog", "now": {"file": "/path/to/dog.glb"}}]}),
+            |svc, _, a, ctx| crate::present::present(svc, a, ctx))
+            .help("Each model is named one of three ways: {asset, n} a finished version; {session} an open edit session as it is now, unsaved \
+changes and clips included; {file} a .glb file by its absolute path. For the state before your edit, with nothing saved or undone: {session, at: \"opened\"} \
+as the session opened it, {session, at: \"<checkpoint>\"} a checkpoint, or {session, back: 2} two changes ago. \
+The app copies every model as you ask, so the presentation still works after you go on editing, close the session or remove a file. \
+It comes forward at once, or, while the person types a note (held: true), waits as one line under the top bar: do not send it again. \
+All models turn under one camera and play on one clock; each row is framed to its own size, and before and now share a scale. \
+Corrected something? Send it again with `replace` and the id you got, so the person has one presentation and not two. \
+Refused, with nothing shown: a model that is not there, naming the item; a file the app cannot draw; a clip neither model has."),
+        row("pending_presentations", "App", "Presentations the person has not opened yet", none(), "Presented[]", json!({}), |svc, _, _, _| to(Ok(svc.presents.pending()))),
+        row("read_presentation", "App", "One presentation; its models are GET /api/file?presentation=<id>&rel=<file>", props(json!({"id": t("string", "its id")}), &["id"]),
+            "Presented", json!({"id": "p-1a2b3c"}), |svc, _, a, _| to(svc.presents.read(&s(a, "id")))),
+        row("dismiss_presentation", "App", "A presentation was opened, or is not wanted now: it no longer waits", props(json!({"id": t("string", "its id")}), &["id"]),
+            "null", json!({"id": "p-1a2b3c"}), |svc, _, a, _| to(svc.presents.dismiss(&s(a, "id")))),
+        row("set_typing", "App", "The note field is being typed in (what an agent shows waits)", props(json!({"typing": t("boolean", "")}), &["typing"]),
             "null", json!({"typing": false}), |svc, _, a, _| { svc.set_typing(a["typing"].as_bool().unwrap_or(false)); to(Ok(())) }),
         row("read_file", "App", "A file inside an asset folder, as bytes",
-            props(json!({"rel": t("string", "a path inside the asset folder"), "asset": asset()}), &["rel"]),
+            props(json!({"rel": t("string", "a path inside the asset folder"), "asset": asset(), "presentation": t("string", "or a presentation's id: rel is then one of its files")}), &["rel"]),
             "bytes", json!({"rel": "takes/2/concept/sheet.png", "asset": "/path/to/My set/dog"}),
             |_, _, _, _| Err(Refusal::new("GET /api/file?rel=<path>&asset=<asset folder>"))).served(Served::Get),
         // ---- settings, stage runs ----
@@ -1175,6 +1218,11 @@ pub fn recipes() -> Value {
         {"ask": "save and show", "calls": [
             {"name": "edit_save", "args": {"why": "one line: what changed", "by": "your name"}},
             {"name": "show", "args": {"before": "the version opened", "now": "the saved one", "by": "your name"}}
+        ]},
+        {"ask": "show the person before and now", "calls": [
+            {"name": "checkpoint", "args": {"tag": "before-walk"}, "why": "only when before is not the model as you opened it"},
+            {"name": "present", "args": {"title": "what changed, in a few plain words", "by": "your name", "items": [{"name": "Horse", "before": {"session": "its session", "at": "opened"}, "now": {"session": "its session"}, "clip": "Walk"}]}, "why": "one item per model, up to 12, each with its own session, version or .glb file; nothing has to be saved first"},
+            {"name": "present", "args": {"title": "the same, corrected", "items": "as before", "replace": "the id the first one answered"}, "why": "only after a correction: it takes the first one's place"}
         ]}
     ])
 }
@@ -1386,6 +1434,7 @@ mod tests {
             "list_versions",
             "read_version",
             "show",
+            "present",
         ] {
             assert!(find(n).is_some(), "{n}");
         }

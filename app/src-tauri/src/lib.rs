@@ -2,7 +2,8 @@
 //! the same code the dev bridge serves, so the window and the browser in development see the same data.
 //!
 //! Events: `run-event` (make-asset output, with the version it makes), `version-event` (a version changed state),
-//! `show` (an agent asked to show a model, `pipeline show`, D19), `model-event` (a model install moved on,
+//! `show` (an agent asked to show a model, `pipeline show`, D19), `present` (an agent put models in front of the person, D58),
+//! `model-event` (a model install moved on,
 //! docs/generator.md 5.5), `line-event` (the makes that wait changed, D30) and `height-event` (an asset's real height, or
 //! the size of its game files, may have changed, D31).
 //!
@@ -25,6 +26,7 @@ use pipeline_app_core::install::ModelEvent;
 use pipeline_app_core::licences::{AcceptRecord, Agreed};
 use pipeline_app_core::line::Waiting;
 use pipeline_app_core::make::{ChangeRequest, MakeFromFile, MakeRequest, MakingInfo};
+use pipeline_app_core::present::Presented;
 use pipeline_app_core::runner::{RunEvent, Sink};
 use pipeline_app_core::service::{
     Asked, LicenceView, LicencesDue, ListedVersion, ModelView, RunRequest, RunStarted, Service,
@@ -47,6 +49,14 @@ struct WindowSink(AppHandle);
 impl WindowSink {
     fn queue(&self) -> Option<Arc<Events>> {
         self.0.try_state::<Arc<Events>>().map(|e| e.inner().clone())
+    }
+
+    fn come_forward(&self) {
+        if let Some(w) = self.0.get_webview_window("main") {
+            let _ = w.unminimize();
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
     }
 }
 
@@ -76,14 +86,20 @@ impl Sink for WindowSink {
         if let Some(q) = self.queue() {
             q.show(req);
         }
-        if !req.held
-            && let Some(w) = self.0.get_webview_window("main")
-        {
-            let _ = w.unminimize();
-            let _ = w.show();
-            let _ = w.set_focus();
+        if !req.held {
+            self.come_forward();
         }
         let _ = self.0.emit("show", req);
+    }
+
+    fn present(&self, p: &Presented) {
+        if let Some(q) = self.queue() {
+            q.present(p);
+        }
+        if !p.held {
+            self.come_forward();
+        }
+        let _ = self.0.emit("present", p);
     }
 
     fn model(&self, ev: ModelEvent) {
@@ -137,15 +153,20 @@ fn list_files(svc: State<'_, Service>, sub: Option<String>) -> Result<Vec<Entry>
     svc.list_files(sub.as_deref().unwrap_or(""))
 }
 
-/// A file inside the open asset folder (or inside `asset`), as raw bytes (no JSON array of numbers).
+/// A file inside the open asset folder (or inside `asset`), or a presentation's model, as raw bytes (no JSON array of
+/// numbers).
 #[tauri::command]
 fn read_file(
     svc: State<'_, Service>,
     rel: String,
     asset: Option<String>,
+    presentation: Option<String>,
 ) -> Result<tauri::ipc::Response, String> {
-    svc.read_asset_file(asset.as_deref(), &rel)
-        .map(tauri::ipc::Response::new)
+    match presentation {
+        Some(id) => svc.presents.file(&id, &rel),
+        None => svc.read_asset_file(asset.as_deref(), &rel),
+    }
+    .map(tauri::ipc::Response::new)
 }
 
 #[tauri::command]
@@ -454,6 +475,21 @@ fn dismiss_show(svc: State<'_, Service>, id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn pending_presentations(svc: State<'_, Service>) -> Vec<Presented> {
+    svc.presents.pending()
+}
+
+#[tauri::command]
+fn read_presentation(svc: State<'_, Service>, id: String) -> Result<Presented, String> {
+    svc.presents.read(&id)
+}
+
+#[tauri::command]
+fn dismiss_presentation(svc: State<'_, Service>, id: String) -> Result<(), String> {
+    svc.presents.dismiss(&id)
+}
+
+#[tauri::command]
 fn set_typing(svc: State<'_, Service>, typing: bool) {
     svc.set_typing(typing)
 }
@@ -612,6 +648,9 @@ pub fn start() {
             cancel_install,
             pending_show,
             dismiss_show,
+            pending_presentations,
+            read_presentation,
+            dismiss_presentation,
             set_typing,
             open_files,
             edit_list,

@@ -1,6 +1,6 @@
 // The app screens' rules (docs/design-ui.md, "Screens"), kept free of React so bun tests cover them: the routes, the
 // step line's words, which two versions are shown, the "Needs you" menu and the check lines of a run log.
-import type { Making, PendingShow, RunDetail, SetPiece, Version, VersionEntry, Waiting } from "../api/contract";
+import type { Making, PendingShow, Presentation, RunDetail, SetPiece, Version, VersionEntry, Waiting } from "../api/contract";
 import type { CheckItem } from "../kit/checks/Checks";
 import { assetWords, READING, stepWord } from "../kit/words";
 
@@ -10,6 +10,7 @@ export type Route =
   | { kind: "asset"; asset: string; before: number | null; now: number | null }
   | { kind: "set"; set: string }
   | { kind: "settings"; need: string[]; model: string | null }
+  | { kind: "present"; id: string }
   | { kind: "home" };
 
 const num = (v: string | null) => (v != null && /^\d+$/.test(v) ? Number(v) : null);
@@ -22,8 +23,9 @@ export function parseRoute(hash: string): Route | null {
   const q = new URLSearchParams(query);
   if (path === "asset" && q.get("asset")) return { kind: "asset", asset: q.get("asset")!, before: num(q.get("before")), now: num(q.get("now")) };
   if (path === "set" && q.get("set")) return { kind: "set", set: q.get("set")! };
+  if (path === "present" && q.get("id")) return { kind: "present", id: q.get("id")! };
   if (path === "settings") return { kind: "settings", need: (q.get("need") ?? "").split(",").filter(Boolean), model: q.get("model") || null };
-  if (path === "asset" || path === "set") return { kind: "home" };
+  if (path === "asset" || path === "set" || path === "present") return { kind: "home" };
   return null;
 }
 
@@ -45,6 +47,31 @@ export function settingsHash(need: string[] = [], model: string | null = null): 
 
 export function setHash(set: string): string {
   return `#/set?${new URLSearchParams({ set })}`;
+}
+
+/** What an agent presents (D58). */
+export const presentHash = (id: string): string => `#/present?${new URLSearchParams({ id })}`;
+
+/** Where the person was before Settings or a presentation, nearest last; each is one step, however often it is opened. */
+export type Trail = { kind: Route["kind"]; hash: string }[];
+
+/** The trail once `kind` is open at `hash`: a place starts it again, Settings and a presentation go on it. */
+export function onTrail(trail: Trail, kind: Route["kind"], hash: string): Trail {
+  const at = { kind, hash: hash || "#/" };
+  if (kind !== "settings" && kind !== "present") return [at];
+  const i = trail.findIndex((t) => t.kind === kind);
+  return [...(i < 0 ? trail : trail.slice(0, i)), at];
+}
+
+/** Where Back leads from the place at the trail's end. */
+export const backHash = (trail: Trail): string => trail[trail.length - 2]?.hash ?? "#/";
+
+/** "Back to Hen": the words on that way back. */
+export function backWords(trail: Trail): string {
+  const r = parseRoute(backHash(trail));
+  if (r?.kind === "asset") return `Back to ${assetWords(baseName(r.asset))}`;
+  if (r?.kind === "set") return `Back to ${baseName(r.set)}`;
+  return r?.kind === "settings" ? "Back to Settings" : "Back";
 }
 
 /** The folder a path sits in (an asset's set). */
@@ -191,12 +218,13 @@ export const LINE_NEED = "line";
  * What waits on Stephen: makes held in the line; then in the open set agents' shows, finished versions to judge, notes
  * nobody could read, and the newest version of an asset when it failed.
  */
-export function needsList(pieces: SetPiece[], shows: PendingShow[], line: Waiting[] = []): NeedItem[] {
+export function needsList(pieces: SetPiece[], shows: PendingShow[], line: Waiting[] = [], presents: Presentation[] = []): NeedItem[] {
   const out: NeedItem[] = [];
   const held = line.filter((w) => w.held).length;
   if (held) out.push({ id: LINE_NEED, text: held === 1 ? "A make waits for you to start it" : `${held} makes wait for you to start them`, sub: "in line", asset: "", before: null, now: null });
   for (const s of shows)
     out.push({ id: `show:${s.id}`, text: `${s.by} wants to show you ${assetWords(s.name)}`, sub: s.before != null ? `Version ${s.before} against ${s.now}` : `Version ${s.now}`, asset: s.asset, before: s.before, now: s.now });
+  for (const p of presents) out.push({ id: `present:${p.id}`, text: `${p.by} wants to show you “${p.title}”`, sub: p.items.length === 1 ? "1 model" : `${p.items.length} models`, asset: "", before: null, now: null });
   // Every version that waits, not only each piece's newest: an older version left waiting for an agent, or a
   // finished Version 3 under a newer failed one, still waits on Stephen. The version being made is not listed.
   for (const p of pieces) {

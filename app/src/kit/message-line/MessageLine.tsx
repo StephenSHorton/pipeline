@@ -4,9 +4,7 @@
 // button"). Behaviour: UI SDK Button.
 import { Button as SdkButton } from "@ui-sdk/react/button";
 import { X } from "lucide-react";
-import type { PendingShow } from "../../api/contract";
 import { Button } from "../button/Button";
-import { showLine } from "../top-bar/top";
 import "./message-line.css";
 
 /** A plain line; `action` adds one link after it ("Open Settings", "Make again"). */
@@ -33,16 +31,17 @@ export function MessageLine({ message: m, onClose }: { message: MakeMessage; onC
   );
 }
 
-export function ShowLine({ show, onShowMe, onDismiss }: { show: PendingShow; onShowMe: (s: PendingShow) => void; onDismiss: (s: PendingShow) => void }) {
+/** An agent's show or presentation that waits: `text` is top.ts `showLine` or `presentLine`. */
+export function ShowLine({ text, onShowMe, onDismiss }: { text: string; onShowMe: () => void; onDismiss: () => void }) {
   return (
     <div className="msg" data-show>
       <p className="msg-say" role="status">
-        <span className="msg-text">{showLine(show)}</span>
+        <span className="msg-text">{text}</span>
       </p>
-      <Button className="msg-show-go" onClick={() => onShowMe(show)}>
+      <Button className="msg-show-go" onClick={onShowMe}>
         Show me
       </Button>
-      <Button variant="quiet" className="msg-x" aria-label="Not now" onClick={() => onDismiss(show)}>
+      <Button variant="quiet" className="msg-x" aria-label="Not now" onClick={onDismiss}>
         <X size={14} strokeWidth={2} aria-hidden="true" />
       </Button>
     </div>

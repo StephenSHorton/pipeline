@@ -13,8 +13,8 @@ macOS first; nothing here needs the Windows PC.
 | `src/kit/` | The parts. Each folder has the component, its CSS and a plain `.ts` file with the logic the tests cover. `tokens.css` holds the Dither tokens. |
 | `src/lab/` | The lab: one page per part, at `#/<part>`. |
 | `core/` | Rust crate `pipeline-app-core`: every command the app serves, with no Tauri types (settings, flow mapping and make-asset arguments, asset state, files, the runner, versions, the note agent, the make gate, sets, `pipeline show`, the model registry, licence accepts, model installs and the model gate of docs/generator.md, this Mac's hardware against what the steps need, D32). `src/bin/bridge.rs` is the dev bridge. |
-| `src-tauri/` | The Tauri 2 shell: one `#[tauri::command]` per core command, the `run-event`, `version-event`, `show`, `model-event` and `line-event` events, the folder picker, `open_files` (a version's game files in Finder; the dev bridge only says where they are). |
-| `scripts/` | `shot.ts` (one headless shot once the page is ready), `shots.sh` (every lab page), `a11y.ts` (keyboard pass), `prove-screens.ts` (the screens end to end on a copy of an asset), `prove-start.ts` (the first Make from new settings: it starts its own bridge and stand-in make-asset), `prove-set.ts` (the game files line and the set screen, also with thirty pieces), `prove-walk.ts` (the whole app once as a new person), `stand-in.ts` (the pretend Mac and make-asset of `prove-walk.ts` and `prove-making.ts`), `prove-making.ts` (the same way: the long wait, failures and Try again, makes in line, the app killed and opened again), `prove-heights.ts` (real heights: the asset screen, the game files by the real exporter, the Lineup; it starts its own bridge on a copy of a set), `prove-agreements.ts` (the agreements screen end to end on scratch settings and a scratch checkout copy), `prove-hardware.ts` (the agreements screen's line about this Mac at 1200x760 too, the hardware banner, Settings' This Mac and the lines over Download on this Mac and on made-up Macs, D32; it starts its own bridges)., `prove-edit.ts` (an AI's edit on the light table, D38: the session row by edit-event and after a reload, Stop, the saved version's mark and the rigged game files line; against a bridge and Vite already running on scratch settings). |
+| `src-tauri/` | The Tauri 2 shell: one `#[tauri::command]` per core command, the `run-event`, `version-event`, `show`, `present`, `model-event` and `line-event` events, the folder picker, `open_files` (a version's game files in Finder; the dev bridge only says where they are). |
+| `scripts/` | `shot.ts` (one headless shot once the page is ready), `shots.sh` (every lab page), `a11y.ts` (keyboard pass), `prove-screens.ts` (the screens end to end on a copy of an asset), `prove-start.ts` (the first Make from new settings: it starts its own bridge and stand-in make-asset), `prove-set.ts` (the game files line and the set screen, also with thirty pieces), `prove-walk.ts` (the whole app once as a new person), `stand-in.ts` (the pretend Mac and make-asset of `prove-walk.ts` and `prove-making.ts`), `prove-making.ts` (the same way: the long wait, failures and Try again, makes in line, the app killed and opened again), `prove-heights.ts` (real heights: the asset screen, the game files by the real exporter, the Lineup; it starts its own bridge on a copy of a set), `prove-agreements.ts` (the agreements screen end to end on scratch settings and a scratch checkout copy), `prove-hardware.ts` (the agreements screen's line about this Mac at 1200x760 too, the hardware banner, Settings' This Mac and the lines over Download on this Mac and on made-up Macs, D32; it starts its own bridges)., `prove-edit.ts` (an AI's edit on the light table, D38: the session row by edit-event and after a reload, Stop, the saved version's mark and the rigged game files line; against a bridge and Vite already running on scratch settings), `prove-present.ts` (a presentation, D58: open sessions, versions and files, at chosen moments of the clip; it starts its own bridge). |
 
 ## Screens and routes
 
@@ -22,6 +22,7 @@ macOS first; nothing here needs the Windows PC.
   `before`, the one before it. Clicking a version row sets the before.
 - `#/set?set=<folder>`: the set (every piece as a picture, the lineup, the drawings, the style line)
   and the Sheets tab.
+- `#/present?id=<id>`: what an agent presents (D58). Back leads to where the person was.
 - An empty hash opens the last asset, or its set when the asset is gone (`last_place`); there is no home screen between
   (D16). With nothing to open it shows the start screen: the Make field in the middle of the window (D30). Any other
   hash is the kit lab in development (`bun run dev`); a built app leaves the lab out and opens the last asset.
@@ -201,6 +202,10 @@ Show me". Requests stay in `pending_show()` until `dismiss_show(id)`, so a windo
 finds it; a newer request for the same asset replaces the older one. Build agents never run `pipeline show` against
 Stephen's own app: test it through the dev bridge (`POST /api/show`) and the unit tests.
 
+**`present`** (D58): an agent puts models in front of the person with `POST /api/present`; its help (`GET /api/present`) has the
+arguments. The copies are in `presented/<id>/` beside the settings (`present.json` and one .glb per model), the newest 20. A
+session's model is written by `stages/edit/pack.py --glb`. Like `show`, build agents never send it to Stephen's own app.
+
 ### Commands (Tauri `invoke` and the dev bridge `POST /api/<name>`, same names and argument names)
 
 | Command | Arguments | Returns |
@@ -241,11 +246,14 @@ Stephen's own app: test it through the dev bridge (`POST /api/show`) and the uni
 | `cancel_install` | `id` | null; a download stops between chunks and keeps its `.part` for a later resume |
 | `pending_show` | none | `ShowRequest[]`: `{id (string), asset, name, before, now, by, at, held}` |
 | `dismiss_show` | `id` (string) | null |
+| `pending_presentations` | none | presentations not opened yet: `[{id, title, by, at, held, items: [{name, before, now, clip}]}]`, `before` and `now` each `{file, what, clips}` |
+| `read_presentation` | `id` | one of them, also after it was opened |
+| `dismiss_presentation` | `id` | null; it waits no more, its models stay |
 | `set_typing` | `typing` (bool) | null |
-| `read_file` | `rel`, `asset` (optional: a file in another asset folder, for the lineup) | bytes (bridge: `GET /api/file?rel=R&asset=DIR`) |
+| `read_file` | `rel`, `asset` (optional: a file in another asset folder, for the lineup), `presentation` (optional: an id; `rel` is one of its models) | bytes (bridge: `GET /api/file?rel=R&asset=DIR` or `&presentation=ID`) |
 
 Events: `run-event` (as before, each now with `n`: the version its run makes, null for a stage run),
-`version-event` (`{asset, name, n, state, message}` whenever a version.json changes), `show` (a ShowRequest),
+`version-event` (`{asset, name, n, state, message}` whenever a version.json changes), `show` (a ShowRequest), `present` (a presentation),
 `line-event` (the line as `waiting_makes` gives it, on every change),
 `height-event` (`{asset, name, height}` when a height, or the size of an asset's game files, may have changed) and
 `model-event` (`{model, state, file, done_bytes, total_bytes, message}`, at most every 250 ms per model and on every
@@ -263,7 +271,7 @@ on its `--port`. Both come from one command table, `core/src/api.rs` (`http.rs` 
 
 - `GET /api`: every command with its arguments as JSON Schema, what it returns, an example and whether it changes a model;
   the event channels; recipes (the order of calls for "open a mouth", "find a hinge", "rig a four-legged animal", "add a
-  clip", "save and show"). `GET /api/<name>`: one command's long help and refusals.
+  clip", "save and show", "show the person before and now"). `GET /api/<name>`: one command's long help and refusals.
 - `POST /api/<name>` with a JSON object. A refusal is status 400 `{"error", "valid"}`: a wrong type, a value outside its
   list or range, a missing or **unknown** argument, an unknown name; `valid` lists what would have been accepted. A refused
   call changes nothing. A null for an optional argument is the same as leaving it out. A body that is not JSON is refused.
@@ -319,8 +327,12 @@ says so. Events: `edit-event` `{asset, name, session, from, by, state (open, cha
 | `show` | App | `args`, `asset`, `before`, `by`, `cwd`, `now` | everywhere | Ask to show the person two versions side by side (waits while they type a note) |
 | `pending_show` | App | none | everywhere | Show requests not yet dismissed |
 | `dismiss_show` | App | **`id`** | everywhere | Dismiss a show request |
-| `set_typing` | App | **`typing`** | everywhere | The note field is being typed in (show requests wait) |
-| `read_file` | App | `asset`, **`rel`** | GET route | A file inside an asset folder, as bytes |
+| `present` | App | `by`, **`items`**, `replace`, **`title`** | everywhere | Put models in front of the person: before and now side by side, playing their clip together (waits while they type a note) |
+| `pending_presentations` | App | none | everywhere | Presentations the person has not opened yet |
+| `read_presentation` | App | **`id`** | everywhere | One presentation; its models are GET /api/file?presentation=<id>&rel=<file> |
+| `dismiss_presentation` | App | **`id`** | everywhere | A presentation was opened, or is not wanted now: it no longer waits |
+| `set_typing` | App | **`typing`** | everywhere | The note field is being typed in (what an agent shows waits) |
+| `read_file` | App | `asset`, `presentation`, **`rel`** | GET route | A file inside an asset folder, as bytes |
 | `get_settings` | Settings | none | everywhere | The app settings |
 | `save_settings` | Settings | **`settings`** | dev bridge only | Write the app settings |
 | `open_asset` | Stage runs | **`path`** | everywhere | Open an asset folder for the stage runs |
@@ -488,6 +500,7 @@ bun scripts/prove-walk.ts ../target/debug/pipeline-bridge COPY/of/asset/takes/N 
 # edits (D36 to D38): every edit command through a bridge on scratch settings, then the bark replay saves the next version
 $PY ../stages/edit/tests/bridge_check.py --url http://127.0.0.1:PORT --asset COPY/of/set/dog --replay --out shots/edit
 bun scripts/prove-edit.ts http://127.0.0.1:VITE_PORT http://127.0.0.1:PORT COPY/of/set/dog shots/edit
+bun scripts/prove-present.ts ../target/debug/pipeline-bridge NEW_SCRATCH_DIR shots/present 5490 --py PYTHON --model "Name=MASTER_GLB,BEFORE_MODEL_DIR,NOW_MODEL_DIR"   # three or more; no model runs
 bun scripts/prove-heights.ts ../target/debug/pipeline-bridge A/SET NEW_SCRATCH_DIR shots/heights 5490 --py PYTHON --heights 0.45,1.25,1.2,1.9,0.9   # only reads the set; no model runs; --ask asks the real Claude Code once
 bun scripts/prove-hardware.ts ../target/debug/pipeline-bridge NEW_SCRATCH_DIR shots/hardware 5490   # this Mac and made-up Macs; no model runs
 bun scripts/prove-set.ts http://localhost:5287 COPY/of/a/set shots/set --many COPY/of/a/set/of/thirty

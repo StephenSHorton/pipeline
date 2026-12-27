@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { tokens } from "../dither";
 import type { Prepared } from "../psx-viewport/prepare";
 import { RIGS } from "../psx-viewport/view";
-import { type CameraState, cameraPosition, distFor, FOV, framed, type Gesture, applyGesture, keyDirection, scissorFor, seenHeight, type Vec3, type ZoomLimits } from "./camera";
+import { type CameraState, cameraPosition, distFor, FOV, framed, type Gesture, applyGesture, keyDirection, scissorFor, seenHeight, SHARED_LIMITS, SHARED_START, sharedOn, type Vec3, type ZoomLimits } from "./camera";
 import { layRow, type Outline, turnedOutline } from "./row";
 
 export type Look = "colour" | "grey";
@@ -20,6 +20,8 @@ type Slot = {
   floor: THREE.Object3D;
   items: { p: Prepared; holder: THREE.Group }[];
   el: HTMLElement | null;
+  /** What its own framing holds, when every tile is framed on its own (`shareCamera`). */
+  fit: Vec3[] | null;
 };
 
 const GREY = 0xb3afa6;
@@ -67,6 +69,9 @@ export class PsxStage {
   private normalFlat = new THREE.MeshNormalMaterial({ flatShading: true });
   /** Called after each frame with how long it took to draw, in ms. */
   onFrame: ((ms: number) => void) | null = null;
+  private lightFollows = false;
+  /** Called before each frame with the slots in sight: where a clip's pose is set. */
+  onPose: ((slots: number[]) => void) | null = null;
 
   constructor(
     private host: HTMLElement,
@@ -97,7 +102,7 @@ export class PsxStage {
         : new THREE.GridHelper(1, 16, 0x37383d, 0x2b2c30);
     floor.visible = false;
     scene.add(key, key.target, hemi, pivot, floor);
-    return { scene, key, hemi, pivot, floor, items: [], el: null };
+    return { scene, key, hemi, pivot, floor, items: [], el: null, fit: null };
   }
 
   setSlotElement(i: number, el: HTMLElement | null) {
@@ -216,6 +221,28 @@ export class PsxStage {
     this.requestRender();
   }
 
+  /**
+   * One camera for models of any size: from now on each tile is framed to its own `fit` (setFit), and every orbit, zoom
+   * and pan is the same share of each tile. The light goes round with the camera: no side of a model is a dark one.
+   */
+  shareCamera() {
+    this.cam = { ...SHARED_START };
+    this.limits = SHARED_LIMITS;
+    this.lightFollows = true;
+    this.applyLight();
+  }
+
+  /** What slots hold from now on: models of one thing share `fit`, so they stand at one scale. `size`: across its floor. */
+  setFit(slots: number[], fit: Vec3[], size: number) {
+    for (const i of slots) {
+      const s = this.slots[i]!;
+      s.fit = fit;
+      s.floor.visible = this.floorKind !== "none" && s.items.length > 0;
+      s.floor.scale.setScalar(size);
+    }
+    this.requestRender();
+  }
+
   private tileAspect(): number {
     const el = this.slots.find((s) => s.el)?.el;
     if (!el) return 1;
@@ -232,6 +259,7 @@ export class PsxStage {
   gesture(g: Gesture, tileHeight: number) {
     this.moved = true;
     this.cam = applyGesture(this.cam, g, tileHeight, this.limits);
+    if (this.lightFollows) this.applyLight();
     this.requestRender();
   }
 
@@ -271,7 +299,8 @@ export class PsxStage {
   }
 
   private applyLight() {
-    for (const s of this.slots) lightNoon(s.key, s.hemi, this.light, this.cam.dist);
+    const from = this.light + (this.lightFollows ? this.cam.az - SHARED_START.az : 0);
+    for (const s of this.slots) lightNoon(s.key, s.hemi, from, this.cam.dist);
   }
 
   resize() {
@@ -283,9 +312,11 @@ export class PsxStage {
   }
 
   /** Put the camera where its state says, for a tile this wide for its height. */
-  private aim(aspect: number) {
+  private aim(aspect: number, s: Slot) {
     const c = this.camera;
-    const { cam } = this;
+    const cam = s.fit?.length ? sharedOn(this.cam, s.fit, aspect) : this.cam;
+    // near and far follow the framing's distance
+    const framedAt = s.fit?.length ? cam.dist / this.cam.dist : this.framedAt;
     if (c instanceof THREE.OrthographicCamera) {
       const h = seenHeight(cam.dist) / 2;
       [c.left, c.right, c.top, c.bottom] = [-h * aspect, h * aspect, h, -h];
@@ -296,7 +327,7 @@ export class PsxStage {
     } else {
       c.aspect = aspect;
       c.position.set(...cameraPosition(cam));
-      [c.near, c.far] = [this.framedAt / 100, this.framedAt * 10];
+      [c.near, c.far] = [framedAt / 100, framedAt * 10];
     }
     c.lookAt(...(cam.target as Vec3));
     c.updateProjectionMatrix();
@@ -318,11 +349,15 @@ export class PsxStage {
     this.renderer.setScissor(0, 0, canvas.width, canvas.height);
     this.renderer.setViewport(0, 0, canvas.width, canvas.height);
     this.renderer.clear();
-    for (const s of this.slots) {
-      if (!s.el) continue;
+    const seen = this.slots.flatMap((s, i) => {
+      if (!s.el) return [];
       const r = scissorFor(s.el.getBoundingClientRect(), canvas);
-      if (r.w <= 0 || r.h <= 0) continue;
-      this.aim(r.w / r.h);
+      // scrolled out of the canvas, or folded away
+      return r.w <= 0 || r.h <= 0 || r.y >= canvas.height || r.y + r.h <= 0 ? [] : [{ s, i, r }];
+    });
+    this.onPose?.(seen.map((v) => v.i));
+    for (const { s, r } of seen) {
+      this.aim(r.w / r.h, s);
       this.renderer.setViewport(r.x, r.y, r.w, r.h);
       this.renderer.setScissor(r.x, r.y, r.w, r.h);
       this.renderer.render(s.scene, this.camera);
@@ -336,7 +371,7 @@ export class PsxStage {
     if (!s?.el) return null;
     const r = s.el.getBoundingClientRect();
     const host = this.host.getBoundingClientRect();
-    this.aim(r.width / Math.max(1, r.height));
+    this.aim(r.width / Math.max(1, r.height), s);
     const v = new THREE.Vector3(...p).applyMatrix4(s.pivot.matrixWorld).project(this.camera);
     return { x: r.left - host.left + ((v.x + 1) / 2) * r.width, y: r.top - host.top + ((1 - v.y) / 2) * r.height };
   }

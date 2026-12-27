@@ -267,3 +267,9 @@
 .lab-mac {
   width: 240px;
 }
+
+/* a presentation in a window's height */
+.lab-prs {
+  width: 100%;
+  height: 700px;
+}

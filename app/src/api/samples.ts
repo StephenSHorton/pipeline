@@ -1,6 +1,6 @@
 // SAMPLE DATA for the lab pages only. Every number, time and note here is made up to show the parts' states; none
 // of it is measured or read from an asset.
-import type { EditSession, FilesSize, HardwareReport, Height, KnownSet, LicencesDue, ModelView, PendingShow, SetPiece, Trouble, Version, VersionEntry, Waiting } from "./contract";
+import type { EditSession, FilesSize, HardwareReport, Height, KnownSet, LicencesDue, ModelView, PendingShow, Presentation, SetPiece, Trouble, Version, VersionEntry, Waiting } from "./contract";
 
 const at = (h: number, m: number) => new Date(2026, 11, 13, h, m).toISOString();
 
@@ -166,6 +166,21 @@ export const SAMPLE_SETS: KnownSet[] = [
 ];
 
 export const SAMPLE_SHOW: PendingShow = { id: "show-1", asset: "sample/hen", name: "hen", before: 4, now: 5, by: "Pipeline Lead" };
+
+const moves = ["Walk", "Nod"];
+/** Its files are names of the lab's own models (lab/sampleMeshes.ts). */
+export const SAMPLE_PRESENTATION: Presentation = {
+  id: "p-1",
+  title: "The back no longer sinks in the walk",
+  by: "Claude Code",
+  at: at(16, 5),
+  held: true,
+  items: [
+    { name: "Pony", before: { file: "walkerOld", what: "Version 2", clips: moves }, now: { file: "walker", what: "edited from Version 2", clips: moves }, clip: "Walk" },
+    { name: "Calf", before: { file: "walkerOld", what: "Version 1", clips: moves }, now: { file: "walker", what: "Version 2", clips: moves }, clip: "Walk" },
+    { name: "Street lamp", before: { file: "lampOld", what: "Version 1", clips: [] }, now: { file: "lamp", what: "Version 2", clips: [] }, clip: null },
+  ],
+};
 
 export const SAMPLE_STEPS = ["Drawing", "Building in 3D", "Tidying", "Simplifying", "Painting", "Saving game files"];
 

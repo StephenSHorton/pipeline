@@ -308,5 +308,28 @@ def save(m: Model, folder: Path) -> dict:
             "clips": doc["rig"]["clips"] if doc["rig"] else [], "bytes": len(data)}
 
 
+def drawn(folder: Path) -> bytes:
+    """A session's model folder (model/ or a snapshot) as a GLB to look at (the app's `present`, D58), also half way
+    through an edit: a clip with no keys yet is left out, and a skeleton with no weights yet stays out of the file."""
+    m = Model.load(folder)
+    keyed = [c["name"] for c in m.clips if any(c["channels"].values())]
+    return glb_bytes(m, keyed)
+
+
+def main(argv: list[str]) -> int:
+    """pack.py --glb <model folder> <out.glb> [<model folder> <out.glb> ...]: one JSON line per model, {"ok"} or
+    {"ok": false, "error"}. Reads the folders, writes only the files named."""
+    if len(argv) < 3 or argv[0] != "--glb" or len(argv) % 2 == 0:
+        print(main.__doc__, file=sys.stderr)
+        return 2
+    for folder, out in zip(argv[1::2], argv[2::2]):
+        try:
+            Path(out).write_bytes(drawn(Path(folder)))
+            print(json.dumps({"ok": True}), flush=True)
+        except Refused as e:
+            print(json.dumps({"ok": False, "error": str(e)}), flush=True)
+    return 0
+
+
 if __name__ == "__main__":
-    sys.exit("pack.py is a library of the edit worker (stages/edit/worker.py)")
+    sys.exit(main(sys.argv[1:]))

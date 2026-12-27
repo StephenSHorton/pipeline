@@ -441,7 +441,7 @@ describe("one yellow button", () => {
     const h = renderToStaticMarkup(
       <div>
         <TopBar make={{ words: "", onWordsChange: noop, file: null, onRemoveFile: noop, onPick: noop, size: 512, onSizeChange: noop, onMake: noop }} set={{ name: "farm", path: "/sets/app/farm", sets: [], onGo: noop, onNew: noop, onFolder: noop }} assetName="hen" status={{ name: "Hen", line: "Hen · Version 5", onOpen: noop }} needs={[{ id: "a", text: "x" }]} onNeed={noop} onSettings={noop} />
-        <ShowLine show={SAMPLE_SHOW} onShowMe={noop} onDismiss={noop} />
+        <ShowLine text={showLine(SAMPLE_SHOW)} onShowMe={noop} onDismiss={noop} />
         <MessageLine message={{ kind: "refused", text: "x", action: { label: "Open Settings", onClick: noop } }} onClose={noop} />
         <VersionsColumn thumbs={{}} versions={SAMPLE_VERSIONS_RUNNING} before={2} now={4} onPut={noop} />
         <StepLine n={5} steps={SAMPLE_STEPS} done={2} value={0.3} state="running" onStop={noop} />

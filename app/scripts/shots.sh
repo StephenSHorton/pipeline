@@ -18,4 +18,5 @@ rm -rf "$PROFILE"
 cd "$(dirname "$0")/.."
 bun scripts/shot.ts "$BASE/#/twin-view" "$OUT/twin-view.png" --wait ".twv[data-ready]" --count 3 --size 1440x1400
 bun scripts/shot.ts "$BASE/#/lineup" "$OUT/lineup.png" --wait ".lnp-floor[data-ready]" --size 1440x1100
+bun scripts/shot.ts "$BASE/#/presentation" "$OUT/presentation.png" --wait ".prs[data-ready]" --count 4 --size 1440x3300
 bun scripts/shot.ts "$BASE/#/light-table" "$OUT/light-table.png" --wait ".twv[data-ready]" --size 1440x1100

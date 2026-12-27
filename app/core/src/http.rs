@@ -5,6 +5,7 @@
 //!   GET  /api/<command>       one command's long help
 //!   POST /api/<command>       JSON arguments in, JSON result out; a refusal is status 400 `{"error", "valid"}`
 //!   GET  /api/file?rel=R[&asset=DIR]  a file inside the open asset folder (or inside DIR)
+//!   GET  /api/file?rel=R&presentation=ID  a model of a presentation (D58)
 //!   GET  /api/events?after=N[&channels=C]  events after sequence N (waits up to 2 s for one; wait=0 answers at once),
 //!                             as {"events": [{"seq", "channel", "event"}], "next": M}; only run events unless
 //!                             `channels=all` or a comma list asks for more
@@ -18,6 +19,7 @@ use crate::edit::EditEvent;
 use crate::height::HeightEvent;
 use crate::install::ModelEvent;
 use crate::line::Waiting;
+use crate::present::Presented;
 use crate::runner::{RunEvent, Sink};
 use crate::service::Service;
 use crate::show::ShowRequest;
@@ -80,6 +82,9 @@ impl Sink for Events {
     fn show(&self, req: &ShowRequest) {
         self.push("show", json!(req));
     }
+    fn present(&self, p: &Presented) {
+        self.push("present", json!(p));
+    }
     fn model(&self, ev: ModelEvent) {
         self.push("model-event", json!(ev));
     }
@@ -95,10 +100,11 @@ impl Sink for Events {
 }
 
 /// The event channels, as `GET /api` lists them.
-pub const CHANNELS: [&str; 7] = [
+pub const CHANNELS: [&str; 8] = [
     "run-event",
     "version-event",
     "show",
+    "present",
     "model-event",
     "line-event",
     "height-event",
@@ -296,7 +302,11 @@ fn handle(mut req: Request, svc: &Service, ctx: &Ctx) {
         }
         (Method::Get, "/api/file") => {
             let rel = query(&url, "rel").unwrap_or_default();
-            match svc.read_asset_file(query(&url, "asset").as_deref(), &rel) {
+            let read = match query(&url, "presentation") {
+                Some(id) => svc.presents.file(&id, &rel),
+                None => svc.read_asset_file(query(&url, "asset").as_deref(), &rel),
+            };
+            match read {
                 Ok(b) => {
                     let r = Response::from_data(b)
                         .with_header(Header::from_bytes("Content-Type", mime(&rel)).unwrap());

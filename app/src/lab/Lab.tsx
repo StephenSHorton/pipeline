@@ -11,6 +11,7 @@ import { DitherLab } from "./pages/DitherLab";
 import { ImageCompareLab } from "./pages/ImageCompareLab";
 import { MapChipsLab } from "./pages/MapChipsLab";
 import { PixelLoaderLab } from "./pages/PixelLoaderLab";
+import { PresentationLab } from "./pages/PresentationLab";
 import { PsxViewportLab } from "./pages/PsxViewportLab";
 import { StagePickerLab } from "./pages/StagePickerLab";
 import { ViewportToolbarLab } from "./pages/ViewportToolbarLab";
@@ -66,6 +67,7 @@ export const PAGES: { id: string; name: string; block: string; Page: ComponentTy
   { id: "trouble", name: "What went wrong", block: "hand-rolled", Page: TroubleLab },
   { id: "height", name: "Real height", block: "hand-rolled", Page: HeightLab },
   { id: "lineup", name: "Lineup", block: "hand-rolled (three.js)", Page: LineupLab },
+  { id: "presentation", name: "Presentation", block: "hand-rolled (three.js)", Page: PresentationLab },
   { id: "light-table", name: "Light table, together", block: "all of the above", Page: LightTableLab },
   { id: "sheet-tile", name: "Generating, with the drawing", block: "image-gen (ref)", Page: SheetTileLab },
   { id: "model-list", name: "Models list", block: "hand-rolled", Page: ModelListLab },

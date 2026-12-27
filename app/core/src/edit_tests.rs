@@ -105,13 +105,13 @@ for e in ("sbox", "unreal", "roblox"):
     json.dump({} if h is None else {"height_m": h}, open(os.path.join(d, e, "manifest.json"), "w"))
 "#;
 
-struct World {
+pub(crate) struct World {
     _d: tempfile::TempDir,
-    root: PathBuf,
-    asset: PathBuf,
-    settings: PathBuf,
-    svc: Service,
-    ctx: Ctx,
+    pub(crate) root: PathBuf,
+    pub(crate) asset: PathBuf,
+    pub(crate) settings: PathBuf,
+    pub(crate) svc: Service,
+    pub(crate) ctx: Ctx,
 }
 
 /// The smallest GLB: a header and a JSON chunk with no mesh (enough for the versions list to show it).
@@ -133,7 +133,7 @@ fn python() -> String {
     "python3".into()
 }
 
-fn world() -> World {
+pub(crate) fn world() -> World {
     let d = tempfile::tempdir().unwrap();
     let root = d.path().canonicalize().unwrap();
     let repo = root.join("repo");
@@ -240,13 +240,13 @@ impl World {
         }
     }
 
-    fn call(&self, name: &str, a: Value) -> Result<Value, Refusal> {
+    pub(crate) fn call(&self, name: &str, a: Value) -> Result<Value, Refusal> {
         dispatch(name, &a, &self.svc, &self.ctx)
     }
-    fn a(&self) -> String {
+    pub(crate) fn a(&self) -> String {
         self.asset.display().to_string()
     }
-    fn open(&self) -> String {
+    pub(crate) fn open(&self) -> String {
         self.call("open_set", json!({"path": self.root.join("farm")}))
             .unwrap();
         let o = self

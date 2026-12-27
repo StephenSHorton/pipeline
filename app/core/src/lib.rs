@@ -17,6 +17,7 @@
 //! - [`sets`]: a set's style brief and lineup, D18.
 //! - [`height`]: an asset's real height, the guess of it, and its game files written at it, D31.
 //! - [`show`]: `pipeline show` requests and the typing hold, D19.
+//! - [`present`]: models an agent puts in front of the person, before and now side by side, D58.
 //! - [`models`]: the model registry (`stages/models.json`), licence texts by hash, which models a make needs.
 //! - [`licences`]: the user's accept records (`licences-accepted.json`), never written by save_settings.
 //! - [`install`]: adopt or download model files, sha256-checked, one install at a time (`models-installed.json`).
@@ -46,6 +47,7 @@ pub mod line;
 mod line_tests;
 pub mod make;
 pub mod models;
+pub mod present;
 pub mod progress;
 pub mod runner;
 pub mod service;

@@ -235,6 +235,13 @@ export type PendingShow = {
   held?: boolean;
 };
 
+/** One model of a presentation: the app's own copy (`file`), what it is in words, its clips. */
+export type PresentedModel = { file: string; what: string; clips: string[] };
+export type PresentedItem = { name: string; before: PresentedModel | null; now: PresentedModel; clip: string | null };
+
+/** Models an agent put in front of the person (`present`, app/core/src/present.rs, D58). `held` as in PendingShow. */
+export type Presentation = { id: string; title: string; by: string; at: string; held: boolean; items: PresentedItem[] };
+
 /**
  * The Make field's answer: a new asset and its first version, or its place in the line (`waits`), or a plain message. `needs` lists the models (registry
  * ids) whose licence is not accepted or whose files are not ready; the core refuses before it creates anything
@@ -385,6 +392,13 @@ export interface VersionsApi {
   last_place(): Promise<LastPlace>;
   pending_show(): Promise<PendingShow[]>;
   dismiss_show(id: string): Promise<void>;
+  /** What agents present and the person has not opened yet, oldest first. */
+  pending_presentations(): Promise<Presentation[]>;
+  read_presentation(id: string): Promise<Presentation>;
+  /** It is open, or not wanted now: it waits no more. */
+  dismiss_presentation(id: string): Promise<void>;
+  /** One of a presentation's models. */
+  read_presented(id: string, file: string): Promise<ArrayBuffer>;
   /**
    * The Make field: a dense model file, a picture (png, jpg, jpeg, webp) or typed words start a new asset in `set`
    * (default: the open asset's set; with nothing open the core makes a first set). A picture or words first need the generator's models accepted and ready:
@@ -425,7 +439,7 @@ export interface VersionsApi {
   edit_list(): Promise<EditSession[]>;
   /** Stop on a session's row: it closes without saving, and its folder goes. */
   edit_close(session: string): Promise<void>;
-  /** Every event (run-event, version-event, show, model-event, line-event, height-event, edit-event) on both transports. Returns a function that stops listening. */
+  /** Every event (run-event, version-event, show, present, model-event, line-event, height-event, edit-event) on both transports. Returns a function that stops listening. */
   listen(cb: (e: AppEvent) => void): () => void;
 }
 
@@ -454,6 +468,7 @@ export type AppEvent =
   | { channel: "run-event"; event: VersionRunEvent }
   | { channel: "version-event"; event: VersionEvent }
   | { channel: "show"; event: PendingShow }
+  | { channel: "present"; event: Presentation }
   | { channel: "model-event"; event: ModelEvent }
   /** What waits in line now. */
   | { channel: "line-event"; event: Waiting[] }

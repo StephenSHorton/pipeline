@@ -206,7 +206,7 @@ screen: an app that has opened something opens the last asset, or its set when t
   line. There is no room for both there, and what is being made must never lie over Make new.
 - **"Needs you"** with a count, a menu of what waits on Stephen (a finished version to judge, an asset's newest
   version that failed or was cut off by the app closing, a note nobody could read, makes held in line, an agent asking to
-  show him something). A failure counts until something newer is made of that asset. It is a menu, never a page; a long one
+  show him something, D19, D58). A failure counts until something newer is made of that asset. It is a menu, never a page; a long one
   stays in the window and scrolls.
 - **Settings.**
 
@@ -405,6 +405,21 @@ An agent runs `pipeline show <asset folder> [--before N] [--now M]`. If the app 
 asset with those two versions; if not, it opens. If Stephen is typing in the decision bar, nothing moves: the
 request waits as one line under the top bar ("Pipeline Lead wants to show you hen, Version 4 against 5 · Show
 me"). Build agents testing the app never run this against Stephen's own app.
+
+### Presentation: an agent shows models, before and now (D58)
+
+`#/present?id=<id>`. An agent's `present` comes forward here, or waits as one line under the top bar while a note is typed
+("Claude Code wants to show you “The back no longer sinks” · Show me"); it is in "Needs you" until opened.
+
+- **Head:** the way back to where the person was, by name ("Back to Hen"), the title, who shows it.
+- **Rows:** one per model: its name, Before, Now. With no before anywhere there is no Before column and no heading. Up to
+  three rows fill the window; more scroll.
+- **One camera:** drag any tile and all turn; Shift or the right button pans; the wheel zooms (a pinch, where the rows
+  scroll). The arrow keys turn the models. Every model is framed to its own size, before and now of a row at one scale.
+- **One clock:** Play or Pause, Normal or Slow (a third), and a clip picker when there is more than one clip. A model
+  without the picked clip keeps its own; one with no clip stands. When before and now have different lengths, both stand
+  under the name. With reduced motion it starts paused.
+- Nothing to press but these: no accept, no notes, no yellow.
 
 ### Agreements: before anything else
 

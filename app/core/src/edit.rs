@@ -753,6 +753,77 @@ fn url_of(asset: &str, rel: &str) -> String {
     )
 }
 
+/// A finished version's model: its master, else its plain `<stem>.glb`.
+pub(crate) fn master_in(version: &Path, stem: &str) -> Option<PathBuf> {
+    [
+        version.join("export").join(stem).join("master.glb"),
+        version.join(format!("{stem}.glb")),
+    ]
+    .into_iter()
+    .find(|p| p.is_file())
+}
+
+/// Copy the model a session holds into the new folder `to` (D58): as it is now, as it was at `at` ("opened", or a
+/// checkpoint's tag), or `back` changes ago. The session is only read: nothing is undone. Answers what it is, in words.
+/// One a long call holds now is read from its folder, as it was after its last change.
+pub(crate) fn copy_model(
+    svc: &Service,
+    id: &str,
+    at: Option<&str>,
+    back: Option<u64>,
+    to: &Path,
+) -> Result<String, Refusal> {
+    let h = find(svc, id, None)?;
+    let copy = |s: &Session| -> Result<String, Refusal> {
+        let (history, of) = (
+            &s.meta.history,
+            format!("edited from Version {}", s.meta.from),
+        );
+        let now = history
+            .len()
+            .checked_sub(1)
+            .ok_or("this session has no snapshot")?;
+        let (k, words) = match (at, back) {
+            // a checkpoint of that very name is what its agent means
+            (Some(tag), _) => match s.meta.tags.get(tag) {
+                Some(k) => (*k, format!("{of}, at {tag}")),
+                None if tag == "opened" => (history[0], format!("Version {}", s.meta.from)),
+                None => {
+                    let mut valid = vec!["opened".to_string()];
+                    valid.extend(s.meta.tags.keys().cloned());
+                    return Err(Refusal::with(
+                        format!("the session \"{id}\" has no checkpoint \"{tag}\""),
+                        valid,
+                    ));
+                }
+            },
+            (None, Some(b)) => {
+                let i = usize::try_from(b)
+                    .ok()
+                    .and_then(|b| now.checked_sub(b))
+                    .ok_or_else(|| {
+                        Refusal::new(format!(
+                            "the session \"{id}\" has {now} changes, so it cannot go back {b}"
+                        ))
+                    })?;
+                (history[i], of)
+            }
+            (None, None) => (history[now], of),
+        };
+        let from = s.dir.join("snaps").join(k.to_string());
+        copy_dir(&from, to).map_err(io(&from))?;
+        Ok(words)
+    };
+    match h.s.try_lock() {
+        Ok(s) => copy(&s),
+        Err(TryLockError::Poisoned(p)) => copy(&p.into_inner()),
+        Err(TryLockError::WouldBlock) => copy(
+            &load(&h.dir)
+                .ok_or_else(|| Refusal::new(format!("the edit session \"{id}\" is closing")))?,
+        ),
+    }
+}
+
 // ---- the commands ----
 
 pub fn open(svc: &Service, a: &Value, ctx: &Ctx) -> Result<Value, Refusal> {
@@ -811,9 +882,7 @@ pub fn open(svc: &Service, a: &Value, ctx: &Ctx) -> Result<Value, Refusal> {
     let stem = state::stem_of(&asset, &settings);
     let vdir = asset.join(&e.dir);
     let export = vdir.join("export").join(&stem);
-    let master = [export.join("master.glb"), vdir.join(format!("{stem}.glb"))]
-        .into_iter()
-        .find(|p| p.is_file())
+    let master = master_in(&vdir, &stem)
         .ok_or_else(|| Refusal::new(format!("Version {from} has no finished model to edit")))?;
     // the kind and its budget are resolved by the worker, as make-asset does (stages/common/kinds.py: the setting, the
     // guess kept with the height, then the asset's own words); these are only what it falls back on
@@ -1400,4 +1469,4 @@ fn files_words(rigged: bool) -> String {
 
 #[cfg(test)]
 #[path = "edit_tests.rs"]
-mod tests;
+pub(crate) mod tests;

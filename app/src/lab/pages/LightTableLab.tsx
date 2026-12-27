@@ -8,7 +8,7 @@ import { DecisionBar } from "../../kit/decision-bar/DecisionBar";
 import { ShowLine } from "../../kit/message-line/MessageLine";
 import { StepLine } from "../../kit/step-line/StepLine";
 import { TopBar } from "../../kit/top-bar/TopBar";
-import { statusLine } from "../../kit/top-bar/top";
+import { showLine, statusLine } from "../../kit/top-bar/top";
 import { TwinView } from "../../kit/twin-view/TwinView";
 import type { Look } from "../../kit/twin-view/stage";
 import { ViewControls } from "../../kit/view-controls/ViewControls";
@@ -50,7 +50,7 @@ export function LightTableLab() {
             onNeed={noop}
             onSettings={noop}
           />
-          {typing && <ShowLine show={SAMPLE_SHOW} onShowMe={noop} onDismiss={noop} />}
+          {typing && <ShowLine text={showLine(SAMPLE_SHOW)} onShowMe={noop} onDismiss={noop} />}
           </div>
           <div className="lab-lt-body">
             <SampleColumn versions={SAMPLE_VERSIONS_RUNNING} before={pair.before} now={pair.now} onPut={(s, n) => setPair(putOn(s, n, pair))} />

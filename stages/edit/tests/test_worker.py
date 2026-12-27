@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -310,6 +311,33 @@ def test_keys_eases_and_refusals(made, tmp_path):
     assert inn[0] < 5 < out[0]
     r = w.ok("keys", clip="Nod", bone="head", channel="y", keys=[[0, 0], [0.5, 0.02, "inout"], [1, 0]])
     assert r["unit"] == "metres" and r["range"] == [0.0, 0.02]
+
+
+def test_a_model_is_drawn_as_a_glb_at_any_point_of_an_edit(made, tmp_path):
+    """pack.py --glb, which the app's `present` runs (docs/decisions.md D58): bare, half rigged, and with a clip."""
+    w = start(made, tmp_path)
+    model, out = w.session / "model", tmp_path / "out"
+    out.mkdir()
+
+    def draw(*pairs):
+        r = subprocess.run([sys.executable, "-B", str(HERE.parent / "pack.py"), "--glb", *map(str, pairs)], capture_output=True, text=True)
+        return r.returncode, [json.loads(x) for x in r.stdout.splitlines()], r.stderr
+    before = state(w)
+    assert draw(model, out / "bare.glb") == (0, [{"ok": True}], "")
+    assert state(w) == before
+    w.ok("rig_auto")
+    w.ok("clip", name="Bark", seconds=1, loop=True)
+    # bones without weights, a clip without keys: neither is in the file yet
+    assert draw(model, out / "half.glb")[1] == [{"ok": True}]
+    w.ok("skin_auto")
+    w.ok("keys", clip="Bark", bone="jaw", channel="rx", keys=[[0, 0], [0.5, 20], [1, 0]])
+    assert draw(model, out / "a.glb", model, out / "b.glb")[1] == [{"ok": True}] * 2
+    bare, half, a = (GLB.load(out / f"{n}.glb").J for n in ("bare", "half", "a"))
+    for j in (bare, half):
+        assert j["meshes"] and not j.get("skins") and not j.get("animations")
+    assert a["skins"] and [c["name"] for c in a["animations"]] == ["Bark"]
+    assert (out / "a.glb").read_bytes() == (out / "b.glb").read_bytes()
+    assert draw("--help")[0] == 2
 
 
 def test_a_new_worker_carries_on_with_load(made, tmp_path):
