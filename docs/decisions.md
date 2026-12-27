@@ -1255,6 +1255,22 @@ These follow from the decisions above and the corrections below.
 - **Known limits:** skin at the top of a leg still stretches about 3 times at worst (the weights, not the walk). Two-legged
   animals are refused.
 
+### D56. The trunk's skin follows the spine, not the legs
+
+- **Problem:** Stephen on the horse's and pig's walk: the back still squeezes and convulses. It was the skin, not the
+  motion: with the walk's own back bend at 0 the back moved as much. `skin_auto` gave each spot to its nearest bone, and
+  a shoulder blade lies just under the skin while the spine runs through the middle of the body. The trunk's bones
+  held 24% to 35% of the top of the back on a dog, a horse and a pig; the blades and thighs held most of the rest.
+- **Decision:** the trunk is weighed a second time without the leg bones, and the leg bones' weights fade into that
+  with distance over the skin from the top of each leg, to nothing at half the leg's length (`LET_GO` in
+  `stages/edit/skin.py`). What a leg lets go of goes to the body, never to a tail hanging beside it. The walk also
+  turns the hips off again over three back bones, not at one.
+- **Measured** (how far the top of the back moves out of its own shape in the walk, median, master size): dog 25 to 10 mm,
+  horse 27 to 6 mm, pig 34 to 4 mm. The belly keeps its shape too. Values of `LET_GO` from 0.35 to 0.75 give the same back.
+- **Known limits:** a model skinned before this keeps its old weights until `skin_auto` runs again. Skin at the leg
+  tops still stretches (2.4x to 3.2x at worst) and a few more triangles fold over there (4 to 7, from 1 to 5). The base of the horse's tail
+  still stretches 3.6x.
+
 ## Open (not decided)
 
 - **FBX for rigs.** Narrowed by D52 to s&box alone: which file s&box gets for a rigged model is D53.

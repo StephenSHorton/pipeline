@@ -9,7 +9,8 @@ resting foot angle. Lengths are shares of the hip height, times are shares of th
   - the heel comes up over the planted toe through the last half of the stance, so the leg never locks straight
   - the back bends and straightens once a step (twice a cycle): `bend` degrees from least to most. A hooved animal's
     back is stiffer than a dog's (BEND)
-  - the hips swing towards the hind paw that is down and turn with it, the loin turning back so the shoulders face ahead
+  - the hips swing towards the hind paw that is down and turn with it, the back turning it off again along its length so the
+    shoulders face ahead
   - the body is carried a little low, which leaves the legs reach to spare; what they still lack comes from
     motion.body_drop, and only then is the stride cut
 
@@ -160,7 +161,8 @@ def _body(rig, F, bend, tail):
     hips_t[:, 1] -= SINK * rig.hip_h
     yaw = np.radians(_wave(ph, 1, YAW[0], YAW[1]))
     MO.turn(local, sk, "hips", Q.axis(Y, yaw))
-    MO.turn(local, sk, "spine_1", Q.axis(Y, -yaw))
+    for name in ("spine_1", "spine_2", "chest"):             # shared, so the back curves and has no kink
+        MO.turn(local, sk, name, Q.axis(Y, -yaw / 3))
     if bend > 0:
         still = local
         b = _wave(ph, 2, 1.0, BEND_AT) + _wave(ph, 4, 0.15, BEND_AT + 0.05)

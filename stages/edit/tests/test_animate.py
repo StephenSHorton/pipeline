@@ -109,6 +109,22 @@ def test_skin_weights_belong_to_their_part(parts):
         assert np.allclose(W[sole, chain[3]], 1), "the sole goes with the toe bone alone"
 
 
+def test_the_back_follows_the_spine_not_the_legs(parts):
+    """The top of the back is held by the trunk's own bones: a shoulder blade under the skin is nearer than the spine,
+    and a back that follows it is squeezed at every step. The leg tops still take their legs' bones."""
+    m, b, sk = parts
+    W, _ = SKIN.weights(m, sk, b)
+    legs = [j for j, n in enumerate(sk.names) if n.startswith(("front_", "back_"))]
+    p = lambda n: sk.pos[sk.ix(n)]
+    z = (m.V[:, 2] > p("hips")[2]) & (m.V[:, 2] < p("chest")[2])
+    top = z & (m.V[:, 1] > m.V[z, 1].max() - 1e-6)
+    assert top.sum() > 10 and W[np.ix_(top, legs)].sum(1).max() < 0.1
+    hold = SKIN.leg_hold(m, sk, b)
+    for leg in sk.legs:
+        assert np.allclose(hold[b.parts[leg]], 1)
+        assert W[np.ix_(b.parts[leg], [j for j in legs if sk.names[j].endswith(leg[-2:])])].sum(1).mean() > 0.7
+
+
 def test_froude_timing_slows_a_bigger_animal(parts):
     m, b, sk = parts
     sole = {leg: 0.0 for leg in sk.legs}
