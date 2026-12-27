@@ -14,8 +14,8 @@ import { parseGlb } from "../psx-viewport/prepare";
 import { SoftScroll } from "../soft-scroll/SoftScroll";
 import { type Gesture, START_LIGHT } from "../twin-view/camera";
 import { PsxStage } from "../twin-view/stage";
-import { allClips, clipOf, clipSaid, lengths, moment, ROW_GAP, rowHeight, type Speed, tick } from "./play";
-import { type Posed, posable, standRow } from "./pose";
+import { allClips, clipNotes, clipOf, clipSaid, lengths, ROW_GAP, rowHeight, run, type Speed } from "./play";
+import { type Posed, posable, poseRow, standRow } from "./pose";
 import "../menu.css";
 import "../size-picker/size-picker.css";
 import "../view-controls/view-controls.css";
@@ -28,15 +28,17 @@ type Props = {
   /** The words on the way back ("Back to Hen"). */
   back: string;
   onBack: () => void;
-  /** How many screen pixels one rendered pixel covers (a look setting). */
+  /** How many screen pixels one rendered pixel covers (a look setting). Left out: the light table's 2 for one row, whose
+   * tiles are as tall as its own; 1 for more, whose tiles are a half or a third of that: a model keeps about as many. */
   pixel?: number;
 };
 
 const still = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const SIDES = ["before", "now"] as const;
 
-export function Presentation({ shown, load, back, onBack, pixel = 1 }: Props) {
+export function Presentation({ shown, load, back, onBack, pixel: asked }: Props) {
   const { items } = shown;
+  const pixel = asked ?? (items.length > 1 ? 1 : 2);
   // slot 2k is row k's before, 2k + 1 its now; a slot with no model draws nothing
   const files = useMemo(() => items.flatMap((it) => [it.before?.file ?? null, it.now.file]), [items]);
   const host = useRef<HTMLDivElement>(null);
@@ -66,12 +68,8 @@ export function Presentation({ shown, load, back, onBack, pixel = 1 }: Props) {
     st.setPixel(pixel);
     // every tile in sight takes its pose from the one clock, right before it is drawn
     st.onPose = (slots) => {
-      for (const i of slots) {
-        const row = i >> 1;
-        const clip = clipOf(now.current.items[row]!, now.current.picked);
-        const [b, n] = [models.current[row * 2]?.seconds(clip) ?? null, models.current[row * 2 + 1]?.seconds(clip) ?? null];
-        models.current[i]?.pose(clip, moment(clock.current, b, n));
-      }
+      for (const row of new Set(slots.map((i) => i >> 1)))
+        poseRow(models.current[row * 2] ?? null, models.current[row * 2 + 1] ?? null, clipOf(now.current.items[row]!, now.current.picked), clock.current);
     };
     stage.current = st;
     models.current = files.map(() => null);
@@ -89,7 +87,8 @@ export function Presentation({ shown, load, back, onBack, pixel = 1 }: Props) {
     files.forEach((file, i) => {
       if (!file) return;
       load(file)
-        .then(parseGlb)
+        // three.js's own words say nothing to a person
+        .then((b) => parseGlb(b).catch(() => Promise.reject(new Error("This model could not be drawn"))))
         .then((g) => {
           if (gone) return;
           const m = posable(g);
@@ -129,18 +128,12 @@ export function Presentation({ shown, load, back, onBack, pixel = 1 }: Props) {
   // the clock runs only while something plays: a paused presentation draws nothing
   useEffect(() => {
     if (!playing || !loaded || !clips.length) return;
-    let at = performance.now();
-    let raf = requestAnimationFrame(function step(t: number) {
-      clock.current = tick(clock.current, t - at, speed);
-      at = t;
-      stage.current?.render();
-      raf = requestAnimationFrame(step);
-    });
-    return () => cancelAnimationFrame(raf);
+    return run(clock, speed, () => stage.current?.render());
   }, [playing, loaded, speed, clips.length]);
 
   const drag = useRef<{ x: number; y: number; pan: boolean; id: number } | null>(null);
-  const send = (g: Gesture, el: HTMLElement) => stage.current?.gesture(g, el.clientHeight);
+  // half a turn is the height of the whole stage, not of one low tile: a small drag stays a small turn
+  const send = (g: Gesture, el: HTMLElement) => stage.current?.gesture(g, (g.kind === "orbit" ? host.current! : el).clientHeight);
 
   // the wheel zooms; where the rows scroll it scrolls them, and a pinch (or Ctrl with the wheel) zooms
   useEffect(() => {
@@ -191,17 +184,16 @@ export function Presentation({ shown, load, back, onBack, pixel = 1 }: Props) {
           <ul className="prs-rows">
             {items.map((it, r) => {
               const secs = loaded ? lengths(...secondsOf(r)) : null;
+              const notes = [...clipNotes(it, picked, said), ...(secs ? [`Before ${secs[0]}`, `Now ${secs[1]}`] : [])];
               return (
                 <li key={r} className="prs-row">
                   <div className="prs-name">
                     <h2>{it.name}</h2>
-                    {secs && (
-                      <p className="mono">
-                        Before {secs[0]}
-                        <br />
-                        Now {secs[1]}
+                    {notes.map((n) => (
+                      <p key={n} className="mono">
+                        {n}
                       </p>
-                    )}
+                    ))}
                   </div>
                   {SIDES.map((side, k) => {
                     const m = it[side];
@@ -235,6 +227,7 @@ export function Presentation({ shown, load, back, onBack, pixel = 1 }: Props) {
                         }}
                         onContextMenu={(e) => e.preventDefault()}
                       >
+                        <span className="prs-what mono">{m.what}</span>
                         {s !== "ready" && <span className="prs-say mono">{s}</span>}
                       </div>
                     );

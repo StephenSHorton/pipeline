@@ -82,12 +82,17 @@
   overflow-wrap: anywhere;
 }
 .prs-name p {
-  margin: 6px 0 0;
+  margin: 0;
   font-size: 11px;
   line-height: 1.5;
+  overflow-wrap: anywhere;
   color: var(--ink-2);
 }
+.prs-name h2 + p {
+  margin-top: 6px;
+}
 .prs-view {
+  position: relative;
   display: grid;
   place-items: center;
   min-width: 0;
@@ -103,6 +108,20 @@
 }
 .prs-view:active {
   cursor: grabbing;
+}
+/* which model it is, inside the tile's top edge as on the light table; over the canvas */
+.prs-what {
+  position: absolute;
+  z-index: 1;
+  top: 6px;
+  left: 10px;
+  max-width: calc(100% - 20px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--ink-2);
+  pointer-events: none;
 }
 .prs-say {
   padding: 0 16px;

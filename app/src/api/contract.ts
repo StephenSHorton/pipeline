@@ -239,8 +239,8 @@ export type PendingShow = {
 export type PresentedModel = { file: string; what: string; clips: string[] };
 export type PresentedItem = { name: string; before: PresentedModel | null; now: PresentedModel; clip: string | null };
 
-/** Models an agent put in front of the person (`present`, app/core/src/present.rs, D58). `held` as in PendingShow. */
-export type Presentation = { id: string; title: string; by: string; at: string; held: boolean; items: PresentedItem[] };
+/** Models an agent put in front of the person (`present`, app/core/src/present.rs, D58). `held` as in PendingShow; `replaces`: the earlier one it took the place of. */
+export type Presentation = { id: string; title: string; by: string; at: string; held: boolean; replaces: string | null; items: PresentedItem[] };
 
 /**
  * The Make field's answer: a new asset and its first version, or its place in the line (`waits`), or a plain message. `needs` lists the models (registry

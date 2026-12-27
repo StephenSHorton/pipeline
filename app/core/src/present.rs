@@ -51,6 +51,9 @@ pub struct Presented {
     pub at: String,
     /// True: the person was typing a note, so it waits for "Show me". False: the app came forward with it.
     pub held: bool,
+    /// The earlier presentation it took the place of.
+    #[serde(default)]
+    pub replaces: Option<String>,
     pub items: Vec<Item>,
 }
 
@@ -224,6 +227,9 @@ fn clips_of(glb: &Path) -> crate::Result<Vec<String>> {
         return Err(format!(
             "it is packed with {x}, which the app cannot draw; save it without compression"
         ));
+    }
+    if !crate::glb::whole(&j, &b) {
+        return Err("the file is damaged: parts of its model are not in it".into());
     }
     Ok(list("animations")
         .iter()
@@ -420,6 +426,7 @@ pub fn present(svc: &Service, a: &Value, ctx: &Ctx) -> Result<Value, Refusal> {
             by,
             at: versions::now(),
             held: svc.shows.typing(),
+            replaces: replace.map(str::to_string),
             items,
         };
         svc.presents.keep(&p, &new, replace)?;

@@ -7,7 +7,7 @@ use crate::settings::Settings;
 use std::time::Duration;
 
 /// Speaks the protocol: holds `{triangles, selections, bones, clips}` in model/state.json. `crash` exits mid-request;
-/// `slow` never answers; `keys` refuses an unknown bone.
+/// `slow` never answers; a model with a selection `slow-load` loads slowly; `keys` refuses an unknown bone.
 const FAKE: &str = r#"
 import json, os, sys, shutil
 d = sys.argv[sys.argv.index("--session") + 1]
@@ -31,6 +31,8 @@ for line in sys.stdin:
         save(); out["result"] = summary()
     elif cmd == "load":
         st = json.load(open(os.path.join(model, "state.json"))); out["result"] = summary()
+        if "slow-load" in st["selections"]:
+            import time; time.sleep(1.5)
     elif cmd == "select":
         st["selections"][a["name"]] = 12; st["triangles"] += 2; save()
         out.update(changed=True, result={"name": a["name"], "triangles": 12, "summary": summary("selected " + a["name"])})

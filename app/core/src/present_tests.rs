@@ -213,13 +213,107 @@ fn an_agent_replaces_its_own_and_old_ones_are_cleared_away() {
         w.call("read_presentation", json!({"id": first["id"]}))
             .is_err()
     );
-    assert_eq!(folders(&w), 1);
+    assert_eq!((&second["replaces"], folders(&w)), (&first["id"], 1));
     let r = ask("Claude Code", first["id"].clone()).unwrap_err();
     assert_eq!(r.valid, vec![second["id"].as_str().unwrap()]);
-    for _ in 0..KEEP {
-        ask("Claude Code", Value::Null).unwrap();
+    let newer: Vec<Value> = (0..KEEP)
+        .map(|_| ask("Claude Code", Value::Null).unwrap())
+        .collect();
+    // the oldest went, and only it
+    assert_eq!(
+        w.call("pending_presentations", json!({})).unwrap(),
+        json!(newer)
+    );
+    assert_eq!(folders(&w), KEEP);
+}
+
+#[test]
+fn a_session_a_long_call_holds_is_presented_as_after_its_last_change() {
+    let w = ready();
+    let id = w.open();
+    w.call(
+        "select",
+        json!({"session": id, "name": "ear", "where": {"piece": 0}}),
+    )
+    .unwrap();
+    std::thread::scope(|sc| {
+        let long = sc.spawn(|| w.call("cut", json!({"session": id, "gap": 98})));
+        std::thread::sleep(Duration::from_millis(600));
+        assert_eq!(w.call("edit_list", json!({})).unwrap()[0]["busy"], true);
+        let p = w
+            .call(
+                "present",
+                json!({"title": "t", "items": [
+                    {"name": "A", "before": {"session": id, "at": "opened"}, "now": {"session": id}}]}),
+            )
+            .unwrap();
+        let tris = |rel: &str| holds(&w, &p, rel)["extras"].clone();
+        assert_eq!(
+            (tris("1-before.glb"), tris("1-now.glb")),
+            (json!(100), json!(102))
+        );
+        // a snapshot that is not there is refused in words, with no path in them
+        std::fs::remove_dir_all(w.asset.join("edits").join(&id).join("snaps/1")).unwrap();
+        let r = w
+            .call(
+                "present",
+                json!({"title": "t", "items": [{"name": "A", "now": {"session": id}}]}),
+            )
+            .unwrap_err();
+        assert!(
+            r.error.contains("ask again") && !r.error.contains("snaps"),
+            "{r:?}"
+        );
+        w.call("edit_close", json!({"session": id})).unwrap();
+        assert!(long.join().unwrap().is_err());
+    });
+}
+
+#[test]
+fn a_session_in_the_middle_of_an_undo_is_presented_as_it_will_be() {
+    let w = ready();
+    let id = w.open();
+    for name in ["slow-load", "ear"] {
+        let a = json!({"session": id, "name": name, "where": {"piece": 0}});
+        w.call("select", a).unwrap();
     }
-    assert_eq!((w.svc.presents.pending().len(), folders(&w)), (KEEP, KEEP));
+    std::thread::scope(|sc| {
+        let undo = sc.spawn(|| w.call("undo", json!({"session": id})));
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(w.call("edit_list", json!({})).unwrap()[0]["busy"], true);
+        let p = w
+            .call(
+                "present",
+                json!({"title": "t", "items": [{"name": "A", "now": {"session": id}}]}),
+            )
+            .unwrap();
+        assert_eq!(holds(&w, &p, "1-now.glb")["extras"], 102);
+        undo.join().unwrap().unwrap();
+    });
+}
+
+#[test]
+fn an_app_started_again_keeps_what_was_dismissed_and_clears_half_copies() {
+    let w = ready();
+    let f = file(&w, "a.glb", json!({"meshes": [{}]}));
+    let ask = || {
+        w.call(
+            "present",
+            json!({"title": "t", "items": [{"name": "A", "now": {"file": f}}]}),
+        )
+        .unwrap()
+    };
+    let (seen, waits) = (ask(), ask());
+    w.call("dismiss_presentation", json!({"id": seen["id"]}))
+        .unwrap();
+    let half = w.root.join("cfg/presented/.new-p-1");
+    std::fs::create_dir_all(&half).unwrap();
+    std::fs::write(half.join("1-now.glb"), "x").unwrap();
+    let again = Service::new(w.settings.clone()).unwrap();
+    let pending = serde_json::to_value(again.presents.pending()).unwrap();
+    assert_eq!(pending, json!([waits]));
+    assert!(again.presents.read(seen["id"].as_str().unwrap()).is_ok());
+    assert!(!half.exists());
 }
 
 #[test]
@@ -241,6 +335,12 @@ fn a_refusal_names_the_item_and_shows_nothing() {
         &w,
         "apart.glb",
         json!({"meshes": [{}], "images": [{"uri": "skin.png"}]}),
+    );
+    let broken = file(
+        &w,
+        "broken.glb",
+        json!({"meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+            "accessors": [{"bufferView": 3, "componentType": 5126, "type": "VEC3", "count": 3}]}),
     );
     let short = w.root.join("short.glb");
     let b = std::fs::read(&ok).unwrap();
@@ -273,6 +373,7 @@ fn a_refusal_names_the_item_and_shows_nothing() {
         (json!({"file": empty}), "no model in it"),
         (json!({"file": packed}), "KHR_draco_mesh_compression"),
         (json!({"file": apart}), "in other files"),
+        (json!({"file": broken}), "the file is damaged"),
     ] {
         let items = json!([{"name": "Hen", "now": {"file": ok}}, {"name": "Horse", "before": now, "now": {"file": ok}}]);
         let r = w

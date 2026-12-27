@@ -52,16 +52,25 @@ export function setHash(set: string): string {
 /** What an agent presents (D58). */
 export const presentHash = (id: string): string => `#/present?${new URLSearchParams({ id })}`;
 
-/** Where the person was before Settings or a presentation, nearest last; each is one step, however often it is opened. */
+/**
+ * Where the person was before Settings or a presentation, nearest last. Settings is one step, however often it is opened;
+ * each presentation is its own, so one that comes forward over another leaves the first a step back.
+ */
 export type Trail = { kind: Route["kind"]; hash: string }[];
 
 /** The trail once `kind` is open at `hash`: a place starts it again, Settings and a presentation go on it. */
 export function onTrail(trail: Trail, kind: Route["kind"], hash: string): Trail {
   const at = { kind, hash: hash || "#/" };
   if (kind !== "settings" && kind !== "present") return [at];
-  const i = trail.findIndex((t) => t.kind === kind);
+  const i = trail.findIndex((t) => t.kind === kind && (kind === "settings" || t.hash === at.hash));
   return [...(i < 0 ? trail : trail.slice(0, i)), at];
 }
+
+/** The trail without a presentation that another took the place of: nothing leads to it now. */
+export const offTrail = (trail: Trail, replaced: string | null): Trail => (replaced ? trail.filter((t) => t.hash !== presentHash(replaced)) : trail);
+
+/** The presentation to open at once: the newest that is not held (D58). Those before it wait in Needs you. */
+export const toOpen = (l: Presentation[]): Presentation | undefined => l.filter((p) => !p.held).at(-1);
 
 /** Where Back leads from the place at the trail's end. */
 export const backHash = (trail: Trail): string => trail[trail.length - 2]?.hash ?? "#/";
@@ -71,6 +80,7 @@ export function backWords(trail: Trail): string {
   const r = parseRoute(backHash(trail));
   if (r?.kind === "asset") return `Back to ${assetWords(baseName(r.asset))}`;
   if (r?.kind === "set") return `Back to ${baseName(r.set)}`;
+  if (r?.kind === "present") return "Back to the last presentation";
   return r?.kind === "settings" ? "Back to Settings" : "Back";
 }
 

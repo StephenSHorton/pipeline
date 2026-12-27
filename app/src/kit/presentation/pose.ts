@@ -4,6 +4,7 @@ import * as THREE from "three";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { type Prepared, prepareModel } from "../psx-viewport/prepare";
 import { rings, type Vec3 } from "../twin-view/camera";
+import { moment } from "./play";
 
 export type Posed = {
   prepared: Prepared;
@@ -31,6 +32,13 @@ export function posable(gltf: GLTF): Posed {
       if (on && clip) mixer.setTime(at * clip.duration);
     },
   };
+}
+
+/** Put a row's before and now at the clock's one moment of the clip. A side that is not there is null. */
+export function poseRow(before: Posed | null, now: Posed | null, clip: string | null, t: number): void {
+  const at = moment(t, before?.seconds(clip) ?? null, now?.seconds(clip) ?? null);
+  before?.pose(clip, at);
+  now?.pose(clip, at);
 }
 
 /** How many moments of a clip are looked at to frame it. */

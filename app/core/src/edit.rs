@@ -811,16 +811,25 @@ pub(crate) fn copy_model(
             (None, None) => (history[now], of),
         };
         let from = s.dir.join("snaps").join(k.to_string());
-        copy_dir(&from, to).map_err(io(&from))?;
+        copy_dir(&from, to).map_err(|e| {
+            let _ = std::fs::remove_dir_all(to);
+            Refusal::new(format!(
+                "the session \"{id}\" could not be copied ({}); if it was changing just now, ask again",
+                e.kind()
+            ))
+        })?;
         Ok(words)
+    };
+    let held = || {
+        load(&h.dir)
+            .ok_or_else(|| Refusal::new(format!("the edit session \"{id}\" is closing")))
+            .and_then(|s| copy(&s))
     };
     match h.s.try_lock() {
         Ok(s) => copy(&s),
         Err(TryLockError::Poisoned(p)) => copy(&p.into_inner()),
-        Err(TryLockError::WouldBlock) => copy(
-            &load(&h.dir)
-                .ok_or_else(|| Refusal::new(format!("the edit session \"{id}\" is closing")))?,
-        ),
+        // an undo may take the snapshot away while it is copied: its session.json then names the one before
+        Err(TryLockError::WouldBlock) => held().or_else(|_| held()),
     }
 }
 
@@ -1078,11 +1087,14 @@ pub fn call_worker(svc: &Service, name: &str, a: &Value, ctx: &Ctx) -> Result<Va
 fn go_to(svc: &Service, s: &mut Session, keep: usize) -> Result<Value, Refusal> {
     // the model goes back first: if that fails, the history is as it was
     s.restore_k(s.meta.history[keep])?;
-    for k in s.meta.history.split_off(keep + 1) {
-        let _ = std::fs::remove_dir_all(s.dir.join("snaps").join(k.to_string()));
-    }
+    let dropped = s.meta.history.split_off(keep + 1);
     let history: HashSet<u32> = s.meta.history.iter().copied().collect();
     s.meta.tags.retain(|_, k| history.contains(k));
+    // written before the snapshots go: `copy_model` reads this file while the worker is still loading
+    let _ = s.save_meta();
+    for k in dropped {
+        let _ = std::fs::remove_dir_all(s.dir.join("snaps").join(k.to_string()));
+    }
     match s.worker.as_mut().map(|w| w.ask("load", &json!({}))) {
         Some(Ok((sum, _))) => s.meta.summary = sum,
         Some(Err(_)) | None => {

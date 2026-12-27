@@ -7,7 +7,7 @@
 //
 // BEFORE and NOW are an edit worker's model/ folders (mesh.npz, state.json): they become the first and the last snapshot
 // of a session on Version 1, whose master is MASTER_GLB. Give three or more. PORT is the bridge's; Vite takes the next.
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import puppeteer, { type Page } from "puppeteer-core";
 
@@ -78,6 +78,19 @@ const up = async (u: string) => {
   }
   throw new Error(`${u} did not start: see ${dir}`);
 };
+
+/** The GLB with a second clip: `clip` again, under another name. */
+function withClip(glb: Buffer, clip: string, name: string): Buffer {
+  const n = glb.readUInt32LE(12);
+  const j = JSON.parse(glb.toString("utf8", 20, 20 + n));
+  j.animations.push({ ...j.animations.find((a: { name: string }) => a.name === clip), name });
+  const text = Buffer.from(JSON.stringify(j));
+  const pad = Buffer.concat([text, Buffer.alloc((4 - (text.length % 4)) % 4, " ")]);
+  const head = Buffer.from(glb.subarray(0, 20));
+  head.writeUInt32LE(glb.length - n + pad.length, 8);
+  head.writeUInt32LE(pad.length, 12);
+  return Buffer.concat([head, pad, glb.subarray(20 + n)]);
+}
 
 const browser = await puppeteer.launch({
   executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -192,6 +205,60 @@ try {
   const back = `Back to ${models[1]!.name}`;
   must(await press(back), `the button says "${back}"`);
   must((await page.waitForSelector(".vcol", { timeout: 20_000 }).then(() => true, () => false)) && (await page.evaluate(() => location.hash)).includes(models[1]!.name.toLowerCase()), "and leads there");
+
+  // two agents, one after the other: the second comes forward, and Back leads to the first, then to the asset
+  const now = (k: number) => join(files, `${k}-now.glb`);
+  const again = join(dir, "again.glb");
+  writeFileSync(again, withClip(readFileSync(now(3)), clip, "Again"));
+  const one = await call("present", {
+    title: "One clip more",
+    by: "Agent A",
+    items: [
+      { name: models[2]!.name, before: { file: now(3) }, now: { file: again } },
+      { name: models[0]!.name, before: { file: now(1) }, now: { file: now(1) } },
+    ],
+  });
+  must((await says("One clip more")) && (await ready()), "agent A's presentation comes forward");
+  const two = await call("present", { title: "Another agent's model", by: "Agent B", items: [{ name: models[1]!.name, now: { file: now(2) } }] });
+  must((await says("Another agent's model")) && (await ready()), "agent B's comes forward over it");
+  await shot("second-agent");
+  must((await press("Back to the last presentation")) && (await says("One clip more")) && (await ready()), "Back leads to agent A's");
+  must((await call("pending_presentations")).length === 0, "both were seen, so none waits");
+
+  // the same model on both sides: the two tiles are one picture at every moment, and it moves
+  await hold();
+  await press("Play");
+  await wait(100);
+  // one shot of the page, then the two tiles' pixels compared: how many differ, and a sum that says if the picture changed
+  const sides = async () => {
+    const png = await page.screenshot({ encoding: "base64" });
+    return page.evaluate(async (png) => {
+      const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+      const [b, n] = ["before", "now"].map((side) => {
+        const r = document.querySelector(`.prs-rows > li:nth-child(2) [data-side=${side}]`)!.getBoundingClientRect();
+        const c = new OffscreenCanvas(Math.round(r.width), Math.round(r.height)).getContext("2d")!;
+        c.drawImage(img, -Math.round(r.left), -Math.round(r.top));
+        return new Uint32Array(c.getImageData(0, 0, c.canvas.width, c.canvas.height).data.buffer);
+      }) as [Uint32Array, Uint32Array];
+      return { apart: b.reduce((k, v, i) => k + (v === n[i] ? 0 : 1), 0), sum: b.reduce((k, v) => (k * 31 + v) >>> 0, 7) };
+    }, png);
+  };
+  const seen: { apart: number; sum: number }[] = [];
+  for (let k = 0; k < 4; k++) {
+    await step(170);
+    seen.push(await sides());
+  }
+  must(seen.every((x) => x.apart === 0), `before and now are the same picture at four moments of the clip (pixels apart: ${seen.map((x) => x.apart).join(", ")})`);
+  must(new Set(seen.map((x) => x.sum)).size === 4, "and the clock moves them");
+  must(await press("Slow"), "Slow is there");
+  await page.click("[aria-label=Clip]");
+  await page.waitForSelector("[role=option]");
+  await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("[role=option]")].find((o) => o.innerText.trim() === "Again")!.click());
+  must((await says("Clip Again")) && (await says("Before has no Again")) && (await says(`Plays ${clip}`)), "a picked clip is named, and so is what each row does without it");
+  await step(400);
+  await shot("clip-picked");
+  must((await press(back)) && (await page.waitForSelector(".vcol", { timeout: 20_000 }).then(() => true, () => false)), "and Back again to the asset");
+  must((await ask("read_presentation", { id: one.id })).ok && (await ask("read_presentation", { id: two.id })).ok, "both are still kept");
 
   const no = await ask("present", { title: "x", items: [{ name: "Goat", now: { session: "goat-edit" } }] });
   must(!no.ok, `refused in words: ${no.v.error}`);

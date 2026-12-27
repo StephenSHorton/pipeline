@@ -175,6 +175,7 @@ export const SAMPLE_PRESENTATION: Presentation = {
   by: "Claude Code",
   at: at(16, 5),
   held: true,
+  replaces: null,
   items: [
     { name: "Pony", before: { file: "walkerOld", what: "Version 2", clips: moves }, now: { file: "walker", what: "edited from Version 2", clips: moves }, clip: "Walk" },
     { name: "Calf", before: { file: "walkerOld", what: "Version 1", clips: moves }, now: { file: "walker", what: "Version 2", clips: moves }, clip: "Walk" },

@@ -18,7 +18,7 @@ import { presentLine, showLine, statusLine } from "../kit/top-bar/top";
 import { stillWaiting } from "../kit/models/models";
 import { assetWords, dropKind, SAVE_AS_PNG, shortName, startsWhen, waitingName } from "../kit/words";
 import { AssetScreen } from "./AssetScreen";
-import { assetHash, backHash, backWords, baseName, leadsToSettings, LINE_NEED, makingStep, modelsRefusal, needsList, onTrail, parentDir, parseRoute, presentHash, type Route, secondsSince, setHash, settingsHash, type Trail } from "./logic";
+import { assetHash, backHash, backWords, baseName, leadsToSettings, LINE_NEED, makingStep, modelsRefusal, needsList, offTrail, onTrail, parentDir, presentHash, type Route, secondsSince, setHash, settingsHash, toOpen, type Trail } from "./logic";
 import { useLicenceGate } from "./LicenceGate";
 import { PresentScreen } from "./PresentScreen";
 import { SetScreen } from "./SetScreen";
@@ -116,18 +116,15 @@ export function App({ route }: { route: Route }) {
 
   const refreshPresents = useCallback(() => a.pending_presentations().then(setPresents).catch(() => undefined), [a]);
   const openPresent = useCallback((p: Presentation) => {
-    // over the one it takes the place of, if that is open: Back still leads to where the person was
-    go(presentHash(p.id), parseRoute(window.location.hash)?.kind === "present");
-    void a.dismiss_presentation(p.id).catch(() => undefined).then(refreshPresents);
-  }, [a, refreshPresents]);
-  // as a show: one that is not held is open at once, one that is waits in the top bar (D58)
-  const takePresents = useCallback((l: Presentation[]) => {
-    const forward = l.filter((p) => !p.held);
-    const last = forward.pop();
-    if (last) openPresent(last);
-    // those before it still wait, so none is lost unseen
-    if (forward.length) void refreshPresents();
-  }, [openPresent, refreshPresents]);
+    // in the place of the one it replaces; over any other, which stays a step on the way back
+    trail.current = offTrail(trail.current, p.replaces);
+    go(presentHash(p.id), p.replaces != null && window.location.hash === presentHash(p.replaces));
+  }, []);
+  // it waits no more once it is on screen: one that another came over before it was drawn still waits
+  const onScreen = route.kind === "present" ? route.id : null;
+  useEffect(() => {
+    if (onScreen) void a.dismiss_presentation(onScreen).catch(() => undefined).then(refreshPresents);
+  }, [a, onScreen, refreshPresents]);
 
   // a show that is not held came forward: open it at once (D19); a held one waits in the top bar
   const take = useCallback((list: PendingShow[]) => {
@@ -149,7 +146,8 @@ export function App({ route }: { route: Route }) {
     }).catch(() => undefined);
     a.pending_presentations().then((l) => {
       setPresents(l);
-      takePresents(l);
+      const p = toOpen(l);
+      if (p) openPresent(p);
     }).catch(() => undefined);
     const stop = a.listen((e) => {
       if (e.channel === "show") {
@@ -158,7 +156,8 @@ export function App({ route }: { route: Route }) {
       } else if (e.channel === "present") {
         // also when it is held: it may have taken the place of one that waits
         void refreshPresents();
-        if (!e.event.held) openPresent(e.event);
+        const p = toOpen([e.event]);
+        if (p) openPresent(p);
       } else if (e.channel === "line-event") {
         setLine(e.event);
         void refreshMaking();
@@ -177,7 +176,7 @@ export function App({ route }: { route: Route }) {
       for (const s of subs.current) s(e);
     });
     return stop;
-  }, [a, refreshMaking, refreshShows, refreshSet, take, refreshHardware, refreshPresents, openPresent, takePresents]);
+  }, [a, refreshMaking, refreshShows, refreshSet, take, refreshHardware, refreshPresents, openPresent]);
 
   useEffect(refreshSet, [refreshSet]);
   // the set menu's list: here before it is opened, and read again each time it is
@@ -343,7 +342,8 @@ export function App({ route }: { route: Route }) {
         onOpen: () => go(assetHash(making.asset, null, making.n)),
       }
     : null;
-  const needs = needsList(pieces, shows, line, presents);
+  const unseen = presents.filter((p) => p.id !== onScreen);
+  const needs = needsList(pieces, shows, line, unseen);
   // the refusal stays true as models get ready, and needs no "Open Settings" there
   const shown: MakeMessage | null =
     msg && msg === waits.current && needed.length > 0
@@ -363,7 +363,7 @@ export function App({ route }: { route: Route }) {
   const starting = route.kind === "home" && nothing;
   // the newest that waits, a show or a presentation; the others are in Needs you
   const heldShow = [...shows].reverse().find((s) => s.held);
-  const heldPresent = [...presents].reverse().find((p) => p.held);
+  const heldPresent = [...unseen].reverse().find((p) => p.held);
   const held =
     heldPresent && (heldShow?.at ?? "") <= heldPresent.at
       ? { text: presentLine(heldPresent), open: () => openPresent(heldPresent), drop: () => a.dismiss_presentation(heldPresent.id).then(refreshPresents) }

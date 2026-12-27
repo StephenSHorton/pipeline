@@ -246,7 +246,7 @@ session's model is written by `stages/edit/pack.py --glb`. Like `show`, build ag
 | `cancel_install` | `id` | null; a download stops between chunks and keeps its `.part` for a later resume |
 | `pending_show` | none | `ShowRequest[]`: `{id (string), asset, name, before, now, by, at, held}` |
 | `dismiss_show` | `id` (string) | null |
-| `pending_presentations` | none | presentations not opened yet: `[{id, title, by, at, held, items: [{name, before, now, clip}]}]`, `before` and `now` each `{file, what, clips}` |
+| `pending_presentations` | none | presentations not opened yet: `[{id, title, by, at, held, replaces, items: [{name, before, now, clip}]}]`, `before` and `now` each `{file, what, clips}` |
 | `read_presentation` | `id` | one of them, also after it was opened |
 | `dismiss_presentation` | `id` | null; it waits no more, its models stay |
 | `set_typing` | `typing` (bool) | null |

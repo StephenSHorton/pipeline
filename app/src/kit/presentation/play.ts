@@ -33,10 +33,37 @@ export const allClips = (items: PresentedItem[]): string[] => [...new Set(items.
 /** The clip a row plays: the picked one where it has it, else the one the agent asked for. */
 export const clipOf = (it: PresentedItem, picked: string | null): string | null => (picked && clipsOf(it).includes(picked) ? picked : it.clip);
 
-/** What the clip picker says: the clip every moving row plays; null when they play different ones. */
+/** What the clip picker says: the picked clip; before a pick, the one every moving row plays, null when they differ. */
 export function clipSaid(items: PresentedItem[], picked: string | null): string | null {
+  if (picked) return picked;
   const playing = new Set(items.map((it) => clipOf(it, picked)).filter((c) => c != null));
   return playing.size === 1 ? [...playing][0]! : null;
+}
+
+/** Under a row's name, when it does not simply play what the picker says: its own clip, and a side that has not got it. */
+export function clipNotes(it: PresentedItem, picked: string | null, said: string | null): string[] {
+  const clip = clipOf(it, picked);
+  if (clip == null) return [];
+  const out = clip === said ? [] : [`Plays ${clip}`];
+  if (it.before && !it.before.clips.includes(clip)) out.push(`Before has no ${clip}`);
+  if (!it.now.clips.includes(clip)) out.push(`Now has no ${clip}`);
+  return out;
+}
+
+/** The page's frames, or a test's. */
+export type Frames = { now(): number; ask(f: (t: number) => void): number; cancel(id: number): void };
+const PAGE: Frames = { now: () => performance.now(), ask: (f) => requestAnimationFrame(f), cancel: (id) => cancelAnimationFrame(id) };
+
+/** Run the clock at `speed` and draw after every tick, until the answer is called. */
+export function run(clock: { current: number }, speed: Speed, draw: () => void, frames: Frames = PAGE): () => void {
+  let at = frames.now();
+  let id = frames.ask(function step(t) {
+    clock.current = tick(clock.current, t - at, speed);
+    at = t;
+    draw();
+    id = frames.ask(step);
+  });
+  return () => frames.cancel(id);
 }
 
 export const ROW_GAP = 8;

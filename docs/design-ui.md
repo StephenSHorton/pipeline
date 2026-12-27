@@ -412,12 +412,13 @@ me"). Build agents testing the app never run this against Stephen's own app.
 ("Claude Code wants to show you “The back no longer sinks” · Show me"); it is in "Needs you" until opened.
 
 - **Head:** the way back to where the person was, by name ("Back to Hen"), the title, who shows it.
-- **Rows:** one per model: its name, Before, Now. With no before anywhere there is no Before column and no heading. Up to
+  Over another presentation it is "Back to the last presentation": the first is not lost.
+- **Rows:** one per model: its name, Before, Now. Inside each tile's top edge, which model it is ("Version 3"). With no before anywhere there is no Before column and no heading. Up to
   three rows fill the window; more scroll.
 - **One camera:** drag any tile and all turn; Shift or the right button pans; the wheel zooms (a pinch, where the rows
   scroll). The arrow keys turn the models. Every model is framed to its own size, before and now of a row at one scale.
 - **One clock:** Play or Pause, Normal or Slow (a third), and a clip picker when there is more than one clip. A model
-  without the picked clip keeps its own; one with no clip stands. When before and now have different lengths, both stand
+  without the picked clip keeps its own and says so under its name ("Plays Walk", "Before has no Trot"); one with no clip stands. When before and now have different lengths, both stand
   under the name. With reduced motion it starts paused.
 - Nothing to press but these: no accept, no notes, no yellow.
 

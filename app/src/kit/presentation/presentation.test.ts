@@ -4,14 +4,27 @@ import { SAMPLE_PRESENTATION } from "../../api/samples";
 import type { PresentedItem } from "../../api/contract";
 import { SAMPLE_GLB } from "../../lab/sampleMeshes";
 import { FOV, rings, SHARED_START, sharedOn, type CameraState, type Vec3 } from "../twin-view/camera";
-import { allClips, clipOf, clipSaid, lengths, moment, RATE, ROW_GAP, rowHeight, tick } from "./play";
-import { type Posed, posable, standRow } from "./pose";
+import { allClips, clipNotes, clipOf, clipSaid, lengths, moment, RATE, ROW_GAP, rowHeight, run, tick } from "./play";
+import { type Posed, posable, poseRow, standRow } from "./pose";
 
 test("one clock: slow is a third, and a hidden window does not jump ahead", () => {
   expect(tick(2, 60, "normal")).toBeCloseTo(2.06);
   expect(tick(2, 60, "slow")).toBeCloseTo(2 + 0.06 * RATE.slow);
   expect(tick(2, 60_000, "normal")).toBeCloseTo(2.1);
   expect(tick(2, -5, "normal")).toBe(2);
+});
+
+test("the clock draws at every frame, and stops", () => {
+  const asked: ((t: number) => void)[] = [];
+  const cancelled: number[] = [];
+  const clock = { current: 0 };
+  let drawn = 0;
+  const stop = run(clock, "slow", () => drawn++, { now: () => 1000, ask: (f) => asked.push(f), cancel: (id) => cancelled.push(id) });
+  for (let k = 1; k <= 3; k++) asked[k - 1]!(1000 + k * 60);
+  expect([drawn, asked.length]).toEqual([3, 4]);
+  expect(clock.current).toBeCloseTo(0.06);
+  stop();
+  expect(cancelled).toEqual([4]);
 });
 
 test("before and now are at one moment of the clip, also when their lengths differ", () => {
@@ -33,7 +46,16 @@ test("a picked clip plays where a model has it; the others keep theirs", () => {
   expect(clipSaid(items, null)).toBe("Walk");
   const mixed = [m(["Walk", "Bark"], "Walk"), m(["Trot"], "Trot")];
   expect(mixed.map((it) => clipOf(it, "Bark"))).toEqual(["Bark", "Trot"]);
-  expect(clipSaid(mixed, "Bark")).toBeNull();
+  expect(clipSaid(mixed, null)).toBeNull();
+  // the picker says the pick; the row without it says what it plays
+  expect(clipSaid(mixed, "Bark")).toBe("Bark");
+  expect(mixed.map((it) => clipNotes(it, "Bark", "Bark"))).toEqual([[], ["Plays Trot"]]);
+  // and a side that stands still beside a moving one says why
+  const added = { ...m(["Walk", "Trot"], "Walk"), before: { file: "y", what: "y", clips: ["Walk"] } };
+  expect(clipNotes(added, "Trot", "Trot")).toEqual(["Before has no Trot"]);
+  expect(clipNotes({ ...added, now: added.before, before: added.now }, "Trot", "Trot")).toEqual(["Now has no Trot"]);
+  expect(clipNotes(added, null, "Walk")).toEqual([]);
+  expect(clipNotes(m([], null), "Trot", "Trot")).toEqual([]);
 });
 
 test("up to three rows fill the height; more scroll at that height", () => {
@@ -117,6 +139,18 @@ test("a skinned clip plays from the file's own keys, loops, and lets go when ano
   m.pose("Walk", 0.25);
   m.pose(null, 0.25);
   expect(corner(m, foot).distanceTo(rest)).toBeLessThan(1e-5);
+});
+
+test("a row's before and now take one pose, whatever their lengths", async () => {
+  const [before, now, alone] = [await load(SAMPLE_GLB.walkerOld), await load(SAMPLE_GLB.walker), await load(SAMPLE_GLB.walker)];
+  const at: number[][] = [];
+  const spy = (m: Posed, seconds: number): Posed => ({ ...m, seconds: () => seconds, pose: (c, x) => (at.push([x]), m.pose(c, x)) });
+  poseRow(spy(before, 1.2), spy(now, 0.8), "Walk", 0.6);
+  expect(at.map(([x]) => x)).toEqual([expect.closeTo(0.75), expect.closeTo(0.75)]);
+  poseRow(null, alone, "Walk", 0.75);
+  expect(corner(now, 4 * 36).distanceTo(corner(alone, 4 * 36))).toBeLessThan(1e-5);
+  // a clip moves a skinned mesh out of its own bounds: it is never culled by them
+  now.prepared.model.traverse((o) => (o as THREE.SkinnedMesh).isSkinnedMesh && expect(o.frustumCulled).toBe(false));
 });
 
 test("a row stands before and now by one offset, and frames every moment of the clip", async () => {

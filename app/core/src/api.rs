@@ -491,7 +491,7 @@ fn build() -> Vec<Command> {
                         "clip": t("string", "the clip to play first (default: the first both have)")},
                     "required": ["name", "now"], "additionalProperties": false}},
                 "replace": t("string", "the id of an earlier presentation of yours that this one takes the place of")}), &["title", "items"]),
-            "{id, title, by, at, held, items: [{name, clip, before: {file, what, clips}, now: {file, what, clips}}]}",
+            "{id, title, by, at, held, replaces, items: [{name, clip, before: {file, what, clips}, now: {file, what, clips}}]}",
             json!({"title": "The back no longer squeezes in the walk", "by": "Claude Code", "items": [
                 {"name": "Horse", "before": {"session": "horse-1a2b3c", "at": "opened"}, "now": {"session": "horse-1a2b3c"}, "clip": "Walk"},
                 {"name": "Pig", "before": {"asset": "/path/to/My set/pig", "n": 2}, "now": {"asset": "/path/to/My set/pig", "n": 3}},

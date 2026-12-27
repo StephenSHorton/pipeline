@@ -1283,10 +1283,14 @@ These follow from the decisions above and the corrections below.
   presentation outlives its session or file. It keeps the newest 20.
 - **It comes forward as `show` does:** at once, or as one line under the top bar while a note is typed. A window that
   opens later finds it. An agent that corrected something sends `replace` with the first one's id; only its own.
+  Another agent's comes forward over the one that is open, which stays one step back.
 - **The screen:** one row per model, Before and Now under one camera and on one clock. Both sides of a row are always at the
   same share of the clip, also when one is longer; then both lengths stand under its name. Each row is framed to its own size,
   before and now at one scale, for the whole clip and from every side. The light goes round with the camera. Play or
-  pause, normal or slow (a third), and a clip picker when there is more than one clip.
+  pause, normal or slow (a third), and a clip picker when there is more than one clip. Each tile says which model it is
+  ("Version 3", "edited from Version 3", a file's name); a row says so when it plays another clip than the picked one, or
+  one side has not got it. One row is drawn as coarse as the light table; two or more at one screen pixel each, because
+  their tiles are a half or a third as tall.
 - **Left out:** accepting, notes and a list of past presentations. It is for looking; judging stays on the light table.
 - **Known limit:** an agent gives its own name (`by`), so `replace` stops a mix-up, not a liar.
 

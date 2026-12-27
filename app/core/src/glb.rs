@@ -49,6 +49,76 @@ pub fn json(b: &[u8]) -> crate::Result<Value> {
     serde_json::from_slice(json).map_err(|e| format!("GLB JSON: {e}"))
 }
 
+/// Is everything the file points at in it? Each accessor's bytes lie in their bufferView, each view's in its buffer, and
+/// every mesh, skin and clip names accessors there are. Buffers kept as data: URIs are taken at their word.
+pub fn whole(j: &Value, b: &[u8]) -> bool {
+    fn list<'a>(v: &'a Value, k: &str) -> &'a [Value] {
+        v[k].as_array().map_or(&[], Vec::as_slice)
+    }
+    let num = |v: &Value, or: u64| v.as_u64().unwrap_or(or);
+    let bin = u32le(b, 12).map_or(0, |n| b.len().saturating_sub(28 + n as usize)) as u64;
+    let views = list(j, "bufferViews");
+    let views_ok = views.iter().all(|v| {
+        let buffer = &j["buffers"][num(&v["buffer"], u64::MAX) as usize];
+        let has = match (buffer.is_object(), buffer["uri"].is_string()) {
+            (true, true) => num(&buffer["byteLength"], 0),
+            (true, false) => bin,
+            _ => return false,
+        };
+        num(&v["byteOffset"], 0).saturating_add(num(&v["byteLength"], u64::MAX)) <= has
+    });
+    let accessors = list(j, "accessors");
+    let accessors_ok = accessors.iter().all(|a| {
+        if a["bufferView"].is_null() {
+            return true;
+        }
+        let Some(v) = views.get(num(&a["bufferView"], u64::MAX) as usize) else {
+            return false;
+        };
+        let size = match a["componentType"].as_u64() {
+            Some(5120 | 5121) => 1,
+            Some(5122 | 5123) => 2,
+            Some(5125 | 5126) => 4,
+            _ => return false,
+        };
+        let parts = match a["type"].as_str() {
+            Some("SCALAR") => 1,
+            Some("VEC2") => 2,
+            Some("VEC3") => 3,
+            Some("VEC4" | "MAT2") => 4,
+            Some("MAT3") => 9,
+            Some("MAT4") => 16,
+            _ => return false,
+        };
+        let count = num(&a["count"], 0);
+        let stride = num(&v["byteStride"], size * parts);
+        let bytes = count
+            .saturating_sub(1)
+            .saturating_mul(stride)
+            .saturating_add(if count > 0 { size * parts } else { 0 });
+        num(&a["byteOffset"], 0).saturating_add(bytes) <= num(&v["byteLength"], 0)
+    });
+    let there = |v: &Value| v.is_null() || num(v, u64::MAX) < accessors.len() as u64;
+    views_ok
+        && accessors_ok
+        && list(j, "meshes")
+            .iter()
+            .flat_map(|m| list(m, "primitives"))
+            .all(|p| {
+                there(&p["indices"])
+                    && p["attributes"]
+                        .as_object()
+                        .is_none_or(|a| a.values().all(there))
+            })
+        && list(j, "skins")
+            .iter()
+            .all(|s| there(&s["inverseBindMatrices"]))
+        && list(j, "animations")
+            .iter()
+            .flat_map(|a| list(a, "samplers"))
+            .all(|s| there(&s["input"]) && there(&s["output"]))
+}
+
 pub fn parse(b: &[u8]) -> crate::Result<GlbSummary> {
     let j = json(b)?;
     let jlen = u32le(b, 12).ok_or("short GLB")? as usize;
@@ -298,6 +368,23 @@ mod tests {
                 nearest: true
             }]
         );
+    }
+
+    #[test]
+    fn a_file_that_points_past_its_own_end_is_not_whole() {
+        let b = test_glb(4, 12, 8);
+        let j = json(&b).unwrap();
+        assert!(whole(&j, &b));
+        assert!(!whole(&j, &b[..b.len() - 40]), "cut short");
+        let bad = |at: &str, v: Value| {
+            let mut j = j.clone();
+            *j.pointer_mut(at).unwrap() = v;
+            assert!(!whole(&j, &b), "{at}");
+        };
+        bad("/meshes/0/primitives/0/attributes/POSITION", 99.into());
+        let far = serde_json::json!({"bufferView": 0, "componentType": 5126, "type": "VEC3", "count": 99});
+        bad("/accessors/0", far);
+        bad("/bufferViews/0/byteLength", u64::MAX.into());
     }
 
     #[test]
