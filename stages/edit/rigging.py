@@ -215,6 +215,7 @@ def skin_auto(m: Model, args: dict, muscle: bool = True) -> dict:
     how = "heat diffusion, every bone allowed"
     Ws, body = None, None
     leg_tops = {"used": "heat", "why": "only a four-legged rig from rig_auto has muscle" if muscle else "left out"}
+    changed = {"used": "heat", "why": "the body or the bones are no longer as rig_auto read them: run rig_auto again"} if muscle else leg_tops
     if m.rig.get("auto"):
         try:
             body = B.read(mesh, m.rig.get("words"))
@@ -222,8 +223,11 @@ def skin_auto(m: Model, args: dict, muscle: bool = True) -> dict:
             if needed <= set(sk.names) and set(sk.legs) == set(body.legs):
                 Ws, rep = SKIN.weights(mesh, sk, body)
                 how = "heat diffusion per body part (each part takes only its own bones)"
+            else:
+                leg_tops = changed
         except (ValueError, KeyError, IndexError) as e:
             how = f"heat diffusion, every bone allowed (the body could not be read again: {e})"
+            leg_tops = changed
     if Ws is None:
         Ws = _heat(mesh, sk)
     elif muscle:

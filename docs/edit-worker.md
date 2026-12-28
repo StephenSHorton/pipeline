@@ -190,7 +190,7 @@ The arguments are the table's (`GET /api/<name>`), which is the source of truth 
 | `cut` | yes | `between` (`[selection, "rest"]`) or `plane`, `cap` (`{paint: "darkest" or [r, g, b], inside}`), `gap` | `{triangles_added, open_edges, caps: [names]}` |
 | `rig_auto` | yes | `kind` | `{joints: [{name, parent, head, tail}]}`, or a refusal naming why ("four-legged animals only in Slice 1") |
 | `bone_add`, `bone_set` | yes | `name`, `parent`, `head`, `tail` | the bone |
-| `skin_auto` | yes | none | `{corners_weighted, largest_jump, leg_tops}`; `leg_tops.used` is how the skin round the tops of a four-legged animal's legs was made: `muscle` (over a soft body its own walk and trot move, D60), `tied` (the plain rule) or `heat` (as every other part), and `why` when it is not `muscle`. The muscle takes most of a minute on 1,100 triangles; above 8,000 it is left out |
+| `skin_auto` | yes | none | `{corners_weighted, largest_jump, leg_tops}`; `leg_tops.used` is how the skin round the tops of a four-legged animal's legs was made: `muscle` (over a soft body its own walk and trot move, D60), `tied` (the plain rule) or `heat` (as every other part), and `why` when it is not `muscle`. The muscle takes most of a minute on 1,100 triangles; above 4,000 it is left out |
 | `weights` | yes | `bone`, `select`, `value`, `blend` | `{spots_set, corners_changed, across_cut, largest_jump}` |
 | `clip` | yes | `name`, `seconds`, `fps`, `loop` | the clip; clips already there are kept |
 | `keys` | yes | `clip`, `bone`, `channel` (`rx`, `ry`, `rz`, `x`, `y`, `z`), `keys: [[time, value, ease]]`, eases `linear`, `in`, `out`, `inout`, `hold`, `step`, `back`, `spring` | the keys |

@@ -172,7 +172,8 @@ def test_a_hooved_animal_brings_its_thigh_less_far_forward(made, tmp_path):
     """Less into the belly than a dog's, over a smaller swing, and with the body carried higher."""
     _, m, sk = skeleton(made, tmp_path)
     a, h = (thigh_of(sk, made_gait(sk, "Walk", p)[2]) for p in ("digitigrade", "unguligrade"))
-    assert h.max() < a.max() - 5 and np.ptp(h) < np.ptp(a) - 8
+    # by 2 degrees on these straight posts, by 6 to 9 on a real dog and horse: the hock kept open to land asks more of it
+    assert h.max() < a.max() - 1.5 and np.ptp(h) < np.ptp(a) - 8
     assert np.ptp(h) > 20, "and it is still seen to swing"
     assert WK.CARRY["unguligrade"]["sink"] < WK.CARRY["digitigrade"]["sink"]
 
@@ -194,6 +195,27 @@ def test_the_thigh_swings_as_published(made, tmp_path, gait, off):
     assert sw[np.argmax(lean)] > 0.64 or down[np.argmax(lean)]
     toe = P[:, sk.ix("back_toe_l")][down & (u < duty * 0.7)]
     assert np.ptp(toe[:, 1]) < 1e-3, "a paw that is down stays down"
+
+
+def corner(a, b, c):
+    a, c = a - b, c - b
+    return np.degrees(np.arccos((a * c).sum(1) / np.linalg.norm(a, axis=1) / np.linalg.norm(c, axis=1)))
+
+
+@pytest.mark.parametrize("gait", ["Walk", "Trot"])
+def test_a_hoof_lands_on_an_open_hock(made, tmp_path, gait):
+    """As it lands and while it bears weight the hock keeps to a walking horse's range (134 to 170), so the hoof is not reached
+    far ahead of a folded hock."""
+    _, m, sk = skeleton(made, tmp_path)
+    for z in "lr":                       # this animal stands on posts: give it a hind leg with an angle to fold
+        sk.pos[sk.ix(f"back_foot_{z}")][2] -= 0.06
+        sk.tip[sk.ix(f"back_shin_{z}")][2] -= 0.06
+    _, c, P = made_gait(sk, gait, "unguligrade")
+    duty = WK.DUTY["back"] if gait == "Walk" else MO.GAITS[gait]["duty"]
+    for z in "lr":
+        a = corner(*(P[:, sk.ix(f"back_{x}_{z}")] for x in ("shin", "foot", "toe")))
+        u, down, sw = MO.cycle(gait, f"back_{z}", len(P) - 1, duty)
+        assert a[(down & (u < 0.7 * duty)) | (sw > 0.9)].min() > 134, (z, a.round())
 
 
 @pytest.mark.parametrize("gait,most", [("Walk", 22), ("Trot", 27)])

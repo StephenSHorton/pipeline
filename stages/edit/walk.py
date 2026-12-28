@@ -32,10 +32,11 @@ NEEDS = ("root", "hips", "spine_1", "spine_2", "chest", "neck_1", "neck_2", "hea
 DUTY = {"front": 0.60, "back": 0.58}              # share of the cycle a paw is down
 STRIDE = 0.8       # the longest stride tried, as a share of Alexander's for this size (motion.stride)
 # how each body plan carries itself, in shares of hip height: how high a paw swings (front, back), how much lower than
-# standing the body is carried, and how much further back than the model stands its hind feet they are set down. A hooved
+# standing the body is carried, and how much further back than the model stands its hind feet they are set down. lag: above 1
+# a swinging hind foot trails the hip a little longer, then comes through (more of it brings a dog's shin too near level). A hooved
 # animal walks on straighter legs: a dog's crouch keeps its knees forward, pushed into the belly
-CARRY = {"digitigrade": dict(front=0.14, back=0.11, sink=0.046, behind=0.06),
-         "unguligrade": dict(front=0.12, back=0.08, sink=0.02, behind=0.03)}
+CARRY = {"digitigrade": dict(front=0.14, back=0.09, sink=0.046, behind=0.06, lag=1.1),
+         "unguligrade": dict(front=0.12, back=0.08, sink=0.02, behind=0.03, lag=1.2)}
 FRONT_BACK = 0.077  # of hip height: the fore paws' stance is centred this much further back
 CROUCH = 0.05      # of hip height: the most the body may dip below that before the stride is cut
 SHUFFLE = 0.6      # a stride cut below this share of STRIDE is no walk
@@ -46,7 +47,6 @@ WRIST = 80.0       # degrees: the most a fore foot folds from rest
 HEEL = {"front": 24.0, "back": 22.0}
 FOOT = {"front": [(0.22, 30), (0.42, 22), (0.6, 4), (0.76, -9), (1, 0)], "back": [(0.2, 21), (0.4, 6), (0.6, -9), (0.78, -12), (1, 0)]}
 TOE = {"front": [(0, 0), (0.25, 18), (0.45, 24), (0.62, 4), (0.76, -8), (1, 0)], "back": [(0, 0), (0.3, 20), (0.5, 30), (0.7, 12), (0.82, -2), (1, 0)]}
-LAG = 1.2          # above 1: a swinging hind foot trails the hip a little longer, then comes through, as a real hock does
 # the back's bend, shared over the chain so that it adds up to nothing at the head
 BACK = {"hips": -0.5, "spine_1": 0.3, "spine_2": 0.4, "chest": 0.3, "neck_1": -0.5}
 BEND_AT = 0.025    # phase of the most bent back after a hind landing
@@ -160,7 +160,7 @@ def _feet(rig, stride, F, carry):
         S = stride * d                                       # how far the body goes by while the paw is down
         z0 = float(np.mean([stand(p) for p in pair])) - (FRONT_BACK if L["front"] else carry["behind"]) * h
         # in place: the smooth step over the ground, less the ground going by
-        g = (MO.smooth((sw / DOWN) ** (1.0 if L["front"] else LAG)) - sw * (1 - d)) / d
+        g = (MO.smooth((sw / DOWN) ** (1.0 if L["front"] else carry["lag"])) - sw * (1 - d)) / d
         z = np.where(st, z0 + S / 2 - u / d * S, z0 - S / 2 + g * S)
         y = L["down"][1] + np.where(st, 0.0, carry[end] * h * np.sin(np.pi * sw ** 0.85) ** 1.6)
         foot = np.radians(np.where(st, HEEL[end] * MO.smooth((u / d - 0.5) / 0.5), MO.keys(sw, [(0, HEEL[end])] + FOOT[end])))

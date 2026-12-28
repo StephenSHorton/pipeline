@@ -134,6 +134,16 @@ def test_a_leg_hung_from_another_bone_is_left_as_it_was(skinned):
     assert ans["leg_tops"]["used"] == "heat" and "front_lower_l" in ans["leg_tops"]["why"]
 
 
+def test_a_body_that_no_longer_reads_says_so(skinned, monkeypatch):
+    c = copy.deepcopy(skinned[1])
+
+    def broken(*a):
+        raise ValueError("no feet")
+    monkeypatch.setattr(RG.B, "read", broken)
+    ans = RG.skin_auto(c, {})
+    assert ans["leg_tops"]["used"] == "heat" and "rig_auto again" in ans["leg_tops"]["why"] and "no feet" in ans["how"]
+
+
 def cube(at, size):
     V = np.array([[x, y, z] for x in (0, 1) for y in (0, 1) for z in (0, 1)], float) * size + at
     q = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]

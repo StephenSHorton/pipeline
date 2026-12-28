@@ -203,6 +203,10 @@ THIGH = {("Walk", "digitigrade"): (44.0, 32.6, 21.4, 7.7, 2.4, 14.1, 32.0, 44.3)
 THIGH_GIVE, FOOT_GIVE = 3.0, 18.0
 STIFLE_LEAST = {"digitigrade": 103.0, "unguligrade": 112.0}
 HOCK = {"digitigrade": (100.0, 160.0), "unguligrade": (112.0, 165.0)}
+# and its least while the foot is down, and over the last part of the swing before it: a hoof reached far ahead of a folded
+# hock looks sickle-hocked (a walking horse's hock keeps between 134 and 170: this is near the middle). The thigh makes up for it
+HOCK_DOWN = {"digitigrade": 100.0, "unguligrade": 150.0}
+LAND_AT = (0.5, 0.85)      # of the swing: where that begins to hold, and holds fully
 
 
 def blade_turn(gait_name, dz, length):
@@ -254,6 +258,8 @@ def lead_thighs(rig, local, hips_t, toe_at, foot, gait_name, duty, plan):
         shin = v - l1 * np.stack([0 * lean, -np.cos(lean), np.sin(lean)], -1)
         hock = 180 - np.degrees(lean_of(T - A) - lean_of(shin))
         low, high = HOCK[plan]
+        _, down, sw = (x[:-1] for x in cycle(gait_name, leg, F, duty))
+        low = np.where(down, HOCK_DOWN[plan], low + (HOCK_DOWN[plan] - low) * smooth((sw - LAND_AT[0]) / (LAND_AT[1] - LAND_AT[0])))[:, None]
         cost = ((np.degrees(lean - want[:, None]) / THIGH_GIVE) ** 2 + (np.degrees(tries - own[:, None]) / FOOT_GIVE) ** 2
                 + (np.maximum(STIFLE_LEAST[plan] - stifle, 0) / THIGH_GIVE) ** 2
                 + ((np.maximum(low - hock, 0) + np.maximum(hock - high, 0)) / THIGH_GIVE) ** 2

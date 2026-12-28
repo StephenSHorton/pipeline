@@ -5,8 +5,8 @@ in a fixed set of poses (muscle_poses.py), and finds the weights on those same b
 blend comes nearest the skin over that tissue (muscle_fit.py), pushed clear of the body where it would go in
 (muscle_contact.py). Nothing is added to the file: no bones, no shapes, nothing an engine must know about.
 
-When the tissue cannot be made, does not settle, or gives a worse skin than the weights it began from, the plain rule is
-used: the outer skin of the thigh and upper fore leg goes with its bone and the rest relaxes round it; and when that is
+When the tissue cannot be made, does not settle, or gives a worse skin in the clips than the weights it began from (the
+fixed poses are fitted to but not judged), the plain rule is used: the outer skin of the thigh and upper fore leg goes with its bone and the rest relaxes round it; and when that is
 no better either, the weights it began from. The answer says which was used and why. The same input gives the same weights: there is no chance in it and no clock.
 """
 from __future__ import annotations
@@ -37,7 +37,7 @@ ROUNDS = (None, 6, 4, 4)     # how many bones a spot may keep, round after round
 PRESS = 8.0          # how hard skin found inside the body is pushed out; much more pinches the leg
 GAP = 0.002          # and how far, as a share of the height
 FIXED = 0.35         # how much the fixed poses count together, beside the clips
-MOST = 8000          # triangles: past this the search for buried skin takes too much memory and time
+MOST = 4000          # triangles: past this the time runs towards the ten minutes the app waits (docs/decisions.md D60)
 KEEP = 2e-3          # a slight pull to the weights it began from, where nothing else decides
 
 

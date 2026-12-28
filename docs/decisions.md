@@ -1341,16 +1341,21 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
 - **Motion** (`motion.py`, used by the walk and the trot): the blade turns about half as far in the walk, two thirds in
   the trot. The thigh follows a curve per gait and plan (`THIGH`): paws, a Whippet by X-ray; hooves, keys inside a horse's published
   range and turning points, because no full curve is open. The paw keeps its path; the foot's own turn makes the thigh's lean
-  fit (`lead_thighs`), and where the leg cannot reach the thigh gives way. Footfalls and stance shares are as before.
-- **Measured** in the walk, left / right, degrees: thigh swing dog 50 / 45 to 44 / 43 (published 42), horse 68 / 70 to 37 / 38, pig 48 / 48
-  to 32 / 32 (published 20). Tightest stifle 82 / 79 to 95 / 89, 88 / 87 to 102 / 104, 82 / 85 to 99 / 101. Blade 34 to 39 down
-  to 18 to 20. Hind paws clear the ground by at least 5.7% of hip height (dog), 3.3% and 3.8% through the middle of the swing.
+  fit (`lead_thighs`), and where the leg cannot reach the thigh gives way. Footfalls and stance shares are as before. A dog's hind
+  paw swings lower than first tried (9% of hip height, was 11), so its shin comes less near level. A hooved leg lands and stands on an
+  open hock (`HOCK_DOWN`): the first version set the horse's hoof down far ahead of a folded hock, its cannon slanting 29 and 39
+  degrees forward. Now 27 on both sides, for 8 to 11 degrees more thigh swing.
+- **Measured** in the walk, left / right, degrees: thigh swing dog 50 / 45 to 43 / 43 (published 42), horse 67 / 70 to 45 / 49, pig 48 / 48
+  to 36 / 36 (published 20). Tightest stifle 82 / 79 to 100 / 93, 88 / 87 to 101 / 103, 82 / 86 to 99 / 101. Blade 34 to 39 down
+  to 18 to 20. Hind paws clear the ground by at least 4.6% of hip height
+  (dog), 4.0% (horse) and 4.8% (pig) through the middle of the swing.
 - **Skin** (`skin_auto`, `muscle.py` and `muscle_*.py`): moving the bones was not enough; with the old weights the dog's
   front legs clipped more than before. Now a soft body of tetrahedra fills the animal, held by a rod round each leg bone, thick
   muscle round the thigh and upper fore leg, a sheet on the shoulder blade and a stiff trunk. It is solved in 28 moments
   of the animal's own walk and trot and 9 fixed poses (sitting, folded, grazing and so on), and the weights on the same bones, at most
   four a spot, are fitted to its skin. Nothing is added to the file. Head, throat, tail and the legs below the elbow and stifle keep
-  their weights. When the soft body fails or gives a worse skin than the old one, a plain rule is used (the outside of the
+  their weights. When the soft body fails or gives a worse skin than the old one in the walk and trot (the fixed
+  poses are fitted to but not judged, so a skin a little worse in `eat` or `sit` can still be kept), a plain rule is used (the outside of the
   upper leg goes with its bone, the rest relaxes), and when that is worse too, the old weights; the answer's `leg_tops` says
   which and why. Other rigs, bones placed by hand and `weights` work as before.
 - **A correction to the joints while joining the two:** the dog's shoulder stood at 132 degrees, so upright that the walk pushed the elbow
@@ -1362,25 +1367,30 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
 
   | | stretched, fore | stretched, hind | buried | most triangles turned over |
   |---|---|---|---|---|
-  | dog, walk | 22% to 8% | 24% to 3% | 59 to 3 | 15 to 1 |
+  | dog, walk | 22% to 8% | 24% to 3% | 59 to 4 | 15 to 1 |
   | dog, trot | 24% to 12% | 21% to 7% | 66 to 7 | 11 to 3 |
-  | horse, walk | 26% to 6% | 13% to 0% | 176 to 65 | 8 to 0 |
-  | horse, trot | 24% to 14% | 14% to 1% | 91 to 59 | 11 to 0 |
+  | horse, walk | 26% to 6% | 13% to 1% | 176 to 57 | 8 to 0 |
+  | horse, trot | 24% to 14% | 14% to 2% | 91 to 49 | 11 to 0 |
   | pig, walk | 30% to 11% | 13% to 1% | 51 to 0 | 5 to 0 |
-  | pig, trot | 33% to 19% | 14% to 2% | 57 to 4 | 10 to 2 |
+  | pig, trot | 33% to 19% | 14% to 2% | 57 to 4 | 10 to 1 |
 
   What is left on the horse is mostly its tail passing through the hind legs. The prototype dog that was liked had 8% and 6%
   stretched and 11 cm2 buried in the walk.
 
-- **Costs:** 38 to 56 processor seconds an animal of about 2,000 triangles (73 to 89 seconds on a very busy Mac), where the old skin took a few. The app waits up to ten minutes for `skin_auto`. Above 8,000 triangles the muscle is left out and the answer says so.
+- **Costs:** 39 to 57 processor seconds for each of the three animals, all of 1,106 triangles (48 to 89 seconds by the clock on a busy
+  Mac), where the old skin took a few. It grows faster than the triangles do. At 4,000 the longest way through, both ways made and
+  neither kept, took 439 processor seconds and 420 by the clock on a very busy Mac; at 7,900 it took 1,145 by the clock, past the ten minutes the
+  app waits for `skin_auto`. So above 4,000 triangles the muscle is left out and the answer says so.
 - **Known limits:**
   - Horse and pig thighs still swing more than published (their legs run out of reach at push-off; the horse values are skin
     markers, a direction and not a law), and their hocks fold about twice as far as published. The hind shin comes within 22 to 32
-    degrees of level in mid swing. The dog's elbow still closes to about 80 degrees (published 111 to 116).
-  - `eat` is not solved: the dog buries 353 cm2 at the throat and chest (was 325), the pig 4 (was 0), the horse 8 (was 16).
-    The dog's worst trot frame still buries 52 cm2.
-  - 40 to 47 cells of the soft body turn inside out over the 37 poses; the fit smooths over them. The top of the fore leg loses
-    more of its volume when it folds than the haunch does.
+    degrees of level in mid swing (a Whippet's within 32). The dog's elbow still closes to about 80 degrees (published 111 to 116).
+  - `eat` is not solved: the dog buries 349 cm2 at the throat and chest (was 325), the pig 4 (was 0), the horse 8 (was 16).
+    The dog's worst trot frame still buries 57 cm2.
+  - 36 to 43 cells of the soft body turn inside out over the 37 poses; the fit smooths over them. The top of the fore leg loses
+    more of its volume when it folds than the haunch does. The pig's shoulder is the weakest: 19% stretched in the trot, down to 0.69 of its volume
+    (0.78 before), and a pale wedge shows at the throat in front of it when the leg reaches.
+  - The muscle only drives the skin; no muscle shows as a shape.
   - Measured on three animals, all from one maker. `stages/edit/run.py` still makes the old skin.
   - The seat of `sit` is a little shallower than before the joints moved. Animals rigged before this need `rig_auto`, `skin_auto`
     and `walk` again.
