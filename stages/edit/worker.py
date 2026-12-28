@@ -26,6 +26,7 @@ import paths  # noqa: E402,F401
 import carve  # noqa: E402
 import clips as CL  # noqa: E402
 import inside as IN  # noqa: E402
+import wounds as WO  # noqa: E402
 import lasso as LS  # noqa: E402
 import pack  # noqa: E402
 import paint as PT  # noqa: E402
@@ -163,14 +164,17 @@ class Worker:
         return LS.camera(self.model(), v, lo, hi)
 
     def _layers(self, m: Model, X, clip, time, show: str) -> list[dict]:
-        """What `show` inside or half draws: the inside parts posed by the skin's own bones, and half the skin."""
+        """What `show` inside, half or cut draws: the inside parts posed by the skin's own bones, half the skin, or the pieces
+        and caps of the cut limbs."""
         out = []
-        for x in IN.meshes(m.inside):
+        cut = WO.apart(m, WO.places(m)) if show == "cut" else None
+        for x in [y for y in cut["meshes"] if y["kind"] != WO.INSIDE] if cut else IN.meshes(m.inside):
             V = x["V"]
             if clip is not None:
                 _, rot, trans = CL.sample(m, CL.clip_of(m, clip), [time])
                 V = CL.skin(m, *CL.world(m, rot, trans), V, x["W"])[0]
-            out.append({"X": V, "F": np.arange(len(V)).reshape(-1, 3), "UV": x["UV"], "tex": {"baseColor": m.inside["picture"]}})
+            out.append({"X": V, "F": np.arange(len(V)).reshape(-1, 3), "UV": x["UV"],
+                        "tex": m.tex if "TANGENT" in x else {"baseColor": (cut or m.inside)["picture"]}})
         if show == "half":
             h = IN.Half(m)
             out.append({"X": h.mix(X), "F": h.F, "UV": h.mix(m.A["TEXCOORD_0"]), "tex": m.tex, "shell": True})
@@ -200,10 +204,13 @@ class Worker:
         elif a.get("time"):
             raise Refused("time poses the model in a clip: give clip too", m.clip_names())
         X = CL.posed(m, clip, [time])[0]
+        layers = self._layers(m, X, clip, time, show) if show != "skin" else None
         lo, hi = self._frame(m, X)
+        if show == "cut":           # what is drawn off a limb is in the picture too
+            all_ = np.concatenate([y["X"] for y in layers])
+            lo, hi = all_.min(0), all_.max(0)
         cams = [self._camera(v, lo, hi) for v in views]
         bones = self._bones_at(m, clip, time) if cb == "bone" or cb.startswith("weight:") else None
-        layers = self._layers(m, X, clip, time, show) if show != "skin" else None
         ims = []
         for k, (name, cam) in enumerate(cams):
             label = name + (f"  {clip} t={time:.2f}s" if clip else "") + (f"  {cb}" if cb != "paint" else "")

@@ -1,6 +1,7 @@
 """with_inside.glb (docs/decisions.md D61): the master's skin, skeleton and clips with the inside parts, each region and
 material a mesh of its own. Read and checked here for check_master.py and the engine exporters; written by
-stages/edit/pack.py. It is there only when the version was saved with its inside parts kept (asset.json `inside`).
+stages/edit/pack.py. Where a limb can be cut off (D64) the skin's pieces and the cut faces are among its meshes, `kind`
+skin_piece and cap; a piece of skin has the skin's own material and the material word `skin`. The file is there only when the version was saved with its inside parts kept (asset.json `inside`).
 """
 from __future__ import annotations
 
@@ -26,10 +27,20 @@ class Part:
     UV: np.ndarray
     joints0: np.ndarray
     weights0: np.ndarray
+    kind: str = "inside"
+    piece: str = ""
+    T: np.ndarray | None = None     # tangents, a piece of skin's only
+
+    @property
+    def is_skin(self) -> bool:
+        return self.kind == "skin_piece"
 
     def mesh(self, R: np.ndarray, k: float) -> dict:
         """Turned and scaled as the skin is, in rig.skinned_doc's form."""
         n = self.N @ R.T
+        if self.T is not None:
+            return {"POSITION": self.P @ R.T * k, "NORMAL": n, "TANGENT": np.c_[self.T[:, :3] @ R.T, self.T[:, 3:]],
+                    "TEXCOORD_0": self.UV, "indices": np.arange(len(self.P))}
         e = np.where(np.abs(n[:, :1]) < 0.9, [[1.0, 0, 0]], [[0, 1.0, 0]])      # no normal map: any direction along the face
         t = np.cross(n, e)
         t /= np.linalg.norm(t, axis=1, keepdims=True)
@@ -58,12 +69,13 @@ def parts(g: GLB) -> list[Part]:
     for x in g.J["meshes"][1:]:
         p = x["primitives"][0]
         a, e = p["attributes"], x["extras"]
-        m = g.J["materials"][p["material"]]["pbrMetallicRoughness"]
+        m = g.J["materials"][p["material"]].get("pbrMetallicRoughness", {}) if "material" in p else {}
         ix = g.accessor(p["indices"]).ravel().astype(int)
         v = lambda k: g.accessor(a[k])[ix]
-        out.append(Part(x["name"], e["region"], e["material"], float(m["metallicFactor"]), float(m["roughnessFactor"]),
+        out.append(Part(x["name"], e["region"], e["material"], float(m.get("metallicFactor", 1.0)), float(m.get("roughnessFactor", 1.0)),
                         v("POSITION").astype(float), v("NORMAL").astype(float), v("TEXCOORD_0").astype(float),
-                        v("JOINTS_0").astype(np.int64), v("WEIGHTS_0").astype(float)))
+                        v("JOINTS_0").astype(np.int64), v("WEIGHTS_0").astype(float),
+                        e.get("kind", "inside"), e.get("piece", ""), v("TANGENT").astype(float) if "TANGENT" in a else None))
     return out
 
 
@@ -71,6 +83,15 @@ def picture(g: GLB) -> np.ndarray:
     """The inside parts' one picture, (h, w, 3)."""
     m = g.J["materials"][g.J["meshes"][1]["primitives"][0]["material"]]
     return g.texture_pixels(m["pbrMetallicRoughness"]["baseColorTexture"]["index"])[..., :3]
+
+
+def cuts(asset: dict, how: str) -> dict:
+    """For an engine's manifest (D64): where a limb comes off, by mesh names, and how this engine does it. Empty without."""
+    c = asset["inside"].get("cuts")
+    if not c or not c["places"]:
+        return {}
+    return {"cuts": {"places": [{k: p[k] for k in ("name", "limb", "bone", "loose", "caps")} for p in c["places"]], "left_out": c["left_out"],
+                     "how": how}}
 
 
 def baked(skin: "rig.Rig", ps: list[Part], R, k: float, root_at_origin: bool = False) -> tuple["rig.Rig", list["rig.Rig"]]:
@@ -114,6 +135,26 @@ def _read_all(g: GLB) -> dict:
                       for a in J.get("animations", [])]}
 
 
+def open_places(ps: list[Part], cuts: list[dict]) -> list[str]:
+    """The cut places whose caps are missing or would open: a cap has a corner that is not one of the skin's piece beside it, in
+    the same place with the same weights."""
+    by = {p.name: p for p in ps}
+
+    def corners(p):
+        order = np.argsort(p.joints0, 1)
+        j, w = np.take_along_axis(p.joints0, order, 1), np.take_along_axis(p.weights0, order, 1)
+        return {tuple(x) for x in np.round(np.c_[p.P, np.where(w > 0, j, 0), w], 6).tolist()}
+
+    out = []
+    for c in cuts:
+        for name in c["caps"].values():
+            cap = by.get(name)
+            skin = by.get(f"skin_{cap.piece}") if cap else None
+            if cap is None or skin is None or corners(cap) - corners(skin):
+                out.append(name)
+    return out
+
+
 def check(master: GLB, folder: Path, asset: dict) -> list[dict]:
     """Rows for check_master: {id: inside, status, text}."""
     rows = []
@@ -153,6 +194,11 @@ def check(master: GLB, folder: Path, asset: dict) -> list[dict]:
                                       and p.weights0.min() >= 0 and np.abs(p.weights0.sum(1) - 1).max() < 1e-3
                                       and np.abs(np.linalg.norm(p.N, axis=1) - 1).max() < 1e-3)]
     add(not bad, "their numbers are finite, normals unit, weights sum to 1 over bones that exist" + (f"; not: {bad}" if bad else ""))
+    cuts = (asset["inside"].get("cuts") or {}).get("places")
+    if cuts:
+        apart = open_places(ps, cuts)
+        add(not apart, f"{len(cuts)} place(s) where a limb comes off: every corner round both cut faces is a corner of the skin beside it, "
+            "on the same bones by the same weights" + (f"; not at {apart}" if apart else ""))
     scaled = [x["name"] for x in J.get("animations", []) if any(c["target"]["path"] not in ("rotation", "translation") for c in x["channels"])]
     add(not scaled, "bones only turn and move" + (f"; not in {scaled}" if scaled else ""))
     return rows

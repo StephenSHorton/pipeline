@@ -431,7 +431,7 @@ fn a_refusal_names_the_item_and_shows_nothing() {
     );
 }
 
-/// A session with inside parts shown as it is asked: whole, half open, or the inside parts alone (D61).
+/// A session with inside parts shown as it is asked: whole, half open, the inside parts alone (D61), or cut up (D64).
 #[test]
 fn a_sessions_inside_parts_are_presented() {
     let w = ready();
@@ -441,7 +441,8 @@ fn a_sessions_inside_parts_are_presented() {
             "present",
             json!({"title": "t", "items": [
                 {"name": "A", "before": {"session": id}, "now": {"session": id, "show": "half"}},
-                {"name": "B", "now": {"session": id, "show": "inside"}}]}),
+                {"name": "B", "now": {"session": id, "show": "inside"}},
+                {"name": "C", "now": {"session": id, "show": "cut"}}]}),
         )
         .unwrap();
     let show = |v: &Value| holds(&w, &p, v["file"].as_str().unwrap())["show"].clone();
@@ -451,6 +452,9 @@ fn a_sessions_inside_parts_are_presented() {
         [json!("skin"), json!("half"), json!("inside")]
     );
     assert!(a["now"]["what"].as_str().unwrap().ends_with(", half open"));
+    let c = &p["items"][2]["now"];
+    assert_eq!(show(c), json!("cut"));
+    assert!(c["what"].as_str().unwrap().ends_with(", limbs cut off"));
     let r = w
         .call(
             "present",

@@ -122,7 +122,8 @@ The core sends these; callers never see them by these names.
 
 With `inside` true, `save` also writes `dir/with_inside.glb` (the same skin, skeleton and clips, then one mesh a region and
 material) and lists it in `files` and in asset.json's `inside`; it is refused when there are no inside parts or they are out
-of date. The result has `inside`, `kept` or `left out`, only when the session has inside parts.
+of date. The result has `inside`, `kept` or `left out`, only when the session has inside parts, and when kept `cuts`: `{places: [names], left_out: [{name, why}]}`
+(D64, below).
 
 ### How the core saves (for reference; the worker does not do this)
 
@@ -210,8 +211,8 @@ The arguments are the table's (`GET /api/<name>`), which is the source of truth 
 
 Rotations are degrees; times are seconds.
 
-`look` also takes `show` (D61): `skin` (default), `inside` (the inside parts alone) or `half` (the skin of the model's right
-side, the inside parts showing on its left), posed by `clip` and `time` as the skin is. Without `colour_by` or `highlight`.
+`look` also takes `show` (D61): `skin` (default), `inside` (the inside parts alone), `half` (the skin of the model's right
+side, the inside parts showing on its left) or `cut` (the limbs drawn off along their cuts, D64), posed by `clip` and `time` as the skin is. Without `colour_by` or `highlight`.
 
 ### Inside parts (`inside.py`, D61)
 
@@ -235,6 +236,13 @@ The parts are rows in `inside_table.py`, one table a body plan (`digitigrade`, `
 lines of the body and shares of the way to the skin, never lengths. A row has a shape (`strap`, `shell` or `rod`), a material and a
 tile of the picture (`LOOKS` in `inside_look.py`). A table of metal or wood goes through the same code (`tests/test_anatomy.py`), so
 a robot on four legs is a new table. A body of another shape needs new lines in `Body` too.
+
+**Cuts** (`wounds.py`, D64) are worked out from the skin, the skeleton and the parts at each save that keeps the parts, and for `show: cut`; the
+session stores nothing of them. `make(model)` gives `{meshes, picture, places, left_out}`; each mesh has a `kind` (`skin_piece`, `cap`, `inside`) and
+the `piece` it belongs to (`body`, `front_l_middle`, `front_l_end`, `neck_end` ...). In `asset.json`, `inside.meshes` lists them all and
+`inside.cuts` is `{places: [{name, limb, bone, along, bends, shows, at, normal, loose, caps: {body, limb}}], left_out, how}`: `loose` names the
+pieces that come off, `shows` the share of each material on the face, `bends` how far the cap goes out of flat in the clips. A model with no
+legs from `rig_auto` has none, and its `with_inside.glb` is as D61 made it.
 
 `pack.py --glb <model folder> <out.glb> ... [--show skin,half,...]` writes what `present` shows, one word a model.
 

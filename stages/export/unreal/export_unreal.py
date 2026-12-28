@@ -275,7 +275,16 @@ def skinned_glb(g: GLB, baked: "rig.Rig", R: np.ndarray, name: str, material_nam
     return b.glb(doc)
 
 
-def inside_files(asset_dir: Path, meta: dict, g: GLB, R: np.ndarray, grow: float, stem: str) -> tuple[dict, dict] | None:
+CUT_HOW = ("Import the SK_<stem>_skin_ files (they take the skin's own material) and the SK_<stem>_cap_ files (the inside picture) as the "
+           "inside ones, each a skeletal mesh component with the skin's component as its leader pose, not visible. To take a limb off at a place: "
+           "hide the whole skin; show the skin_ component of every piece not in the place's `loose` nor lost before, and caps.body. For the loose "
+           "piece spawn an actor with the skin_ components of `loose` and caps.limb, copy the pose (a Poseable Mesh component as their leader, "
+           "Copy Pose from Skeletal Component), hold it, and let a simple collision shape carry it as it falls. The inside_ components stay "
+           "hidden unless the skin is taken off as well.")
+
+
+def inside_files(asset_dir: Path, meta: dict, g: GLB, R: np.ndarray, grow: float, stem: str,
+                 mat_name: str) -> tuple[dict, dict] | None:
     """The inside parts (D61) as files and their manifest entry: one skeletal mesh a region on the skin's own skeleton, a
     material slot a material, no clips (the skin's file has them), and one picture. None when the version has none."""
     import with_inside as WI
@@ -290,7 +299,7 @@ def inside_files(asset_dir: Path, meta: dict, g: GLB, R: np.ndarray, grow: float
     files, regions = {}, []
     for region in sorted({p.region for p in ps}):
         mine = [(p, r) for p, r in zip(ps, rigs) if p.region == region]
-        name = f"SK_{stem}_inside_{region}"
+        name = f"SK_{stem}_{region}" if mine[0][0].kind != "inside" else f"SK_{stem}_inside_{region}"
         b = rig.Builder()
         doc = rig.skinned_doc(b, dataclasses.replace(mine[0][1], clips=[]), mine[0][0].mesh(R, grow), name,
                               "pipeline export_unreal.py")
@@ -302,19 +311,22 @@ def inside_files(asset_dir: Path, meta: dict, g: GLB, R: np.ndarray, grow: float
             doc["scenes"][doc["scene"]]["nodes"].pop()
         for i, prim in enumerate(doc["meshes"][0]["primitives"]):
             prim["material"] = i
-        doc["materials"] = [{"name": f"inside_{p.material}", "pbrMetallicRoughness": {
+        slot = lambda p: mat_name if p.is_skin else f"inside_{p.material}"
+        doc["materials"] = [{"name": slot(p), "pbrMetallicRoughness": {
             "metallicFactor": p.metallic, "roughnessFactor": p.roughness}} for p, _ in mine]
         files[f"{name}.glb"] = b.glb(doc)
         regions.append({"region": region, "file": f"{name}.glb", "asset_name": name,
                         "triangles": sum(len(p.P) // 3 for p, _ in mine),
-                        "slots": [{"name": f"inside_{p.material}", "material": p.material, "metallic": p.metallic,
+                        "kind": mine[0][0].kind, "piece": mine[0][0].piece,
+                        "slots": [{"name": slot(p), "material": p.material, "metallic": p.metallic,
                                    "roughness": p.roughness} for p, _ in mine]})
     files[f"T_{stem}_inside.png"] = png_bytes(WI.picture(gi))
     return files, {"file": meta["inside"]["file"], "sha256": meta["inside"]["sha256"], "texture": f"T_{stem}_inside.png",
                    "skeleton": f"SK_{stem}_Skeleton", "regions": regions,
                    "how": "import_unreal.py does not import these. Import each SK_ file as a skeletal mesh onto the skeleton named "
                           "here, with the picture as base colour (Nearest, sRGB), then add it to the actor as a skeletal mesh "
-                          "component that follows the skin's pose (Set Leader Pose Component). Hide or remove one to lose that limb's insides."}
+                          "component that follows the skin's pose (Set Leader Pose Component). Hide or remove one to lose that limb's insides.",
+                   **WI.cuts(meta, CUT_HOW)}
 
 
 def read_master(asset_dir: Path) -> tuple[GLB, dict, bytes]:
@@ -450,7 +462,7 @@ def export(asset_dir: Path, settings: dict, out: Path | None = None, height: flo
     script = (HERE / "ue_import.py").read_bytes()
     files["import_unreal.py"] = script
     try:
-        inside = inside_files(asset_dir, meta, g, R, grow, stem) if meta.get("inside") else None
+        inside = inside_files(asset_dir, meta, g, R, grow, stem, mat_name) if meta.get("inside") else None
     except rig.RigError as e:
         raise ExportError(f"inside parts: {e}") from e
     if inside:

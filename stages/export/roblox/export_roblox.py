@@ -333,8 +333,15 @@ def write_rigged_glb(mesh: dict, baked: "rig.Rig", maps: dict, mat_name: str, s:
     return b.glb(doc)
 
 
+CUT_HOW = ("Set Transparency 1 on every skin_, cap_ and inside_ MeshPart after the import, and run the SurfaceAppearance snippet on the "
+           "skin's MeshPart and on each skin_ one. To take a limb off at a place, on the server: Clone the model for the loose piece; on the animal set "
+           "the whole skin's Transparency to 1 and show (0) the skin_ MeshPart of every piece not in the place's `loose` nor lost before, "
+           "and caps.body; on the clone show only the skin_ MeshParts of `loose` and caps.limb, stop its Animator, and give it "
+           "an unseen Part to fall by. inside_ MeshParts stay hidden unless the skin is taken off as well.")
+
+
 def write_inside_glb(mesh: dict, g: GLB, got: tuple, R: np.ndarray, k: float, maps: dict, mat_name: str,
-                     s: dict, occlusion: np.ndarray | None) -> tuple[bytes, dict]:
+                     s: dict, occlusion: np.ndarray | None, asset: dict) -> tuple[bytes, dict]:
     """<stem>_with_inside.glb (D61): the skin's file again with every inside mesh on the same bones, a MeshPart each, so one
     import brings both and a script hides or removes a limb's insides by name."""
     import with_inside as WI
@@ -348,7 +355,7 @@ def write_inside_glb(mesh: dict, g: GLB, got: tuple, R: np.ndarray, k: float, ma
     if embed:
         doc["images"].append({"bufferView": b.view(png_bytes(WI.picture(gi))), "mimeType": "image/png", "name": "inside"})
         doc["textures"].append({"sampler": 0, "source": len(doc["images"]) - 1})
-    slot = {}
+    slot = {"skin": 0}
     for p, r in zip(ps, rigs):
         if p.material not in slot:
             slot[p.material] = len(doc["materials"])
@@ -358,12 +365,14 @@ def write_inside_glb(mesh: dict, g: GLB, got: tuple, R: np.ndarray, k: float, ma
             doc["materials"].append({"name": f"inside_{p.material}", "pbrMetallicRoughness": pbr})
         if len(p.P) // 3 > s["max_triangles"]:
             raise SystemExit(f"the inside mesh {p.name} has {len(p.P) // 3} triangles; Roblox takes {s['max_triangles']} a mesh")
-        WI.add_mesh(b, doc, r, p.mesh(R, k), p.name, slot[p.material], {"region": p.region, "material": p.material})
+        WI.add_mesh(b, doc, r, p.mesh(R, k), p.name, slot[p.material], {"region": p.region, "material": p.material, "kind": p.kind, "piece": p.piece})
     return b.glb(doc), {
-        "file": None, "meshes": [{"name": p.name, "region": p.region, "material": p.material, "triangles": len(p.P) // 3} for p in ps],
+        "file": None, "meshes": [{"name": p.name, "region": p.region, "material": p.material, "triangles": len(p.P) // 3,
+                                  "kind": p.kind, "piece": p.piece} for p in ps],
         "how": "Import this file in place of the plain one: each inside mesh is a MeshPart of its own on the same bones, named by "
                "its region and material. Hide or destroy a region's to lose that limb's insides. "
                "Run the SurfaceAppearance snippet with only the skin's MeshPart selected: its maps are the skin's.",
+        **WI.cuts(asset, CUT_HOW),
         "not_tried": "a model of several skinned meshes has not been imported in Studio from here"}
 
 
@@ -561,7 +570,7 @@ def export(export_dir: Path, s: dict, out: Path | None = None, height: float | N
     if rigged and asset.get("inside"):
         import with_inside as WI
         try:
-            both, inside = write_inside_glb(mesh, g, WI.read(export_dir, asset), R, k, maps, mat.get("name", stem), s, occl)
+            both, inside = write_inside_glb(mesh, g, WI.read(export_dir, asset), R, k, maps, mat.get("name", stem), s, occl, asset)
         except (rig.RigError, ValueError) as e:
             raise SystemExit(f"inside parts: {e}")
         names["with_inside"] = inside["file"] = f"{stem}_with_inside.glb"

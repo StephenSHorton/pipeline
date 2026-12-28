@@ -249,7 +249,7 @@ struct ToPack {
     whose: String,
     model: PathBuf,
     glb: PathBuf,
-    /// skin, inside or half (D61).
+    /// skin, inside, half (D61) or cut (D64).
     show: String,
 }
 
@@ -297,7 +297,7 @@ fn take(
     }
     if r["session"].is_null() && !r["show"].is_null() {
         return Err(Refusal::with(
-            "show (skin, inside or half) is for an edit session",
+            "show (skin, inside, half or cut) is for an edit session",
             forms(),
         ));
     }
@@ -348,6 +348,7 @@ fn take(
         });
         return Ok(match text("show") {
             Some("half") => format!("{words}, half open"),
+            Some("cut") => format!("{words}, limbs cut off"),
             Some("inside") => format!("{words}, inside parts"),
             _ => words,
         });
