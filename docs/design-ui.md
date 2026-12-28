@@ -293,7 +293,8 @@ One asset. Layout at 1440 x 900, 10px padding and gaps.
   - "Game files for" **s&box**, **Unreal**, **Roblox**: a plain button for each engine that has files, which opens that
     engine's folder in Finder. Files that do not have the asset's height are written at it first, a few seconds, and then
     opened (D31), also when a height was typed and the button was the next press. "All files" opens the folder they are all in; its tooltip has the time they were written.
-  - Only Roblox has something left to do by hand, so only pressing Roblox says it, in a small note over the button:
+  - A rigged model's s&box files were never opened in s&box, and pressing s&box says so (D67). Otherwise only Roblox has
+    something left to do by hand, so only pressing Roblox says it, in a small note over the button:
     "Roblox files opened in Finder. After import, set ResampleMode to Pixelated." It stays while he is in Finder.
   - A version with no game files says why instead: "Game files are written when the version finishes", "No game files: this
     version did not finish".
@@ -351,9 +352,9 @@ changes nothing on screen but one row, kept inside the light table:
   from Version 2 by Claude Code"; the what-changed line gives the AI's one-line why with its name ("Claude Code: Opened
   the mouth ..."), and never "Made again with the same settings".
 - **Its game files** are written after the save (D52); until then the line under the bar says "Writing the game files",
-  and if that fails, the core's words. Then it shows the engine buttons like any version. A rigged version has Unreal and
-  Roblox buttons and no s&box one; the height line says why after the files' size, in the core's words ("No s&box files
-  for a rigged model yet: which file s&box gets is still to be decided (D53)"). It is not a failure.
+  and if that fails, the core's words. Then it shows the engine buttons like any version. A rigged version has a
+  button for all three (D67). One saved before s&box took rigs gets those files when it is shown; until then the height line
+  says "Its s&box files are not written yet" after the files' size. It is not a failure.
 - Nothing pops up and nothing takes focus. Not built yet: the `frames` sheet shown with the saved version, and playing
   its clip (the plan's Slice 2).
 

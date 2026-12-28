@@ -319,7 +319,7 @@ def bare(tmp: Path, rigged: bool = False) -> Path:
 def test_first_write_makes_every_engine_at_the_models_own_size(tmp_path):
     v = bare(tmp_path)
     r = rewrite.rewrite(v, "box", None, rewrite.settings_of(v / "settings.json"))
-    assert r["first"] and r["written"] == ["sbox", "unreal", "roblox"] and r["not_made"] == {}
+    assert r["first"] and r["written"] == ["sbox", "unreal", "roblox"]
     assert all(abs(m - TALL) < 1e-4 for m in r["measured_m"].values())
     # the same files make-asset would have written
     w = version(tmp_path / "made")
@@ -335,22 +335,24 @@ def test_first_write_at_a_height_from_the_command_line(tmp_path):
     assert all(engines.stands(e, v / "export" / "box" / e, 1.7) for e in engines.EXPORTERS)
 
 
-def test_first_write_of_a_rigged_version_leaves_sbox_out_by_decision(tmp_path):
+def test_a_rigged_version_gets_every_engine(tmp_path):
     v = bare(tmp_path, rigged=True)
-    r = rewrite.rewrite(v, "box", 1.2, rewrite.settings_of(v / "settings.json"))
-    assert r["written"] == ["unreal", "roblox"] and "D53" in r["not_made"]["sbox"]
     d = v / "export" / "box"
-    assert not (d / "sbox").exists() and (d / "unreal" / "SK_box.glb").is_file() and (d / "roblox" / "box.glb").is_file()
-    assert all(engines.stands(e, d / e, 1.2) for e in ("unreal", "roblox"))
-    # again at another height: the two that are there, and still no s&box
-    r = rewrite.rewrite(v, "box", 0.9, rewrite.settings_of(v / "settings.json"))
-    assert not r["first"] and r["written"] == ["unreal", "roblox"] and not (d / "sbox").exists()
+    for h in (1.2, 0.9):
+        r = rewrite.rewrite(v, "box", h, rewrite.settings_of(v / "settings.json"))
+        assert r["written"] == ["sbox", "unreal", "roblox"]
+        assert (d / "sbox/models/pipeline/box/box.fbx").is_file() and (d / "unreal/SK_box.glb").is_file() and (d / "roblox/box.glb").is_file()
+        assert all(engines.stands(e, d / e, h) for e in engines.EXPORTERS)
 
 
-def test_a_version_no_engine_takes_fails(tmp_path):
+def test_a_rigged_version_from_before_sbox_took_rigs_gets_its_sbox_files(tmp_path):
+    """D67. A static version keeps the engines it has (above), and one whose settings leave s&box out gets none."""
     v = bare(tmp_path, rigged=True)
-    (v / "settings.json").write_text(json.dumps({"exporters": ["sbox"]}))
-    with pytest.raises(SystemExit, match="D53"):
-        rewrite.rewrite(v, "box", None, rewrite.settings_of(v / "settings.json"))
-    assert sorted(p.name for p in (v / "export").iterdir()) == ["box"]
-    assert sorted(p.name for p in (v / "export" / "box").iterdir()) == ["asset.json", "master.glb"]
+    d, st = v / "export" / "box", v / "settings.json"
+    st.write_text(json.dumps({"exporters": ["unreal", "roblox"]}))
+    rewrite.rewrite(v, "box", 1.2, rewrite.settings_of(st))
+    r = rewrite.rewrite(v, "box", 1.2, rewrite.settings_of(st))
+    assert not r["first"] and r["written"] == ["unreal", "roblox"] and not (d / "sbox").exists()
+    st.write_text("{}")
+    r = rewrite.rewrite(v, "box", 1.2, rewrite.settings_of(st))
+    assert not r["first"] and r["written"] == ["sbox", "unreal", "roblox"] and engines.stands("sbox", d / "sbox", 1.2)

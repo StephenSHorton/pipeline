@@ -272,6 +272,21 @@ export function nextNumber(vs: Version[], waiting = 0): number {
   return vs.reduce((m, v) => Math.max(m, v.n), 0) + 1 + waiting;
 }
 
+/** What is said when the s&box files are opened: a rigged model's were never opened in s&box (D67). */
+export function sboxNote(manifest: { tried_in_sbox?: boolean } | null): string | undefined {
+  return manifest?.tried_in_sbox === false ? "Its bones and clips have not been tried in s&box yet." : undefined;
+}
+
+/**
+ * Should the screen ask for a version's game files once? When it has none (an edit saved before they were written by
+ * themselves, D52), or has some and lacks those the core's note names (a rigged one from before D67). A failure is said and
+ * not tried again by itself.
+ */
+export function asksForFiles(files: { state: string; note: string | null } | null | undefined, hasSome: boolean): boolean {
+  if (files?.note) return files.state !== "failed" && files.state !== "writing";
+  return files == null && !hasSome;
+}
+
 /** What to do by hand after a Roblox import, from its manifest: the resample mode is not in the files. */
 export function robloxNote(manifest: { settings?: { resample_mode?: string } } | null): string | undefined {
   const m = manifest?.settings?.resample_mode;

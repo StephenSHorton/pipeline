@@ -256,6 +256,7 @@ def test_skin_weights_and_motion(made, tmp_path):
     rows = {r["check"]: r for r in w.ok("check_motion", clip="Bark")["rows"]}
     assert all(r["status"] != "fail" for r in rows.values()), rows
     assert rows["loop"]["status"] == "ok" and rows["tear"]["status"] == "ok" and rows["bind"]["status"] == "ok"
+    assert rows["loop_speed"]["status"] == "ok" and "speed" in rows["loop_speed"]["text"]
     assert 25 <= rows["range_jaw"]["value"] <= 40
     fr = w.ok("frames", clip="Bark", count=6, view="right")
     assert len(fr["times"]) == 6 and fr["times"][-1] < 1.0, "a looping clip's sheet leaves out the end (it is the start)"

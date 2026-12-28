@@ -1169,7 +1169,7 @@ These follow from the decisions above and the corrections below.
   joints and every clip), made the same way the app makes a made version's files. Every finished version, rigged or
   not, edited or not, gets its game files for each engine: `edit_save` writes them in the background after the save, and
   `write_files` writes them for a version that has none (an edit saved before this). The state "not made for rigged
-  models yet" is gone; s&box alone is still open (D53).
+  models yet" is gone; s&box alone was left open (D53) and gets an FBX since D67.
 - **Reason:** the owner, 2026-12-18, asked "Before I build that, which file should rigged models export as?" with the
   pick "one animated .glb (glTF) for all three engines" and the other option "animated FBX, the older standard every
   engine takes. It is harder to make without Blender, and we keep Blender out of the flow", answered "Go with your pick".
@@ -1195,8 +1195,7 @@ These follow from the decisions above and the corrections below.
   and its Bark: 50 poses; a made-up two-joint, two-clip box with a moving joint, CUBICSPLINE and STEP keys). Textures are
   the props' maps texel for texel, nearest. `check_unreal.py` adds the rig and pose rows; its round trip now checks the
   maps with the model's own triangle count (an edit has no budget, D41). `rewrite.py` writes a version with no engine
-  folders for the first time (the exporters `exporters` names, at the height when there is one); an exporter answering
-  `NOT_MADE` (3) is a note for that engine, not a failure of the run. Static props come out byte for byte as before.
+  folders for the first time (the exporters `exporters` names, at the height when there is one). Static props come out byte for byte as before.
 - **Our picks, not the owner's words:**
   - File names: Unreal `SK_<stem>.glb` (props keep `SM_<stem>.glb`), Roblox `<stem>.glb` as props. Unreal imports with
     Import Skeletal Meshes, Import Animations, Import Bone Tracks and Create Physics Asset (setting
@@ -1210,7 +1209,9 @@ These follow from the decisions above and the corrections below.
 - **Not tested in an engine:** nothing here was imported into Unreal or Studio. Each manifest lists what only the
   engine can confirm (several clips from one file, the root kept, the facing, KeyframeSequence or CurveAnimation).
 
-### D53. s&box gets no rigged files until its own format is chosen (open)
+### D53. s&box gets no rigged files until its own format is chosen (replaced by D67)
+
+- **Replaced by D67** (2026-12-28): the owner said yes to FBX, and we write it ourselves. What follows is how it stood.
 
 - **Decision:** a rigged version has no s&box folder. `export_sbox.py` answers "not made" (exit 3) with plain words
   pointing here; the app shows its files for Unreal and Roblox and a note, never a failure.
@@ -1424,7 +1425,7 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   for byte. The master and every model, texture and script file for an engine are the same bytes either way; `asset.json` and the engines'
   `manifest.json` gain an `inside` entry.
 - **Engines:** Unreal gets one skeletal mesh a region on the skin's skeleton (`SK_<stem>_inside_<region>.glb`), because its importer
-  may join meshes of one file; Roblox gets `<stem>_with_inside.glb`, every mesh on the same bones. s&box still gets no rigs (D53).
+  may join meshes of one file; Roblox gets `<stem>_with_inside.glb`, every mesh on the same bones. s&box gets the skin without them (D67).
 - **To look:** `show` in look, and on a session in present: the skin (default), inside, or half (the skin of the model's right side
   only). Half cuts a copy for the picture. The session's skin is never cut, and there are no cut caps.
 - **Measured** through the worker, on the animals of D60:
@@ -1457,9 +1458,54 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   tried in Unreal, Roblox Studio or any other engine; `import_unreal.py` does not import the Unreal ones, its manifest says how by
   hand. In present, metal is drawn as plain paint, because the viewer has nothing for it to reflect.
 
+### D67. A rigged model's s&box files are one FBX we write ourselves
+
+- **Decision:** a rigged version's s&box folder holds `<stem>.fbx` (binary FBX 7.4: the skinned mesh, the skeleton in its bind
+  pose, every clip as an animation stack of its own) and a `.vmdl` that names it, with the material and textures a prop gets.
+  `stages/export/fbx.py` writes it, in Python, with no SDK and no Blender. The app offers it as it does the other engines'
+  files. This closes D53.
+- **Reason:** D53 named FBX as our pick, and the owner's yes covers it (2026-12-28, to all of the recommendations:
+  "Love your analysis, let's do it. all your recs."). It is the only format s&box documents with several clips a file
+  (https://sbox.game/dev/doc/editor/model-editor).
+- **Not tried in s&box.** s&box runs on Windows only. The manifest says `tried_in_sbox: false` and lists what to look at
+  first; the app says so when the files are opened; `edit_save` tells the AI to say so.
+- **Size:** the file is in true centimetres (Y up, +Z front, UnitScaleFactor 1), so other tools read it at its real height
+  too, and the `.vmdl` has a `ModelModifier_ScaleAndMirror` of 0.3937. ModelDoc takes the file's numbers as its units. That
+  is from rigged models that were opened in s&box, not from a page: mlg-farming's pig is 86.46 in its FBX and came in 2.54
+  times too big until that modifier, and Facepunch's own hatch is 48 in its FBX beside a physics box of 48
+  (https://github.com/Facepunch/sbox-mazing-scene/blob/main/Assets/models/hatch.vmdl). Never `import_scale`: it leaves the
+  clips at full size and stretches every bone (mlg-farming). Facepunch scales an animated centimetre FBX the same way
+  (https://github.com/Facepunch/sbox-public/blob/master/game/addons/sandbox/Assets/hydraulics/tool_engine_spring_1m.vmdl),
+  and "Model modifiers rescale the whole rig after import"
+  (https://github.com/Facepunch/sbox-public/blob/master/engine/Sandbox.Tools/ModelDoc/Editing/ModelDocAnimationExport.cs).
+- **Clips:** an `AnimFile` node a clip, told apart by `take`, a number from 0. The stacks stand in the order of their names,
+  so the number is right whether a reader takes them as they come or sorts them. Two names that differ only in capitals are
+  refused. Loops loop as the master says. One frame rate a file: the lowest usual one on which every key of every clip lies
+  (a 30 a second Bark beside a 60 a second Walk: 60), else 60. A clip whose length is no whole number of frames is played at
+  most half a frame longer or shorter, and the manifest gives both lengths.
+- **Bones:** no node is turned or scaled above them (`rig.py` bakes the turn and the scale in, as for D52), and each bone's own
+  pose, bind pose entry and cluster matrix are one place, also when the master stands otherwise than it was bound. At most 4
+  weights a corner. The names stay.
+- **Inside parts (D61) are left out**: s&box gets the skin only, and the manifest says so. Unreal and Roblox get them.
+- **A rigged version from before this** has none for s&box: `files.note` says so, and `write_files` writes them. The app asks for
+  that once, when such a version is shown, unless its settings leave s&box out. All its engine folders are written again then.
+- **Checked:** `check_sbox.py` reads the FBX with a reader that shares nothing with the writer, plays the master by glTF's
+  rules, and compares every corner in every frame of every clip, with the bones, weights, bind pose and `take` numbers. ufbx,
+  a third reader, posed the same files. On copies of the dog (Bark and Walk), the horse and the pig the skin is within 0.0003 mm of the
+  master's at every key, at 0.7, 2.1 and 0.9 m. Halfway between two frames it is up to 0.6 mm off, because an FBX turns by
+  three angles and glTF the straight way. The same frames drawn from both files differ in at most 2 of 90,000 pixels.
+- **What only s&box can say:** that ModelDoc opens it with every clip, the facing, and whether it drops bones that move no corner
+  (its bone culling). The hull is one for the standing model and does not follow the bones, as our pick.
+- **A loop's join is checked for speed too.** `check_motion` (row `loop_speed`) and `check.py` warn, and never fail, when a bone's
+  speed changes suddenly where a looping clip starts again though its pose meets. A paw is set down with such a jerk, and
+  our gaits start at one, so a jerk that the same bone or its twin on the other side also makes elsewhere in the clip is
+  not the join's. The method is EL4CTEO's (MIT; NOTICE), that last rule is ours. Today's Walk, Trot, Idle, Sit and Bark on the
+  dog, horse and pig do not trip it. The made-up dog of the tests does, in its trot: its tail hangs to the floor and the tip
+  ticks 2.6 degrees at the join. Looking at why the trot first did showed a real slip: the head's nod held still for
+  one key and made up for it at the join. That is fixed (`motion.py`).
+
 ## Open (not decided)
 
-- **FBX for rigs.** Narrowed by D52 to s&box alone: which file s&box gets for a rigged model is D53.
 - **Triangle count per asset class.** Settled for six kinds by D34; a finer split (a small prop against a large one) is open.
 - **One texture size across a set.** The size per asset class that was open here is replaced by a pick per asset with a
   512 px default (D28). Nothing holds the pieces of one set to the same size.
@@ -1483,7 +1529,7 @@ these win.
 
 - **C1. Blender is not the rigger in pipeline-legacy.** `pipeline-legacy:scripts/rig.py` skins with
   skin-tokens.cpp on Metal. A user-installed Blender is used only for the s&box FBX export, the optional heat
-  bind and facing-cue renders.
+  bind and facing-cue renders. (This repo writes its own FBX and needs no Blender: D67.)
 - **C2. Map loss on glTF import is upstream sculta's problem.** `pipeline-legacy:forma/` already keeps base
   colour, metallic-roughness, normal and emissive maps through glTF import; only occlusion is dropped.
   Upstream sculta drops several maps.

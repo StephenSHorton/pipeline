@@ -87,7 +87,7 @@ export function filesSay(n: number, files: FilesSize | null, metres: number | nu
     if (metres != null) return { text: `Writing Version ${n}'s game files at ${heightWords(metres)}` };
     return { text: files.height == null ? `Writing Version ${n}'s game files` : `Writing Version ${n}'s game files again` };
   }
-  // an engine with no files by decision (a rigged model's s&box, D53) is said after them, never as a failure
+  // files it can have and has not yet (a rigged model's for s&box, D67) are said after them, never as a failure
   const and = (t: string) => ({ text: files.note ? `${t}. ${files.note}` : t });
   if (metres == null) return now ? and(`Version ${n}'s game files are ${now} tall, the size it was made at`) : files.note ? { text: files.note } : null;
   if (files.state === "right") return and(`Version ${n}'s game files are this tall`);

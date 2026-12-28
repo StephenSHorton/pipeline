@@ -127,8 +127,8 @@ pub struct FilesSize {
     pub problem: Option<String>,
     /// What the tool said then, word for word, for Details.
     pub details: Option<String>,
-    /// An engine that gets no files for this version, by decision, in plain words (a rigged model's s&box files, D53).
-    /// Not a failure.
+    /// Files this version can have and has not yet, in plain words (a rigged one saved before D67 has none for s&box).
+    /// Not a failure: `write_files` writes them, and the screen asks for that once when the version is shown.
     pub note: Option<String>,
 }
 
@@ -615,6 +615,18 @@ pub fn files_height(export: &Path) -> Option<Option<f64>> {
     Some(one)
 }
 
+/// What a rigged version saved before D67 lacks.
+pub const NO_SBOX_YET: &str = "Its s&box files are not written yet";
+
+/// Has this version game files, but none for s&box though it should: a rigged one from before D67? `wanted`: its settings
+/// name s&box.
+fn lacks_sbox(export: &Path, wanted: bool) -> bool {
+    wanted
+        && crate::service::rigged(export)
+        && !export.join("sbox").join("manifest.json").is_file()
+        && !engine_dirs(export).is_empty()
+}
+
 /// The same height, to a tenth of a millimetre or of a thousandth: a master's own is rounded in its asset.json.
 fn same(a: f64, b: f64) -> bool {
     (a - b).abs() <= 1e-4 * b.abs().max(1.0)
@@ -640,6 +652,8 @@ pub struct Rewrite {
     /// `takes/<n>/export/<stem>`.
     pub export: PathBuf,
     pub stem: String,
+    /// Its settings name s&box.
+    pub sbox: bool,
     pub settings_file: PathBuf,
     pub python: String,
     pub script: PathBuf,
@@ -654,7 +668,8 @@ pub struct Files {
 
 impl Files {
     /// How the game files under `export` stand. None: it has none, and none are being written or failed to be.
-    pub fn size(&self, asset: &Path, n: u32, export: &Path) -> Option<FilesSize> {
+    /// `sbox`: the version's settings name s&box.
+    pub fn size(&self, asset: &Path, n: u32, export: &Path, sbox: bool) -> Option<FilesSize> {
         let jobs = self.jobs.0.lock().unwrap();
         let job = jobs.all.get(&(asset.to_path_buf(), n));
         let Some(height) = files_height(export) else {
@@ -675,12 +690,14 @@ impl Files {
             });
         };
         let right = metres(asset).is_none_or(|want| height.is_some_and(|h| same(h, want)));
+        let lacks = lacks_sbox(export, sbox);
         let (state, why) = match job {
             Some(Job::Writing) => (FilesState::Writing, None),
-            _ if right => (FilesState::Right, None),
+            _ if right && !lacks => (FilesState::Right, None),
             Some(Job::Failed { say, details }) => {
                 (FilesState::Failed, Some((say.clone(), details.clone())))
             }
+            None if right => (FilesState::Right, None),
             None => (FilesState::Old, None),
         };
         let (problem, details) = why.unzip();
@@ -689,7 +706,7 @@ impl Files {
             state,
             problem,
             details,
-            note: None,
+            note: (lacks && state != FilesState::Writing).then(|| NO_SBOX_YET.into()),
         })
     }
 
@@ -849,13 +866,17 @@ fn failed(height: Option<f64>, details: String) -> Job {
 }
 
 /// What these files should be written at, if anything: Some(height) when they have another size than the asset's, and
-/// when there are none yet (a version an AI edit saved, D52) Some(the asset's height, or None for the model's own size).
+/// when there are none yet (a version an AI edit saved, D52), or none for s&box (a rigged one from before D67), Some(the
+/// asset's height, or None for the model's own size).
 fn stale(w: &Rewrite) -> Option<Option<f64>> {
     let want = metres(&w.asset);
     let Some(has) = files_height(&w.export) else {
         // none yet: only a version whose master is there can have them
         return w.export.join("master.glb").is_file().then_some(want);
     };
+    if lacks_sbox(&w.export, w.sbox) {
+        return Some(want);
+    }
     let want = want?;
     (!has.is_some_and(|h| same(h, want))).then_some(Some(want))
 }

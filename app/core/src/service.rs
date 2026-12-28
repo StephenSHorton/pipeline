@@ -65,10 +65,9 @@ struct Sizing {
     fresh: HashSet<PathBuf>,
 }
 
-/// What a rigged version's game files say of s&box (D53): its Unreal and Roblox files are made (D52); which file s&box gets
-/// is the owner's open decision. Not a failure.
-pub const SBOX_RIGGED: &str =
-    "No s&box files for a rigged model yet: which file s&box gets is still to be decided (D53)";
+/// What an AI that saved a rigged version is told of its s&box files (D67).
+pub const SBOX_UNTRIED: &str = "s&box gets one .fbx with its bones and every clip. It was checked with other readers, \
+     never opened in s&box: say so to the person";
 
 /// Is the master under `export` (`takes/<n>/export/<stem>`) rigged? Its asset.json says so (`rig` not null).
 pub fn rigged(export: &Path) -> bool {
@@ -78,12 +77,11 @@ pub fn rigged(export: &Path) -> bool {
         .is_some_and(|v| v["rig"].is_object())
 }
 
-/// A rigged version's files say that s&box has none, by decision (D53), once the others are there.
-fn noted(export: &Path, mut f: FilesSize) -> FilesSize {
-    if rigged(export) && !export.join("sbox").is_dir() && height::files_height(export).is_some() {
-        f.note = Some(SBOX_RIGGED.into());
-    }
-    f
+/// Do these settings have game files written for s&box? They do unless they name the engines and leave it out.
+fn sbox_wanted(settings: &serde_json::Value) -> bool {
+    settings["exporters"]
+        .as_array()
+        .is_none_or(|a| a.iter().any(|e| e == "sbox"))
 }
 
 /// One licence that still needs accepting, as the agreements screen lists it.
@@ -1439,15 +1437,14 @@ impl Service {
         let e = self.maker.finished(&self.runner, a, n)?;
         let st = self.get_settings();
         let settings_file = versions::settings_file(a, &e);
-        let stem = state::stem_of(
-            a,
-            &state::merged_settings_from(&settings_file, st.flow_json().as_deref()).0,
-        );
+        let settings = state::merged_settings_from(&settings_file, st.flow_json().as_deref()).0;
+        let stem = state::stem_of(a, &settings);
         Ok(Rewrite {
             asset: a.to_path_buf(),
             n,
             export: a.join(&e.dir).join("export").join(&stem),
             stem,
+            sbox: sbox_wanted(&settings),
             settings_file,
             python: st.python(),
             script: st
@@ -1469,8 +1466,7 @@ impl Service {
         let stem = state::stem_of(a, settings);
         let export = a.join(&e.dir).join("export").join(stem);
         self.files
-            .size(a, e.version.n, &export)
-            .map(|f| noted(&export, f))
+            .size(a, e.version.n, &export, sbox_wanted(settings))
     }
 
     /// Have a version's game files at the asset's real height, and wait for it (a few seconds; nothing when they have it).
@@ -1494,8 +1490,7 @@ impl Service {
         });
         self.files.wait(&a, n)?;
         self.files
-            .size(&a, n, &w.export)
-            .map(|f| noted(&w.export, f))
+            .size(&a, n, &w.export, w.sbox)
             .ok_or_else(gone)
     }
 

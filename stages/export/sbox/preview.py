@@ -94,6 +94,8 @@ def png_bytes(a: np.ndarray) -> bytes:
 
 def from_sbox(out: Path) -> tuple[bytes, dict]:
     man = json.loads((out / "manifest.json").read_text())
+    if not man["mesh"]["file"].endswith(".obj"):
+        raise SystemExit("preview.py draws props; a rigged model's FBX is read back by check_sbox.py")
     V, VT, VN, FC = parse_obj((out / man["mesh"]["file"]).read_text())
     # un-index to corners as written (the OBJ has v/vt/vn per corner with equal indices)
     idx = FC[..., 0]

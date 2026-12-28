@@ -5,7 +5,7 @@
   "_folder_note": "Sub-folder under models/, materials/ and textures/ so pipeline assets do not collide with a project's own: models/<folder>/<stem>/<stem>.vmdl.",
 
   "units_per_metre": 39.37007874015748,
-  "_units_note": "s&box world units are inches (1 m = 39.3701 units). The OBJ is written in inches and the .vmdl's import_scale stays 1.0, the pattern Stephen's mlg-farming project uses.",
+  "_units_note": "s&box world units are inches (1 m = 39.3701 units). The OBJ is written in inches and the .vmdl's import_scale stays 1.0, the pattern Stephen's mlg-farming project uses. A rigged model's FBX is in centimetres, and the .vmdl's ModelModifier_ScaleAndMirror makes them these units (D67).",
 
   "turn": "to_front",
   "_turn_note": "to_front (default): every exporter turns the asset to face its engine's front. as_is: the mesh keeps the master's facing. to_front: if asset.json says the front is -z, turn it 180 degrees about up (x and z negated, a rotation) so it faces +z, which s&box's OBJ import maps to its forward. The master is never changed either way.",

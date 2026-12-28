@@ -655,6 +655,8 @@ class Worker:
             row("loop", cc["seam_mm"], "ok" if cc["seam_mm"] < 0.1 else "fail",
                 f"the loop's ends meet within {cc['seam_mm']:.3f} mm" if cc["seam_mm"] < 0.1 else
                 f"the loop's last frame is {cc['seam_mm']:.1f} mm from its first: key the end as the start, or loop false")
+            if "join" in cc:  # only a warning: a stop at the join can be meant (a hoof set down)
+                row("loop_speed", len(cc["join"]), "warn" if cc["join"] else "ok", CK.join_words(cc["join"]))
         low = cc["lowest_cm"] / 100
         row("ground", round(low, 4), "ok" if low > -CK.UNDER * H else "fail",
             f"lowest point {low * 100:.2f} cm (ground at 0; {CK.UNDER * H * 100:.2f} cm under it is allowed)")

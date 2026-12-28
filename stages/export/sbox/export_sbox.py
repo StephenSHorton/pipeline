@@ -7,6 +7,7 @@ EXPORT_DIR is an asset's export folder (asset.json + master.glb, as master.py wr
 those two files and writes EXPORT_DIR/sbox/ (or --out):
 
     models/<folder>/<stem>/<stem>.obj, <stem>.mtl, <stem>.vmdl     static prop mesh + ModelDoc file
+    models/<folder>/<stem>/<stem>.fbx, <stem>.vmdl                 instead, for a rigged master: mesh, skeleton, every clip
     materials/<folder>/<stem>/<stem>.vmat                          complex.shader material
     textures/<folder>/<stem>/<stem>_color|_normal|_rough|_ao[|_metal].png
     manifest.json                                                  what each file is, how it was converted, hashes
@@ -22,6 +23,9 @@ Why these choices (sources in manifest.json "engine_facts"):
 - Mesh as OBJ: ModelDoc imports FBX, OBJ, VOX, DMX, SMD; glTF is not listed and sbox-public has no glTF importer.
   OBJ keeps glTF axes (Y up, +Z front) and is written in inches, import_scale 1.0 (the pattern in Stephen's
   mlg-farming s&box project, where it imports upright). OBJ carries no tangents: s&box makes its own.
+- A rigged master as one FBX (../fbx.py, D67): in centimetres, and the .vmdl's ModelModifier_ScaleAndMirror makes them
+  inches. Never import_scale: it scales the mesh and leaves the clips, so every bone is stretched. The clips are AnimFile
+  nodes on that one file, told apart by `take`. Inside parts (D61) are left out, and the manifest says so.
 - Material: shaders/complex.shader with TextureColor / TextureNormal / TextureRoughness / TextureAmbientOcclusion,
   and TextureMetalness (F_METALNESS_TEXTURE) only when the metal channel varies; a uniform metal value goes in
   g_flMetalness. glTF factors are baked into the texels (complex's g_flRoughnessScaleFactor is an exponent).
@@ -45,7 +49,9 @@ from PIL import Image
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / "master"), str(HERE.parent)]
-from engines import NOT_MADE, factor, height_arg  # noqa: E402
+import fbx  # noqa: E402
+import rig as rigs  # noqa: E402
+from engines import factor, height_arg  # noqa: E402
 from glb import GLB, material_maps, world_matrices  # noqa: E402  (a3's own GLB reader)
 
 EXPORTER = "pipeline s&box exporter"
@@ -57,14 +63,6 @@ FMT_T = "{:.7f}"  # uv: 1e-7 against a texel of 1/4096 = 2.4e-4
 
 class ExportError(ValueError):
     pass
-
-
-class NotMade(ExportError):
-    """No s&box files for this model, by decision (exit code engines.NOT_MADE), not a failure."""
-
-
-RIG_NOT_MADE = ("s&box files are not made for rigged models: no documented s&box importer takes an animated glTF, and "
-                "which file s&box gets instead (FBX, DMX or SMD) is the owner's open decision (docs/decisions.md D53)")
 
 
 # settings ---------------------------------------------------------------------------------------------------------
@@ -106,11 +104,12 @@ def read_master(export_dir: Path) -> tuple[dict, GLB, bytes]:
     return asset, GLB.read(data), data
 
 
-def check_supported(asset: dict, g: GLB) -> None:
-    """This exporter does static, single-material props. Say plainly what it refuses."""
+def check_supported(asset: dict, g: GLB) -> bool:
+    """This exporter does one mesh with one material, rigged (True) or not. Say plainly what it refuses."""
     J = g.J
-    if asset.get("rig") or J.get("skins") or J.get("animations"):
-        raise NotMade(RIG_NOT_MADE)
+    rigged = bool(asset.get("rig") or J.get("skins") or J.get("animations"))
+    if rigged and not J.get("skins"):
+        raise ExportError("asset.json or the clips say the master is rigged, but it has no skin")
     mesh_nodes = [n for n in J.get("nodes", []) if "mesh" in n]
     if len(J.get("meshes", [])) != 1 or len(mesh_nodes) != 1 or len(J["meshes"][0]["primitives"]) != 1:
         raise ExportError("expected one mesh with one primitive on one node")
@@ -131,6 +130,7 @@ def check_supported(asset: dict, g: GLB) -> None:
             raise ExportError(f"material has no {k} texture (the master contract requires it)")
         if maps[k].get("texCoord", 0) != 0 or "extensions" in maps[k]:
             raise ExportError(f"{k}: only texCoord 0 with no texture transform is supported")
+    return rigged
 
 
 def mesh_arrays(g: GLB) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -261,8 +261,70 @@ def write_obj(name: str, P: np.ndarray, N: np.ndarray, UV: np.ndarray, F: np.nda
     return ("\n".join(L) + "\n").encode()
 
 
-def kv3_vmdl(obj_path: str, vmat_path: str, s: dict) -> bytes:
-    physics = ""
+CLIP_NODE = """
+					{{
+						_class = "AnimFile"
+						name = "{name}"
+						activity_name = ""
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = {loop}
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						disable_interpolation = false
+						enable_scale = {scaled}
+						source_filename = "{file}"
+						start_frame = -1
+						end_frame = -1
+						framerate = -1.0
+						take = {take}
+						reverse = false
+					}},"""
+
+
+def modifier_scale(s: dict) -> float:
+    """Centimetres to the engine's units."""
+    return round(s["units_per_metre"] / 100, 9)
+
+
+def kv3_vmdl(obj_path: str, vmat_path: str, s: dict, made: fbx.Written | None = None) -> bytes:
+    """The ModelDoc file. `made`: the mesh file is this FBX, with a skeleton and clips."""
+    physics = scale = clips = ""
+    kv = lambda t: t.replace("\\", "\\\\").replace('"', '\\"')  # noqa: E731
+    if made:
+        scale = f"""
+			{{
+				_class = "ModelModifierList"
+				children =
+				[
+					{{
+						_class = "ModelModifier_ScaleAndMirror"
+						note = "The FBX is in centimetres. This scales the mesh, the bones and the clips; import_scale would leave the clips."
+						scale = {modifier_scale(s)}
+						mirror_x = false
+						mirror_y = false
+						mirror_z = false
+						flip_bone_forward = false
+						swap_left_and_right_bones = false
+					}},
+				]
+			}},"""
+        if made.clips:
+            nodes = "".join(CLIP_NODE.format(name=kv(c["name"]), loop=str(c["loop"]).lower(), scaled=str(made.scaled).lower(),
+                                             file=obj_path, take=c["take"]) for c in made.clips)
+            clips = f"""
+			{{
+				_class = "AnimationList"
+				children =
+				[{nodes}
+				]
+				default_root_bone_name = ""
+			}},"""
     if s["collision"] == "hull_from_render":
         physics = f"""
 			{{
@@ -285,7 +347,7 @@ def kv3_vmdl(obj_path: str, vmat_path: str, s: dict) -> bytes:
 	{{
 		_class = "RootNode"
 		children =
-		[
+		[{scale}
 			{{
 				_class = "MaterialGroupList"
 				children =
@@ -319,7 +381,7 @@ def kv3_vmdl(obj_path: str, vmat_path: str, s: dict) -> bytes:
 						}}
 					}},
 				]
-			}},{physics}
+			}},{clips}{physics}
 		]
 		model_archetype = ""
 		primary_associated_entity = ""
@@ -393,11 +455,31 @@ ENGINE_CHECKS = [
     "PhysicsHullFromRender builds a sensible hull.",
 ]
 
+RIG_FACTS = {
+    "fbx_rigs": {"fact": "Multiple animations per FBX file (ModelDoc's page); an AnimFile node names its FBX (source_filename) and picks a clip by its number (take, from 0). Models without a Skeleton node get their bones from the first mesh; the ScaleAndMirror modifier rescales the whole rig after import (ModelDocAnimationExport.cs). Facepunch's own tool_engine_spring_1m.vmdl scales an animated centimetre FBX by 0.3937 with that modifier, and 0.3937 is ModelDoc's preset for centimetres. Measured on models that were opened in s&box: mlg-farming's rigged pig.fbx (Y up, +Z front, unit 1 cm) is 86.46 tall in the file and came in at 86.46 units, right after the modifier's 0.3937; its import_scale stretched every bone instead (that project's CLAUDE.md). Facepunch's hatch.fbx is 48 wide in the file and its hand-set physics box is 48 units. So ModelDoc takes the file's numbers as units.",
+                 "sources": ["https://sbox.game/dev/doc/editor/model-editor",
+                             "https://github.com/Facepunch/sbox-public/blob/master/engine/Sandbox.Tools/ModelDoc/Editing/ModelDocAnimationExport.cs",
+                             "https://github.com/Facepunch/sbox-public/blob/master/game/addons/tools/Code/Editor/ModelDoc/ModelDocPresenter.cs",
+                             "https://github.com/Facepunch/sbox-public/blob/master/game/addons/sandbox/Assets/hydraulics/tool_engine_spring_1m.vmdl",
+                             "https://github.com/Facepunch/sbox-mazing-scene/blob/main/Assets/models/hatch.vmdl",
+                             "mlg-farming:Assets/models/psx/pig_anim.vmdl"]},
+}
+
+RIG_CHECKS = [
+    "NOT TRIED IN S&BOX: this FBX was read back and posed with other readers only. First see that the model opens in ModelDoc with its bones and every clip listed.",
+    "Each clip's name plays that clip: `take` numbers follow the order in the file, which is also the order of the names.",
+    "It stands at its real height (the FBX is centimetres; ScaleAndMirror makes them inches) and its feet meet the ground in every clip.",
+    "It faces s&box's forward (+X): FBX +Z front, Y up, the axes mlg-farming's rigs came in right with.",
+    "A looping clip runs on without a stop: its last frame is its first again.",
+    "Bones that move no vertex may be dropped by ModelDoc's bone culling (Aggressive unless a BoneMarkupList says None); the skin does not need them.",
+    "The hull is one for the whole standing model and does not follow the bones.",
+]
+
 
 # the export ---------------------------------------------------------------------------------------------------------
 def build(export_dir: Path, s: dict, height: float | None = None) -> tuple[dict[str, bytes], dict]:
     asset, g, data = read_master(export_dir)
-    check_supported(asset, g)
+    rigged = check_supported(asset, g)
     sha = hashlib.sha256(data).hexdigest()
     stem = asset.get("stem") or export_dir.name
     name = re.sub(r"[^a-z0-9_]", "_", stem.lower())  # ModelDoc drops everything after a period in a material name
@@ -406,6 +488,16 @@ def build(export_dir: Path, s: dict, height: float | None = None) -> tuple[dict[
     front = (asset.get("axes") or {}).get("front", "+z")
     R, turned = turn_matrix(front, s["turn"])
     grow = factor(height, P)
+    made = None
+    if rigged:
+        cm = 100 * grow
+        try:
+            baked, _ = rigs.bake(rigs.read(g), R, cm)
+            made = fbx.skinned_fbx(baked, {"POSITION": P @ R.T * cm, "NORMAL": N @ R.T, "TEXCOORD_0": UV, "indices": F}, name,
+                                   texture=f"../../../textures/{s['folder']}/{name}/{name}_color.png",
+                                   creator=f"{EXPORTER} v{VERSION}")
+        except (rigs.RigError, fbx.FbxError) as e:
+            raise ExportError(f"rig: {e}") from e
     P = P @ R.T * (s["units_per_metre"] * grow)
     N = N @ R.T
 
@@ -418,20 +510,23 @@ def build(export_dir: Path, s: dict, height: float | None = None) -> tuple[dict[
     f = s["folder"]
     rel = {"models": f"models/{f}/{name}", "materials": f"materials/{f}/{name}", "textures": f"textures/{f}/{name}"}
     tex_paths = {m: f"{rel['textures']}/{name}_{m}.png" for m in maps}
-    obj_path, vmat_path = f"{rel['models']}/{name}.obj", f"{rel['materials']}/{name}.vmat"
+    obj_path, vmat_path = f"{rel['models']}/{name}.{'fbx' if made else 'obj'}", f"{rel['materials']}/{name}.vmat"
 
     files: dict[str, bytes] = {}
     for m, a in maps.items():
         files[tex_paths[m]] = png(nearest_up(a, k))
-    head = [f"{name}: {EXPORTER} v{VERSION} from master.glb sha256 {sha}",
-            f"units: inches ({s['units_per_metre']} per metre); axes: Y up, glTF frame; turned {turned} degrees about Y"]
-    if height is not None:
-        head.append(f"real height: {height} m (the master times {grow:.6f})")
-    files[obj_path] = write_obj(name, P, N, UV, F, head)
-    depth = "../" * rel["models"].count("/") + "../"
-    files[f"{rel['models']}/{name}.mtl"] = (f"# {EXPORTER}: for other tools; the .vmdl names the .vmat\nnewmtl {name}\n"
-                                           f"Kd 1 1 1\nKs 0 0 0\nillum 1\nmap_Kd {depth}{tex_paths['color']}\n").encode()
-    files[f"{rel['models']}/{name}.vmdl"] = kv3_vmdl(obj_path, vmat_path, s)
+    if made:
+        files[obj_path] = made.data
+    else:
+        head = [f"{name}: {EXPORTER} v{VERSION} from master.glb sha256 {sha}",
+                f"units: inches ({s['units_per_metre']} per metre); axes: Y up, glTF frame; turned {turned} degrees about Y"]
+        if height is not None:
+            head.append(f"real height: {height} m (the master times {grow:.6f})")
+        files[obj_path] = write_obj(name, P, N, UV, F, head)
+        depth = "../" * rel["models"].count("/") + "../"
+        files[f"{rel['models']}/{name}.mtl"] = (f"# {EXPORTER}: for other tools; the .vmdl names the .vmat\nnewmtl {name}\n"
+                                               f"Kd 1 1 1\nKs 0 0 0\nillum 1\nmap_Kd {depth}{tex_paths['color']}\n").encode()
+    files[f"{rel['models']}/{name}.vmdl"] = kv3_vmdl(obj_path, vmat_path, s, made)
     files[vmat_path] = vmat(tex_paths, vm, s, sha)
 
     lo, hi = P.min(0), P.max(0)
@@ -466,6 +561,20 @@ def build(export_dir: Path, s: dict, height: float | None = None) -> tuple[dict[
         "engine_facts": ENGINE_FACTS,
         "verify_in_engine": ENGINE_CHECKS,
     }
+    if made:
+        manifest["tried_in_sbox"] = False
+        manifest["engine_facts"] = {**ENGINE_FACTS, **RIG_FACTS}
+        manifest["mesh"].update({
+            "format": "FBX 7.4 binary: one skinned mesh, its skeleton in its bind pose, one animation stack a clip",
+            "units": "centimetres in the FBX; the .vmdl's ModelModifier_ScaleAndMirror makes them inches", "modifier_scale": modifier_scale(s),
+            "axes": "Y up, +Z front, X right (the FBX says so); s&box's import converts to Z up", "vertices": made.points,
+            "uv": "FBX UV = (u, 1 - v) of glTF TEXCOORD_0", "tangents": "not written; s&box makes its own",
+            "bones": made.bones, "max_weights": fbx.MAX_WEIGHTS, "fps": made.fps, "bind_pose_is_rest_pose": made.bind_is_rest,
+            "clips": made.clips})
+        manifest["verify_in_engine"] = RIG_CHECKS + [c for c in ENGINE_CHECKS if "OBJ Y-up" not in c and "OBJ +Z" not in c]
+        if asset.get("inside"):
+            manifest["inside"] = {"written": False, "file": asset["inside"]["file"],
+                                  "why": "s&box gets the skin only: the inside parts stay in this master's file and in the Unreal and Roblox files"}
     manifest["files"] = {p: {"bytes": len(b), "sha256": hashlib.sha256(b).hexdigest()} for p, b in sorted(files.items())}
     files["manifest.json"] = (json.dumps(manifest, indent=2, sort_keys=False) + "\n").encode()
     return files, manifest
@@ -498,9 +607,6 @@ def main(argv=None) -> int:
     try:
         s = load_settings(a.settings, a.set)
         files, _ = build(a.export_dir, s, a.height)
-    except NotMade as e:
-        print(f"export_sbox: {e}", file=sys.stderr)
-        return NOT_MADE
     except (ExportError, OSError) as e:
         print(f"export_sbox: {e}", file=sys.stderr)
         return 1

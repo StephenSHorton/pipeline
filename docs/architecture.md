@@ -386,7 +386,7 @@ Keeping one master means a fix happens once.
 |---|---|
 | Input | The judged low-poly GLB with its maps, and the rig if any |
 | Output | `export/` folder per asset: master GLB, `asset.json`, and one subfolder per engine |
-| Tool | Our own exporters. FBX for s&box rigs goes through Blender today (see "Rigging and FBX"). |
+| Tool | Our own exporters. A rigged model for s&box is an FBX we write ourselves (D67). |
 
 **Carry over from pipeline-legacy:**
 
@@ -501,16 +501,15 @@ pipeline-legacy:docs/spikes-rigging.md). It also uses rig plans per body type in
 (biped, ground bird, flying bird, horse, spider). The skin-tokens licence is not stated in pipeline-legacy:NOTICE,
 which says only "see their repos". **Check it before carrying it over.**
 
-**Blender is used only for these steps**, and only a Blender the user installed, run as a separate process:
+In pipeline-legacy **Blender is used only for these steps**, and only a Blender the user installed, run as a separate process:
 
 - the **s&box FBX export**: pipeline-legacy:scripts/rig_fbx.py → `scripts/blender/fbx_check.py`. It exports, then
   re-imports and checks: at most 4 weights per vertex, 30 fps, and matching clip and bone names.
 - the optional heat bind (pipeline-legacy:scripts/rig_heat.py)
 - facing-cue renders
 
-**Open question.** sculta has no FBX, and BoneDry has none either. Should we keep Blender for this one export step,
-or build FBX export into the fork? A Blender the user installed and runs as a separate process is licence-clean.
-Bundling Blender, or running `import bpy` inside shipped Python, brings GPL source duties.
+**Here no Blender is needed for the FBX** (D67): `stages/export/fbx.py` writes it, and `check_sbox.py` reads it back with
+its own reader and compares every frame of every clip with the master.
 
 ## Export targets
 
@@ -529,7 +528,7 @@ Per engine:
 
 | Engine | What the exporter writes | Notes |
 |---|---|---|
-| **s&box** | Material and textures, `.obj`/GLB for static props, FBX for rigs | s&box's `.obj` importer reads Y-up/+Z-front and converts it itself. Rigs: FBX; today that goes through a user-installed Blender, and whether it stays there or moves into the fork is open (above). |
+| **s&box** | Material and textures, `.obj`/GLB for static props, FBX for rigs | s&box's `.obj` importer reads Y-up/+Z-front and converts it itself. Rigs: one FBX with the bones and every clip, written by `stages/export/fbx.py` (D67). |
 | **Unreal** | Normal map with the **green channel flipped** (DirectX convention); **ORM packed** (R = occlusion, G = roughness, B = metallic) | The MLGFarmingUE project is a natural test target |
 | **Roblox** | `SurfaceAppearance` maps (ColorMap, NormalMap, RoughnessMap, MetalnessMap) | Check nearest filtering first (below) |
 
@@ -541,7 +540,7 @@ check Roblox `SurfaceAppearance` especially. Where an engine can't point-sample,
 
 | Engine | Nearest | Facing and units | Engine-checked? |
 |---|---|---|---|
-| s&box | `complex.shader` cannot ask for point sampling, so every map is nearest-upscaled 8x | OBJ in inches, turned to +z | **Not engine-checked** (Stephen skipped it for now). Normal green and roughness-vs-gloss are unconfirmed. |
+| s&box | `complex.shader` cannot ask for point sampling, so every map is nearest-upscaled 8x | OBJ in inches, turned to +z; a rig's FBX in centimetres, and the `.vmdl` scales it to inches (D67) | **Not engine-checked** (Stephen skipped it for now). Normal green and roughness-vs-gloss are unconfirmed. |
 | Unreal | `import_unreal.py` sets Filter = Nearest, no mips; maps written 1x | GLB in metres, turned so the front lands on +X; glTF-to-Unreal axes assumed from a third-party guide | **Not engine-checked** (Stephen skipped it for now). |
 | Roblox | `ResampleMode = Pixelated` in the Luau snippet; maps 1x | GLB in studs (1 stud = 0.28 m), written facing +z | **Checked in Studio on 2026-12-13** (below). |
 

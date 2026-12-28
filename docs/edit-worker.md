@@ -206,7 +206,7 @@ The arguments are the table's (`GET /api/<name>`), which is the source of truth 
 | `keys` | yes | `clip`, `bone`, `channel` (`rx`, `ry`, `rz`, `x`, `y`, `z`), `keys: [[time, value, ease]]`, eases `linear`, `in`, `out`, `inout`, `hold`, `step`, `back`, `spring` | the keys |
 | `walk` | yes | `name` (default `Walk`), `back_bend` (degrees, 0 to 15; default 7 for paws, 3 for hooves) | `{clip, stride_m, stride_over_hip, stride_cut, period_s, back_bend_degrees, duty, crouch_share_of_hip, max_reach, notes, plan, real_height_m}`; `notes` names a paw that cannot reach the ground or a stride cut to a shuffle; a looping walk in place for a four-legged rig from `rig_auto`, remade when the name is taken (D55) |
 | `frames` | no | `clip`, `count`, `view` | `pictures`: one sheet of the posed, textured model |
-| `check_motion` | no | `clip` | `{rows: [{check, value, status: ok/warn/fail, text}]}` |
+| `check_motion` | no | `clip` | `{rows: [{check, value, status: ok/warn/fail, text}]}`. For a loop, `loop` fails when its ends do not meet, and `loop_speed` warns when they meet but a bone changes speed suddenly there (D67) |
 
 Rotations are degrees; times are seconds.
 

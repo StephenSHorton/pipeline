@@ -615,11 +615,11 @@ picture the session drew; `pictures` in the answer says where). version.json say
 with no change; when check_master fails the new master (its rows are given). There is no triangle budget for an edit: the answer \
 gives triangles and triangles_from as information, and the triangles row says the two counts and no limit. Its game files are then written in the background for every engine, as a made version's are (`files` says so; \
 list_versions shows them writing, then right or failed; a failure does not undo the save, and write_files tries again). A rigged \
-version's Unreal and Roblox files are one animated .glb each with its bones and every clip (D52); it gets no s&box files until \
-D53 is decided, and its files.note says so. A session with inside parts (inside_make): they are left out unless inside is true, and \
+version's Unreal and Roblox files are one animated .glb each with its bones and every clip (D52), and its s&box files \
+one .fbx with the same (D67: checked with other readers, never opened in s&box). A session with inside parts (inside_make): they are left out unless inside is true, and \
 closing the session then loses them, so save with them when a game may want them. Kept, the version has with_inside.glb beside its \
 master: the same skin, bones and clips, and each limb's insides as named meshes of their own; Unreal gets one file a limb, Roblox \
-<stem>_with_inside.glb. The master and every other file are the same either way. `inside` in the answer says kept or left out; \
+<stem>_with_inside.glb, s&box the skin only. The master and every other file are the same either way. `inside` in the answer says kept or left out; \
 inside parts that are out of date refuse the save when it is true. The session is closed once saved."),
         // ---- the edit worker's commands (docs/edit-worker.md) ----
         row("look", "Look", "Pictures of the model in the PSX look, textured, nearest texels",
@@ -948,7 +948,7 @@ to see it, check_motion to check it (read `notes` first: it names a paw or a str
             props(json!({"session": session(), "clip": t("string", ""), "count": {"type": "integer", "minimum": 1, "maximum": 64, "description": "default 8"},
                 "view": {"anyOf": [one_of(&VIEWS, "")]}}), &["session", "clip"]),
             "{pictures}", json!({"session": "dog-1a2b3c", "clip": "Bark", "count": 8, "view": "right"}), worker).by_worker(),
-        row("check_motion", "Animate", "Tearing, stretch, foot slide, loop ends and joint ranges, each ok, warn or fail",
+        row("check_motion", "Animate", "Tearing, stretch, foot slide, loop ends (that they meet, and at one speed) and joint ranges, each ok, warn or fail",
             props(json!({"session": session(), "clip": t("string", "")}), &["session", "clip"]),
             "{rows: [{check, value, status, text}]}", json!({"session": "dog-1a2b3c", "clip": "Bark"}), worker).by_worker(),
     ]

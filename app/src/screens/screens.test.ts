@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { RunDetail, SetPiece } from "../api/contract";
-import { SAMPLE_LINE, SAMPLE_PRESENTATION, SAMPLE_TROUBLE } from "../api/samples";
+import { SAMPLE_FILES, SAMPLE_LINE, SAMPLE_PRESENTATION, SAMPLE_TROUBLE } from "../api/samples";
 import { READING } from "../kit/words";
-import { assetHash, attempt, backHash, backWords, baseName, besideRetry, canRedraw, checkItems, doingWords, goBackTo, heard, leadsToSettings, makingStep, modelsRefusal, needsList, nextNumber, offTrail, onTrail, parentDir, parseRoute, pickPair, presentHash, putOn, robloxNote, samePath, saying, setHash, settingsHash, stepLine, stepsDone, tileState, toOpen, type Trail, unpainted } from "./logic";
+import { asksForFiles, assetHash, attempt, backHash, backWords, baseName, besideRetry, canRedraw, checkItems, doingWords, goBackTo, heard, leadsToSettings, makingStep, modelsRefusal, needsList, nextNumber, offTrail, onTrail, parentDir, parseRoute, pickPair, presentHash, putOn, robloxNote, samePath, saying, sboxNote, setHash, settingsHash, stepLine, stepsDone, tileState, toOpen, type Trail, unpainted } from "./logic";
 
 describe("routes", () => {
   test("asset and set routes round-trip; other hashes are the lab", () => {
@@ -177,6 +177,15 @@ describe("checks and engine notes", () => {
   test("Roblox resample mode", () => {
     expect(robloxNote({ settings: { resample_mode: "Pixelated" } })).toBe("After import, set ResampleMode to Pixelated.");
     expect(robloxNote(null)).toBeUndefined();
+  });
+  test("a rigged model's s&box files say they were not tried there; a static one's say nothing (D67)", () => {
+    expect(sboxNote({ tried_in_sbox: false })).toBe("Its bones and clips have not been tried in s&box yet.");
+    expect([sboxNote({}), sboxNote(null)]).toEqual([undefined, undefined]);
+  });
+  test("a version is asked for the game files it can have and has not, once (D52, D67)", () => {
+    expect([asksForFiles(null, false), asksForFiles(undefined, true), asksForFiles(SAMPLE_FILES.right, true)]).toEqual([true, false, false]);
+    expect(asksForFiles(SAMPLE_FILES.rigged, true)).toBe(true);
+    expect([asksForFiles({ ...SAMPLE_FILES.rigged, state: "failed" }, true), asksForFiles({ ...SAMPLE_FILES.rigged, state: "writing" }, true)]).toEqual([false, false]);
   });
 });
 

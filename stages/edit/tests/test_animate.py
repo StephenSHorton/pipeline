@@ -295,6 +295,45 @@ def test_check_catches_a_sliding_foot(made, tmp_path):
     assert any(r["status"] == "FAIL" and r["tag"] == "Walk" and "slides" in r["text"] for r in rep["rows"])
 
 
+def with_turns(src, dst, clip, bone, degrees):
+    """The same file with one bone's turns about x in one clip replaced (degrees at each share 0..1 of the clip)."""
+    g = M.GLB.load(src)
+    J, blob = json.loads(json.dumps(g.J)), bytearray(g.bin)
+    a = next(a for a in J["animations"] if a["name"] == clip)
+    ch = next(c for c in a["channels"] if J["nodes"][c["target"]["node"]]["name"] == bone and c["target"]["path"] == "rotation")
+    acc = J["accessors"][a["samplers"][ch["sampler"]]["output"]]
+    q = MO.Q.axis(MO.X, np.radians([degrees(u) for u in np.linspace(0, 1, acc["count"])])).astype("<f4").tobytes()
+    at = J["bufferViews"][acc["bufferView"]].get("byteOffset", 0) + acc.get("byteOffset", 0)
+    blob[at:at + len(q)] = q
+    dst.write_bytes(M.GLB(json.dumps(J).encode(), bytes(blob), J).to_bytes())
+    return C.check(dst)
+
+
+def test_a_loop_that_jerks_at_its_join_is_a_warning(made, tmp_path):
+    """The pose meets, the speed does not: the head swings out and back as a thrown ball does, still moving when it is
+    cut off (up at the start, down at the end). The same swing eased round the loop says nothing."""
+    _, out, _ = made
+    src = out / "dog_animated.glb"
+    said = {}
+    for name, swing in (("ball", lambda u: 60 * u * (1 - u)), ("eased", lambda u: 7.5 * (1 - np.cos(2 * np.pi * u)))):
+        for clip in ("Walk", "Idle"):
+            rep = with_turns(src, tmp_path / f"{name}.glb", clip, "head", swing)
+            assert not [r for r in rep["rows"] if r["status"] == "FAIL" and "loop" in r["text"]], "the pose still meets"
+            said[name, clip] = ([w["bone"] for w in rep["clips"][clip]["join"]], [r["status"] for r in rep["rows"] if r["tag"] == clip and "join" in r["text"]])
+            assert rep["fails"] == C.check(src)["fails"], "a warning, never a failure"
+    assert said == {("ball", "Walk"): (["head"], ["warn"]), ("ball", "Idle"): (["head"], ["warn"]),
+                    ("eased", "Walk"): ([], ["ok"]), ("eased", "Idle"): ([], ["ok"])}
+
+
+def test_our_own_gaits_do_not_jerk_at_the_join(made):
+    """A gait starts as a paw comes down, with the jerk that has: the same on the other side half a stride later. The
+    made-up dog's hanging tail does tick at its tip there in the trot (springs against the floor), which is said."""
+    rep = C.check(made[1] / "dog_animated.glb")
+    said = {n: [w["bone"] for w in c["join"] if not w["bone"].startswith("tail")] for n, c in rep["clips"].items()}
+    assert said == {n: [] for n in rep["clips"]} and {"Walk", "Trot"} <= set(said)
+    assert not rep["clips"]["Walk"]["join"]
+
+
 def test_a_paw_floating_in_the_mesh_is_measured_where_it_is_set_down(tmp_path):
     # the whole animal stands 6 mm up: the clips set its paws down on the ground, and a paw on its way down to there
     # is still in the air at its rest height (counted as standing, its last move of the swing read as a slide)
