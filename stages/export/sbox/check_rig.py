@@ -30,7 +30,7 @@ class Master:
 
     def __init__(self, g):
         J = g.J
-        self.nodes = J["nodes"]
+        self.nodes = [{**n, "name": n.get("name") or f"joint_{i}"} for i, n in enumerate(J["nodes"])]  # the exporter's names for the nameless
         self.up = {c: i for i, n in enumerate(self.nodes) for c in n.get("children", [])}
         sk = J["skins"][0]
         self.joints = sk["joints"]
@@ -42,11 +42,11 @@ class Master:
         w = w / np.iinfo(w.dtype).max if w.dtype.kind == "u" else w.astype(float)
         self.W, self.Jn = w / w.sum(1, keepdims=True), g.accessor(a["JOINTS_0"]).astype(int)
         self.clips = {}
-        for c in J.get("animations", []):
+        for ci, c in enumerate(J.get("animations", [])):
             tracks = [(ch["target"]["node"], ch["target"]["path"], g.accessor(c["samplers"][ch["sampler"]]["input"]).ravel().astype(float),
                        g.accessor(c["samplers"][ch["sampler"]]["output"]).astype(float), c["samplers"][ch["sampler"]].get("interpolation", "LINEAR"))
                       for ch in c["channels"]]
-            self.clips[c["name"]] = {"tracks": tracks, "seconds": max(t[2][-1] for t in tracks), "loop": bool((c.get("extras") or {}).get("loop"))}
+            self.clips[c.get("name") or f"clip_{ci}"] = {"tracks": tracks, "seconds": max(t[2][-1] for t in tracks), "loop": bool((c.get("extras") or {}).get("loop"))}
 
     @staticmethod
     def value(path, ts, v, how, t):
@@ -162,11 +162,14 @@ def check_fbx(r, out: Path, man: dict, asset: dict, g, N, UV, F, Rm, grow: float
     stacks = [t["name"] for t in x.takes]
     r.add("clips", sorted(stacks) == sorted(m.clips), f"{stacks} (master {sorted(m.clips)})")
     nodes = [{"name": re.search(r'\bname = "((?:[^"\\]|\\.)*)"', b)[1].replace('\\"', '"').replace("\\\\", "\\"), "take": int(re.search(r"take = (\d+)", b)[1]),
-              "file": re.search(r'source_filename = "([^"]+)"', b)[1], "loop": "looping = true" in b} for b in vmdl.split('_class = "AnimFile"')[1:]]
+              "file": re.search(r'source_filename = "([^"]+)"', b)[1], "loop": "looping = true" in b,
+              "scale": "enable_scale = true" in b} for b in vmdl.split('_class = "AnimFile"')[1:]]
     by_name = sorted(stacks, key=lambda s: (s.casefold(), s))
     ok = (len(nodes) == len(stacks) and stacks == by_name
           and all(n["file"] == path and n["take"] < len(stacks) and stacks[n["take"]] == n["name"] and n["loop"] == m.clips.get(n["name"], {}).get("loop") for n in nodes))
     r.add("vmdl_clips", ok, f"{len(nodes)} AnimFile nodes; each take number is the clip of that name, in the file's order and by name; loops as in the master")
+    sized = any(np.abs(v - x.rest[i][2][a]).max() > 1e-5 for t in x.takes for (i, prop, a), (_, v) in t["curves"].items() if prop == "Lcl Scaling")
+    r.add("vmdl_enable_scale", all(n["scale"] == sized for n in nodes), f"enable_scale is {str(sized).lower()}: a clip shows a bone at another size than its bind pose's, or none does")
     if sorted(stacks) != sorted(m.clips):
         return
     fps = man["mesh"]["fps"]
@@ -182,7 +185,9 @@ def check_fbx(r, out: Path, man: dict, asset: dict, g, N, UV, F, Rm, grow: float
             far = max(far, gap(f))
         for f in np.unique(np.linspace(0, n - 1, min(n, 24)).astype(int)):
             between = max(between, gap(f + 0.5))
-        r.add(f"clip_{t['name']}", whole and abs(t["stop"] - c["seconds"]) <= 0.5 / fps + 1e-6 and far < FAR * H,
+        # a clip shorter than half a frame (one pose) is held for one frame, the shortest a clip can be
+        long = abs(t["stop"] - c["seconds"]) <= 0.5 / fps + 1e-6 or (n == 1 and c["seconds"] < 0.5 / fps)
+        r.add(f"clip_{t['name']}", whole and long and far < FAR * H,
               f"{n + 1} frames at {fps} a second, {t['stop']:.4f} s (master {c['seconds']:.4f} s): the skin is within {far * 1000:.5f} mm of the master's in every one "
               f"({between * 1000:.4f} mm halfway between frames)")
     if asset.get("inside"):

@@ -1485,7 +1485,8 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   most half a frame longer or shorter, and the manifest gives both lengths.
 - **Bones:** no node is turned or scaled above them (`rig.py` bakes the turn and the scale in, as for D52), and each bone's own
   pose, bind pose entry and cluster matrix are one place, also when the master stands otherwise than it was bound. At most 4
-  weights a corner. The names stay.
+  weights a corner. The names stay. A clip that shows a bone at another size than it was bound at, moving or held, has its sizes
+  written and `enable_scale` on; none of our animals' clips does.
 - **Inside parts (D61) are left out**: s&box gets the skin only, and the manifest says so. Unreal and Roblox get them.
 - **A rigged version from before this** has none for s&box: `files.note` says so, and `write_files` writes them. The app asks for
   that once, when such a version is shown, unless its settings leave s&box out. All its engine folders are written again then.

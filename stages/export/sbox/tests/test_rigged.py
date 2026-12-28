@@ -91,6 +91,44 @@ def test_a_skeleton_standing_otherwise_than_its_bind_pose(tmp_path):
     assert json.loads((d / "sbox/manifest.json").read_text())["mesh"]["bind_pose_is_rest_pose"] is False
 
 
+def sizes_said(d: Path) -> set[str]:
+    return set(re.findall(r"enable_scale = (\w+)", (d / "sbox" / FILE.replace(".fbx", ".vmdl")).read_text()))
+
+
+def test_a_bone_shown_at_another_size_than_it_was_bound_at(tmp_path):
+    """s&box is told to play sizes whenever a clip shows one: also one that holds still, and one no clip keys."""
+    g = make_rig.rigged_master(make_rig.box_master())
+    J, blob = json.loads(json.dumps(g.J)), bytearray(g.bin)
+    sizes = next(a for a in J["animations"] if a["name"] == "Hop")["samplers"][1]["output"]
+    at = J["bufferViews"][J["accessors"][sizes]["bufferView"]]["byteOffset"]
+    blob[at:at + 36] = np.tile([1.2, 1, 0.8], 3).astype("<f4").tobytes()
+    held = folder(tmp_path / "held", GLB.from_json(J, bytes(blob)))
+    J = json.loads(json.dumps(g.J))
+    J["animations"] = [a for a in J["animations"] if a["name"] == "Wag"]  # keys no size
+    next(n for n in J["nodes"] if n.get("name") == "upper")["scale"] = [1.3, 1.3, 1.3]
+    stands = folder(tmp_path / "stands", GLB.from_json(J, g.bin))
+    J = json.loads(json.dumps(J))
+    next(n for n in J["nodes"] if n.get("name") == "upper").pop("scale")
+    none = folder(tmp_path / "none", GLB.from_json(J, g.bin))
+    for d, said in ((held, "true"), (stands, "true"), (none, "false")):
+        assert export(d) == 0 and failing(d) == set() and sizes_said(d) == {said}
+
+
+def test_a_clip_of_one_pose_and_a_clip_and_bone_without_names(tmp_path):
+    g = make_rig.rigged_master(make_rig.box_master())
+    J, wag = clip(g, "Wag")
+    for s in wag["samplers"]:
+        for k in ("input", "output"):
+            J["accessors"].append({**J["accessors"][s[k]], "count": 1})
+            s[k] = len(J["accessors"]) - 1
+    next(a for a in J["animations"] if a["name"] == "Hop").pop("name")
+    next(n for n in J["nodes"] if n.get("name") == "upper").pop("name")
+    d = folder(tmp_path, GLB.from_json(J, g.bin))
+    assert export(d) == 0 and failing(d) == set()
+    clips = json.loads((d / "sbox/manifest.json").read_text())["mesh"]["clips"]
+    assert [(c["name"], c["frames"]) for c in clips] == [("clip_1", 24), ("Wag", 1)]
+
+
 def test_inside_parts_are_left_out_and_it_says_so(tmp_path):
     d = folder(tmp_path, inside={"file": "with_inside.glb"})
     assert export(d) == 0 and failing(d) == set()
@@ -171,6 +209,7 @@ def array(record: str, at: int, value):
 @pytest.mark.parametrize("change, row", [
     (in_vmdl(r"take = 1", "take = 0"), "vmdl_clips"),
     (in_vmdl(r"looping = true", "looping = false"), "vmdl_clips"),
+    (in_vmdl(r"enable_scale = true", "enable_scale = false"), "vmdl_enable_scale"),
     (in_vmdl(r"\bscale = 0\.3937\d+", "scale = 1.0"), "vmdl_scale"),
     (in_vmdl(r"import_scale = 1\.0", "import_scale = 0.3937"), "vmdl"),
     (array("Vertices", 1, 99.0), "fbx_positions"),

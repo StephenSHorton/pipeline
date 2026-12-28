@@ -334,6 +334,16 @@ def test_our_own_gaits_do_not_jerk_at_the_join(made):
     assert not rep["clips"]["Walk"]["join"]
 
 
+def test_the_trots_nod_runs_round_the_loop(parts):
+    """The head follows the shoulders a few keys late, also across the join: its last key is its first again."""
+    m, b, sk = parts
+    c = MO.gait(MO.Rig(sk, 1.0, {}, 1.0), "Trot", plan=b.plan.name)
+    for bone in ("neck_1", "head"):
+        q = c.local[:, sk.ix(bone)]
+        step = np.array([np.linalg.norm(C.turn_of(x, y)) for x, y in zip(q, q[1:])])
+        assert np.linalg.norm(C.turn_of(q[-1], q[0])) < 1e-6 < step.max(), bone
+
+
 def test_a_paw_floating_in_the_mesh_is_measured_where_it_is_set_down(tmp_path):
     # the whole animal stands 6 mm up: the clips set its paws down on the ground, and a paw on its way down to there
     # is still in the air at its rest height (counted as standing, its last move of the swing read as a slide)

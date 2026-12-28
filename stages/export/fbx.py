@@ -198,7 +198,7 @@ class Written:
     clips: list  # {"name", "take", "frames" (a clip of 36 frames has 37 poses), "seconds", "seconds_master", "loop"}
     bones: int
     points: int
-    scaled: bool  # a clip changes a bone's size
+    scaled: bool  # a clip shows a bone at another size than its bind pose's
     bind_is_rest: bool  # the master's rest pose is its bind pose
 
 
@@ -365,9 +365,10 @@ def skinned_fbx(rig, mesh: dict, name: str, texture: str | None = None,
         raise FbxError(f"two clips have the same name but for capitals: {[c.name for c in clips]}")
     rate = fps_for(clips)
     moves = [("translation", "Lcl Translation", "T"), ("rotation", "Lcl Rotation", "R")]
-    scaled = any(ch.path == "scale" and np.ptp(sampled, axis=0).max() > 1e-6 for c in clips for ch in c.channels
-                 for sampled in [ch.values[1::3] if ch.interpolation == "CUBICSPLINE" else ch.values])
-    if any(ch.path == "scale" for c in clips for ch in c.channels):
+    scaled = False
+    # sizes are written when a clip keys them, and when a bone does not stand at the size it was bound at
+    if (any(ch.path == "scale" for c in clips for ch in c.channels)
+            or any(np.abs(rest[i][2] - home[i][2]).max() > 1e-5 for i in order)):
         moves.append(("scale", "Lcl Scaling", "S"))
     said, takes = [], []
     tick = lambda n: Long(round(n * TICKS / rate))  # noqa: E731
@@ -396,6 +397,8 @@ def skinned_fbx(rig, mesh: dict, name: str, texture: str | None = None,
                     V = np.repeat(V, n + 1, 0)
                 if not np.isfinite(V).all():
                     raise FbxError(f"clip {c.name}: {names[i]} has a key that is not a number")
+                if path == "scale":
+                    scaled = scaled or bool(np.abs(V - home[i][2]).max() > 1e-5)
                 start = {"T": home[i][0], "R": home_deg[i], "S": home[i][2]}[short]
                 cn = f.add("AnimationCurveNode", short, "", [node("Properties70", kids=[
                     _p(f"d|{a}", "Number", float(v), flags="A") for a, v in zip("XYZ", start)])], cls="AnimCurveNode")
