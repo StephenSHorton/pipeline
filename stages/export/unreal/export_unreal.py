@@ -279,7 +279,8 @@ CUT_HOW = ("Import the SK_<stem>_skin_ files (they take the skin's own material)
            "inside ones, each a skeletal mesh component with the skin's component as its leader pose, not visible. To take a limb off at a place: "
            "hide the whole skin; show the skin_ component of every piece not in the place's `loose` nor lost before, and caps.body. For the loose "
            "piece spawn an actor with the skin_ components of `loose` and caps.limb, copy the pose (a Poseable Mesh component as their leader, "
-           "Copy Pose from Skeletal Component), hold it, and let a simple collision shape carry it as it falls. The inside_ components stay "
+           "Copy Pose from Skeletal Component), hold it, and let a simple collision shape carry it as it falls. If a lower place of that limb was cut before, its caps.body goes "
+           "from the animal to the loose piece, which leaves out the skin_ components already lost. The inside_ components stay "
            "hidden unless the skin is taken off as well.")
 
 

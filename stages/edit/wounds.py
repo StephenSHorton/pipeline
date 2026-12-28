@@ -31,7 +31,9 @@ ALONG = (0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65, 0.3, 0.7)      # shares of the b
 CLEAR = 0.002          # of an edge: no corner of the skin this close to the plane, or slivers come out of the cut
 FLAT = 0.04            # of a cap's size: a cap that goes no further out of flat in the clips is taken at once,
 BENT = 0.12            # and one that goes further than this not at all; between them the flattest of those looked at. This many planes
-LOOKS = 6              # are looked at, and no more: each one splits the skin
+LOOKS = 9              # are looked at, and no more: each one splits the skin
+THIN = 0.03            # share of the cap a limb's bone (or a robot's rod) should show: a bone may run out to a needle at one end, so with
+                       # less than this the plane looks further along the limb
 EDGE = 3               # texels of cap past its outline, so nearest sampling never reads a neighbour's
 BIG = 64               # texels a cap is wide or high at most, border included
 SMALL = 24             # and along its longer side at least, however coarse the skin's own picture is
@@ -43,7 +45,8 @@ ORDER = {"flesh": 0, "tendon": 1, "wood": 1, "horn": 2, "metal": 2, "bone": 3}
 HOW = ("Uncut, only the skin (the file's first mesh) shows; keep every skin_, cap_ and inside_ mesh hidden. To cut at a place: hide the "
        "first mesh; on the animal show the skin_ mesh of every piece still on it and the place's body cap, never a piece named in the place's `loose`; "
        "on a second copy of the model, posed the same, show only the skin_ meshes of the `loose` pieces and the limb cap, and let it "
-       "fall. A second cut further up the limb: the new place's caps replace the old body cap. The inside_ meshes are split at the same "
+       "fall. A second cut further up the limb: the animal shows the new body cap in place of the old one, and the second piece shows "
+       "only what was still on the animal, with the new limb cap at its top and the old body cap at its other end. The inside_ meshes are split at the same "
        "places and are only needed where a game takes the skin off as well; `piece` says which piece a mesh belongs to.")
 
 
@@ -518,10 +521,10 @@ def make(m: Model, only: list[str] | None = None) -> dict | None:
                 why = no
                 continue
             bent.append((cap.bend(), len(bent), (cap, along, sections, painted, limb, done)))
-            if bent[-1][0] <= FLAT:
+            if bent[-1][0] <= FLAT and thin(painted[2]) == 0:
                 break
-        if bent:
-            best = min(bent, key=lambda x: (x[0] + 0.05 * abs(x[2][1] - 0.5), x[1]))       # not far off the middle for a hair
+        if bent:        # flat, near the middle, and with its bone in sight: a face without bone weighs as one bent by FLAT
+            best = min(bent, key=lambda x: (x[0] > BENT, x[0] + 0.05 * abs(x[2][1] - 0.5) + FLAT * thin(x[2][3][2]), x[1]))
             why = "the skin there bends too much in the clips for a flat cut face"
         if not best or best[0] > BENT:
             left.append({"name": place["name"], "why": why})
@@ -607,6 +610,17 @@ def looks(share: dict) -> str | None:
     return None
 
 
+def thin(share: dict) -> float:
+    """How far a cross-section falls short of showing the limb's bone: 0 it shows, 1 there is none."""
+    return max(0.0, 1 - max(share.get(k, 0) for k in ("bone", "metal", "wood")) / THIN)
+
+
+def unit(v):
+    """Directions mixed along an edge made one long again; those that are stay as they were."""
+    long = np.linalg.norm(v[:, :3], axis=1, keepdims=True)
+    return np.where(np.abs(long - 1) > 1e-6, np.c_[v[:, :3] / np.maximum(long, 1e-12), v[:, 3:]], v)
+
+
 def _out(m: Model, S: Surface, parts: list, names: list, places: list, left: list, tiles: list, caps: list) -> dict | None:
     if not places:
         return {"meshes": [], "picture": m.inside["picture"], "places": [], "left_out": left}
@@ -624,7 +638,8 @@ def _out(m: Model, S: Surface, parts: list, names: list, places: list, left: lis
         k = S.piece == i
         T = S.T[k]
         out.append({"name": f"skin_{name}", "kind": SKIN, "piece": name, "region": f"skin_{name}", "material": "skin", "parts": [],
-                    "V": S.X[T].reshape(-1, 3), "W": four(S.W[T.ravel()]), **{c: v[k].reshape(-1, v.shape[2]) for c, v in S.C.items()}})
+                    "V": S.X[T].reshape(-1, 3), "W": four(S.W[T.ravel()]),
+                    **{c: (np.asarray if c == "UV" else unit)(v[k].reshape(-1, v.shape[2])) for c, v in S.C.items()}})
     for p, (cap, uv), (x, y) in zip(places, caps, at):
         t = (uv + (x, y)) / size
         for side, F, n in (("body", cap.F[:, ::-1], -cap.n), ("limb", cap.F, cap.n)):

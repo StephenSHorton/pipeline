@@ -337,7 +337,8 @@ CUT_HOW = ("Set Transparency 1 on every skin_, cap_ and inside_ MeshPart after t
            "skin's MeshPart and on each skin_ one. To take a limb off at a place, on the server: Clone the model for the loose piece; on the animal set "
            "the whole skin's Transparency to 1 and show (0) the skin_ MeshPart of every piece not in the place's `loose` nor lost before, "
            "and caps.body; on the clone show only the skin_ MeshParts of `loose` and caps.limb, stop its Animator, and give it "
-           "an unseen Part to fall by. inside_ MeshParts stay hidden unless the skin is taken off as well.")
+           "an unseen Part to fall by. If a lower place of that limb was cut before, hide its caps.body on the animal and show it on the clone, whose "
+           "lost skin_ MeshParts stay hidden. inside_ MeshParts stay hidden unless the skin is taken off as well.")
 
 
 def write_inside_glb(mesh: dict, g: GLB, got: tuple, R: np.ndarray, k: float, maps: dict, mat_name: str,

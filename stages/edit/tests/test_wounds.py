@@ -192,3 +192,52 @@ def test_shown_in_present_without_the_whole_skin(folder, tmp_path):
     assert J["meshes"][0]["name"] == "skin_body" and [a["name"] for a in J["animations"]] == ["Walk"]
     named = {n["name"]: J["meshes"][n["mesh"]]["name"] for n in J["nodes"] if "mesh" in n}
     assert len(named) == len(J["meshes"]) and all(a == b for a, b in named.items()), "each node its own mesh, the whole skin's gone"
+
+
+def test_a_smooth_skin_keeps_normals_of_length_one(folder):
+    """Between two corners of a smooth model the mixed normal is short: check_master refuses such a file."""
+    m = Model.load(folder / "model")
+    out = m.P - np.array([0, float(m.P[:, 1].mean()), 0])
+    m.A["NORMAL"] = (out / np.linalg.norm(out, axis=1, keepdims=True)).astype(np.float32)
+    got = WO.make(m, ["front_l_lower"])
+    assert got["places"]
+    for x in got["meshes"]:
+        for k in ("N", "TANGENT"):
+            if k in x:
+                assert np.abs(np.linalg.norm(x[k][:, :3], axis=1) - 1).max() < 1e-5, (x["name"], k)
+
+
+def test_the_cut_moves_along_to_where_the_bone_shows(folder):
+    """A forearm's bone runs out to a needle at the elbow: the middle of the limb would show next to none of it."""
+    m = Model.load(folder / "model")
+    p = next(p for p in WO.places_of(m) if p["name"] == "front_l_upper")
+    before = WO.make(m, ["front_l_upper"])["places"][0]
+    axis = p["b"] - p["a"]
+    for x in m.inside["parts"]:
+        t = (x["V"] - p["a"]) @ axis / (axis @ axis)
+        on = p["a"] + t[:, None] * axis
+        if np.linalg.norm(x["V"] - on, axis=1).max() < 0.5 * np.linalg.norm(axis) and -0.3 < t.min() and t.max() < 1.3:
+            x["V"] = on + (x["V"] - on) * np.clip(t, 0.1, 1)[:, None]
+    after = WO.make(m, ["front_l_upper"])["places"][0]
+    assert after["along"] > before["along"] + 0.02 and after["bends"] <= WO.BENT and after["shows"]["metal"] > 0
+
+
+def test_a_hoof_that_is_a_piece_of_its_own_goes_with_the_limb_and_the_face_shows_its_own_tile(folder):
+    m = Model.load(folder / "model")
+    foot = next(b for b in reversed(m.rig["legs"]["front_l"]))
+    at = np.array(next(b for b in m.bones if b["name"] == foot)["head"], float)
+    r = 0.004 * np.array([[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]], float)
+    V = (at + r)[[0, 1, 2, 0, 3, 1, 0, 2, 3, 1, 3, 2]]
+    k = len(m.P)
+    m.P, m.F = np.concatenate([m.P, V]), np.concatenate([m.F, k + np.arange(12).reshape(-1, 3)])
+    m.W = np.concatenate([m.W, np.tile(np.eye(m.W.shape[1])[m.bone_names().index(foot)], (12, 1))])
+    m.A = {n: np.concatenate([a, np.repeat(a[:1], 12, 0)]) for n, a in m.A.items()}
+    got = WO.make(m, ["front_l_upper"])
+    has = {x["piece"]: {tuple(v) for v in np.round(x["V"], 6)} for x in got["meshes"] if x["kind"] == WO.SKIN}
+    want = {tuple(v) for v in np.round(V, 6)}
+    assert want <= has["front_l_end"] and not want & has["body"]
+    H, W = got["picture"].shape[:2]
+    for c in (x for x in got["meshes"] if x["kind"] == WO.CAP):     # one scale of picture all over: nothing turned, stretched or swapped
+        T, U = c["V"].reshape(-1, 3, 3), (c["UV"] * [W, H]).reshape(-1, 3, 2)
+        long = np.linalg.norm(T - np.roll(T, 1, 1), axis=2)
+        assert np.linalg.norm(U - np.roll(U, 1, 1), axis=2) == pytest.approx(long * (np.linalg.norm(U[0, 0] - U[0, 2]) / long[0, 0]), rel=1e-4)

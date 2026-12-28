@@ -1466,6 +1466,8 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   - **Places:** across the middle of each leg's two long bones clear of the body (`front_l_upper` is the forearm, `front_l_lower` the bone below
     it; behind, the shin and the bone below the hock), and the root of the neck and tail (`neck`, `tail`). The plane stands square to the
     bone and slides along it, the middle first, until it crosses the skin in one closed outline that parts it in two, away from the skin's corners.
+    It goes further along when the face would bend, or when bone fills less than 3% of it: a forearm's bone runs out to a needle at the elbow.
+    Of the places it could stand, up to nine, it takes the best of flat, bone in sight and near the middle.
   - **Left out, with why:** a place where the cut would take another limb's joints too, where bone would fill more than 30% of the face, where
     nothing but flesh would show, or where the face would bend more than 12% of its size out of flat in the clips. The shoulder blade, upper arm
     and thigh are never tried: they lie in the trunk, where a flat cut went through the ribs and the other leg on all three animals, a slab of bone.
@@ -1487,6 +1489,7 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   1. Uncut: show the skin, hide every `skin_`, `cap_` and `inside_` mesh.
   2. Cut at a place: hide the skin. On the animal show the `skin_` mesh of every piece not in the place's `loose`, and the place's body cap.
   3. The piece that falls: a second copy in the same pose, showing only the `skin_` meshes in `loose` and the limb cap, its animation stopped, carried by a simple shape.
+     After a second cut further up the same limb, the old body cap goes from the animal to the lower end of the second piece.
   4. `inside_` meshes stay hidden unless the skin comes off as well: the cap closes the skin.
   - **Unreal:** a skeletal mesh for each piece and cap (`SK_<stem>_skin_...`, `SK_<stem>_cap_...`) on the skin's skeleton, each a component following the skin's
     pose (Leader Pose). The falling piece copies the pose into a Poseable Mesh and hangs on that. `import_unreal.py` does not import them.
@@ -1495,16 +1498,17 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
 
   | | places | left out | made in | file, D61 and now | piece off the uncut skin | cap out of flat |
   |---|---|---|---|---|---|---|
-  | horse | 8 legs, neck | tail (hair, no bone) | 3 s | 3.01 and 3.76 MB | 4.4 | 3.6 |
-  | dog | 8 legs, neck, tail | none | 5 s | 3.25 and 4.11 MB | 2.9 | 5.3 |
-  | pig | 8 legs, neck | tail (curled, no bone) | 7 s | 2.95 and 3.81 MB | 13.1 | 17.3 |
+  | horse | 8 legs, neck | tail (hair, no bone) | 9 s | 3.01 and 3.76 MB | 2.3 | 3.6 |
+  | dog | 8 legs, neck, tail | none | 9 s | 3.25 and 4.11 MB | 2.9 | 5.3 |
+  | pig | 8 legs, neck | tail (curled, no bone) | 11 s | 2.95 and 3.82 MB | 13.1 | 17.6 |
 
-  The last two are the worst corner in any frame of the walk, in thousandths of the body's length. In every frame the skin's edges and both caps
+  The times are on a Mac busy with other work. The last two are the worst corner in any frame of the walk, in thousandths of the body's length. In every frame the skin's edges and both caps
   meet exactly. A save without the inside parts, and its Unreal and Roblox files, are the same bytes as D61's.
 - **Known limits:**
   - At the moment of the cut the skin shifts by the "piece off the uncut skin" above, along the cut only.
   - Where the skin's weights change fast the cap creases: the pig's neck and forelegs are the worst. A clip made after the save was not looked at.
-  - Left and right differ where the parts do (D61): one of the pig's forearms is mostly dark, with little muscle in it.
+  - Left and right differ where the parts do (D61): the dog's left forearm shows a bone of under 1% of the face, a dot, because it is that thin
+    wherever the face stays flat; the right one shows 4%.
   - The bone in a neck is small and square, because the spine is one rod there. A shank shows more tendon than a real one.
   - glTF has no word for a hidden mesh, so `with_inside.glb` opened as it is shows the skin and its pieces on top of each other: a game that takes
     it must do step 1 first. The master and the engines' plain files have none of it.
