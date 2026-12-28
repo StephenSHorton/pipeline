@@ -1,5 +1,5 @@
-"""The inside parts (inside.py, D61) through the worker, on the made-up textured animal with a skeleton placed by hand (so
-the case is also that of a thing that is not an animal): the skin's files are the same bytes with and without them, they
+"""The inside parts (inside.py, D61) through the worker, on the made-up textured animal with a skeleton placed by hand and
+the metal rods of rods.py (so the case is that of a thing that is not an animal): the skin's files are the same bytes with and without them, they
 travel with the model folder, say when they are out of date, are shown, kept in a save on request and exported per engine."""
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ import paths  # noqa: E402,F401
 import check as CK  # noqa: E402
 import inside as IN  # noqa: E402
 import pack  # noqa: E402
+import rods  # noqa: E402
 import textured as TX  # noqa: E402
 from driver import Worker, check_master  # noqa: E402
 from glb import GLB  # noqa: E402
@@ -72,10 +73,10 @@ def test_without_them_every_file_is_what_it_was(w, tmp_path):
     w.ok("save", dir=str(tmp_path / "before"))
     before = tree(w.session / "model")
     assert "inside" not in w.ok("summary")
-    made = w.ok("inside_make")
+    made = rods.put_in(w)["inside"]
     now = tree(w.session / "model")
     assert set(now) - set(before) == set(IN.FILES) and now["state.json"] == before["state.json"] and now["source.glb"] == before["source.glb"]
-    assert made["materials"] == ["metal"] and made["summary"]["inside"]["out_of_date"] is None
+    assert made["materials"] == ["metal"] and made["out_of_date"] is None
     a = w.ok("save", dir=str(tmp_path / "left"))
     assert a["inside"] == "left out", "leaving them out is the default, and said"
     assert tree(tmp_path / "left") == tree(tmp_path / "before")
@@ -85,7 +86,7 @@ def test_without_them_every_file_is_what_it_was(w, tmp_path):
 
 
 def test_kept_the_skin_moves_exactly_the_same(w, tmp_path):
-    w.ok("inside_make")
+    rods.put_in(w)
     a = w.ok("save", dir=str(tmp_path / "kept"), inside=True)
     assert a["files"] == ["master.glb", "asset.json", "with_inside.glb"] and a["inside"] == "kept"
     rep = check_master(tmp_path / "kept/master.glb", 64, 5000)
@@ -115,7 +116,7 @@ def test_kept_the_skin_moves_exactly_the_same(w, tmp_path):
 
 
 def test_a_snapshot_carries_them_and_a_change_makes_them_out_of_date(w, tmp_path):
-    w.ok("inside_make")
+    rods.put_in(w)
     top = {"plane": {"point": [0, 0.6, 0], "normal": [0, 1, 0], "side": "above"}}
     assert w.ok("select", name="top", where=top)["summary"]["inside"]["out_of_date"] is None
     snap = tmp_path / "snap"
@@ -132,7 +133,7 @@ def test_a_snapshot_carries_them_and_a_change_makes_them_out_of_date(w, tmp_path
             assert not r["ok"] and what in r["error"] and "inside_make" in r["error"], r
         assert not (tmp_path / "no").exists()
         w.ok("look", size=64)              # the skin alone is always there to see
-        assert w.ok("inside_make")["summary"]["inside"]["out_of_date"] is None, "made again, they are right again"
+        assert rods.put_in(w)["inside"]["out_of_date"] is None, "made again, they are right again"
         # what the core's undo does: the snapshot back over model/, then load
         shutil.rmtree(w.session / "model")
         shutil.copytree(snap, w.session / "model")
@@ -142,7 +143,7 @@ def test_a_snapshot_carries_them_and_a_change_makes_them_out_of_date(w, tmp_path
 def test_shown_as_skin_inside_or_half(w, tmp_path):
     r = w.ask("look", show="inside")
     assert not r["ok"] and "no inside parts" in r["error"]
-    w.ok("inside_make")
+    rods.put_in(w)
     shot = lambda **a: np.asarray(Image.open(w.ok("look", views=["front"], size=128, **a)["pictures"][0]["path"])).astype(int)[20:]
     plain, skin, inside, half = shot(), shot(show="skin"), shot(show="inside"), shot(show="half")
     assert np.array_equal(plain, skin)
@@ -168,18 +169,21 @@ def test_shown_as_skin_inside_or_half(w, tmp_path):
 def test_taking_out_a_region_and_refusals(w):
     r = w.ask("inside_remove")
     assert not r["ok"]
-    w.ok("inside_make")
+    rods.put_in(w)
     r = w.ask("inside_remove", region="leg")
     assert not r["ok"] and r["valid"] == ["arm", "body", "lamp"]
     assert w.ok("inside_remove", region="lamp")["removed"] == 2
     assert w.ok("summary")["inside"]["regions"] == ["arm", "body"]
     r = w.ask("inside_make", maker="gears")
-    assert not r["ok"] and "rods" in r["valid"]
+    assert not r["ok"] and r["valid"] == ["anatomy"]
+    r = w.ask("inside_make")
+    assert not r["ok"] and "four-legged" in r["error"], "bones placed by hand are no animal the anatomy knows"
+    assert w.ok("summary")["inside"]["maker"] == "rods", "a refusal leaves what was there"
 
 
 def test_what_a_maker_gives_is_checked(rigged):
     m = Model.load(rigged)
-    parts, pic = IN.rods(m, {})
+    parts, pic = rods.rods(m)
     IN.put(m, parts, pic, "t")
     kept = m.inside
     def bad(**k):
@@ -202,12 +206,12 @@ def test_regions_of_an_animals_rig():
     m.rig = {"legs": legs, "chains": {"spine": ["hips", "chest"], "neck": ["neck", "head"], "tail": ["tail_1"]}}
     m.bones = [{"name": n, "parent": p} for n, p in (("root", None), ("hips", "root"), ("chest", "hips"), ("neck", "chest"), ("head", "neck"),
                ("jaw", "head"), ("tail_1", "hips"), ("shoulder", "chest"), ("fu", "shoulder"), ("ff", "fu"), ("bt", "hips"), ("toe", "bt"))]
-    assert IN.regions(m) == {"root": "body", "hips": "body", "chest": "body", "neck": "neck", "head": "head", "jaw": "head",
+    assert rods.regions(m) == {"root": "body", "hips": "body", "chest": "body", "neck": "neck", "head": "head", "jaw": "head",
                              "tail_1": "tail", "shoulder": "front_l", "fu": "front_l", "ff": "front_l", "bt": "back_l", "toe": "back_l"}
 
 
 def test_engines_get_them_only_when_they_were_kept(w, tmp_path):
-    w.ok("inside_make")
+    rods.put_in(w)
     for name, args in (("left", {}), ("kept", {"inside": True})):
         w.ok("save", dir=str(tmp_path / name), **args)
         for e in ("unreal", "roblox"):

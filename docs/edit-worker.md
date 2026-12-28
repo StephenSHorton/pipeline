@@ -200,7 +200,7 @@ The arguments are the table's (`GET /api/<name>`), which is the source of truth 
 | `bone_add`, `bone_set` | yes | `name`, `parent`, `head`, `tail` | the bone |
 | `skin_auto` | yes | none | `{corners_weighted, largest_jump, leg_tops}`; `leg_tops.used` is how the skin round the tops of a four-legged animal's legs was made: `muscle` (over a soft body its own walk and trot move, D60), `tied` (the plain rule) or `heat` (as every other part), and `why` when it is not `muscle`. The muscle takes most of a minute on 1,100 triangles; above 4,000 it is left out |
 | `weights` | yes | `bone`, `select`, `value`, `blend` | `{spots_set, corners_changed, across_cut, largest_jump}` |
-| `inside_make` | yes | `maker` (`rods`) | `{parts, regions, materials, triangles, maker}`; replaces the inside parts there were (D61) |
+| `inside_make` | yes | `maker` (`anatomy`) | `{parts, regions, materials, triangles, maker, left_out: [{name, why}], slimmed: [names], fitted_to: [clips], moments, bones_that_give: [{bone, of_body_length}]}`; replaces the inside parts there were (D61) |
 | `inside_remove` | yes | `region` | `{removed, left}`; without `region`, all of them |
 | `clip` | yes | `name`, `seconds`, `fps`, `loop` | the clip; clips already there are kept |
 | `keys` | yes | `clip`, `bone`, `channel` (`rx`, `ry`, `rz`, `x`, `y`, `z`), `keys: [[time, value, ease]]`, eases `linear`, `in`, `out`, `inout`, `hold`, `step`, `back`, `spring` | the keys |
@@ -215,12 +215,23 @@ side, the inside parts showing on its left), posed by `clip` and `time` as the s
 
 ### Inside parts (`inside.py`, D61)
 
-A maker is a function `(model, args) -> (parts, picture)` in `MAKERS`. Each part is `{name, region, material, V, F, UV, W}`:
+A maker is a function `(model, args) -> (parts, picture, told)` in `MAKERS`; `told` is what else its answer says. Each part is `{name, region, material, V, F, UV, W}`:
 `V` (n, 3) metres at rest in the model's axes, `F` (m, 3) wound outward, `UV` (n, 2) on the one shared `picture` ((h, w, 3)
 uint8), `W` (n, bones) over the session's bones in their order, at most four a corner, summing to 1. `region` groups what a
-game drops together; `regions(model)` gives each bone's (`front_l`, `head`, `body` ... for a rig from `rig_auto`; for any other,
-one a branch of the skeleton). `material` is a word; `MATERIALS` gives how flesh, bone and metal take light. `put` checks all
+game drops together. `material` is a word; `MATERIALS` gives how each (flesh, tendon, bone, horn, metal, wood) takes light. `put` checks all
 of it and refuses by the part's name. A new maker also goes in the `inside_make` row of the core's table (`maker`'s values).
+
+**`anatomy`** (`inside_anatomy.py`), the only maker: the muscle, tendon and bone of a four-legged animal from `rig_auto`, with
+the bones and skin weights done and at most 4,000 triangles of skin. Its regions are `front_l_upper`, `front_l_lower` and so on
+for each leg, `body`, `neck`, `head`, `tail`. It is fitted to the session's clips and the skeleton's own walk and trot (`fitted_to`),
+at most 120 `moments` of them, fewer on a skin of over 2,000 triangles. Make the clips first: a new clip does not make the parts
+out of date, but they were not fitted to it. `left_out` has every part with no room under this skin; `slimmed` those that
+went in thinner; `bones_that_give` the leg bones whose bone parts bend with the skin, and how far, as a share of the body's length.
+
+The parts are rows in `inside_table.py`, one table a body plan (`digitigrade`, `unguligrade`), written as places along and round
+lines of the body and shares of the way to the skin, never lengths. A row has a shape (`strap`, `shell` or `rod`), a material and a
+tile of the picture (`LOOKS` in `inside_look.py`). A table of metal or wood goes through the same code (`tests/test_anatomy.py`), so
+a robot on four legs is a new table. A body of another shape needs new lines in `Body` too.
 
 `pack.py --glb <model folder> <out.glb> ... [--show skin,half,...]` writes what `present` shows, one word a model.
 

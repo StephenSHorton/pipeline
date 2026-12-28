@@ -158,7 +158,8 @@ fn timeout_of(cmd: &str) -> Duration {
         // the muscle under the leg tops (D60): 40 to 60 s of processor time for 1,100 triangles. At 4,000, the most it is made
         // for (MOST in muscle.py), the longest way through took 440 s of processor time, 420 s by the clock on a very busy Mac
         "skin_auto" => 600,
-        // our pick (D61): the rods take a second, but a maker of muscles solves for minutes
+        // the anatomy (D61): 76 to 138 s of processor time for 1,100 triangles of skin and up to 209 s by the clock on a very busy
+        // Mac; near 4,000 triangles, the most it is made for (MOST in inside_anatomy.py), 200 s and 300 s
         "inside_make" => 600,
         _ => 60,
     })

@@ -1,0 +1,112 @@
+"""The anatomy maker (inside_anatomy.py, D61) on the made-up four-legged animal: closed parts on the bones that are there,
+under the skin in the clips they are fitted to, the skin untouched, and the same code with a table of metal and wood."""
+from __future__ import annotations
+
+import copy
+import sys
+from collections import Counter
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE.parent), str(HERE)]
+import body as B  # noqa: E402
+import inside as IN  # noqa: E402
+import inside_anatomy as AN  # noqa: E402
+import inside_table as TB  # noqa: E402
+import muscle_geom as G  # noqa: E402
+import rigging as RG  # noqa: E402
+import textured as TX  # noqa: E402
+from driver import Worker  # noqa: E402
+from model import Model, Refused  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def made(tmp_path_factory):
+    """(the maker's answer, the model with its parts). Fitted to few moments: the made-up animal's skin has 4,000 triangles,
+    and every moment costs seconds."""
+    d = tmp_path_factory.mktemp("anatomy")
+    t = TX.master(d / "made")
+    w = Worker(d / "dog" / "edits" / "s")
+    w.ok("open", master=str(t / "master.glb"), asset_json=str(t / "asset.json"), stem="dog", kind="animal", height_m=0.7)
+    w.ok("rig_auto"), w.ok("skin_auto"), w.ok("walk")
+    w.close()
+    m = Model.load(w.session / "model")
+    skin = [x.copy() for x in (m.P, m.F, m.W)]
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(AN, "MOMENTS", 12)
+        ans = IN.make(m, {})
+        clips = AN._poses(m)[0]
+    assert all(np.array_equal(a, b) for a, b in zip(skin, (m.P, m.F, m.W))), "the skin is only read"
+    return ans, m, clips
+
+
+def test_what_it_says_and_the_regions_a_game_can_drop(made):
+    ans, m, _ = made
+    assert ans["maker"] == "anatomy" and ans["fitted_to"] == ["Walk", "its own trot"] and 8 <= ans["moments"] <= 12
+    assert {"flesh", "bone", "tendon"} <= set(ans["materials"])
+    limbs = {f"{leg}_{half}" for leg in B.LEGS for half in ("upper", "lower")}
+    assert limbs | {"body", "neck", "head"} <= set(ans["regions"]) <= limbs | {"body", "neck", "head", "tail"}
+    names = {p["name"] for p in m.inside["parts"]}
+    assert not names & {x["name"] for x in ans["left_out"]} and all(x["why"] for x in ans["left_out"])
+
+
+def test_every_part_is_closed_and_the_right_way_out(made):
+    _, m, _ = made
+    for p in m.inside["parts"]:
+        _, w = np.unique(np.round(p["V"], 9), axis=0, return_inverse=True)      # a corner at the picture's seam is there twice
+        T = w.ravel()[p["F"]]
+        c = Counter((int(t[i]), int(t[(i + 1) % 3])) for t in T for i in range(3))
+        assert all(n == 1 and c[(b, a)] == 1 for (a, b), n in c.items()), p["name"]
+        assert AN.volume(p["V"], p["F"]) > 0, p["name"]
+        assert p["UV"].min() >= 0 and p["UV"].max() <= 1
+
+
+def test_they_stay_under_the_skin_in_the_clips(made):
+    """Asked another way than the maker asks: does the skin go round random places on the parts."""
+    _, m, clips = made
+    mesh = RG.surface(m)
+    W = np.zeros((len(mesh.V), len(m.bones)))
+    W[mesh.corner_of] = m.W
+    heads = np.array([b["head"] for b in m.bones])
+    ps = m.inside["parts"]
+    V, Wp = np.concatenate([p["V"] for p in ps]), np.concatenate([p["W"] for p in ps])
+    F = np.concatenate([p["F"] + o for p, o in zip(ps, np.cumsum([0] + [len(p["V"]) for p in ps]))])
+    area = np.linalg.norm(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]), axis=1)
+    rng = np.random.default_rng(3)
+    out = n = 0
+    for Pw, R in clips.values():
+        for X, Y in zip(AN.move(mesh.V, W, heads, Pw, R), AN.move(V, Wp, heads, Pw, R)):
+            q = np.einsum("nc,nci->ni", rng.dirichlet((1, 1, 1), 1500), Y[F[rng.choice(len(F), 1500, p=area / area.sum())]])
+            out, n = out + int((G.winding(q, X[mesh.T]) < 0.5).sum()), n + len(q)
+    assert out <= 0.002 * n, f"{out} of {n} places are out of the skin"
+
+
+def test_the_same_code_makes_metal_and_wood_from_another_table(made):
+    _, m, clips = made
+    mesh = RG.surface(m)
+    W = np.zeros((len(mesh.V), len(m.bones)))
+    W[mesh.corner_of] = m.W
+    rows = [TB.barrel("crate", "body", "B", [(.3, .6), (.6, .6)], 4, material="wood", tile="wood"),
+            TB._row("strut", "back_upper", "rod", [("F", .1, 0, 0, .4), ("F", .9, 0, 0, .4)], material="metal", tile="metal", cols=4)]
+    got = AN.make(mesh.V, mesh.T, W, m.bone_names(), [b["head"] for b in m.bones], [b["tail"] for b in m.bones],
+                  B.read(mesh, "dog").parts, "digitigrade", clips, table=rows)
+    assert {(p.name, p.region, p.material) for p in got.parts} == {
+        ("crate", "body", "wood"), ("strut_l", "back_l_upper", "metal"), ("strut_r", "back_r_upper", "metal")}, got.left_out
+    assert {p.material for p in got.parts} <= set(IN.MATERIALS)
+
+
+def test_what_it_cannot_do_it_says(made, monkeypatch):
+    m = copy.deepcopy(made[1])
+    monkeypatch.setattr(AN, "MOST", 10)
+    with pytest.raises(Refused, match="at most 10 triangles"):
+        IN.make(m, {})
+    b = next(b for b in m.bones if b["name"] == "back_foot_l")
+    b["parent"] = "hips"
+    with pytest.raises(Refused, match="anatomy needs back_foot_l to hang from"):
+        IN.make(m, {})
+    m.bones = [b for b in m.bones if b["name"] != "neck_2"]
+    with pytest.raises(Refused, match="missing bones: neck_2"):
+        IN.make(m, {})

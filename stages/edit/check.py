@@ -96,6 +96,8 @@ class Player:
 
 def check(path) -> dict:
     pl = Player(path)
+    if pl.g.J["meshes"][0].get("name", "").startswith("inside_"):
+        raise SystemExit(f"{Path(path).name} has no skin, only inside parts (D61); this checks how a skin moves")
     P, Fc = pl.P, pl.F
     V, T, corner_of = weld(P, Fc)
     first = np.zeros(len(V), int)

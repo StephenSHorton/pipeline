@@ -8,14 +8,14 @@ A part, as a maker hands it over:
      "UV": (n, 2) points on the one picture all the parts share,
      "W": (n, bones) weights over m.bones in their order: at most four a corner, each corner's sum 1}
 
-and one picture for all of them, (h, w, 3 or 4) uint8. A maker is a function (m, args) -> (parts, picture), listed in
-MAKERS; `put` checks what it gives and keeps it on the model as `m.inside`. The parts use the session's own bones and clips
+and one picture for all of them, (h, w, 3 or 4) uint8. A maker is a function (m, args) -> (parts, picture, what else its
+answer says), listed in MAKERS; `put` checks what it gives and keeps it on the model as `m.inside`. The parts use the session's own bones and clips
 and add none.
 
 The parts are right only for the joints, skin weights and skin shape they were made in. `put` stamps those three; `stale`
 says which have changed since, and everything that would draw or write the parts asks it first (`ready`).
 
-`region` groups what a game hides or drops together (one limb); `regions` gives each bone's. In a file every region and
+`region` groups what a game hides or drops together (half a limb, the head). In a file every region and
 material is a mesh of its own (`meshes`), flat shaded. No model, CPU only."""
 from __future__ import annotations
 
@@ -31,7 +31,8 @@ from raster import turn_to
 SHOWS = ("skin", "inside", "half")
 FILES = ("inside.json", "inside.npz", "inside.png")      # beside mesh.npz in model/, only while there are parts
 # how a material takes light in a file, (metallic, roughness); a name not here is OTHER. The colour is the picture's
-MATERIALS = {"flesh": (0.0, 0.45), "bone": (0.0, 0.7), "metal": (1.0, 0.35)}
+MATERIALS = {"flesh": (0.0, 0.45), "tendon": (0.0, 0.35), "bone": (0.0, 0.7), "horn": (0.0, 0.5), "metal": (1.0, 0.35),
+             "wood": (0.0, 0.8)}
 OTHER = (0.0, 0.8)
 
 
@@ -231,95 +232,14 @@ def half(m: Model) -> Model:
     return c
 
 
-# ---- regions ----------------------------------------------------------------------------------------------------------
-def regions(m: Model) -> dict[str, str]:
-    """bone -> region. A rig from rig_auto: its legs (front_l ...), head, neck, tail and body, each with every bone hung on
-    it later. Any other skeleton: body down to where it first branches, then one region a branch, named by its first bone."""
-    names = m.bone_names()
-    kids = {n: [b["name"] for b in m.bones if b["parent"] == n] for n in names}
-    parent = {b["name"]: b["parent"] for b in m.bones}
-    out = {n: "body" for n in names}
-
-    def whole(bone, region):
-        out[bone] = region
-        for k in kids[bone]:
-            whole(k, region)
-
-    legs, chains = m.rig.get("legs") or {}, m.rig.get("chains") or {}
-    if legs or chains:
-        in_chain = {b for ch in chains.values() for b in ch}
-        neck = [b for b in chains.get("neck", []) if b in kids]
-        for region, top in (("neck", neck[:1]), ("head", neck[-1:]), ("tail", chains.get("tail", [])[:1])):
-            for b in top:
-                if b in kids:
-                    whole(b, region)
-        for leg, ch in legs.items():
-            top = next((b for b in ch if b in kids), None)
-            # a shoulder above the leg's own chain that carries nothing else goes with the leg
-            while top and parent[top] and parent[top] not in in_chain and kids[parent[top]] == [top] and parent[parent[top]]:
-                top = parent[top]
-            if top:
-                whole(top, leg)
-        return out
-    for root in (n for n in names if parent[n] is None):
-        at = root
-        while len(kids[at]) == 1:
-            at = kids[at][0]
-        for k in kids[at]:
-            whole(k, k)
-    return out
-
-
 # ---- makers -----------------------------------------------------------------------------------------------------------
-def rods(m: Model, args: dict):
-    """The stand-in maker: a square metal rod along every bone that moves skin, a third as thick as the room round it. It
-    proves the store and the case that is not flesh; it is not meant to look like a machine."""
-    from scipy.spatial import cKDTree
-    where = regions(m)
-    near = cKDTree(np.concatenate([m.P[np.unique(m.F)], m.centroids()]))
-    tall = float(np.ptp(m.P[:, 1]))
-    parts = []
-    for j, b in enumerate(m.bones):
-        a, z = np.asarray(b["head"], float), np.asarray(b["tail"], float)
-        L = float(np.linalg.norm(z - a))
-        if m.W[:, j].max() <= 0.01 or L < 0.005 * tall:
-            continue
-        d = (z - a) / L
-        room = float(np.median(near.query(a + (z - a) * np.linspace(0.1, 0.9, 5)[:, None])[0]))
-        r = float(np.clip(room / 3, 0.003 * tall, 0.2 * L))
-        e = np.eye(3)[int(np.argmin(np.abs(d)))]
-        x = np.cross(d, e)
-        x /= np.linalg.norm(x)
-        y = np.cross(d, x)
-        ring = [r * (x * np.cos(t) + y * np.sin(t)) for t in np.radians([45, 135, 225, 315])]
-        V, UV, F = [], [], []
-
-        def quad(p, uv):
-            F.extend([[len(V), len(V) + 1, len(V) + 2], [len(V), len(V) + 2, len(V) + 3]])
-            V.extend(p), UV.extend(uv)
-
-        lo, hi = a + d * 0.04 * L, z - d * 0.04 * L
-        for i in range(4):
-            p, q = ring[i], ring[(i + 1) % 4]
-            quad([lo + p, lo + q, hi + q, hi + p], [[0.02, 0.98], [0.98, 0.98], [0.98, 0.02], [0.02, 0.02]])
-        quad([lo + ring[i] for i in (3, 2, 1, 0)], [[0.3, 0.03]] * 4)
-        quad([hi + ring[i] for i in (0, 1, 2, 3)], [[0.3, 0.03]] * 4)
-        W = np.zeros((len(V), len(m.bones)))
-        W[:, j] = 1
-        parts.append({"name": f"rod_{b['name']}", "region": where[b["name"]], "material": "metal",
-                      "V": np.array(V), "F": np.array(F), "UV": np.array(UV), "W": W})
-    # brushed steel: light and dark lines along the rod, a dark band and a bolt at each end
-    pic = np.full((32, 16, 3), (150, 156, 166), np.uint8)
-    pic[:, ::4] = (118, 124, 136)
-    pic[:, 2::8] = (186, 192, 200)
-    for r0 in (4, 26):
-        pic[r0:r0 + 2] = (62, 66, 76)
-    for y in (1, 29):
-        pic[y:y + 2, 7:9] = (222, 196, 120)
-    return parts, pic
+def anatomy(m: Model, args: dict):
+    """The muscle, tendon and bone of a four-legged animal (inside_anatomy.py)."""
+    import inside_anatomy
+    return inside_anatomy.parts_of(m, args)
 
 
-MAKERS = {"rods": rods}
+MAKERS = {"anatomy": anatomy}
 
 
 def make(m: Model, args: dict) -> dict:
@@ -327,5 +247,6 @@ def make(m: Model, args: dict) -> dict:
     if maker not in MAKERS:
         raise Refused(f"no maker of inside parts named {maker!r}", list(MAKERS))
     _hangs(m)
-    put(m, *MAKERS[maker](m, args), maker)
-    return {k: v for k, v in about(m).items() if k != "out_of_date"}
+    parts, picture, told = MAKERS[maker](m, args)
+    put(m, parts, picture, maker)
+    return {**{k: v for k, v in about(m).items() if k != "out_of_date"}, **told}

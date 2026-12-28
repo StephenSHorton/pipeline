@@ -909,16 +909,19 @@ cut); leave it 0 for a part that moves whole, as a jaw. `across_cut` names caps 
 the bone: give them their own side's bone (value 1 for head on lower_jaw_cap_rest).")
             .changes().by_worker(),
         row("inside_make", "Rig", "Put parts inside the skin (what shows when a game opens the model up), on its own bones",
-            props(json!({"session": session(), "maker": one_of(&["rods"], "what makes them; rods (default): a metal rod along every bone, a stand-in")}), &["session"]),
-            "{parts, regions, materials, triangles, maker, summary}", json!({"session": "dog-1a2b3c"}), worker)
-            .help("Needs bones and skin weights first. The parts are kept beside the skin, never in it: every other command works on the skin \
+            props(json!({"session": session(), "maker": one_of(&["anatomy"], "what makes them; anatomy (default): the muscle, tendon and bone of a four-legged animal")}), &["session"]),
+            "{parts, regions, materials, triangles, maker, left_out, slimmed, fitted_to, moments, bones_that_give, summary}", json!({"session": "dog-1a2b3c"}), worker)
+            .help("anatomy is for a four-legged animal from rig_auto with skin_auto done, and takes a minute or two (longer on a busy \
+Mac). It fits about 150 closed parts under this animal's own skin in the session's clips and its own walk and trot (`fitted_to`), so make \
+the clips first and make the parts again after adding one: in a clip they were not fitted to, a part may come through the skin. `left_out` names \
+each part that had no room, and why; look at the result. The parts are kept beside the skin, never in it: every other command works on the skin \
 alone, and the skin's own files stay the same. Made again, they replace the ones there. `summary.inside` says what there is, and \
 `out_of_date` when the joints, the skin weights or the skin's shape changed since: then make them again (or undo); look, present and \
 edit_save will not show or keep them until you do. See them with look's show (inside, half) or in present. edit_save leaves them out \
 unless inside is true.")
             .changes().by_worker(),
         row("inside_remove", "Rig", "Take the inside parts out: all, or one region's",
-            props(json!({"session": session(), "region": t("string", "one of summary.inside.regions (front_l, head ...); left out: all of them")}), &["session"]),
+            props(json!({"session": session(), "region": t("string", "one of summary.inside.regions (front_l_lower, head ...); left out: all of them")}), &["session"]),
             "{removed, left, summary}", json!({"session": "dog-1a2b3c", "region": "tail"}), worker).changes().by_worker(),
         row("clip", "Animate", "Add a clip (the clips already there are kept)",
             props(json!({"session": session(), "name": t("string", ""), "seconds": {"type": "number", "exclusiveMinimum": 0, "maximum": 600},
