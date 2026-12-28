@@ -17,14 +17,15 @@ from model import Model, Refused
 
 # bands, from the rim inwards: (the share of the worn texels from here in, colour, how far the paint goes to it 0..1).
 # A chip's bands have no colour: (lightness step, share of the colour kept) of the paint that is there.
+# far: the most the lightness (OKLab, 0..1) may move, so dust on dark iron stays darker than the pale wood beside it.
 # rough: the worn texels' roughness 0..1. most: the share of the places it can take that amount 1 wears.
 KINDS = {
     "rust": {"bands": [(1.0, (78, 56, 44), 0.75), (0.70, (106, 68, 46), 0.85), (0.26, (140, 90, 56), 0.85)],
              "rough": 0.95, "most": 0.95},
     "chips": {"bands": [(1.0, None, (-0.06, 1.0)), (0.65, None, (0.18, 0.6))], "rough": 0.5, "most": 0.8},
     "grime": {"bands": [(1.0, (96, 82, 58), 0.26), (0.66, (80, 68, 48), 0.45), (0.30, (60, 50, 36), 0.65)],
-              "rough": 0.9, "most": 0.9},
-    "dust": {"bands": [(1.0, (172, 162, 140), 0.30), (0.6, (184, 173, 150), 0.52)], "rough": 1.0, "most": 0.8},
+              "far": 0.18, "rough": 0.9, "most": 0.9},
+    "dust": {"bands": [(1.0, (172, 162, 140), 0.30), (0.6, (184, 173, 150), 0.52)], "far": 0.10, "rough": 1.0, "most": 0.8},
 }
 NONE = {"rust": "no texel of the selection can rust there",
         "chips": "the selection has no edge that stands out for paint to chip from",
@@ -220,8 +221,9 @@ def weather(m: Model, mask: np.ndarray, kind: str, amount: float, seed: int = 0,
     level = np.zeros(len(can), int)
     for i, (share, _, _) in enumerate(K["bands"]):
         level[depth > 1 - share] = i + 1
-    for _ in range(1 if kind == "chips" else 2):                          # patches, not specks: each texel takes the level most round it have (an edge
-        # is a texel or two wide: twice would rub its chips out)
+    # patches, not specks: each texel takes the level most round it have (an edge is a texel or two wide: twice would rub
+    # its chips out)
+    for _ in range(1 if kind == "chips" else 2):
         level = np.stack([S.mean((level == i).astype(float), SPECK) for i in range(len(K["bands"]) + 1)], 1).argmax(1)
         level[~can] = 0
     worn = level > 0
@@ -233,7 +235,8 @@ def weather(m: Model, mask: np.ndarray, kind: str, amount: float, seed: int = 0,
         if colour is None:
             new[k] = (mean[k] * [1, how[1], how[1]] + [how[0], 0, 0]) + 0.35 * (lab[k] - mean[k])
         else:
-            new[k] += how * (PT.oklab(np.asarray(colour, float)) - lab[k])
+            go = how * (PT.oklab(np.asarray(colour, float)) - lab[k])
+            new[k] += go * np.minimum(1, K.get("far", 1) / np.maximum(np.abs(go[:, :1]), 1e-9))
     flat[S.idx[worn], :3] = PT.snap(PT.from_oklab(new[worn]), PT.color_bits(m))
     all_worn = _pad(base, targets, S.idx, worn)
     m.set_map("baseColor", base)

@@ -1465,10 +1465,13 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
 - **Where wear goes** is read from the finished model, so no dense mesh has to be kept. Each texel looks at the texels round it on
   the surface, not in the flat texture, and compares the normals the normal map draws there. Turning apart is an edge, turning
   together a hollow. The normal map holds the dense mesh's relief and undoes the low-poly facets, so a hoop's rim
-  shows and a barrel's facets mostly do not. The occlusion map and the dark gaps the paint draws add to the hollows.
+  shows and a barrel's facets mostly do not. The dark gaps the paint draws add to the hollows, and so do the
+  darkest places of the occlusion map.
 - **How it looks:** noise read at the texel's place in space, so a patch runs on over a texture seam. The highest scores wear
   first. The worn texels fall into two or three flat bands, tidied so there are no lone specks, laid over the drawn
   paint and snapped to its colour steps. One mask writes colour and roughness.
+- **Dust and grime move the lightness only so far** (0.10 and 0.18 in OKLab). Dust that went most of the way to its own colour made
+  the dark hoops as pale as the planks, so they looked broken; now a dusty hoop is still a dark hoop.
 - **Nothing knows what is metal.** Rust goes where the caller says. `on` {colour, within} takes only the texels painted near a colour, so
   the cart's hoops rust and the planks between them do not, though they share triangles.
 - **Metal joins in one place:** `_surface()` writes what worn texels are made of. It writes roughness and leaves metallic alone.
@@ -1482,9 +1485,12 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   - `chips` is weak. On the cart's hoops it wore 3 to 9% of the texels, and most of what shows is on the wheel tyres. Baked edges are soft, and
     an edge is a texel or two wide.
   - `on` goes by paint alone: some dark wood near the hoops' colour rusts too, and the pale hoop at the back was left out.
-  - Heavy grime makes some dark dashes along the planks. On the pig, dust and grime look like patches of mud.
+  - Heavy grime makes some dark dashes along the planks. On the pig, dust and grime look like patches of mud. Heavy grime and dust
+    also read well on the dog, the horse, the hen and the gate.
+  - Dust hardly shows on wood as pale as itself.
+  - Half of a joined model is often refused: its border triangles need texels of their own, and there may be no room (as in `paint`).
   - A model without a normal map shows its facets as edges. Texels that mirrored halves share wear the same on both.
-  - It took 6 to 16 seconds a call at 512 px on a busy Mac. At 1024 px, with four times the texels, it was not timed.
+  - It took 6 to 27 seconds a call at 512 px on a very busy Mac, and 23 to 26 at 1024 px (the cart's maps doubled in size).
   - Not tried in a game engine.
 
 ## Open (not decided)

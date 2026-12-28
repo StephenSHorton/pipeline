@@ -86,6 +86,46 @@ def test_each_kind_goes_where_the_shape_says(tmp_path):
     assert w.sum() > 200 and (n[w, 1] > 0.9).all(), "dust lies on what faces up"
 
 
+@pytest.mark.parametrize("along", ["x", "y"])
+def test_edges_and_grooves_drawn_only_in_the_normal_map_count(tmp_path, along):
+    """The wall is flat; its normal map draws a groove, or a ridge, across its middle. Texture right is +x and texture
+    down is +y there, so a normal leaning to +x is red above 128, one leaning to +y is green below 128."""
+    wall = np.zeros(6, bool)
+    wall[2:4] = True
+    for kind, lean in (("grime", 1), ("chips", -1)):        # a groove's sides lean towards its middle, a ridge's away
+        m = slab(tmp_path)
+        px, mid = m._tex["normal"], N // 2
+        for at, side in ((mid - 2, 1), (mid - 1, 1), (mid, -1), (mid + 1, -1)):
+            if along == "x":
+                px[2:2 + N, 40 + at, :3] = [128 + 90 * side * lean, 128, 218]
+            else:
+                px[2 + at, 40:40 + N, :3] = [128, 128 - 90 * side * lean, 218]
+        P, n, w = worn(m, go(m, kind, 1.0, wall)[0])
+        w &= (P[:, 1] > 0.35) & (P[:, 1] < 0.85)            # clear of the wall's own corner and edge
+        far = np.abs(P[:, 0 if along == "x" else 1] - 0.5)
+        assert w.sum() > 10 and far[w].max() < (0.06 if kind == "chips" else 0.3), kind
+
+
+def test_grime_finds_the_occlusion_map_and_the_gaps_the_paint_draws(tmp_path):
+    ledge = np.array([False, False, False, False, True, True])
+    m = slab(tmp_path)
+    with pytest.raises(Refused, match="no groove"):
+        go(m, "grime", 0.5, ledge)
+    for name, dark in (("occlusion", [10, 10, 10]), ("baseColor", [70, 60, 44])):
+        m = slab(tmp_path)
+        m._tex[name][2:2 + N, 78 + 14:78 + 16, :3] = dark           # a line across the ledge at x 0.47 to 0.53
+        P, n, w = worn(m, go(m, "grime", 0.9, ledge)[0])
+        assert w.sum() > 20 and np.abs(P[w, 0] - 0.5).max() < 0.32, name
+
+
+def test_padding_takes_the_wear_of_the_texel_beside_it(tmp_path):
+    m = slab(tmp_path)
+    c, r = go(m, "rust", 0.95)
+    pad = np.setdiff1d(PT.own(m, np.ones(len(m.F), bool))["targets"], WT.Skin(m).idx)     # the ring round each island
+    d, mr = (c.tex["baseColor"] != m.tex["baseColor"]).any(2).ravel(), c.tex["metallicRoughness"].reshape(-1, 4)[:, 1]
+    assert len(pad) and d[pad].mean() > 0.7 and (mr[pad[d[pad]]] == round(0.95 * 255)).all()
+
+
 def test_wear_makes_patches_not_specks(tmp_path):
     from scipy import ndimage
     m = slab(tmp_path)
@@ -123,6 +163,18 @@ def test_on_keeps_rust_to_the_iron(tmp_path):
     assert w.sum() > 100 and (P[w, 1] < 0.01).all() and P[w, 2].min() > 0.45
     with pytest.raises(Refused, match="near that colour"):
         go(m, "rust", 0.9, on={"colour": [0, 255, 0], "within": 60})
+
+
+def test_dust_leaves_dark_iron_darker_than_the_pale_wood_beside_it(tmp_path):
+    """Dust near the wood's own colour made the cart's hoops look broken: the floor's halves must stay well apart."""
+    m = slab(tmp_path)
+    c, _ = go(m, "dust", 1.0)
+    k = WT.Skin(m)
+    old, new = (PT.oklab(x.tex["baseColor"].reshape(-1, 4)[k.idx, :3])[:, 0] for x in (m, c))
+    floor = (k.n[:, 1] > 0.9) & (k.P[:, 1] < 0.1)
+    iron, wood = floor & (old < 0.5), floor & (old > 0.5)
+    assert (new[iron] - old[iron]).max() > 0.05, "the iron takes dust"
+    assert np.percentile(new[iron], 95) < new[wood].min() - 0.1
 
 
 def test_colour_and_roughness_come_from_one_mask_and_metal_is_left(tmp_path):

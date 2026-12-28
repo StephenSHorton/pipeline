@@ -727,7 +727,7 @@ gaps the paint draws; `dust` lies on what faces up (+Y), so give the model its s
 goes where you say, so select the iron, or give its colour as `on` (read it with paint_at). The shape is read from the model's \
 own surface, normal map and occlusion map. `worn` is the share of the selection now worn, `could` the share this kind can take. Good \
 order: rust, chips, grime, dust, each once; the same call again only lays it thicker on much the same places. \
-Edges are a texel or two wide at 512 px, so `chips` stays faint on soft or painted edges. It takes 5 to 15 seconds at 512 px. Metal shine is \
+Edges are a texel or two wide at 512 px, so `chips` stays faint on soft or painted edges. It takes 5 to 30 seconds. Metal shine is \
 not written yet: only colour and roughness. Border triangles get their own texels as in `paint`, and `clip` works as there. \
 Refused, changing nothing: amount 0, no place that kind can lie on, no paint near `on`, and what paint refuses.")
             .changes().by_worker(),
