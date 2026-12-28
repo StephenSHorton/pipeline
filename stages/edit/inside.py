@@ -24,6 +24,8 @@ import json
 from pathlib import Path
 
 import numpy as np
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 
 from model import Model, Refused, good_name
 from raster import turn_to
@@ -213,7 +215,26 @@ class Half:
                     a.append(c[0]), b.append(c[1]), u.append(c[2])
                 of.append(t)
         self.a, self.b, self.u, self.of = np.array(a, int), np.array(b, int), np.array(u), np.array(of, int)
-        self.F = np.arange(len(a)).reshape(-1, 3)
+        keep = np.repeat(self._whole(m), 3)
+        self.a, self.b, self.u, self.of = self.a[keep], self.b[keep], self.u[keep], self.of[keep[::3]]
+        self.F = np.arange(len(self.a)).reshape(-1, 3)
+
+    def _whole(self, m: Model) -> np.ndarray:
+        """Which of the cut triangles stay. What the cut takes off its own piece of skin (a bit of a curled tail that crosses the
+        middle and comes back) would hang in the air, so of each piece of skin only the largest part is kept."""
+        def pieces(P, T):
+            _, w = np.unique(np.round(P / max(np.ptp(m.P), 1e-12), 6), axis=0, return_inverse=True)
+            T = w.ravel()[T]
+            n = int(T.max()) + 1
+            G = coo_matrix((np.ones(2 * len(T)), (np.r_[T[:, 0], T[:, 1]], np.r_[T[:, 1], T[:, 2]])), shape=(n, n))
+            return connected_components(G, directed=False)[1][T[:, 0]]
+
+        P = self.mix(m.P)
+        cut, was = pieces(P, np.arange(len(P)).reshape(-1, 3)), pieces(m.P, m.F)[self.of]
+        size = np.bincount(cut, np.linalg.norm(np.cross(P[1::3] - P[::3], P[2::3] - P[::3]), axis=1))
+        most = np.zeros(was.max() + 1)
+        np.maximum.at(most, was, size[cut])
+        return size[cut] >= most[was]
 
     def mix(self, X: np.ndarray) -> np.ndarray:
         u = self.u.reshape(-1, *([1] * (X.ndim - 1)))

@@ -50,6 +50,9 @@ def test_what_it_says_and_the_regions_a_game_can_drop(made):
     limbs = {f"{leg}_{half}" for leg in B.LEGS for half in ("upper", "lower")}
     assert limbs | {"body", "neck", "head"} <= set(ans["regions"]) <= limbs | {"body", "neck", "head", "tail"}
     names = {p["name"] for p in m.inside["parts"]}
+    # fitting is what keeps them: pushed in nowhere, most would be left out
+    assert len(names) >= 135 and {"jaw", "belly_wall_l", "belly_wall_r", "neck_core", "thigh_bone_l", "thigh_bone_r"} <= names, ans["left_out"]
+    assert all(0 < x["of_body_length"] <= AN.BEARABLE and x["name"] in names for x in ans["shows"]) and ans["eyes"] in ("found", "not found")
     assert not names & {x["name"] for x in ans["left_out"]} and all(x["why"] for x in ans["left_out"])
 
 
@@ -96,6 +99,24 @@ def test_the_same_code_makes_metal_and_wood_from_another_table(made):
     assert {(p.name, p.region, p.material) for p in got.parts} == {
         ("crate", "body", "wood"), ("strut_l", "back_l_upper", "metal"), ("strut_r", "back_r_upper", "metal")}, got.left_out
     assert {p.material for p in got.parts} <= set(IN.MATERIALS)
+
+
+def test_however_many_clips_the_moments_are_capped(made, monkeypatch):
+    m = copy.deepcopy(made[1])
+    m.clips = [{**m.clips[0], "name": f"clip_{i}"} for i in range(9)]
+    for most in (6, 40):
+        monkeypatch.setattr(AN, "MOMENTS", most)
+        clips, names = AN._poses(m)
+        n = [len(Pw) for Pw, _ in clips.values()]
+        assert sum(n) <= most and min(n) >= 1 and list(clips) == names and names[-1] == "its own trot"
+
+
+def test_a_clip_nothing_fits_does_not_make_it_run_on(made, monkeypatch):
+    monkeypatch.setattr(AN, "MOMENTS", 6)
+    monkeypatch.setattr(AN, "LOOKS", 1)
+    m = copy.deepcopy(made[1])
+    ans = IN.make(m, {})
+    assert ans["left_out"] and len(ans["left_out"]) > len(made[0]["left_out"]), "it stops, and says what did not get in"
 
 
 def test_what_it_cannot_do_it_says(made, monkeypatch):

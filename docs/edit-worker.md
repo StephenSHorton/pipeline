@@ -200,7 +200,7 @@ The arguments are the table's (`GET /api/<name>`), which is the source of truth 
 | `bone_add`, `bone_set` | yes | `name`, `parent`, `head`, `tail` | the bone |
 | `skin_auto` | yes | none | `{corners_weighted, largest_jump, leg_tops}`; `leg_tops.used` is how the skin round the tops of a four-legged animal's legs was made: `muscle` (over a soft body its own walk and trot move, D60), `tied` (the plain rule) or `heat` (as every other part), and `why` when it is not `muscle`. The muscle takes most of a minute on 1,100 triangles; above 4,000 it is left out |
 | `weights` | yes | `bone`, `select`, `value`, `blend` | `{spots_set, corners_changed, across_cut, largest_jump}` |
-| `inside_make` | yes | `maker` (`anatomy`) | `{parts, regions, materials, triangles, maker, left_out: [{name, why}], slimmed: [names], fitted_to: [clips], moments, bones_that_give: [{bone, of_body_length}]}`; replaces the inside parts there were (D61) |
+| `inside_make` | yes | `maker` (`anatomy`) | `{parts, regions, materials, triangles, maker, left_out: [{name, why}], slimmed: [names], shows: [{name, of_body_length}], eyes: "found" or "not found", fitted_to: [clips], moments, bones_that_give: [{bone, of_body_length}]}`; replaces the inside parts there were (D61) |
 | `inside_remove` | yes | `region` | `{removed, left}`; without `region`, all of them |
 | `clip` | yes | `name`, `seconds`, `fps`, `loop` | the clip; clips already there are kept |
 | `keys` | yes | `clip`, `bone`, `channel` (`rx`, `ry`, `rz`, `x`, `y`, `z`), `keys: [[time, value, ease]]`, eases `linear`, `in`, `out`, `inout`, `hold`, `step`, `back`, `spring` | the keys |
@@ -224,9 +224,12 @@ of it and refuses by the part's name. A new maker also goes in the `inside_make`
 **`anatomy`** (`inside_anatomy.py`), the only maker: the muscle, tendon and bone of a four-legged animal from `rig_auto`, with
 the bones and skin weights done and at most 4,000 triangles of skin. Its regions are `front_l_upper`, `front_l_lower` and so on
 for each leg, `body`, `neck`, `head`, `tail`. It is fitted to the session's clips and the skeleton's own walk and trot (`fitted_to`),
-at most 120 `moments` of them, fewer on a skin of over 2,000 triangles. Make the clips first: a new clip does not make the parts
+at most 120 `moments` of them in all, fewer on a skin of over 2,000 triangles; with more clips than moments some clips are not looked at, and
+`fitted_to` leaves them out. A part that does not fit is tried five more ways, thinner and laid round the bones. `LOOKS` caps the whole work: a clip that
+nothing can follow ends in a longer `left_out`, not in a run past the core's wait. Make the clips first: a new clip does not make the parts
 out of date, but they were not fitted to it. `left_out` has every part with no room under this skin; `slimmed` those that
-went in thinner; `bones_that_give` the leg bones whose bone parts bend with the skin, and how far, as a share of the body's length.
+went in thinner; `shows` those that stay though they come out of the skin a little in some moment (at most 0.004 of the body's length, `BEARABLE`:
+better than a hole all the time); `eyes` whether the skull was slid along the head to eyes painted on both sides; `bones_that_give` the leg bones whose bone parts bend with the skin, and how far, as a share of the body's length.
 
 The parts are rows in `inside_table.py`, one table a body plan (`digitigrade`, `unguligrade`), written as places along and round
 lines of the body and shares of the way to the skin, never lengths. A row has a shape (`strap`, `shell` or `rod`), a material and a

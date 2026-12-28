@@ -995,11 +995,8 @@ fn undo_after_a_paint_puts_the_maps_back() {
     let dir = w.asset.join("edits").join(&id);
     let tex = dir.join("model/tex/baseColor.png");
     let paint = |c: [u8; 3]| {
-        w.call(
-            "paint",
-            json!({"session": id, "select": "legs", "colour": c}),
-        )
-        .unwrap()
+        w.call("paint", json!({"session": id, "select": "legs", "colour": c}))
+            .unwrap()
     };
     paint([24, 24, 28]);
     assert_eq!(std::fs::read_to_string(&tex).unwrap(), "[24, 24, 28]");
@@ -1012,10 +1009,7 @@ fn undo_after_a_paint_puts_the_maps_back() {
         "undo puts the first paint's map back"
     );
     w.call("undo", json!({"session": id})).unwrap();
-    assert!(
-        !tex.exists(),
-        "undo past the first paint gives the opened maps"
-    );
+    assert!(!tex.exists(), "undo past the first paint gives the opened maps");
     let state: Value =
         serde_json::from_slice(&std::fs::read(dir.join("model/state.json")).unwrap()).unwrap();
     assert!(state.get("maps_changed").is_none());

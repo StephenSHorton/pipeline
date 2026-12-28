@@ -106,7 +106,7 @@ def _read_all(g: GLB) -> dict:
     s = J["skins"][0]
     joints = s["joints"]
     return {"skin": ({k: acc(i) for k, i in p["attributes"].items()}, acc(p["indices"])),
-            "material": (J.get("materials") or [None])[p.get("material", 0)],
+            "material": J["materials"][p["material"]] if "material" in p else None,      # none named is not the first of an inside part's
             "pictures": [g.view_bytes(i["bufferView"]) for i in J.get("images", [])],
             "skeleton": (joints, [J["nodes"][j] for j in joints], acc(s["inverseBindMatrices"])),
             "clips": [(a["name"], a.get("extras"), [c["target"] for c in a["channels"]],

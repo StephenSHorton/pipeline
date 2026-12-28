@@ -122,7 +122,7 @@ def back_side(m: Model, w: Writer, J: dict) -> None:
     att = {k: v for k, v in p["attributes"].items() if k in ("POSITION", "TEXCOORD_0", "JOINTS_0", "WEIGHTS_0")}
     att["NORMAL"] = w.accessor(N.astype(np.float32), 5126, "VEC3", ARRAY)
     idx = w.accessor(np.arange(len(corners)).reshape(-1, 3)[:, ::-1].ravel().astype(np.uint32), 5125, "SCALAR", ELEMENT)
-    old = (J.get("materials") or [{}])[p.get("material", 0)].get("pbrMetallicRoughness", {})
+    old = (J["materials"][p["material"]] if "material" in p else {}).get("pbrMetallicRoughness", {})
     pbr = {"baseColorFactor": [0.12, 0.12, 0.12, 1.0], "metallicFactor": 0.0, "roughnessFactor": 1.0}
     if "baseColorTexture" in old:
         pbr["baseColorTexture"] = old["baseColorTexture"]

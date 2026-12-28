@@ -1409,8 +1409,9 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
 - **The anatomy maker** (`stages/edit/inside_anatomy.py`): one table of parts a body plan (paws, hooves), one code path, no number
   for any one animal. A part is written as places round a line of the body and a share of the way from there to the skin,
   so a fat pig gets fat muscles. A corner near the skin goes where the skin over it goes, a deep one with its bone. Then every part is
-  pushed in until it stays under the skin in the session's clips and the skeleton's own walk and trot. A part with no room is tried once
-  slimmer, then left out, and the answer says why. The prototype's soft-body solve, helper bones and hand-tuned meshes are gone.
+  pushed in until it stays under the skin in the session's clips and the skeleton's own walk and trot. A part with no room is tried
+  again slimmer and round the bones, then left out, and the answer says why. The skull is slid along the head until its sockets lie at
+  the painted eyes, if both are found. Bones that meet at a joint share their ends, and a sleeve and cords of tendon run across each joint. The prototype's soft-body solve, helper bones and hand-tuned meshes are gone.
 - **What is not flesh** goes the same way: a row names its material, and a table of metal and wood makes parts through the same code.
   That is a test, not something the app offers: no robot or golem has been designed yet, and the lines are a four-legged body's. The
   metal rod along every bone that first proved the store is a test helper now (`tests/rods.py`).
@@ -1420,30 +1421,35 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
 - **Kept or left out:** `edit_save` takes `inside`, default false. The session closes with the save, so parts left out are gone;
   the answer says so. Kept, `with_inside.glb` stands beside the master: the same skin, bones and clips, and one named mesh a region
   and material (`inside_front_l_lower_bone`), so a game can hide or drop one limb's. `check_master` compares the two files' skins byte
-  for byte. The master and every engine file it gives are the same either way.
+  for byte. The master and every model, texture and script file for an engine are the same bytes either way; `asset.json` and the engines'
+  `manifest.json` gain an `inside` entry.
 - **Engines:** Unreal gets one skeletal mesh a region on the skin's skeleton (`SK_<stem>_inside_<region>.glb`), because its importer
   may join meshes of one file; Roblox gets `<stem>_with_inside.glb`, every mesh on the same bones. s&box still gets no rigs (D53).
 - **To look:** `show` in look, and on a session in present: the skin (default), inside, or half (the skin of the model's right side
   only). Half cuts a copy for the picture. The session's skin is never cut, and there are no cut caps.
 - **Measured** through the worker, on the animals of D60:
 
-  | | parts | triangles | left out | processor time | version's file, without and with |
+  | | parts | triangles | left out | made in, by the clock | version's file, without and with |
   |---|---|---|---|---|---|
-  | dog | 156 | 5,396 | 0 | 76 s | 2.16 and 3.15 MB |
-  | horse | 141 | 4,958 | 3 | 111 s | 2.00 and 2.92 MB |
-  | pig | 139 | 4,912 | 5 | 138 s | 1.94 and 2.84 MB |
+  | dog | 159 | 5,984 | 1 | 158 s | 2.16 and 3.25 MB |
+  | horse | 143 | 5,476 | 4 | 137 s | 2.00 and 3.01 MB |
+  | pig | 143 | 5,476 | 4 | 89 s | 1.94 and 2.95 MB |
 
   The skin's corners are at exactly the same places in every frame of the walk with and without the parts, and the master is the
-  same bytes. Of 5,000 random places on the parts in each frame of the walk, none was outside the skin on the dog and horse, and
-  one of 205,000 on the pig (0.09% of its length out). On the very busy Mac it took 94 to 209 s by the clock; on a skin of 3,980
-  triangles 196 s of processor time and 302 s by the clock.
+  same bytes. Of 5,000 random places on the parts in each frame of the walk, two of 185,000 were outside the skin on the dog, none on the
+  horse and two of 205,000 on the pig (at most 0.1% of its length out). The Mac was very busy; there a skin of 3,980 triangles took 430 s. With
+  six more clips (sit, graze, look and others) the dog keeps 156 parts, ribcage and skull among them, and with a cut mouth and a bark
+  its jaw. A clip that turns every bone 80 degrees stops at the cap, after 540 s, with many parts left out. In the walk no two bones that meet are
+  more than 0.93% of the body's length apart (3.7% before).
 - **Known limits of the anatomy:**
   - The upper forelegs are weak. A stiff bone does not fit under the skin near the elbow, so the bone parts bend: up to 1.6% of the body's
-    length on dog and pig, 6.7% on the horse. The skin weights or joints there are the likely cause; that is not proved.
-  - Left and right are fitted each by itself and can differ, even in which parts there are (the pig's right foreleg lacks its
-    upper bone). A horse's tail of hair and a pig's curled tail get no parts.
-  - In poses it was not fitted to, parts come through: in D60's nine fixed poses at most 1.4% of places on the dog, 1.2% on the
-    horse and 2.5% on the pig (all grazing), up to 5% of the body's length out.
+    length on the dog, 3.0% on the pig, 5.1% on the horse. The skin's own weights are why: at the top of the pig's right forearm 72% of
+    them are the trunk's and head's bones and 28% the forearm's, so the skin there does not go with the leg. Better parts there need better weights.
+  - Left and right are fitted each by itself and can differ. 18 of 74 pairs on the dog, 21 of 67 on the horse and 21 of 67 on the pig differ
+    more than 1.5 times in volume, most in the forelegs. The skins and their weights are not the same left and right either. The dog lacks its right knee sleeve, the horse
+    its right hock's, the pig its right elbow's. Tendon ends stand loose at some joints, and the dog's rump steps where its tail begins. A horse's tail of hair and a pig's curled tail get no parts.
+  - In poses it was not fitted to, parts come through: in D60's nine fixed poses at most 1.1% of places on the dog, 1.1% on the
+    horse and 2.7% on the pig (grazing and the longest reach), up to 5% of the body's length out.
   - Muscles do not bulge. They follow the skin; their widths and depths are picks guided by old dissection books.
   - Parts overlap inside, and a cut limb has no cut face: a game has to cover the stump.
   - It was not used to shape a model's skin. That idea is open.

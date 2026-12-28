@@ -99,6 +99,17 @@ def test_kept_the_skin_moves_exactly_the_same(w, tmp_path):
     J = both.g.J
     assert [x["name"] for x in J["meshes"][1:]] == ["inside_arm_metal", "inside_body_metal", "inside_lamp_metal"]
     assert J["meshes"][3]["extras"]["parts"] == ["rod_lamp", "rod_lamp_end"], "a limb's bones are one region"
+    # each part is in the file where the session has it, on the bones the session hangs it on
+    m = Model.load(w.session / "model")
+    names = [J["nodes"][j]["name"] for j in J["skins"][0]["joints"]]
+    for x in J["meshes"][1:]:
+        at = {k: both.g.accessor(i) for k, i in x["primitives"][0]["attributes"].items()}
+        ps = [p for p in m.inside["parts"] if p["name"] in x["extras"]["parts"]]
+        P, W = (np.concatenate([p[k][p["F"]].reshape(-1, p[k].shape[1]) for p in ps]) for k in ("V", "W"))
+        got = np.zeros((len(P), len(names)))
+        np.add.at(got, (np.arange(len(P))[:, None], at["JOINTS_0"].astype(int)), at["WEIGHTS_0"])
+        assert np.abs(at["POSITION"] - P).max() < 1e-6
+        assert np.abs(got[:, [names.index(n) for n in m.bone_names()]] - W).max() < 1e-6, x["name"]
     # a changed skin, or a file that is not the one named, is caught
     f = tmp_path / "kept/with_inside.glb"
     g = GLB.load(f)
@@ -113,6 +124,39 @@ def test_kept_the_skin_moves_exactly_the_same(w, tmp_path):
     doc["inside"]["sha256"] = hashlib.sha256(bad).hexdigest()
     (tmp_path / "kept/asset.json").write_text(json.dumps(doc))
     assert "skin CHANGED" in fail()[0]
+
+
+def test_a_skin_without_a_material_is_not_an_inside_part_s(rigged, tmp_path):
+    m = Model.load(rigged)
+    IN.put(m, *rods.rods(m), "rods")
+    for k in ("materials", "textures", "images", "samplers"):
+        m.g.J.pop(k, None)
+    for x in m.g.J["meshes"]:
+        for p in x["primitives"]:
+            p.pop("material", None)
+    pack.save(m, tmp_path, inside=True)
+    import with_inside as WI
+    rows = WI.check(GLB.load(tmp_path / "master.glb"), tmp_path, json.loads((tmp_path / "asset.json").read_text()))
+    assert len(rows) == 5 and all(r["status"] == "ok" for r in rows), rows
+
+
+def test_half_leaves_no_scrap_in_the_air(rigged):
+    """A band that crosses the middle and comes back, as a curled tail does: its cut-off end is not drawn."""
+    m = Model.load(rigged)
+    x = np.array([-1, -.6, -.2, .4, 1, .4, -.1]) * np.abs(m.P[:, 0]).max()
+    y = np.array([0, 0, 0, 0, .1, .2, .2])
+    m.P = np.array([[a, b, c] for a, b in zip(x, y) for c in (0., .1)])
+    m.F = np.array([t for i in range(0, 12, 2) for t in ((i, i + 1, i + 2), (i + 1, i + 3, i + 2))])
+    for flip in (1, -1):              # whichever side is the model's right
+        m.P[:, 0] *= flip
+        h = IN.Half(m)
+        P = h.mix(m.P)
+        assert len(h.F) == len(h.of) == len(P) // 3 > 0
+        _, k = np.unique(np.round(P, 9), axis=0, return_inverse=True)
+        seen = {int(k.ravel()[0])}
+        for _ in range(len(h.F)):
+            seen |= {int(i) for t in k.ravel()[h.F] if seen & set(t.tolist()) for i in t}
+        assert seen == set(k.ravel().tolist()), "one piece"
 
 
 def test_a_snapshot_carries_them_and_a_change_makes_them_out_of_date(w, tmp_path):

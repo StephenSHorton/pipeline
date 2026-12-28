@@ -29,6 +29,7 @@ import clips as CL
 import inside_look as paint
 import inside_table as tables
 import muscle_geom as G
+import raster as RA
 import walk as WK
 from model import Refused
 from muscle_contact import closest
@@ -37,12 +38,14 @@ LIMB = {"S": "front_shoulder", "H": "front_upper", "R": "front_lower", "C": "fro
         "F": "back_thigh", "T": "back_shin", "M": "back_foot", "V": "back_toe"}
 LEG = {**dict.fromkeys("SHRCU", "front"), **dict.fromkeys("FTMV", "back")}
 GAP, GAP_MIN, GAP_MAX = 0.09, 0.0045, 0.012   # skin over the parts: share of the way in, and its bounds, shares of the body's length
+BEARABLE = 0.004                              # a part that no try gets nearer than this stays, and is named in `shows`
 SHOWS = 0.0005                                # what comes out less than this does not count, shares of the body's length
 REST, MOVING = 0.0015, 0.0006                 # least depth asked for at rest and in the clips, shares of the body's length
 CRUSHED = 0.35                                # a part that keeps less of its volume than this is left out
 ROUNDS = 26
 MOMENTS, WORK = 120, 240_000                  # the most moments of the clips the parts are fitted to; and of moments times triangles of skin
 MOST = 4000                                   # triangles of skin; muscle.py's own limit
+LOOKS = 135e6                                 # the most moments times places on the parts looked at, so that no clip makes it run on for ever
 NEEDS = ("hips", "spine_1", "spine_2", "chest", "neck_1", "neck_2", "head", *(f"{n}_{s}" for n in LIMB.values() for s in "lr"))
 ROUGH, FINE = 0.020, 0.009                    # how close together places on the parts are looked at, shares of the body's length
 
@@ -126,16 +129,20 @@ class Body:
         self.rear = min(end, .3 * self.size) / (sh[2] - hip[2]) if np.isfinite(end) else .25   # hip joints to the rump's end
         a, b = self.h[self.ix("chest")], self.h[self.ix("head")]
         nk = [self.ix(k) for k in ("chest", "neck_1", "neck_2", "head")]
-        self.line["N"] = self._line("N", a, b, np.array([0., 1, 0]), -0.1, 1.05, centre=False)
+        self.line["N"] = self._line("N", a, b, np.array([0., 1, 0]), -0.6, 1.05, centre=False)
         at = [(self.h[j] - a) @ (b - a) / ((b - a) @ (b - a)) for j in nk[1:3]] + [0.97]
         self.line["N"]["bones"] = (nk, np.array(at), 0.06)
         j = self.ix("head")
-        self.line["K"] = self._line("K", self.h[j], self.t[j], np.array([0., 1, 0]), 0, 1)
+        self.line["K"] = self._line("K", self.h[j], self.t[j], np.array([0., 1, 0]), -.5, 1, sound=.2)
         self.line["K"]["bones"] = ([j], np.zeros(0), 1)
+        self.eye, self.eye_seen = tables.EYE, False
+        self.looked = 0                           # moments times places looked at so far (LOOKS)
+        self.by_bone = 0.                         # the muscles of a leg are laid round the middle of its skin (0), its bones (1), or between
         tail = [i for i, k in enumerate(self.names) if k.startswith("tail_")]
         if len(tail) >= 2 and self.part["tail"].sum() > 5:
             self.tail = np.r_[self.h[tail], self.t[tail[-1:]]]
             self.tail_bones = tail
+            self.rump = np.array([np.interp(-.8 * self.rear, self.line["B"]["ga"], self.line["B"]["O"][:, k]) for k in range(3)])
             for i in range(1, len(self.tail) - 1):           # the line runs down the middle of the tail
                 e = unit(self.tail[i + 1] - self.tail[i - 1])
                 x = unit(np.array([1., 0, 0]) - e * e[0])
@@ -149,11 +156,45 @@ class Body:
     def ix(self, n):
         return self.names.index(n)
 
+    def find_eyes(self, shade):
+        """Where the eyes are painted: a dark spot in lighter skin on both sides of the head, the same way along and round it.
+        The table's head is written with its eyes at tables.EYE, and `place` slides its places so that they lie on these.
+        shade: (triangles, shares) -> how light the skin is there, 0 to 1. With no such pair the table's own place stays."""
+        L = self.line["K"]
+        a, g = np.arange(-.05, .75, .02), np.arange(0, 121, 4.)
+        lum = []
+        for s in (1., -1.):
+            O = np.repeat(np.stack([np.interp(a, L["ga"], L["O"][:, i]) for i in range(3)], 1), len(g), 0)
+            D = np.tile(self._round(np.repeat([[L["up"], L["side"] * s]], len(g), 0), g), (len(a), 1))
+            d, tri, b = self.hit(O, D, "K")
+            lum.append(np.where(np.isfinite(d), shade(tri, np.clip(b, 0, 1)), np.nan).reshape(len(a), len(g)))
+        da, dg = np.meshgrid(np.arange(-7, 8), np.arange(-7, 8), indexing="ij")
+        far = np.hypot(da, dg)
+        spot, ring = far <= 1.6, (far > 3.5) & (far <= 6.5)
+        score = np.full((2, len(a), len(g)), -1.)
+        for q in range(2):
+            p = np.pad(lum[q], 7, constant_values=np.nan)
+            for i in np.where((a > .08) & (a < .62))[0]:
+                for j in np.where((g >= 24) & (g <= 92))[0]:
+                    w = p[i:i + 15, j:j + 15]
+                    if np.isfinite(w[spot]).mean() > .8 and np.isfinite(w[ring]).mean() > .55:
+                        score[q, i, j] = np.nanmean(w[ring]) - np.nanmean(w[spot])
+        best = (0., None)
+        for i, j in zip(*np.where(score[0] > .10)):          # the two sides may be painted a little apart
+            i0, j0 = max(i - 3, 0), max(j - 3, 0)
+            o = score[1, i0:i + 4, j0:j + 4]
+            v = min(score[0, i, j], o.max())
+            if v > best[0]:
+                k = np.unravel_index(o.argmax(), o.shape)
+                best = (v, ((a[i] + a[i0 + k[0]]) / 2, (g[j] + g[j0 + k[1]]) / 2))
+        if best[0] > .10:
+            self.eye, self.eye_seen = (float(best[1][0]), float(best[1][1])), True
+
     def settle_bones(self, X, Pw, R):
         """Where the bones of the legs lie: not on the straight line between the joints, which can leave a thin or folding
         leg, but where a stiff bone stays deepest under the skin in every pose. X: the skin in each pose (the first at
         rest); Pw, R: the bones in each."""
-        self.mid, self.give, self.bent = {}, {}, []
+        self.mid, self.give, self.bent, self.core = {}, {}, [], {}
         self.X, self.Pw, self.R = X, Pw, R
         at = np.linspace(0, 1, 6)
         self.skin = skin = [Skin(x, self.T, self.spots) for x in X]
@@ -190,6 +231,30 @@ class Body:
                     self.give[j] = np.zeros((6, len(self.names)))
                     self.give[j][:, j] = 1
                     self._ease(j, P.reshape(-1, m, 3)[5 * n:5 * n + 6], off)
+                for a, b in zip(js, js[1:]):             # where one bone's end gave, the next bone's end goes with it
+                    i, k = (self.give[a][5, a] < .999), (self.give[b][0, b] < .999)
+                    if i or k:
+                        frm, to = ((a, 5), (b, 0)) if i else ((b, 0), (a, 5))
+                        self.mid[to[0]][to[1]], self.give[to[0]][to[1]] = self.mid[frm[0]][frm[1]], self.give[frm[0]][frm[1]]
+                for f, j in zip(chain, js):
+                    self.core[j] = self._middle(j, end + "_" + s) if f in "RCUTMV" else self.mid[j]
+
+    def _middle(self, j, leg):
+        """The middle of the skin round a lower leg, which its muscles are laid round. The bones may lie well to one side of it,
+        and muscles measured from there would be thick on one side and thin on the other."""
+        C = self.mid[j].copy()
+        e = unit(self.t[j] - self.h[j])
+        x = unit(np.cross(e, [1., .3, .1]))
+        g = np.arange(12) * np.pi / 6
+        D = np.cos(g)[:, None] * x + np.sin(g)[:, None] * np.cross(e, x)
+        for _ in range(4):
+            d = self.hit(np.repeat(C, 12, 0), np.tile(D, (len(C), 1)), leg)[0].reshape(-1, 12)
+            pair = np.isfinite(d) & np.isfinite(np.roll(d, 6, 1))
+            d = np.where(pair, d, 0)
+            low = np.nanmedian(np.where(pair, d, np.nan), 1, keepdims=True) if pair.any(1).all() else self.size * .1
+            C = C + .5 * (np.minimum(d, 2 * low) @ D) / 6
+        C[1:-1] = .25 * C[:-2] + .5 * C[1:-1] + .25 * C[2:]
+        return C
 
     def _ease(self, j, P, off):
         """Where no stiff piece stays under the skin of a leg (skin that slides far over the bone), the line gives: it goes
@@ -211,10 +276,12 @@ class Body:
             w = w.reshape(len(p), 8, -1).sum(1)
             ok = w.sum(1) > 0
             w = four(np.where(ok[:, None], w, stiff[i]))
+            away = move(p, np.broadcast_to(stiff[i], w.shape), self.h, self.Pw, self.R)
             best = low[i] - .001 * self.size
             for q in (.25, .5, .75, 1.):
                 u = (1 - q) * stiff[i] + q * w
                 d = self.deep(p, u, need * 1.4) - .003 * self.size * off
+                d -= .1 * np.linalg.norm(move(p, u, self.h, self.Pw, self.R) - away, axis=2).max(0)          # and near where a stiff one goes
                 k = d.argmax()
                 if d[k] > best + .0005 * self.size:
                     best, self.mid[j][i], W[i] = d[k], p[k], u[k]
@@ -230,8 +297,7 @@ class Body:
         a = np.linspace(.1, len(self.tail) - 1.4, 24)
         i = a.astype(int)
         p = self.tail[i] + (a - i)[:, None] * (self.tail[i + 1] - self.tail[i])
-        rump = np.array([np.interp(-.8 * self.rear, self.line["B"]["ga"], self.line["B"]["O"][:, k]) for k in range(3)])
-        p = np.concatenate([p, rump + np.linspace(0, .95, 12)[:, None] * (self.tail[0] - rump)])         # and joins the body
+        p = np.concatenate([p, self.rump + np.linspace(0, .95, 12)[:, None] * (self.tail[0] - self.rump)])         # and joins the body
         return max(self.skin[0].outside(p, 1e-6)[1].max(initial=0), 0)
 
     def deep(self, P, W, enough):
@@ -305,8 +371,9 @@ class Body:
         A = self.V[self.T[k, 0]]
         return k, A, self.V[self.T[k, 1]] - A, self.V[self.T[k, 2]] - A
 
-    def hit(self, O, D, skin):
-        """first place each ray leaves the skin: (distance or inf, triangle, shares of its corners)"""
+    def hit(self, O, D, skin, last=None):
+        """first place each ray leaves the skin: (distance or inf, triangle, shares of its corners). last: a reach; the last
+        place it leaves the skin within that instead, and also how thick the body is there (a jaw under an open mouth)."""
         k, A, E1, E2 = self.skins[skin]
         if not len(k):
             return np.full(len(O), np.inf), np.zeros(len(O), int), np.zeros((len(O), 3))
@@ -318,16 +385,25 @@ class Body:
         c = np.cross(q, E1[None])
         w = (c * D[:, None]).sum(-1) / de
         t = (c * E2[None]).sum(-1) / de
-        ok = (u >= -1e-6) & (w >= -1e-6) & (u + w <= 1 + 1e-6) & (t > 1e-6) & (D @ self.n[k].T > 0)
-        t = np.where(ok, t, np.inf)
-        i = t.argmin(1)
+        on = (u >= -1e-6) & (w >= -1e-6) & (u + w <= 1 + 1e-6) & (t > 1e-6)
+        out = D @ self.n[k].T > 0
         r = np.arange(len(O))
+        if last is None:
+            t = np.where(on & out, t, np.inf)
+            i = t.argmin(1)
+        else:
+            go, into = np.where(on & out & (t <= last), t, -np.inf), np.where(on & ~out, t, -np.inf)
+            i = go.argmax(1)
+            end = go[r, i]
+            thick = end - np.maximum(np.where(into < end[:, None], into, -np.inf).max(1), 0)
+            t = np.where(np.isfinite(go), go, np.inf)
         b = np.stack([1 - u[r, i] - w[r, i], u[r, i], w[r, i]], 1)
-        return t[r, i], k[i], b
+        return (t[r, i], k[i], b) if last is None else (t[r, i], k[i], b, thick)
 
-    def _line(self, skin, a, b, up, lo, hi, centre=True):
+    def _line(self, skin, a, b, up, lo, hi, centre=True, sound=-9.):
         """a straight line through the trunk, neck or head, put in the middle of the skin round it, and how far the skin
-        is at each place and angle with the holes (where a leg or an ear stands) filled from beside them"""
+        is at each place and angle with the holes (where a leg or an ear stands) filled from beside them. Before `sound` the
+        middle is not looked for (the throat hangs under the back of a head): it runs on as it is there."""
         t = unit(b - a)
         side = unit(np.cross(up, t))
         up = np.cross(t, side)
@@ -337,9 +413,9 @@ class Body:
             r = [self.hit(O, np.tile(s * up, (len(O), 1)), skin)[0] for s in (1, -1)]
             r = [np.where(np.isfinite(x), x, np.nan) for x in r]
             m = (r[0] - r[1]) / 2
-            ok = np.isfinite(m)
+            ok = np.isfinite(m) & (ga >= sound)
             m = np.interp(ga, ga[ok], m[ok]) if ok.any() else 0 * ga
-            m = np.clip(m, *np.percentile(m, [15, 85]))
+            m = np.clip(m, *np.percentile(m[ga >= sound], [15, 85]))
             m = np.convolve(np.pad(m, 3, "edge"), np.ones(7) / 7, "valid")
             O = O + m[:, None] * up
         D = self._round(np.repeat([[up, side]], len(gd), 0).reshape(-1, 2, 3), gd)
@@ -370,14 +446,17 @@ class Body:
             lo = min(lo, up)
         return w / w.sum()
 
-    def place(self, f, a, deg, side):
+    def place(self, f, a, deg, side, bone=False):
         """a place on line f: (start of the ray, its direction, the bones' shares, the skin it looks for, how far at most).
-        a: along the line. deg: round it, from the top (trunk, neck, head, tail) or the front (legs), 90 outward."""
+        bone: from where the leg's bones lie, not from the middle of its flesh. a: along the line. deg: round it, from the top (trunk, neck, head, tail) or the front (legs), 90 outward."""
         out = 1. if side == "l" else -1.
         if f in "BNK":
             L = self.line[f]
             if f == "B" and a < 0:
                 a *= self.rear
+            if f == "K":                                          # the table's head, slid so that its eyes are this one's
+                deg = float(np.interp(abs((deg + 180) % 360 - 180), (0, tables.EYE[1], 180), (0, self.eye[1], 180)) * np.sign((deg + 180) % 360 - 180))
+                a = float(np.interp(a, (-.5, 0, tables.EYE[0], 1), (-.5, 0, self.eye[0], 1)))
             O = np.array([np.interp(a, L["ga"], L["O"][:, i]) for i in range(3)])
             D = self._round(np.array([[L["up"], L["side"] * out]]), np.array([deg]))[0]
             d = (deg * out) % 360
@@ -388,6 +467,12 @@ class Body:
             return O, D, self._chain(a, *L["bones"]), f, R
         if f == "Q":
             p = self.tail
+            if a < 0:                                             # before its first bone: on into the rump, with the hips
+                O, D, w, *_ = self.place("Q", 0, deg, side)
+                w = np.zeros(len(self.names))
+                u = min(1., -a / .4)
+                w[self.tail_bones[0]], w[self.ix("hips")] = 1 - u, u
+                return O - a * (self.rump - O), D, w, "Q", np.inf
             i = int(np.clip(a, 0, len(p) - 1.001))
             O = p[i] + (a - i) * (p[i + 1] - p[i])
             t = unit(p[min(i + 1, len(p) - 1)] - p[max(i - (a - i < .3), 0)])
@@ -406,7 +491,7 @@ class Body:
         x = unit(x - t * (x @ t))
         fr = np.cross(x, t)
         fr = fr if fr[2] > 0 or (abs(fr[2]) < .3 and fr[1] > 0) else -fr
-        c = self.mid[j]
+        c = self.mid[j] if bone else self.core[j] + self.by_bone * (self.mid[j] - self.core[j])
         i = int(np.clip(a * 5, 0, 4))
         u = float(np.clip(a * 5 - i, 0, 1))
         w = (1 - u) * self.give[j][i] + u * self.give[j][i + 1]
@@ -445,7 +530,7 @@ class Shape:
     """One part while it is being fitted: corners, each with the way it may be moved in."""
 
     def __init__(self, row, side):
-        self.row, self.side = row, side
+        self.row, self.side, self.slim = row, side, False
         self.name = row["name"] + (f"_{side}" if row["side"] else "")
         end, _, half = row["region"].partition("_")                  # a limb's: front_l_upper
         self.region = f"{end}_{side}_{half}" if half else end
@@ -507,6 +592,11 @@ def strap(B, row, side, calm=0.):
     n = len(dep)
     O, D, Wb, most = np.array(O), np.array(D), np.array(Wb), np.array(most)
     R, Ws, on, tri, b = B.reach(O, D, skin, most)
+    solid = R
+    if row["last"]:                          # what hangs under a mouth that may be open: from the outside, no thicker than it is
+        d, tj, bj, thick = B.hit(O, D, skin[0], .7 * np.linalg.norm(B.t[B.ix("head")] - B.h[B.ix("head")]))
+        k = np.isfinite(d) & (np.arange(len(O)) >= m)          # behind the corner of the mouth is the throat: the first ring stays
+        R, tri, b, solid = np.where(k, d, R), np.where(k, tj, tri), np.where(k[:, None], np.clip(bj, 0, 1), b), np.where(k, thick, R)
     if not on.all():                         # no skin that way: as far as a stiff corner may go
         k = np.where(~on)[0]
         R[k] *= B.fit_in(O[k], D[k] * R[k, None], Wb[k], np.arange(len(k)))
@@ -520,6 +610,8 @@ def strap(B, row, side, calm=0.):
     dome = row["dome"] * th * np.abs(u) ** 1.6
     top = np.minimum(gap + (dep + dome) * R, .80 * R)
     low = np.minimum(gap + (dep + th) * R, .88 * R)
+    low = np.minimum(low, np.maximum(.9 * solid, gap))
+    top = np.minimum(top, .5 * solid)
     low = np.maximum(low, top + .02 * R)
     edge = np.abs(u) > .99
     idx = np.arange(n * m).reshape(n, m)
@@ -576,7 +668,8 @@ def shell(B, row, side, calm=0.):
     c = O[::k]
     v = np.r_[0, np.cumsum(np.linalg.norm(np.diff(c, axis=0), axis=1))]
     v = row["ends"][0] + (row["ends"][1] - row["ends"][0]) * v / v[-1]
-    return _finish(s, P, four(W), -D, .6 * r, np.arange(k) / k, v, n, k)
+    u, v = row.get("uv") or (np.arange(k) / k, v)
+    return _finish(s, P, four(W), -D, .6 * r, u, v, n, k)
 
 
 def rod(B, row, side, calm=0.):
@@ -584,9 +677,9 @@ def rod(B, row, side, calm=0.):
     s = Shape(row, side)
     C, r, Wb = [], [], []
     for (f, a, deg, out, thick) in row["at"]:
-        o, d, w, skin, most = B.place(f, a, deg, side)
+        o, d, w, skin, most = B.place(f, a, deg, side, not out)
         c = o + d * out * B.reach(o[None], d[None], [skin], np.array([most]))[0][0] if out else o
-        rays = [B.place(f, a, x, side) for x in range(0, 360, 45)]
+        rays = [B.place(f, a, x, side, not out) for x in range(0, 360, 45)]
         R = B.reach(np.tile(c, (8, 1)), np.array([x[1] for x in rays]), [x[3] for x in rays], np.array([x[4] for x in rays]))[0]
         C.append(c), r.append(np.broadcast_to(thick, 2) * R.min()), Wb.append(w)
     C, r, Wb = np.array(C), np.array(r), np.array(Wb)
@@ -611,11 +704,11 @@ def rod(B, row, side, calm=0.):
 MAKE = {"strap": strap, "shell": shell, "rod": rod}
 
 
-def shape(B, row, side):
+def shape(B, row, side, least=0.):
     """The part, going with the skin over it; or, where that skin folds or stretches so much that the part would too, going
-    more with the line it lies on, as little more as keeps its volume."""
+    more with the line it lies on, as little more as keeps its volume (from `least` on)."""
     best = None
-    for calm in (0., .35, .7, 1.):
+    for calm in (x for x in (0., .35, .7, 1.) if x >= least):
         s = MAKE[row["kind"]](B, row, side, calm)
         v = volume(np.concatenate([s.P0[None], move(s.P0, s.W, B.h, B.Pw, B.R)]), s.T) / s.vol0
         s.wild = max(1 - v.min(), (v.max() - 1) * .8)
@@ -732,10 +825,11 @@ def look_all(P, W, tris, t, b, B, skin, Pw, R, near, poses):
     return [np.concatenate(z) for z in zip(*G.shared(one, len(poses), 12))]
 
 
-def seat(shapes, B, X, Pw, R, few, log, skin=None):
+def seat(shapes, B, X, Pw, R, few, log, skin=None, most=1.):
     """move corners in, away from the skin they come near, until nothing comes out at rest or in the poses: first roughly
     in `few` of them, then finely in all. A part that gets no nearer to that in some rounds is given up. Ends with how
-    many places of each part are still out, and how far, by the fine look at every pose."""
+    many places of each part are still out, and how far, by the fine look at every pose. most: the share of LOOKS that may
+    be gone by the end of it."""
     heads = B.h
     if skin is None:
         skin = [None] * len(X)
@@ -757,8 +851,12 @@ def seat(shapes, B, X, Pw, R, few, log, skin=None):
         best, since = np.full(len(shapes), np.inf), np.zeros(len(shapes), int)
         for it in range(rounds):
             look = watch[~dead[part[watch]]]
+            if B.looked > LOOKS * most:                  # judge says what of it still comes out
+                break
+            B.looked += len(look) * len(poses)
             f, k, d, g = look_all(P0 + gone, W, tris, t[look], b[look], B, skin, Pw, R, .002 * B.size, poses)
             k = look[k]
+            B.looked += 15 * len(k)                      # what lies near the skin or out of it takes about that much longer
             need = d + margin[f]
             m = need > 0
             log(f"  under the skin, round {it}: {len(poses)} poses, {len(look)} places, {int((d > 0).sum())} out, deepest "
@@ -817,19 +915,24 @@ def judge(shapes, skin, Pw, R, B):
     """says of each part why it cannot stay, or nothing"""
     for s, (n, deep) in zip(shapes, check(shapes, skin, Pw, R, B)):
         now = volume(np.concatenate([s.P[None], move(s.P, s.W, B.h, Pw, R)]), s.T)
-        s.kept, s.swing, s.out, s.why, s.slim = float(now[0] / s.vol0), now / max(now[0], 1e-15), n, None, False
+        s.kept, s.swing, s.out, s.why = float(now[0] / s.vol0), now / max(now[0], 1e-15), n, None
         if s.kept < CRUSHED:
             s.why = f"no room under the skin: it would keep {max(s.kept, 0):.0%} of its volume"
         elif s.swing.min() < CRUSHED:
             s.why = f"it folds up in the clips: down to {s.swing.min():.0%} of its volume"
         elif deep > SHOWS * B.size:
             s.why = f"it still comes {deep / B.size * 1000:.1f} thousandths of the body's length out of the skin in the clips"
+        s.deep = deep / B.size
+        s.near = s.why is not None and s.kept >= CRUSHED and s.swing.min() >= CRUSHED and s.deep <= BEARABLE
 
 
-def make(V, T, W, names, heads, tails, parts, plan, clips, table=None, log=lambda s: None) -> Inside:
+def make(V, T, W, names, heads, tails, parts, plan, clips, table=None, log=lambda s: None, shade=None) -> Inside:
     """V, T: the welded skin. W: (spots, bones) its weights. names, heads, tails: the bones. parts: body.read's masks.
-    plan: "digitigrade" or "unguligrade", or give `table` rows of your own. clips: {name: (joint places, turns as matrices)}."""
+    plan: "digitigrade" or "unguligrade", or give `table` rows of your own. clips: {name: (joint places, turns as matrices)}. shade: how light the skin
+    is painted, (triangles, shares) -> 0 to 1, to find the eyes by."""
     B = Body(V, T, W, names, heads, tails, parts)
+    if shade is not None:
+        B.find_eyes(shade)
     rows = tables.PLANS[plan] if table is None else table
     Pw = np.concatenate([c[0] for c in clips.values()])
     R = np.concatenate([c[1] for c in clips.values()])
@@ -849,18 +952,44 @@ def make(V, T, W, names, heads, tails, parts, plan, clips, table=None, log=lambd
         for side in ("l", "r") if row["side"] else ("l",):
             shapes.append(shape(B, row, side))
     log(f"  {len(shapes)} parts shaped")
-    skin = seat(shapes, B, X, Pw, R, few, log)
+    rows_of = [s.row for s in shapes]
+    skin = seat(shapes, B, X, Pw, R, few, log, most=.6)
     judge(shapes, skin, Pw, R, B)
+    # What did not fit is tried again, slimmer and deeper, and laid round the bones; of these the one with most to it stays.
+    # Then, for what still does not fit, wholly round the bones, slimmer so, and slimmer still and going with them. (Where the skin of a leg
+    # goes with the trunk, as over many a forearm, there is little room, and it lies near the bones.)
     again = [i for i, s in enumerate(shapes) if s.why]
-    if again:                                    # a second try, slimmer and deeper, for what did not fit
-        log(f"  {len(again)} parts again, slimmer")
-        second = [shape(B, slim(shapes[i].row), shapes[i].side) for i in again]
+    for thin, by_bone, least in ((1, 0., 0.), (0, .5, 0.), (0, 1., 0.), (1, 1., 0.), (2, 1., 1.)):
+        if by_bone == 1:
+            again = [i for i in again if shapes[i].why]
+        if not again or B.looked > LOOKS:
+            break
+        log(f"  looked {B.looked / 1e6:.1f} million times; {len(again)} parts again: {thin} times slimmer" + ", round the bones" * (by_bone > 0))
+        B.by_bone = by_bone
+        second = []
+        for i in again:
+            row = rows_of[i]
+            for _ in range(thin):
+                row = slim(row)
+            second.append(shape(B, row, shapes[i].side, least))
+            second[-1].slim = thin > 0
         seat(second, B, X, Pw, R, few, log, skin)
         judge(second, skin, Pw, R, B)
         for i, s in zip(again, second):
-            if not s.why:
-                s.slim = True
+            now = shapes[i]
+            if s.why:
+                better = now.why and s.near and not (now.near and now.deep <= s.deep)
+            else:
+                better = now.why or s.kept * s.vol0 > now.kept * now.vol0
+            if better:
                 shapes[i] = s
+    B.by_bone = 0.
+    log(f"  looked {B.looked / 1e6:.1f} million times")
+    shows = []
+    for s in shapes:                             # a little of it in some moment is better than a hole all the time
+        if s.why and s.near:
+            s.why = None
+            shows.append(dict(name=s.name, of_body_length=round(float(s.deep), 4)))
     keep = [s for s in shapes if not s.why]
     left += [dict(name=s.name, why=s.why) for s in shapes if s.why]
     tex, tile = paint.atlas(sorted({s.row["tile"] for s in keep}))
@@ -874,7 +1003,7 @@ def make(V, T, W, names, heads, tails, parts, plan, clips, table=None, log=lambd
     if not keep:
         return Inside([], tex, left, {})
     sw = np.array([s.swing for s in keep])
-    rep = dict(bones_that_give=B.bent, slimmed=[s.name for s in keep if s.slim], parts=len(out),
+    rep = dict(shows=shows, eyes="found" if B.eye_seen else "not found", bones_that_give=B.bent, slimmed=[s.name for s in keep if s.slim], parts=len(out),
                triangles=int(sum(len(p.T) for p in out)), corners=int(sum(len(p.P) for p in out)), places_out=int(sum(s.out for s in keep)), poses=len(Pw),
                volume=dict(mean_change=float(np.abs(sw - 1).mean()), least=float(sw.min()), most=float(sw.max()),
                            worst=[(keep[i].name, round(float(sw[i].min()), 2), round(float(sw[i].max()), 2))
@@ -912,12 +1041,29 @@ def _poses(m) -> tuple[dict, list]:
     if not any(c.get("locomotion") == "in_place" for c in m.clips):
         every["its own walk"] = walk
     every["its own trot"] = trot
-    share = min(1.0, min(MOMENTS, WORK / len(m.F)) / sum(len(p) for p, _ in every.values()))
+    most = min(MOMENTS, int(WORK / len(m.F)))
+    names = list(every)
+    if len(names) > most:                       # more clips than moments: the last two (its own walk and trot), and others evenly
+        names = [names[i] for i in np.linspace(0, len(names) - 2, most - 2, endpoint=False).astype(int)] + names[-2:]
+    size = np.array([len(every[n][0]) for n in names])
+    least = np.minimum(size, min(4, most // len(names)))
+    free = most - least.sum()
+    count = np.minimum(size, least + ((size - least) * min(1., free / max((size - least).sum(), 1))).astype(int))
     out = {}
-    for name, (Pw, Qw) in every.items():
-        k = np.linspace(0, len(Pw), max(int(len(Pw) * share), min(len(Pw), 4)), endpoint=False).astype(int)
+    for name, n in zip(names, count):
+        Pw, Qw = every[name]
+        k = np.linspace(0, len(Pw), n, endpoint=False).astype(int)
         out[name] = (Pw[k], G.quat_mat(Qw[k]))
-    return out, list(every)
+    return out, names
+
+
+def _shade(m, mesh):
+    """how light the skin's picture is at places on its triangles; None without a picture"""
+    if "baseColor" not in m.tex or "TEXCOORD_0" not in m.A:
+        return None
+    c = mesh.corner_of[m.F]
+    uv = m.A["TEXCOORD_0"][m.F][(c[:, 0] != c[:, 1]) & (c[:, 1] != c[:, 2]) & (c[:, 2] != c[:, 0])]      # as mesh.T leaves them out
+    return lambda tri, b: RA.texel(m.tex["baseColor"], np.einsum("nc,nci->ni", b, uv[tri]))[:, :3] @ np.array([.3, .59, .11])
 
 
 def parts_of(m, args: dict):
@@ -940,7 +1086,7 @@ def parts_of(m, args: dict):
     W[mesh.corner_of] = np.asarray(m.W)
     clips, names = _poses(m)
     got = make(mesh.V, mesh.T, W, m.bone_names(), [b["head"] for b in m.bones], [b["tail"] for b in m.bones], body.parts,
-               m.rig.get("plan") or body.plan.name, clips)
+               m.rig.get("plan") or body.plan.name, clips, shade=_shade(m, mesh))
     if not got.parts:
         raise Refused("no part had room under this skin: " + "; ".join(f"{x['name']}: {x['why']}" for x in got.left_out[:4]))
     parts = []
@@ -953,5 +1099,5 @@ def parts_of(m, args: dict):
         np.add.at(w, (np.arange(len(c))[:, None], p.B[c]), p.W[c])
         parts.append({"name": p.name, "region": p.region, "material": p.material, "V": p.P[c], "F": back.reshape(-1, 3), "UV": u[:, 1:], "W": w})
     r = got.report
-    return parts, got.picture, {"left_out": got.left_out, "slimmed": r["slimmed"], "fitted_to": names, "moments": r["poses"],
+    return parts, got.picture, {"left_out": got.left_out, "slimmed": r["slimmed"], "shows": r["shows"], "eyes": r["eyes"], "fitted_to": names, "moments": r["poses"],
                                 "bones_that_give": [{"bone": n, "of_body_length": round(v / 1000, 4)} for n, v in r["bones_that_give"]]}
