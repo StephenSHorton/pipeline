@@ -358,8 +358,8 @@ says so. Events: `edit-event` `{asset, name, session, from, by, state (open, cha
 | `checkpoint` | Session | **`session`**, **`tag`** | everywhere | Name this point, to roll back to |
 | `rollback` | Session | **`session`**, **`tag`** | everywhere | Go back to a checkpoint; the changes after it are gone |
 | `edit_close` | Session | `asset`, **`session`** | everywhere | Close a session without saving; its folder is removed |
-| `edit_save` | Session | `by`, **`session`**, **`why`** | everywhere | Save the session as the asset's next version (Version N+1), beside the one it was opened from |
-| `look` | Look | `clip`, `colour_by`, `highlight`, **`session`**, `sheet`, `size`, `ticks`, `time`, `views`, `wire` | everywhere | Pictures of the model in the PSX look, textured, nearest texels |
+| `edit_save` | Session | `by`, `inside`, **`session`**, **`why`** | everywhere | Save the session as the asset's next version (Version N+1), beside the one it was opened from |
+| `look` | Look | `clip`, `colour_by`, `highlight`, **`session`**, `sheet`, `show`, `size`, `ticks`, `time`, `views`, `wire` | everywhere | Pictures of the model in the PSX look, textured, nearest texels |
 | `measure` | Inspect | `a`, `b`, **`session`**, **`what`** | everywhere | Bounds, height, or the distance between two points, in metres |
 | `slice` | Inspect | **`axis`**, `bins`, **`session`**, `within` | everywhere | Triangle counts in bands along an axis, with gaps flagged: how a lip line or a hinge is found |
 | `paint_at` | Inspect | `box`, `point`, `select`, **`session`** | everywhere | The paint at a point, box or selection, and the darkest spot there |
@@ -386,6 +386,8 @@ says so. Events: `edit-event` `{asset, name, session, from, by, state (open, cha
 | `bone_set` | Rig | `head`, **`name`**, `parent`, **`session`**, `tail` | everywhere | Move or re-parent a bone (changes the model) |
 | `skin_auto` | Rig | **`session`** | everywhere | Weight every corner to the skeleton (changes the model) |
 | `weights` | Rig | `blend`, **`bone`**, **`select`**, **`session`**, **`value`** | everywhere | Set a bone's weight on a selection (changes the model) |
+| `inside_make` | Rig | `maker`, **`session`** | everywhere | Put parts inside the skin (what shows when a game opens the model up), on its own bones (changes the model) |
+| `inside_remove` | Rig | `region`, **`session`** | everywhere | Take the inside parts out: all, or one region's (changes the model) |
 | `clip` | Animate | `fps`, `loop`, **`name`**, **`seconds`**, **`session`** | everywhere | Add a clip (the clips already there are kept) (changes the model) |
 | `keys` | Animate | **`bone`**, **`channel`**, **`clip`**, **`keys`**, **`session`** | everywhere | Key one channel of one bone in a clip (changes the model) |
 | `walk` | Animate | `back_bend`, `name`, **`session`** | everywhere | Make a walk for a four-legged animal, from its own legs and real size (changes the model) |

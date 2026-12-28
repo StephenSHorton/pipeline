@@ -203,6 +203,8 @@ fn box_() -> Value {
            "required": ["min", "max"], "additionalProperties": false, "description": "an axis-aligned box in metres"})
 }
 
+/// What of a model with inside parts is drawn (D61).
+pub const SHOWS: [&str; 3] = ["skin", "inside", "half"];
 pub const VIEWS: [&str; 6] = ["front", "back", "left", "right", "top", "three_quarter"];
 pub const EASES: [&str; 8] = [
     "linear", "in", "out", "inout", "hold", "step", "back", "spring",
@@ -264,6 +266,7 @@ fn shown(d: &str) -> Value {
             "session": t("string", "an open edit session's id: the model as it is now, not saved"),
             "at": t("string", "with session: \"opened\" (as it was opened) or a checkpoint's tag"),
             "back": {"type": "integer", "minimum": 1, "description": "with session: this many changes ago"},
+            "show": one_of(&SHOWS, "with session: the skin (default), its inside parts alone, or half: the skin of one side only, the inside parts showing on the other"),
             "file": t("string", "a .glb file, absolute path")},
         "additionalProperties": false, "description": format!("{d}: {{asset, n}}, {{session}} or {{file}}")})
 }
@@ -500,6 +503,7 @@ fn build() -> Vec<Command> {
             .help("Each model is named one of three ways: {asset, n} a finished version; {session} an open edit session as it is now, unsaved \
 changes and clips included; {file} a .glb file by its absolute path. For the state before your edit, with nothing saved or undone: {session, at: \"opened\"} \
 as the session opened it, {session, at: \"<checkpoint>\"} a checkpoint, or {session, back: 2} two changes ago. \
+A session with inside parts can show them: {session, show: \"half\"} (or \"inside\"). \
 The app copies every model as you ask, so the presentation still works after you go on editing, close the session or remove a file. \
 It comes forward at once, or, while the person types a note (held: true), waits as one line under the top bar: do not send it again. \
 All models turn under one camera and play on one clock; each row is framed to its own size, and before and now share a scale. \
@@ -601,8 +605,9 @@ bounds and height in metres, pieces, open edges and holes, the paint maps, skin,
 A set copied while a session was open holds that session twice; every other command then refuses it, naming both assets, and \
 edit_close with `asset` closes it in the one given."),
         row("edit_save", "Session", "Save the session as the asset's next version (Version N+1), beside the one it was opened from",
-            props(json!({"session": session(), "why": t("string", "one line: what changed and why"), "by": t("string", "who edited (default: as opened)")}), &["session", "why"]),
-            "{asset, n, checks, rows, triangles, triangles_from, pictures, rigged, files}", json!({"session": "dog-1a2b3c", "why": "Mouth opens; Bark clip", "by": "Claude Code"}),
+            props(json!({"session": session(), "why": t("string", "one line: what changed and why"), "by": t("string", "who edited (default: as opened)"),
+                "inside": t("boolean", "keep the inside parts in the version, for a game that opens the model up (default false: they are left out)")}), &["session", "why"]),
+            "{asset, n, checks, rows, triangles, triangles_from, pictures, rigged, files, inside}", json!({"session": "dog-1a2b3c", "why": "Mouth opens; Bark clip", "by": "Claude Code"}),
             |svc, _, a, ctx| edit::save(svc, a, ctx))
             .help("Writes takes/<N+1>/ (the number is taken at this moment) with export/<stem>/master.glb and asset.json, <stem>.glb, \
 settings.json and concept/ from the version it was opened from, edit.json (every call and answer) and edit/ (every \
@@ -611,7 +616,11 @@ with no change; when check_master fails the new master (its rows are given). The
 gives triangles and triangles_from as information, and the triangles row says the two counts and no limit. Its game files are then written in the background for every engine, as a made version's are (`files` says so; \
 list_versions shows them writing, then right or failed; a failure does not undo the save, and write_files tries again). A rigged \
 version's Unreal and Roblox files are one animated .glb each with its bones and every clip (D52); it gets no s&box files until \
-D53 is decided, and its files.note says so. The session is closed once saved."),
+D53 is decided, and its files.note says so. A session with inside parts (inside_make): they are left out unless inside is true, and \
+closing the session then loses them, so save with them when a game may want them. Kept, the version has with_inside.glb beside its \
+master: the same skin, bones and clips, and each limb's insides as named meshes of their own; Unreal gets one file a limb, Roblox \
+<stem>_with_inside.glb. The master and every other file are the same either way. `inside` in the answer says kept or left out; \
+inside parts that are out of date refuse the save when it is true. The session is closed once saved."),
         // ---- the edit worker's commands (docs/edit-worker.md) ----
         row("look", "Look", "Pictures of the model in the PSX look, textured, nearest texels",
             props(json!({"session": session(),
@@ -624,6 +633,7 @@ D53 is decided, and its files.note says so. The session is closed once saved."),
                 "ticks": t("boolean", "a metric ruler on the picture, labelled in the model's own metres"),
                 "wire": t("boolean", "darken the edges between the triangles you can see (where the mesh runs)"),
                 "sheet": t("boolean", "all the views side by side in one picture"),
+                "show": one_of(&SHOWS, "of a model with inside parts: the skin (default), the inside parts alone, or half: the skin of the model's right side only"),
                 "clip": t("string", "pose it at a clip's time"), "time": {"type": "number", "minimum": 0}}), &["session"]),
             "{pictures: [{name, rel, url, path}]}", json!({"session": "dog-1a2b3c", "views": ["front", "right"], "ticks": true, "wire": true, "sheet": true}), worker)
             .help("Draws on the CPU in the PSX look: base colour with nearest texels, times occlusion, two lights, flat faces. Each \
@@ -632,7 +642,9 @@ picture comes back as `path` (the PNG on this Mac: read it directly when you can
 triangles run. Named views: front (from +z), back, right (from -x: it faces right), left (from +x), top, three_quarter; a camera \
 {from, at} looks from `from` at `at` and shows a square |from - at| wide. `ticks` labels the model's own coordinates in metres \
 on the bottom and left edges, with the axis named (\"<- z (m)\" means z grows to the left). `highlight` marks a selection in \
-acid yellow. Refused: an unknown view, selection or bone, colour_by bone or weight:<bone> before skin_auto, a time past the \
+acid yellow. `show` inside or half draws the inside parts (inside_make), posed with the skin, from the model's left for half; \
+it takes no colour_by or highlight. Refused: inside parts that are not there or are out of date, an unknown view, selection or bone, \
+colour_by bone or weight:<bone> before skin_auto, a time past the \
 clip's end, a time without a clip.")
             .by_worker(),
         row("measure", "Inspect", "Bounds, height, or the distance between two points, in metres",
@@ -896,6 +908,18 @@ different (0 when they already had it). `blend` fades the weight out over that m
 cut); leave it 0 for a part that moves whole, as a jaw. `across_cut` names caps on the other side of a cut that still follow \
 the bone: give them their own side's bone (value 1 for head on lower_jaw_cap_rest).")
             .changes().by_worker(),
+        row("inside_make", "Rig", "Put parts inside the skin (what shows when a game opens the model up), on its own bones",
+            props(json!({"session": session(), "maker": one_of(&["rods"], "what makes them; rods (default): a metal rod along every bone, a stand-in")}), &["session"]),
+            "{parts, regions, materials, triangles, maker, summary}", json!({"session": "dog-1a2b3c"}), worker)
+            .help("Needs bones and skin weights first. The parts are kept beside the skin, never in it: every other command works on the skin \
+alone, and the skin's own files stay the same. Made again, they replace the ones there. `summary.inside` says what there is, and \
+`out_of_date` when the joints, the skin weights or the skin's shape changed since: then make them again (or undo); look, present and \
+edit_save will not show or keep them until you do. See them with look's show (inside, half) or in present. edit_save leaves them out \
+unless inside is true.")
+            .changes().by_worker(),
+        row("inside_remove", "Rig", "Take the inside parts out: all, or one region's",
+            props(json!({"session": session(), "region": t("string", "one of summary.inside.regions (front_l, head ...); left out: all of them")}), &["session"]),
+            "{removed, left, summary}", json!({"session": "dog-1a2b3c", "region": "tail"}), worker).changes().by_worker(),
         row("clip", "Animate", "Add a clip (the clips already there are kept)",
             props(json!({"session": session(), "name": t("string", ""), "seconds": {"type": "number", "exclusiveMinimum": 0, "maximum": 600},
                 "fps": {"type": "integer", "minimum": 1, "maximum": 120, "description": "default 30"}, "loop": t("boolean", "")}), &["session", "name", "seconds"]),
@@ -1410,6 +1434,8 @@ mod tests {
             "bone_add",
             "bone_set",
             "skin_auto",
+            "inside_make",
+            "inside_remove",
             "weights",
             "clip",
             "keys",

@@ -1395,6 +1395,34 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   - The seat of `sit` is a little shallower than before the joints moved. Animals rigged before this need `rig_auto`, `skin_auto`
     and `walk` again.
 
+### D61. What is under the skin: inside parts beside it, kept or left out at the save
+
+- **Problem:** a prototype put muscles and bones in one dog, as one mesh made for that dog. Stephen: "leave the muscles in for games
+  that want to use them for gore and dismemberment, and remove them for games that don't need that", and "we can do non-flesh
+  stuff too the same way". The edit worker, the check and the exporters all took a model to be one mesh.
+- **The skin stays that one mesh.** Inside parts are a second store beside it (`stages/edit/inside.py`: `inside.npz`, `inside.png`,
+  `inside.json` in the session's `model/`), so undo, checkpoints and a new worker carry them, and paint, shape and weights still
+  work on the skin alone. With none, no file has a byte more than before.
+- **A part** is a name, a region (one limb, the head, the body), a material (a word: flesh, bone, metal), a mesh and its weights
+  on the skeleton that is there. All parts share one small picture. It adds no bones, clips or morph targets. A maker is one
+  function that gives parts; `inside_make` runs it. The only one so far is `rods`, a metal rod along every bone: a
+  stand-in that also proves the case that is not flesh. The muscle maker comes next.
+- **Out of date:** the parts remember the joints, skin weights and skin shape they were made for. When one changes the summary says
+  so, and look, present and a save that keeps them refuse until they are made again. They do not follow by themselves.
+- **Kept or left out:** `edit_save` takes `inside`, default false. The session closes with the save, so parts left out are gone;
+  the answer says so. Kept, `with_inside.glb` stands beside the master: the same skin, bones and clips, and one named mesh a region
+  and material (`inside_front_l_metal`), so a game can hide or drop one limb's. `check_master` compares the two files' skins byte
+  for byte. The master and every engine file it gives are the same either way.
+- **Engines:** Unreal gets one skeletal mesh a region on the skin's skeleton (`SK_<stem>_inside_<region>.glb`), because its importer
+  may join meshes of one file; Roblox gets `<stem>_with_inside.glb`, every mesh on the same bones. s&box still gets no rigs (D53).
+- **To look:** `show` in look, and on a session in present: the skin (default), inside, or half (the skin of the model's right side
+  only). Half cuts a copy for the picture. The session's skin is never cut, and there are no cut caps.
+- **Measured** on dog, horse and pig with the rods: the files without inside parts are the same bytes as before this change, and in
+  the file with them the skin's corners are at exactly the same places in all frames of the walk.
+- **Known limits:** a saved rigged version still cannot be opened again, so its inside parts cannot be changed later. Not tried in
+  Unreal, Roblox Studio or any other engine; `import_unreal.py` does not import the Unreal ones, its manifest says how by hand.
+  Nothing yet checks that a part stays under the skin. In present, metal is drawn as plain paint, because the viewer has nothing for it to reflect.
+
 ## Open (not decided)
 
 - **FBX for rigs.** Narrowed by D52 to s&box alone: which file s&box gets for a rigged model is D53.

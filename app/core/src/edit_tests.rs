@@ -70,6 +70,8 @@ for line in sys.stdin:
         json.dump({"format": "pipeline-asset", "rig": rig, "mesh": {"triangles": st["triangles"]}, "size_m": {"y": 0.6}},
                   open(os.path.join(a["dir"], "asset.json"), "w"))
         out["result"] = {"files": ["master.glb", "asset.json"], "rigged": bool(rig), "clips": st["clips"], "summary": summary()}
+        if a["inside"]:
+            out["result"]["inside"] = "kept"
     elif cmd == "quit":
         print(json.dumps(out), flush=True); break
     print(json.dumps(out), flush=True)
@@ -509,6 +511,28 @@ fn a_hang_is_stopped() {
         .call("cut", json!({"session": id, "gap": 98}))
         .unwrap_err();
     assert!(r.error.contains("did not answer cut"), "{r:?}");
+}
+
+/// The choice to keep the inside parts reaches the worker, and its answer comes back; unasked, nothing is said (D61).
+#[test]
+fn save_passes_on_whether_the_inside_parts_stay() {
+    for (args, says) in [
+        (json!({}), Value::Null),
+        (json!({"inside": true}), json!("kept")),
+    ] {
+        let w = world();
+        let id = w.open();
+        w.call(
+            "bone_add",
+            json!({"session": id, "name": "jaw", "head": [0, 0, 0], "tail": [0, 0, 1]}),
+        )
+        .unwrap();
+        let mut a = json!({"session": id, "why": "x"});
+        a.as_object_mut()
+            .unwrap()
+            .extend(args.as_object().unwrap().clone());
+        assert_eq!(w.call("edit_save", a).unwrap()["inside"], says);
+    }
 }
 
 #[test]
@@ -971,8 +995,11 @@ fn undo_after_a_paint_puts_the_maps_back() {
     let dir = w.asset.join("edits").join(&id);
     let tex = dir.join("model/tex/baseColor.png");
     let paint = |c: [u8; 3]| {
-        w.call("paint", json!({"session": id, "select": "legs", "colour": c}))
-            .unwrap()
+        w.call(
+            "paint",
+            json!({"session": id, "select": "legs", "colour": c}),
+        )
+        .unwrap()
     };
     paint([24, 24, 28]);
     assert_eq!(std::fs::read_to_string(&tex).unwrap(), "[24, 24, 28]");
@@ -985,7 +1012,10 @@ fn undo_after_a_paint_puts_the_maps_back() {
         "undo puts the first paint's map back"
     );
     w.call("undo", json!({"session": id})).unwrap();
-    assert!(!tex.exists(), "undo past the first paint gives the opened maps");
+    assert!(
+        !tex.exists(),
+        "undo past the first paint gives the opened maps"
+    );
     let state: Value =
         serde_json::from_slice(&std::fs::read(dir.join("model/state.json")).unwrap()).unwrap();
     assert!(state.get("maps_changed").is_none());

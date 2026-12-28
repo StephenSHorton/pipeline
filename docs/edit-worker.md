@@ -86,6 +86,7 @@ A refusal:
     edit.json           core: the log, one entry per call (section 5)
     model/              worker: the live model, everything needed to go on (format the worker's own)
     model/tex/<map>.png worker: each map a paint changed (D49), lossless; state.json maps_changed lists them
+    model/inside.*      worker: the inside parts (D61), .npz, .png and .json; there only while the model has any
     snaps/<k>/          core: a copy of model/ after change k (k = 0 is the model as opened)
     pictures/           worker: every PNG a call drew
     worker.log          core: the worker's stderr
@@ -116,8 +117,12 @@ The core sends these; callers never see them by these names.
 | `open` | `master` (absolute path of the version's `export/<stem>/master.glb`, else `<stem>.glb`), `asset_json` (its asset.json or null), `stem`, `kind` (D34, or null), `height_m` (the asset's real height, D31, or null), `budget` (the kind's triangle budget), `faces` (the setting, or null), `settings` (the version's merged settings) | the summary (section 6). The worker resolves the kind as make-asset does (`stages/common/kinds.py`: the setting, the guess kept with the height, the asset's own words, else prop) and answers it with `kind_from`. It keeps the budget (`faces` when it is a number, else the kind's) with the model but does not answer it: an edit has no triangle budget (D41). The core keeps the worker's kind; its own budget is only the floor of check_master's limit at save. Reads the GLB with every map and extra, writes `model/`. A model it cannot hold is refused in words ("this model has 2 meshes; only one is supported") |
 | `load` | none | the summary, read back from `model/` |
 | `summary` | none | the summary |
-| `save` | `dir` (absolute, an empty folder the core made: the new version's `export/<stem>/`) | `{files: ["master.glb", "asset.json"], rigged, clips: [names], summary}`. Writes `dir/master.glb` **compacted** (no unused corners or bytes, so `check_master`'s `no_dense` and `no_extra_bytes` pass), with the material and all four maps kept, plus the skin and clips when there are any; and `dir/asset.json`: the opened asset.json (or, with none, what `stages/export/master/master.py` writes) with these fields brought up to date, named as master.py names them: `master.bytes` and `master.sha256` (of the new file; `master.from` = `{path, bytes, sha256}` of the opened master, `master.changes` = `[]`, `master.proof` = null), `size_m {x, y, z}` (rounded to 4 places, as check_master compares them), `bounds_m {min, max}`, `mesh {meshes, primitives, triangles, vertices, attributes}`, `rig` = `{skins, joints (a count), clips: [names]}` when skinned else null, `static` = not skinned, `collider` (worked out again as master.py does), `engines` = `{}`. Everything else (material, delit, textures, bake) is kept as it was. Each image a changed map is drawn from (`maps_changed`) is written again from the session's pixels as PNG in the image's own mode; every other image keeps its bytes exactly; asset.json's `master.maps_changed` lists the maps written again and `master.unchanged` names what is not. It never runs check_master itself: the core does, and the core also copies `dir/master.glb` to the new version's `<stem>.glb`, the model the app shows |
+| `save` | `dir` (absolute, an empty folder the core made: the new version's `export/<stem>/`), `inside` (true: keep the inside parts, D61) | `{files: ["master.glb", "asset.json"], rigged, clips: [names], summary}`. Writes `dir/master.glb` **compacted** (no unused corners or bytes, so `check_master`'s `no_dense` and `no_extra_bytes` pass), with the material and all four maps kept, plus the skin and clips when there are any; and `dir/asset.json`: the opened asset.json (or, with none, what `stages/export/master/master.py` writes) with these fields brought up to date, named as master.py names them: `master.bytes` and `master.sha256` (of the new file; `master.from` = `{path, bytes, sha256}` of the opened master, `master.changes` = `[]`, `master.proof` = null), `size_m {x, y, z}` (rounded to 4 places, as check_master compares them), `bounds_m {min, max}`, `mesh {meshes, primitives, triangles, vertices, attributes}`, `rig` = `{skins, joints (a count), clips: [names]}` when skinned else null, `static` = not skinned, `collider` (worked out again as master.py does), `engines` = `{}`. Everything else (material, delit, textures, bake) is kept as it was. Each image a changed map is drawn from (`maps_changed`) is written again from the session's pixels as PNG in the image's own mode; every other image keeps its bytes exactly; asset.json's `master.maps_changed` lists the maps written again and `master.unchanged` names what is not. It never runs check_master itself: the core does, and the core also copies `dir/master.glb` to the new version's `<stem>.glb`, the model the app shows |
 | `quit` | none | null |
+
+With `inside` true, `save` also writes `dir/with_inside.glb` (the same skin, skeleton and clips, then one mesh a region and
+material) and lists it in `files` and in asset.json's `inside`; it is refused when there are no inside parts or they are out
+of date. The result has `inside`, `kept` or `left out`, only when the session has inside parts.
 
 ### How the core saves (for reference; the worker does not do this)
 
@@ -171,6 +176,9 @@ says `-z`, `+x` or `-x`, else `+z`; the named views turn with it, so `front` sho
 
 `maps` is unchanged by a paint: the same four maps, at the same size.
 
+`inside` is there only when the model has inside parts (D61): `{parts, regions, materials, triangles, maker, out_of_date}`.
+`out_of_date` is null, or says which of the joints, the skin weights and the skin's shape changed since they were made.
+
 `changed` is one plain line for this command (null for `open`, `load` and `summary`); the app shows it on the open
 session's row (D33, plan section 5). `open`, `load` and `summary` answer the summary itself as `result`; every request
 answered with `changed: true` puts it at `result.summary`.
@@ -192,6 +200,8 @@ The arguments are the table's (`GET /api/<name>`), which is the source of truth 
 | `bone_add`, `bone_set` | yes | `name`, `parent`, `head`, `tail` | the bone |
 | `skin_auto` | yes | none | `{corners_weighted, largest_jump, leg_tops}`; `leg_tops.used` is how the skin round the tops of a four-legged animal's legs was made: `muscle` (over a soft body its own walk and trot move, D60), `tied` (the plain rule) or `heat` (as every other part), and `why` when it is not `muscle`. The muscle takes most of a minute on 1,100 triangles; above 4,000 it is left out |
 | `weights` | yes | `bone`, `select`, `value`, `blend` | `{spots_set, corners_changed, across_cut, largest_jump}` |
+| `inside_make` | yes | `maker` (`rods`) | `{parts, regions, materials, triangles, maker}`; replaces the inside parts there were (D61) |
+| `inside_remove` | yes | `region` | `{removed, left}`; without `region`, all of them |
 | `clip` | yes | `name`, `seconds`, `fps`, `loop` | the clip; clips already there are kept |
 | `keys` | yes | `clip`, `bone`, `channel` (`rx`, `ry`, `rz`, `x`, `y`, `z`), `keys: [[time, value, ease]]`, eases `linear`, `in`, `out`, `inout`, `hold`, `step`, `back`, `spring` | the keys |
 | `walk` | yes | `name` (default `Walk`), `back_bend` (degrees, 0 to 15; default 7 for paws, 3 for hooves) | `{clip, stride_m, stride_over_hip, stride_cut, period_s, back_bend_degrees, duty, crouch_share_of_hip, max_reach, notes, plan, real_height_m}`; `notes` names a paw that cannot reach the ground or a stride cut to a shuffle; a looping walk in place for a four-legged rig from `rig_auto`, remade when the name is taken (D55) |
@@ -199,6 +209,20 @@ The arguments are the table's (`GET /api/<name>`), which is the source of truth 
 | `check_motion` | no | `clip` | `{rows: [{check, value, status: ok/warn/fail, text}]}` |
 
 Rotations are degrees; times are seconds.
+
+`look` also takes `show` (D61): `skin` (default), `inside` (the inside parts alone) or `half` (the skin of the model's right
+side, the inside parts showing on its left), posed by `clip` and `time` as the skin is. Without `colour_by` or `highlight`.
+
+### Inside parts (`inside.py`, D61)
+
+A maker is a function `(model, args) -> (parts, picture)` in `MAKERS`. Each part is `{name, region, material, V, F, UV, W}`:
+`V` (n, 3) metres at rest in the model's axes, `F` (m, 3) wound outward, `UV` (n, 2) on the one shared `picture` ((h, w, 3)
+uint8), `W` (n, bones) over the session's bones in their order, at most four a corner, summing to 1. `region` groups what a
+game drops together; `regions(model)` gives each bone's (`front_l`, `head`, `body` ... for a rig from `rig_auto`; for any other,
+one a branch of the skeleton). `material` is a word; `MATERIALS` gives how flesh, bone and metal take light. `put` checks all
+of it and refuses by the part's name. A new maker also goes in the `inside_make` row of the core's table (`maker`'s values).
+
+`pack.py --glb <model folder> <out.glb> ... [--show skin,half,...]` writes what `present` shows, one word a model.
 
 ### Slice 3: shape edits that keep the paint (`shape.py`, D41 to D43)
 

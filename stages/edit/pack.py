@@ -27,10 +27,12 @@ import numpy as np
 import paths  # noqa: F401
 from glb import GLB  # noqa: E402
 import clips as CL  # noqa: E402
+import inside as IN  # noqa: E402
 import tangents as TG  # noqa: E402
 from model import Model, Refused  # noqa: E402
 
 ARRAY, ELEMENT = 34962, 34963
+WITH_INSIDE = "with_inside.glb"
 
 
 class Writer:
@@ -74,8 +76,67 @@ def _weights4(W: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return jj, ww.astype(np.float32)
 
 
-def glb_bytes(m: Model, clip_names: list[str] | None = None) -> bytes:
-    """The model as a compact GLB. clip_names: only these clips (check_motion writes one at a time); None: all."""
+def inside_meshes(m: Model, w: Writer, J: dict, metals: bool) -> None:
+    """The inside parts (D61) added to the document: a mesh of its own on a node of its own for each region and material,
+    on the skin's skeleton, all with the one picture. metals False: metal is written as if it were not (a viewer with
+    nothing around it to reflect draws metal black)."""
+    import io
+    from PIL import Image
+    b = io.BytesIO()
+    Image.fromarray(m.inside["picture"]).convert("RGB").save(b, "PNG")
+    for k in ("materials", "textures", "samplers", "images"):
+        J.setdefault(k, [])
+    J["images"].append({"name": "inside", "bufferView": w.view(b.getvalue()), "mimeType": "image/png"})
+    J["samplers"].append({"magFilter": 9728, "minFilter": 9728, "wrapS": 33071, "wrapT": 33071})
+    J["textures"].append({"sampler": len(J["samplers"]) - 1, "source": len(J["images"]) - 1})
+    tex, mats = len(J["textures"]) - 1, {}
+    for x in IN.meshes(m.inside):
+        k = x["material"]
+        if k not in mats:
+            metal, rough = IN.MATERIALS.get(k, IN.OTHER)
+            mats[k] = len(J["materials"])
+            J["materials"].append({"name": f"inside_{k}", "pbrMetallicRoughness": {
+                "baseColorTexture": {"index": tex}, "metallicFactor": metal if metals else 0.0, "roughnessFactor": rough}})
+        jj, ww = _weights4(x["W"])
+        n = len(x["V"])
+        ctype = 5125 if n > 65535 else 5123
+        att = {"POSITION": w.accessor(x["V"].astype(np.float32), 5126, "VEC3", ARRAY, minmax=True),
+               "NORMAL": w.accessor(x["N"].astype(np.float32), 5126, "VEC3", ARRAY),
+               "TEXCOORD_0": w.accessor(x["UV"].astype(np.float32), 5126, "VEC2", ARRAY),
+               "JOINTS_0": w.accessor(jj, 5123, "VEC4", ARRAY), "WEIGHTS_0": w.accessor(ww, 5126, "VEC4", ARRAY)}
+        idx = w.accessor(np.arange(n, dtype=np.uint32 if ctype == 5125 else np.uint16), ctype, "SCALAR", ELEMENT)
+        about = {"region": x["region"], "material": k, "parts": x["parts"]}
+        J["meshes"].append({"name": x["name"], "extras": about,
+                            "primitives": [{"attributes": att, "indices": idx, "material": mats[k], "mode": 4}]})
+        J["nodes"].append({"name": x["name"], "mesh": len(J["meshes"]) - 1, "skin": 0})
+        J["scenes"][0]["nodes"].append(len(J["nodes"]) - 1)
+
+
+def back_side(m: Model, w: Writer, J: dict) -> None:
+    """The skin's back faces as a dark mesh of their own, for a skin that is cut open: a viewer leaves back faces out, and
+    from the open side the far half would be nothing but its outline."""
+    p = J["meshes"][0]["primitives"][0]
+    corners = m.F.ravel()
+    N = -m.A["NORMAL"][corners]
+    N = N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12)
+    att = {k: v for k, v in p["attributes"].items() if k in ("POSITION", "TEXCOORD_0", "JOINTS_0", "WEIGHTS_0")}
+    att["NORMAL"] = w.accessor(N.astype(np.float32), 5126, "VEC3", ARRAY)
+    idx = w.accessor(np.arange(len(corners)).reshape(-1, 3)[:, ::-1].ravel().astype(np.uint32), 5125, "SCALAR", ELEMENT)
+    old = (J.get("materials") or [{}])[p.get("material", 0)].get("pbrMetallicRoughness", {})
+    pbr = {"baseColorFactor": [0.12, 0.12, 0.12, 1.0], "metallicFactor": 0.0, "roughnessFactor": 1.0}
+    if "baseColorTexture" in old:
+        pbr["baseColorTexture"] = old["baseColorTexture"]
+    J.setdefault("materials", []).append({"name": "back_side", "pbrMetallicRoughness": pbr})
+    J["meshes"].append({"name": "back_side", "primitives": [{"attributes": att, "indices": idx, "mode": 4,
+                                                             "material": len(J["materials"]) - 1}]})
+    J["nodes"].append({"name": "back_side", "mesh": len(J["meshes"]) - 1, **({"skin": 0} if "skins" in J else {})})
+    J["scenes"][0]["nodes"].append(len(J["nodes"]) - 1)
+
+
+def glb_bytes(m: Model, clip_names: list[str] | None = None, inside: bool = False, metals: bool = True, opened: bool = False) -> bytes:
+    """The model as a compact GLB. clip_names: only these clips (check_motion writes one at a time); None: all. inside: the
+    inside parts too, after everything of the skin's (D61); without it they are not in the file in any form. metals, opened: for a file to
+    look at only (inside_meshes, back_side)."""
     g = m.g
     J0 = g.J
     w = Writer()
@@ -199,6 +260,10 @@ def glb_bytes(m: Model, clip_names: list[str] | None = None) -> bytes:
             J["animations"] = anims
     J["scene"] = 0
     J["scenes"] = [{"nodes": roots}]
+    if inside:
+        inside_meshes(m, w, J, metals)
+        if opened:
+            back_side(m, w, J)
     J["accessors"] = w.accessors
     J["bufferViews"] = w.views
     w.blob += b"\0" * (-len(w.blob) % 4)
@@ -288,8 +353,11 @@ def asset_doc(m: Model, data: bytes) -> dict:
     return doc
 
 
-def save(m: Model, folder: Path) -> dict:
-    """Write folder/master.glb and folder/asset.json. Refused (nothing written) when the model cannot be saved."""
+def save(m: Model, folder: Path, inside: bool = False) -> dict:
+    """Write folder/master.glb and folder/asset.json. Refused (nothing written) when the model cannot be saved. inside
+    (D61): also with_inside.glb, the same skin, skeleton and clips with the inside parts; the master is the same either way."""
+    if inside:
+        IN.ready(m, "inside")
     if m.bones and m.W is None:
         raise Refused("the model has a skeleton but no weights: skin_auto (or weights) first, or undo the bones")
     if m.W is not None and m.bones:
@@ -302,29 +370,91 @@ def save(m: Model, folder: Path) -> dict:
     doc = asset_doc(m, data)
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
+    files = ["master.glb", "asset.json"]
+    if inside:
+        both = glb_bytes(m, None, inside=True)
+        ms = IN.meshes(m.inside)
+        doc["inside"] = {"file": WITH_INSIDE, "bytes": len(both), "sha256": sha(both), "maker": m.inside["maker"],
+                         "triangles": int(sum(len(x["V"]) // 3 for x in ms)),
+                         "meshes": [{"name": x["name"], "region": x["region"], "material": x["material"],
+                                     "triangles": len(x["V"]) // 3, "parts": x["parts"]} for x in ms]}
+        doc.setdefault("files", {})[WITH_INSIDE] = ("the master's skin, skeleton and clips with the inside parts, each region "
+                                                    "and material a mesh of its own (D61)")
+        (folder / WITH_INSIDE).write_bytes(both)
+        files.append(WITH_INSIDE)
     (folder / "master.glb").write_bytes(data)
     (folder / "asset.json").write_text(json.dumps(doc, indent=2) + "\n")
-    return {"files": ["master.glb", "asset.json"], "rigged": doc["rig"] is not None,
-            "clips": doc["rig"]["clips"] if doc["rig"] else [], "bytes": len(data)}
+    out = {"files": files, "rigged": doc["rig"] is not None,
+           "clips": doc["rig"]["clips"] if doc["rig"] else [], "bytes": len(data)}
+    if m.inside:
+        out["inside"] = "kept" if inside else "left out"
+    return out
 
 
-def drawn(folder: Path) -> bytes:
+def no_skin(data: bytes) -> bytes:
+    """A file with inside parts, without the skin's own mesh, material and pictures: what `show: inside` presents."""
+    g = GLB.read(data)
+    J = copy.deepcopy(g.J)
+    first = J["images"][-1], J["samplers"][-1]
+    skin = {i for p in J["meshes"][0]["primitives"] for i in (*p["attributes"].values(), p["indices"])}
+    J["meshes"] = J["meshes"][1:]
+    J["nodes"][0] = {"name": "inside"}
+    for n in J["nodes"]:
+        if "mesh" in n:
+            n["mesh"] -= 1
+    used = sorted({p["material"] for x in J["meshes"] for p in x["primitives"]})
+    J["materials"] = [J["materials"][i] for i in used]
+    for x in J["materials"]:
+        x["pbrMetallicRoughness"]["baseColorTexture"]["index"] = 0
+    J["images"], J["samplers"], J["textures"] = [first[0]], [first[1]], [{"sampler": 0, "source": 0}]
+    w, at = Writer(), {}
+    for i, a in enumerate(J["accessors"]):
+        if i not in skin:
+            v = g.J["bufferViews"][a["bufferView"]]
+            w.accessors.append({**a, "bufferView": w.view(g.view_bytes(a["bufferView"]), v.get("target"))})
+            at[i] = len(w.accessors) - 1
+    for x in J["meshes"]:
+        for p in x["primitives"]:
+            p.update(material=used.index(p["material"]), indices=at[p["indices"]],
+                     attributes={k: at[i] for k, i in p["attributes"].items()})
+    for s in J.get("skins", []):
+        s["inverseBindMatrices"] = at[s["inverseBindMatrices"]]
+    for s in (s for a in J.get("animations", []) for s in a["samplers"]):
+        s["input"], s["output"] = at[s["input"]], at[s["output"]]
+    J["images"][0]["bufferView"] = w.view(g.view_bytes(first[0]["bufferView"]))
+    J["accessors"], J["bufferViews"] = w.accessors, w.views
+    w.blob += b"\0" * (-len(w.blob) % 4)
+    J["buffers"] = [{"byteLength": len(w.blob)}]
+    return GLB(json.dumps(J, separators=(",", ":")).encode(), bytes(w.blob), J).to_bytes()
+
+
+def drawn(folder: Path, show: str = "skin") -> bytes:
     """A session's model folder (model/ or a snapshot) as a GLB to look at (the app's `present`, D58), also half way
-    through an edit: a clip with no keys yet is left out, and a skeleton with no weights yet stays out of the file."""
+    through an edit: a clip with no keys yet is left out, and a skeleton with no weights yet stays out of the file.
+    show (D61): the skin (as it always was), the inside parts alone, or half: the parts under the skin of one side."""
     m = Model.load(folder)
     keyed = [c["name"] for c in m.clips if any(c["channels"].values())]
-    return glb_bytes(m, keyed)
+    if show == "skin":
+        return glb_bytes(m, keyed)
+    IN.ready(m, f"show {show}")
+    if show == "half":
+        return glb_bytes(IN.half(m), keyed, inside=True, metals=False, opened=True)
+    return no_skin(glb_bytes(m, keyed, inside=True, metals=False))
 
 
 def main(argv: list[str]) -> int:
-    """pack.py --glb <model folder> <out.glb> [<model folder> <out.glb> ...]: one JSON line per model, {"ok"} or
-    {"ok": false, "error"}. Reads the folders, writes only the files named."""
-    if len(argv) < 3 or argv[0] != "--glb" or len(argv) % 2 == 0:
+    """pack.py --glb <model folder> <out.glb> [<model folder> <out.glb> ...] [--show skin,half,...]: one JSON line per
+    model, {"ok"} or {"ok": false, "error"}. --show: what of each model, in their order (skin, inside or half; left out: the
+    skin of all). Reads the folders, writes only the files named."""
+    shows = argv[-1].split(",") if len(argv) > 2 and argv[-2] == "--show" else None
+    pairs = argv[1:-2] if shows else argv[1:]
+    shows = shows or ["skin"] * (len(pairs) // 2)
+    if not pairs or argv[0] != "--glb" or len(pairs) % 2 or len(shows) != len(pairs) // 2 or set(shows) - set(IN.SHOWS):
         print(main.__doc__, file=sys.stderr)
         return 2
-    for folder, out in zip(argv[1::2], argv[2::2]):
+    for folder, out, show in zip(pairs[::2], pairs[1::2], shows):
         try:
-            Path(out).write_bytes(drawn(Path(folder)))
+            Path(out).write_bytes(drawn(Path(folder), show))
             print(json.dumps({"ok": True}), flush=True)
         except Refused as e:
             print(json.dumps({"ok": False, "error": str(e)}), flush=True)

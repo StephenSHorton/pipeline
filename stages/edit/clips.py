@@ -130,11 +130,12 @@ def world(m, rot, trans):
     return Pw, Qw
 
 
-def skin(m, Pw, Qw, P=None) -> np.ndarray:
-    """Corners (F, n, 3) moved by the bones (linear blend skinning, as an engine does)."""
+def skin(m, Pw, Qw, P=None, W=None) -> np.ndarray:
+    """Corners (F, n, 3) moved by the bones (linear blend skinning, as an engine does). P and W: another mesh's on the same
+    bones (the inside parts, D61); left out, the skin's own."""
     P = m.P if P is None else P
     heads = np.array([b["head"] for b in m.bones], float)
-    W = m.W
+    W = m.W if W is None else W
     F = Pw.shape[0]
     X = np.zeros((F,) + P.shape)
     for j in np.where(W.max(0) > 0)[0]:

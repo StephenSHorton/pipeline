@@ -333,6 +333,40 @@ def write_rigged_glb(mesh: dict, baked: "rig.Rig", maps: dict, mat_name: str, s:
     return b.glb(doc)
 
 
+def write_inside_glb(mesh: dict, g: GLB, got: tuple, R: np.ndarray, k: float, maps: dict, mat_name: str,
+                     s: dict, occlusion: np.ndarray | None) -> tuple[bytes, dict]:
+    """<stem>_with_inside.glb (D61): the skin's file again with every inside mesh on the same bones, a MeshPart each, so one
+    import brings both and a script hides or removes a limb's insides by name."""
+    import with_inside as WI
+    gi, ps = got
+    skin, rigs = WI.baked(rig.read(g), ps, R, k, root_at_origin=True)
+    out = GLB.read(write_rigged_glb(mesh, skin, maps, mat_name, s, occlusion))
+    b = rig.Builder()
+    b.blob, b.views, b.accessors = bytearray(out.bin), out.J["bufferViews"], out.J["accessors"]
+    doc = {kk: v for kk, v in out.J.items() if kk not in ("buffers", "bufferViews", "accessors")}
+    embed = s["embed_textures_in_glb"]
+    if embed:
+        doc["images"].append({"bufferView": b.view(png_bytes(WI.picture(gi))), "mimeType": "image/png", "name": "inside"})
+        doc["textures"].append({"sampler": 0, "source": len(doc["images"]) - 1})
+    slot = {}
+    for p, r in zip(ps, rigs):
+        if p.material not in slot:
+            slot[p.material] = len(doc["materials"])
+            pbr = {"metallicFactor": p.metallic, "roughnessFactor": p.roughness}
+            if embed:
+                pbr["baseColorTexture"] = {"index": len(doc["textures"]) - 1}
+            doc["materials"].append({"name": f"inside_{p.material}", "pbrMetallicRoughness": pbr})
+        if len(p.P) // 3 > s["max_triangles"]:
+            raise SystemExit(f"the inside mesh {p.name} has {len(p.P) // 3} triangles; Roblox takes {s['max_triangles']} a mesh")
+        WI.add_mesh(b, doc, r, p.mesh(R, k), p.name, slot[p.material], {"region": p.region, "material": p.material})
+    return b.glb(doc), {
+        "file": None, "meshes": [{"name": p.name, "region": p.region, "material": p.material, "triangles": len(p.P) // 3} for p in ps],
+        "how": "Import this file in place of the plain one: each inside mesh is a MeshPart of its own on the same bones, named by "
+               "its region and material. Hide or destroy a region's to lose that limb's insides. "
+               "Run the SurfaceAppearance snippet with only the skin's MeshPart selected: its maps are the skin's.",
+        "not_tried": "a model of several skinned meshes has not been imported in Studio from here"}
+
+
 def write_glb(mesh: dict, maps: dict, mat_name: str, s: dict, occlusion: np.ndarray | None) -> bytes:
     chunks: list[bytes] = []
     views: list[dict] = []
@@ -523,10 +557,19 @@ def export(export_dir: Path, s: dict, out: Path | None = None, height: float | N
         }
     else:
         mesh_bytes = write_glb(mesh, maps, mat.get("name", stem), s, occl)
+    inside = None
+    if rigged and asset.get("inside"):
+        import with_inside as WI
+        try:
+            both, inside = write_inside_glb(mesh, g, WI.read(export_dir, asset), R, k, maps, mat.get("name", stem), s, occl)
+        except (rig.RigError, ValueError) as e:
+            raise SystemExit(f"inside parts: {e}")
+        names["with_inside"] = inside["file"] = f"{stem}_with_inside.glb"
     blobs = {
         "mesh": mesh_bytes,
         **{k: png_bytes(maps[k]) for k in ("color", "normal", "roughness", "metalness")},
         "luau": luau(stem, s, names, fid, anchored).encode(),
+        **({"with_inside": both} if inside else {}),
     }
     what = {
         "mesh": "mesh for Studio's 3D Importer (File > Import 3D)" +
@@ -534,6 +577,7 @@ def export(export_dir: Path, s: dict, out: Path | None = None, height: float | N
         "color": "SurfaceAppearance.ColorMap", "normal": "SurfaceAppearance.NormalMap (OpenGL, tangent space)",
         "roughness": "SurfaceAppearance.RoughnessMap (grayscale)", "metalness": "SurfaceAppearance.MetalnessMap (grayscale)",
         "luau": "Studio command-bar snippet: SurfaceAppearance from the uploaded asset ids",
+        "with_inside": "the same model with its inside parts, each region and material a mesh of its own (D61)",
     }
     written = []
     files = {}
@@ -577,6 +621,8 @@ def export(export_dir: Path, s: dict, out: Path | None = None, height: float | N
         manifest["studio_steps"][0] += " (Rig Type: Custom; turn on Keep Zero Influence Bones so the root joint stays)"
         manifest["studio_steps"].append(f"Animation Clip Editor: import {names['mesh']} to bring in its clips "
                                         f"({', '.join(c['name'] for c in rig_info['clips'])}); upload them yourself")
+    if inside:
+        manifest["inside"] = inside
     mp = out / "manifest.json"
     mp.write_bytes((json.dumps(manifest, indent=1, sort_keys=False) + "\n").encode())
     written.append(mp)

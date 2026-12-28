@@ -25,6 +25,7 @@ import numpy as np  # noqa: E402
 import paths  # noqa: E402,F401
 import carve  # noqa: E402
 import clips as CL  # noqa: E402
+import inside as IN  # noqa: E402
 import lasso as LS  # noqa: E402
 import pack  # noqa: E402
 import paint as PT  # noqa: E402
@@ -55,7 +56,9 @@ class Worker:
                          "transform", "smooth", "thicken", "extrude", "inset", "delete", "add", "subdivide", "weld",
                          "symmetrize", "fill", "reduce",
                          # Slice 4: new colours (paint.py, D49)
-                         "paint", "recolour"}
+                         "paint", "recolour",
+                         # the inside parts (inside.py, D61)
+                         "inside_make", "inside_remove"}
         self.reading = {"look", "measure", "slice", "paint_at", "selections", "frames", "check_motion", "summary", "pick"}
 
     @property
@@ -125,7 +128,7 @@ class Worker:
 
     def r_save(self, a):
         m = self.model()
-        out = pack.save(m, Path(a["dir"]))
+        out = pack.save(m, Path(a["dir"]), bool(a.get("inside")))
         out["summary"] = m.summary()
         return out, False
 
@@ -159,6 +162,20 @@ class Worker:
     def _camera(self, v, lo, hi):
         return LS.camera(self.model(), v, lo, hi)
 
+    def _layers(self, m: Model, X, clip, time, show: str) -> list[dict]:
+        """What `show` inside or half draws: the inside parts posed by the skin's own bones, and half the skin."""
+        out = []
+        for x in IN.meshes(m.inside):
+            V = x["V"]
+            if clip is not None:
+                _, rot, trans = CL.sample(m, CL.clip_of(m, clip), [time])
+                V = CL.skin(m, *CL.world(m, rot, trans), V, x["W"])[0]
+            out.append({"X": V, "F": np.arange(len(V)).reshape(-1, 3), "UV": x["UV"], "tex": {"baseColor": m.inside["picture"]}})
+        if show == "half":
+            h = IN.Half(m)
+            out.append({"X": h.mix(X), "F": h.F, "UV": h.mix(m.A["TEXCOORD_0"]), "tex": m.tex, "shell": True})
+        return out
+
     def r_look(self, a):
         m = self.model()
         views = a.get("views") or ["three_quarter"]
@@ -167,6 +184,13 @@ class Worker:
         hl = None
         if a.get("highlight"):
             hl = m.selection(a["highlight"])
+        show = a.get("show") or "skin"
+        if show not in IN.SHOWS:
+            raise Refused(f"show {show!r} is not one of {', '.join(IN.SHOWS)}", IN.SHOWS)
+        if show != "skin":
+            IN.ready(m, f"show {show}")
+            if cb != "paint" or hl is not None:
+                raise Refused(f"colour_by and highlight are about the skin: leave them out with show {show}", ["skin"])
         clip, time = a.get("clip"), float(a.get("time") or 0.0)
         if clip is not None:
             c = CL.clip_of(m, clip)
@@ -179,9 +203,14 @@ class Worker:
         lo, hi = self._frame(m, X)
         cams = [self._camera(v, lo, hi) for v in views]
         bones = self._bones_at(m, clip, time) if cb == "bone" or cb.startswith("weight:") else None
+        layers = self._layers(m, X, clip, time, show) if show != "skin" else None
         ims = []
         for k, (name, cam) in enumerate(cams):
             label = name + (f"  {clip} t={time:.2f}s" if clip else "") + (f"  {cb}" if cb != "paint" else "")
+            if layers:
+                im = RA.layered(layers, cam, size, bool(a.get("ticks")), f"{label}  {show}", bool(a.get("wire")))
+                ims.append((f"look-{name}" + (f"{k}" if name == "camera" else ""), im))
+                continue
             im = RA.picture(m, X, cam, size, cb, hl, bool(a.get("ticks")), label,
                             parts={n: s["tris"] for n, s in m.sel.items()} if cb == "part" else None, bones_at=bones,
                             wire=bool(a.get("wire")))
@@ -479,6 +508,14 @@ class Worker:
         n, c = res["spots_set"], res["corners_changed"]
         return res, (f"{a['bone']} weight {a['value']:g} on {a['select']}: {n} spots set, {c} corners changed" +
                      (" (they already had that weight)" if n and not c else ""))
+
+    def c_inside_make(self, m, a):
+        r = IN.make(m, a)
+        return r, f"put in {r['parts']} inside parts ({', '.join(r['materials'])}), {r['triangles']} triangles"
+
+    def c_inside_remove(self, m, a):
+        r = IN.remove(m, a.get("region"))
+        return r, f"took out {r['removed']} inside parts" + (f" of {a['region']}" if a.get("region") else "")
 
     def c_clip(self, m: Model, a):
         name = a["name"]

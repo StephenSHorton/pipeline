@@ -25,6 +25,7 @@ Checks (one line each, exit 1 on any FAIL):
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import hashlib
 import io
 import json
@@ -250,6 +251,34 @@ def check(folder: Path, master: Path, roundtrip_out: Path | None = None) -> Rows
         r.add("pose", ok, f"{n} poses (rest and every key of every clip) skin to the master's, turned and grown "
                           f"(largest miss {worst:.2e} m)")
 
+    if "inside" in man:      # the inside parts (D61), a skeletal mesh a region, against the version's own file
+        import with_inside
+        wi, ps = with_inside.read(master.parent, json.loads((master.parent / "asset.json").read_text()))
+        a = rig.read(g)
+        wrong, worst = [], 0.0
+        for e in man["inside"]["regions"]:
+            f = GLB.read((folder / e["file"]).read_bytes())
+            for p, prim in zip([p for p in ps if p.region == e["region"]], f.J["meshes"][0]["primitives"]):
+                one = json.loads(json.dumps(f.J))
+                one["meshes"][0]["primitives"] = [prim]
+                b = rig.read(GLB(f.json_text, f.bin, one))
+                mine = dataclasses.replace(a, joints0=p.joints0, weights0=p.weights0)
+                b.clips = rig.bake(a, R, grow)[0].clips          # the file has none: the skin's file plays them
+                for name, t in rig.poses(a)[::7]:
+                    clip = lambda r: None if name == "rest" else next(c for c in r.clips if c.name == name)
+                    want = grow * (rig.skinned(mine, p.P, clip(a), t) @ R.T)
+                    got_ = rig.skinned(b, f.accessor(prim["attributes"]["POSITION"]).astype(float), clip(b), t)
+                    worst = max(worst, float(np.abs(got_ - want).max()))
+            if (f.J.get("animations") or "images" in f.J or len(f.J["meshes"]) != 1
+                    or [rows for rows in f.J["skins"][0]["joints"]] != sm.J["skins"][0]["joints"]
+                    or [f.J["nodes"][j]["name"] for j in f.J["skins"][0]["joints"]] != man["mesh"]["skeleton"]["joints"]):
+                wrong.append(e["file"])
+        tall = float(np.ptp(B["POSITION"][:, 1]))
+        r.add("inside", not wrong and worst <= 1e-5 * max(tall, 1.0),
+              f"{len(man['inside']['regions'])} region file(s) on the skin's own skeleton, posed as the version's file "
+              f"(largest miss {worst:.2e} m)" + (f"; wrong: {wrong}" if wrong else ""))
+        r.add("inside", np.array_equal(png(folder / man["inside"]["texture"])[..., :3], with_inside.picture(wi)),
+              "their picture is the version's, texel for texel")
     if "height_m" in man:
         got = float(B["POSITION"][:, 1].max()) - float(B["POSITION"][:, 1].min())
         r.add("height", abs(got - man["height_m"]) < 1e-5 * max(1, got), f"stands {got:.5f} m; real height {man['height_m']} m")

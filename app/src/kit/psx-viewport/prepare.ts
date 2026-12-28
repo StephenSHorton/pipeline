@@ -61,7 +61,8 @@ export function prepareModel(gltf: GLTF, opts: { wires?: boolean } = {}): Prepar
         tex.anisotropy = 1;
         tex.needsUpdate = true;
         const img = tex.image as { width?: number } | undefined;
-        if (k === "map" && img?.width) size = img.width;
+        // the skin comes first in a file; inside parts after it (D61) have a small picture of their own
+        if (k === "map" && img?.width) size ??= img.width;
       }
     }
     held.push({ mesh, lit: mesh.material });

@@ -305,6 +305,10 @@ def check(path: Path, S: dict, asset: dict | None, asset_path: Path | None) -> R
             R.check(said == size, "manifest", f"asset.json size {said} m {'matches' if said == size else 'does not match'} the bounds {size}")
         if asset.get("format") != "pipeline-asset":
             R.add("FAIL", "manifest", f"asset.json format {asset.get('format')!r}, expected 'pipeline-asset'")
+        if asset.get("inside"):      # saved with its inside parts kept (D61): the second file, beside this one
+            import with_inside
+            for r in with_inside.check(g, asset_path.parent, asset):
+                R.add(r["status"], r["id"], r["text"])
     return R
 
 

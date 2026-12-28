@@ -12,11 +12,13 @@ const PACK: &str = r#"
 import json, struct, sys
 a = sys.argv[1:]
 assert a[0] == "--glb"
-for model, out in zip(a[1::2], a[2::2]):
+shows = a[-1].split(",") if a[-2] == "--show" else None
+a = a[1:-2] if shows else a[1:]
+for model, out, show in zip(a[::2], a[1::2], shows or ["skin"] * len(a)):
     st = json.load(open(model + "/state.json"))
     if "bad" in st["bones"]:
         print(json.dumps({"ok": False, "error": "a bone is bad"})); continue
-    j = json.dumps({"meshes": [{}], "animations": [{"name": c} for c in st["clips"]], "extras": st["triangles"]}).encode()
+    j = json.dumps({"meshes": [{}], "animations": [{"name": c} for c in st["clips"]], "extras": st["triangles"], "show": show}).encode()
     j += b" " * (-len(j) % 4)
     open(out, "wb").write(b"glTF" + struct.pack("<III", 2, 20 + len(j), len(j)) + b"JSON" + j)
     print(json.dumps({"ok": True}))
@@ -427,4 +429,33 @@ fn a_refusal_names_the_item_and_shows_nothing() {
             .iter()
             .all(|e| e["channel"] != "present")
     );
+}
+
+/// A session with inside parts shown as it is asked: whole, half open, or the inside parts alone (D61).
+#[test]
+fn a_sessions_inside_parts_are_presented() {
+    let w = ready();
+    let id = w.open();
+    let p = w
+        .call(
+            "present",
+            json!({"title": "t", "items": [
+                {"name": "A", "before": {"session": id}, "now": {"session": id, "show": "half"}},
+                {"name": "B", "now": {"session": id, "show": "inside"}}]}),
+        )
+        .unwrap();
+    let show = |v: &Value| holds(&w, &p, v["file"].as_str().unwrap())["show"].clone();
+    let (a, b) = (&p["items"][0], &p["items"][1]);
+    assert_eq!(
+        [show(&a["before"]), show(&a["now"]), show(&b["now"])],
+        [json!("skin"), json!("half"), json!("inside")]
+    );
+    assert!(a["now"]["what"].as_str().unwrap().ends_with(", half open"));
+    let r = w
+        .call(
+            "present",
+            json!({"title": "t", "items": [{"name": "A", "now": {"file": "/x.glb", "show": "half"}}]}),
+        )
+        .unwrap_err();
+    assert!(r.error.contains("for an edit session"), "{r:?}");
 }

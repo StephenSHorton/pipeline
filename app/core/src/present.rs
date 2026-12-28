@@ -249,6 +249,8 @@ struct ToPack {
     whose: String,
     model: PathBuf,
     glb: PathBuf,
+    /// skin, inside or half (D61).
+    show: String,
 }
 
 /// Copy the model `r` names to `glb`, or its session's model beside it for `pack`. Answers what it is.
@@ -293,6 +295,12 @@ fn take(
     if !r["at"].is_null() && !r["back"].is_null() {
         return Err(Refusal::with("give at or back, not both", forms()));
     }
+    if r["session"].is_null() && !r["show"].is_null() {
+        return Err(Refusal::with(
+            "show (skin, inside or half) is for an edit session",
+            forms(),
+        ));
+    }
     let copy = |from: &Path| {
         std::fs::copy(from, glb)
             .map(|_| ())
@@ -336,8 +344,13 @@ fn take(
             whose: whose.to_string(),
             model,
             glb: glb.to_path_buf(),
+            show: text("show").unwrap_or("skin").to_string(),
         });
-        return Ok(words);
+        return Ok(match text("show") {
+            Some("half") => format!("{words}, half open"),
+            Some("inside") => format!("{words}, inside parts"),
+            _ => words,
+        });
     }
     let f = PathBuf::from(text("file").ok_or("the model's name is empty")?);
     if !f.is_absolute() {
@@ -374,6 +387,10 @@ fn pack_all(svc: &Service, list: &[ToPack]) -> Result<(), Refusal> {
         .arg("--glb");
     for p in list {
         c.arg(&p.model).arg(&p.glb);
+    }
+    if list.iter().any(|p| p.show != "skin") {
+        let shows: Vec<&str> = list.iter().map(|p| p.show.as_str()).collect();
+        c.arg("--show").arg(shows.join(","));
     }
     let out = c
         .envs(st.tool_env())

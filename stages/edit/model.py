@@ -61,6 +61,7 @@ class Model:
         self.meta: dict = {}               # stem, kind, height_m, budget, frame, master, asset_json
         self._topo = None
         self._tex = {}
+        self.inside: dict | None = None     # the inside parts (inside.py, D61): replaced whole, never written into
         self.maps_changed: list[str] = []   # the maps a paint wrote (kept in model/tex/<map>.png, D49)
 
     # ---- reading --------------------------------------------------------------------------------------------------
@@ -141,6 +142,8 @@ class Model:
             mask = np.zeros(len(m.F), bool)
             mask[np.asarray(s["tris"], int)] = True
             m.sel[name] = {"tris": mask, "where": s["where"]}
+        import inside as IN
+        m.inside = IN.load(folder)
         return m
 
     def write(self, folder: Path, source: Path | None = None) -> None:
@@ -165,6 +168,8 @@ class Model:
         st = {"meta": self.meta, "bones": self.bones, "rig": self.rig, "clips": self.clips,
               "maps_changed": list(self.maps_changed),
               "selections": {k: {"tris": np.where(v["tris"])[0].tolist(), "where": v["where"]} for k, v in self.sel.items()}}
+        import inside as IN
+        IN.write(self, folder)
         (folder / "state.tmp.json").write_text(json.dumps(st))
         (folder / "state.tmp.json").replace(folder / "state.json")
 
@@ -174,6 +179,7 @@ class Model:
         c = Model()
         # the dict is copied, never shared: a paint replaces a map's array (set_map) and never writes into one
         c.g, c._tex, c.maps_changed = self.g, dict(self._tex), list(self.maps_changed)
+        c.inside = self.inside
         c.P, c.F, c.src = self.P.copy(), self.F.copy(), self.src.copy()
         c.A = {k: v.copy() for k, v in self.A.items()}
         c.W = None if self.W is None else self.W.copy()
@@ -259,14 +265,18 @@ class Model:
         r4 = lambda v: [round(float(x), 4) for x in v]
         # the triangle count is information, never a limit: the count now and the count the session opened with
         # (the owner, 2026-12-18: "there should be no budget limits")
-        return {"triangles": int(len(self.F)), "triangles_from": self.meta.get("triangles_from"), "kind": self.meta.get("kind"),
-                "bounds": {"min": r4(lo), "max": r4(hi)}, "height_m": round(float(hi[1] - lo[1]), 4),
-                "real_height_m": self.meta.get("height_m"), "kind_from": self.meta.get("kind_from"),
-                "pieces": int(t["pieces"]), "open_edges": t["open_edges"], "holes": holes(self) if t["open_edges"] else [],
-                "maps": self.maps,
-                "skinned": self.W is not None and bool(self.bones), "joints": self.bone_names(),
-                "clips": self.clip_names(), "selections": list(self.sel),
-                "front": self.front(), "changed": changed}
+        out = {"triangles": int(len(self.F)), "triangles_from": self.meta.get("triangles_from"), "kind": self.meta.get("kind"),
+               "bounds": {"min": r4(lo), "max": r4(hi)}, "height_m": round(float(hi[1] - lo[1]), 4),
+               "real_height_m": self.meta.get("height_m"), "kind_from": self.meta.get("kind_from"),
+               "pieces": int(t["pieces"]), "open_edges": t["open_edges"], "holes": holes(self) if t["open_edges"] else [],
+               "maps": self.maps,
+               "skinned": self.W is not None and bool(self.bones), "joints": self.bone_names(),
+               "clips": self.clip_names(), "selections": list(self.sel),
+               "front": self.front(), "changed": changed}
+        if self.inside:
+            import inside as IN
+            out["inside"] = IN.about(self)
+        return out
 
     def front(self) -> str:
         """The way the model faces: asset.json's axes.front when it says -z, +x or -x, else the contract's +z. The named

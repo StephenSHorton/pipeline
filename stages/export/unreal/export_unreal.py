@@ -26,6 +26,8 @@ Prints the list of files it wrote as JSON on stdout.
 from __future__ import annotations
 
 import argparse
+import copy
+import dataclasses
 import hashlib
 import io
 import json
@@ -273,6 +275,48 @@ def skinned_glb(g: GLB, baked: "rig.Rig", R: np.ndarray, name: str, material_nam
     return b.glb(doc)
 
 
+def inside_files(asset_dir: Path, meta: dict, g: GLB, R: np.ndarray, grow: float, stem: str) -> tuple[dict, dict] | None:
+    """The inside parts (D61) as files and their manifest entry: one skeletal mesh a region on the skin's own skeleton, a
+    material slot a material, no clips (the skin's file has them), and one picture. None when the version has none."""
+    import with_inside as WI
+    try:
+        got = WI.read(asset_dir, meta)
+    except ValueError as e:
+        raise ExportError(str(e)) from e
+    if got is None:
+        return None
+    gi, ps = got
+    skin, rigs = WI.baked(rig.read(g), ps, R, grow)
+    files, regions = {}, []
+    for region in sorted({p.region for p in ps}):
+        mine = [(p, r) for p, r in zip(ps, rigs) if p.region == region]
+        name = f"SK_{stem}_inside_{region}"
+        b = rig.Builder()
+        doc = rig.skinned_doc(b, dataclasses.replace(mine[0][1], clips=[]), mine[0][0].mesh(R, grow), name,
+                              "pipeline export_unreal.py")
+        doc["scenes"] = copy.deepcopy(doc["scenes"])
+        for p, r in mine[1:]:
+            WI.add_mesh(b, doc, r, p.mesh(R, grow), name, 0, {})
+            doc["meshes"][0]["primitives"] += doc["meshes"].pop()["primitives"]
+            doc["nodes"].pop()
+            doc["scenes"][doc["scene"]]["nodes"].pop()
+        for i, prim in enumerate(doc["meshes"][0]["primitives"]):
+            prim["material"] = i
+        doc["materials"] = [{"name": f"inside_{p.material}", "pbrMetallicRoughness": {
+            "metallicFactor": p.metallic, "roughnessFactor": p.roughness}} for p, _ in mine]
+        files[f"{name}.glb"] = b.glb(doc)
+        regions.append({"region": region, "file": f"{name}.glb", "asset_name": name,
+                        "triangles": sum(len(p.P) // 3 for p, _ in mine),
+                        "slots": [{"name": f"inside_{p.material}", "material": p.material, "metallic": p.metallic,
+                                   "roughness": p.roughness} for p, _ in mine]})
+    files[f"T_{stem}_inside.png"] = png_bytes(WI.picture(gi))
+    return files, {"file": meta["inside"]["file"], "sha256": meta["inside"]["sha256"], "texture": f"T_{stem}_inside.png",
+                   "skeleton": f"SK_{stem}_Skeleton", "regions": regions,
+                   "how": "import_unreal.py does not import these. Import each SK_ file as a skeletal mesh onto the skeleton named "
+                          "here, with the picture as base colour (Nearest, sRGB), then add it to the actor as a skeletal mesh "
+                          "component that follows the skin's pose (Set Leader Pose Component). Hide or remove one to lose that limb's insides."}
+
+
 def read_master(asset_dir: Path) -> tuple[GLB, dict, bytes]:
     meta = json.loads((asset_dir / "asset.json").read_text())
     if meta.get("format") != "pipeline-asset":
@@ -405,6 +449,12 @@ def export(asset_dir: Path, settings: dict, out: Path | None = None, height: flo
 
     script = (HERE / "ue_import.py").read_bytes()
     files["import_unreal.py"] = script
+    try:
+        inside = inside_files(asset_dir, meta, g, R, grow, stem) if meta.get("inside") else None
+    except rig.RigError as e:
+        raise ExportError(f"inside parts: {e}") from e
+    if inside:
+        files.update(inside[0])
 
     manifest = {
         "format": FORMAT, "version": VERSION, "stem": stem, "engine": "Unreal Engine 5",
@@ -485,6 +535,8 @@ def export(asset_dir: Path, settings: dict, out: Path | None = None, height: flo
         manifest["mesh"]["import"]["collision"] = "physics_asset"
         manifest["sources"] = {**SOURCES, **RIG_SOURCES}
         manifest["engine_only"] = manifest["engine_only"] + RIG_ENGINE_ONLY
+    if inside:
+        manifest["inside"] = inside[1]
     files["manifest.json"] = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()
 
     out.mkdir(parents=True, exist_ok=True)

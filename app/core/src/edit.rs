@@ -158,6 +158,8 @@ fn timeout_of(cmd: &str) -> Duration {
         // the muscle under the leg tops (D60): 40 to 60 s of processor time for 1,100 triangles. At 4,000, the most it is made
         // for (MOST in muscle.py), the longest way through took 440 s of processor time, 420 s by the clock on a very busy Mac
         "skin_auto" => 600,
+        // our pick (D61): the rods take a second, but a maker of muscles solves for minutes
+        "inside_make" => 600,
         _ => 60,
     })
 }
@@ -1298,7 +1300,12 @@ fn save_locked(svc: &Service, s: &mut Session, a: &Value, ctx: &Ctx) -> Result<V
     let export = tmp.join("export").join(&s.meta.stem);
     std::fs::create_dir_all(&export).map_err(io(&export))?;
     let built = (|| -> Result<(Value, Vec<Value>, Checks), Refusal> {
-        let (saved, _) = ask(svc, s, "save", &json!({"dir": export}))?;
+        let (saved, _) = ask(
+            svc,
+            s,
+            "save",
+            &json!({"dir": export, "inside": a["inside"] == true}),
+        )?;
         let master = export.join("master.glb");
         if !master.is_file() || !export.join("asset.json").is_file() {
             return Err(Refusal::new(
@@ -1392,10 +1399,15 @@ fn save_locked(svc: &Service, s: &mut Session, a: &Value, ctx: &Ctx) -> Result<V
         .map(|d| d.count())
         .unwrap_or(0);
     let answer_of = |n: u32| {
-        json!({"pictures": {"kept": kept, "folder": format!("takes/{n}/edit"), "how": "GET /api/file?asset=<asset>&rel=<folder>/<name>: every picture the session drew"},
+        let mut v = json!({"pictures": {"kept": kept, "folder": format!("takes/{n}/edit"), "how": "GET /api/file?asset=<asset>&rel=<folder>/<name>: every picture the session drew"},
                "asset": m_asset, "name": m_name, "n": n, "from": m_from, "checks": checks, "rows": rows,
                "triangles": saved["summary"]["triangles"], "triangles_from": saved["summary"]["triangles_from"],
-               "rigged": rigged, "clips": saved["clips"], "files": files_words(rigged)})
+               "rigged": rigged, "clips": saved["clips"], "files": files_words(rigged)});
+        // only a session that had inside parts says what became of them (D61)
+        if let Some(i) = saved["inside"].as_str() {
+            v["inside"] = json!(i);
+        }
+        v
     };
     // the log goes with the version, its last entry the save itself
     s.log("edit_save", a, &Ok(answer_of(0)), false);

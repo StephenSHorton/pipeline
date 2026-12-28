@@ -37,6 +37,7 @@ from engines import EXPORTERS, NOT_MADE, command, height_arg, measured, stands  
 
 RENAME_SWAP = 2  # <sys/stdio.h>
 KEPT = ("master.glb", "asset.json")
+ALSO = ("with_inside.glb",)     # there only when the version was saved with its inside parts (D61)
 
 
 def swap(a: Path, b: Path) -> None:
@@ -85,7 +86,7 @@ def settings_of(file: Path) -> dict:
 
 
 def kept(folder: Path) -> list[str]:
-    return [hashlib.sha256((folder / f).read_bytes()).hexdigest() for f in KEPT]
+    return [hashlib.sha256((folder / f).read_bytes()).hexdigest() for f in (*KEPT, *ALSO) if f in KEPT or (folder / f).is_file()]
 
 
 def rewrite(version: Path, stem: str, height: float | None, settings: dict) -> dict:

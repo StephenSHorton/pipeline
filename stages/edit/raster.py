@@ -232,6 +232,44 @@ def picture(m, X: np.ndarray, cam: Camera, size: int, colour_by: str = "paint", 
     return im
 
 
+def layered(layers: list[dict], cam: Camera, size: int, ticks: bool = False, label: str = "", wire: bool = False) -> Image.Image:
+    """One picture of several meshes together, each in its own paint (the inside parts and what is left of the skin, D61).
+    A layer: {X, F, UV, tex: {baseColor, occlusion?}, shell?}; a shell's back faces, seen through its opening, are dark."""
+    at = np.cumsum([0] + [len(y["X"]) for y in layers])
+    X = np.concatenate([y["X"] for y in layers])
+    F = np.concatenate([y["F"] + a for y, a in zip(layers, at)])
+    UV = np.concatenate([y["UV"] for y in layers])
+    own = np.repeat(np.arange(len(layers)), [len(y["F"]) for y in layers])
+    tid, bary = rasterise(X, F, cam, size)
+    hit = tid >= 0
+    img = np.broadcast_to(BG, (size, size, 3)).copy()
+    t = tid[hit]
+    uv = np.einsum("pk,pkj->pj", bary[hit], UV[F[t]])
+    col = np.full((len(t), 3), 0.7)
+    away = np.cross(X[F[:, 1]] - X[F[:, 0]], X[F[:, 2]] - X[F[:, 0]]) @ cam.d < 0
+    for i, y in enumerate(layers):
+        on = own[t] == i
+        if "baseColor" in y["tex"]:
+            col[on] = texel(y["tex"]["baseColor"], uv[on])
+        if "occlusion" in y["tex"]:
+            col[on] *= 0.55 + 0.45 * texel(y["tex"]["occlusion"], uv[on])[:, :1]
+        if y.get("shell"):
+            col[on & away[t]] *= 0.3
+    img[hit] = np.clip(col * shade(X, F, cam)[t][:, None], 0, 1)
+    if wire:
+        edge = np.zeros((size, size), bool)
+        edge[:, 1:] |= tid[:, 1:] != tid[:, :-1]
+        edge[1:, :] |= tid[1:, :] != tid[:-1, :]
+        img[edge & hit] = img[edge & hit] * 0.25 + 0.04
+    im = Image.fromarray((np.clip(img, 0, 1) * 255).astype(np.uint8))
+    dr = ImageDraw.Draw(im)
+    if ticks:
+        ruler(dr, cam, size)
+    if label:
+        dr.text((6, 5), label, fill=(235, 235, 235))
+    return im
+
+
 def ruler_ticks(cam: Camera, size: int):
     """The ruler's ticks: (along_x, pixel, value, major, axis name). The value is the model's own coordinate on the axis
     the screen runs along: where the screen runs along a negative axis (-z on a camera from +x, the left view, the top
