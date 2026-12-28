@@ -2,7 +2,8 @@
 
 Every tetrahedron wants its rest shape and, more strongly, its rest volume. The bones hold it from inside: a thin rod
 round each leg bone, thick muscle round the thigh and upper fore leg (firm at the bone, letting go towards the skin,
-the body's middle and past the leg's own joint), a sheet over each shoulder blade, and the trunk's core on the spine.
+the body's middle and past the leg's own joint), a firm cuff round the elbow and the top of the forearm, a sheet over each
+shoulder blade, and the trunk's core on the spine, deeper where a fore leg slides over it.
 Where a leg would pass into the trunk the two skins push each other apart.
 
 The solver is projective dynamics (Bouaziz et al., "Projective Dynamics: Fusing Constraint Projections for Fast
@@ -36,6 +37,10 @@ ROUNDS = 36           # of the solve
 MORE = 16             # rounds added at most while any does not
 INWARD = (0.55, 0.2)  # from the body's middle (0) out to the leg's joint (1): fully outside the first, none inside the second
 CORE_DEEP = (0.045, 0.075)   # the core begins this deep under the skin
+SLACK = 0.05          # and this much deeper round an upper fore leg: the leg hangs in a sling of muscle and slides on the ribs
+SLING = (1.7, 0.7)    # how far round it, in lengths of the upper fore leg: not at all past the first, fully inside the second
+CUFF = 40.0           # how hard the flesh round the elbow and the top of the forearm is held, by both bones where they meet
+CUFF_AT = (0.5, 1.25)   # fully inside the first share of the way from bone to skin, and still a little at the skin
 
 
 def ease(x, none, full):
@@ -88,6 +93,18 @@ def middle(hips, chest, z):
     return np.interp(z, *zip(*sorted([(hips[2], hips[0]), (chest[2], chest[0])])))
 
 
+def _cuff(X, deep, shoulder, elbow, wrist, out):
+    """(N,) how firmly the flesh round a fore leg's elbow and upper forearm is held, and the forearm's share of that: the
+    point of the elbow is the forearm's, the end of the upper arm sits in it, so near the joint both hold."""
+    size = np.linalg.norm(shoulder - elbow)
+    u = ((X - elbow) @ (shoulder - elbow)) / size ** 2
+    t = ((X - elbow) @ (wrist - elbow)) / ((wrist - elbow) @ (wrist - elbow))
+    d = np.minimum(G.seg_dist(X, elbow, shoulder), G.seg_dist(X, elbow, wrist))
+    way = d / (d + deep + 1e-6)
+    on = ease(way, *CUFF_AT[::-1]) * ease(d, 0.6 * size, 0.35 * size) * ease(u, 0.6, 0.3) * ease(t, 0.8, 0.55)
+    return on * np.maximum(ease(out, INWARD[1], INWARD[0]), ease(t, 0.1, 0.35)), ease(np.maximum(t, 0) - np.maximum(u, 0), -0.2, 0.2)
+
+
 def build(V, T, sk, loose, follow, height) -> Tissue:
     """V, T: the welded skin. loose: spots the tissue leaves alone (head, tail, paws).
     follow: (spots, J) weights the seam to those parts follows."""
@@ -135,7 +152,7 @@ def build(V, T, sk, loose, follow, height) -> Tissue:
 
     hips, chest = pos[sk.ix("hips")], pos[sk.ix("chest")]
     mid = middle(hips, chest, X[:, 2])
-    all_muscle, firm = np.zeros(len(X)), np.zeros(len(X))
+    all_muscle, firm, sling = np.zeros(len(X)), np.zeros(len(X)), np.zeros(len(X))
     bones = [j for ch in sk.legs.values() for j in ch]
     near = np.stack([G.seg_dist(X, pos[j], tip[j]) for j in bones], 1)
     mine = np.array(bones)[near.argmin(1)]
@@ -160,6 +177,13 @@ def build(V, T, sk, loose, follow, height) -> Tissue:
         m = (ease(way, MUSCLE_AT[1], MUSCLE_AT[0]) * ease(u, ABOVE[1], ABOVE[0]) * ease(out, INWARD[1], INWARD[0])
              * ease(d, 0.75 * size, 0.45 * size) * ease(u, -0.15, 0.1))
         m[(mine != up) & (u < 0.6)] = 0
+        if leg.startswith("front"):
+            sling = np.maximum(sling, ease(G.seg_dist(X, r, k), SLING[0] * size, SLING[1] * size))
+            cuff, lower = _cuff(X, deep, r, k, tip[knee], out)
+            held(CUFF * cuff * lower, knee)
+            held(CUFF * cuff * (1 - lower), up)
+            m = m * (1 - cuff)
+            all_muscle = np.maximum(all_muscle, cuff)
         held(MUSCLE * m, up)
         all_muscle = np.maximum(all_muscle, m)
         blade = sk.parent[up]
@@ -175,7 +199,7 @@ def build(V, T, sk, loose, follow, height) -> Tissue:
     w = 1 / (ds + 0.02) ** 4
     w /= w.sum(1, keepdims=True)
     low = min(pos[ch[1]][1] for ch in sk.legs.values())
-    core = CORE * ease(deep, *CORE_DEEP) * (1 - ease(all_muscle, 0.0, 0.35)) * (X[:, 1] > low)
+    core = CORE * ease(deep - SLACK * sling, *CORE_DEEP) * (1 - ease(all_muscle, 0.0, 0.35)) * (X[:, 1] > low)
     strong = (all_muscle > 0.5) | (firm > 0.3)
     if strong.any():                 # and the core gives where muscle slides by it
         core *= 0.05 + 0.95 * ease(cKDTree(X[strong]).query(X)[0], 0.5 * CELL, 2.5 * CELL)

@@ -64,9 +64,10 @@ def colours(n, E, free):
 class Fit:
     sharp, turned = 2.0, 6.0
 
-    def __init__(self, V, T, L, area, pos, Pw, R, W0, free, allow, weight):
+    def __init__(self, V, T, L, area, pos, Pw, R, W0, free, allow, weight, keep=1.0):
         """L, area: the mesh's cotangent stiffness and area a spot. W0: weights to start from and to keep where not free.
-        allow: (spots, J) the bones each spot may take. weight: (F,) how much each pose counts."""
+        allow: (spots, J) the bones each spot may take. weight: (F,) how much each pose counts.
+        keep: how much harder than the rest each spot is pulled to the weights it starts from, one number or one a spot."""
         self.V, self.T, self.pos, self.Pw, self.R, self.free = V, T, pos, Pw, R, free
         self.om = weight / weight.sum()
         C = L.tocoo()
@@ -90,6 +91,7 @@ class Fit:
         s = self.w.sum(1, keepdims=True)
         self.w = np.where(s > 1e-6, self.w / np.maximum(s, 1e-9), self.mask / np.maximum(self.mask.sum(1, keepdims=True), 1))
         self.prior = self.w.copy()
+        self.keep = np.broadcast_to(np.asarray(keep, float), (len(V),))
         self.W0 = W0
         self.X = blend(V, W0, pos, Pw, R)
         self.F = len(Pw)
@@ -133,8 +135,10 @@ class Fit:
 
     def sweep(self, goal, normal, on, slide, hold, sweeps, steps=12):
         """goal: (F, spots, 3) the wanted skin, normal: its outside there, on: (F, spots) how much each spot is held to it,
-        slide: the share of that left along the surface, hold: how much the first weights are kept. steps: of each small problem."""
+        slide: the share of that left along the surface, one number or one a spot, hold: how much the first weights are kept.
+        steps: of each small problem."""
         om = self.om[None, :, None]
+        slide = np.broadcast_to(slide, (len(self.V),))
         for _ in range(sweeps):
             self.turns()
             hit = self._active()
@@ -150,19 +154,20 @@ class Fit:
                 r = np.zeros((len(g), self.F, 3))
                 np.add.at(r, who, (ce[:, n, None] * (self.X[:, self.J[n]] + self.want[:, n] - self.X[:, self.I[n]])).transpose(1, 0, 2))
                 a = (on[:, g] * self.area[g]).T[:, :, None]
+                s = slide[g][:, None, None]
                 d = goal[:, g].transpose(1, 0, 2) - x0
                 N = normal[:, g].transpose(1, 0, 2)
                 Bn = np.einsum("vfka,vfa->vfk", B, N)
                 dn = np.einsum("vfa,vfa->vf", d, N)
-                r = (r + a * slide * d) * om
-                t = (deg[g][:, :, None] + a * slide) * om
+                r = (r + a * s * d) * om
+                t = (deg[g][:, :, None] + a * s) * om
                 A = np.einsum("vfka,vfla->vkl", B * t[..., None], B, optimize=True)
-                A += np.einsum("vfk,vfl->vkl", Bn * (a * (1 - slide) * om), Bn, optimize=True)
-                b = np.einsum("vfka,vfa->vk", B, r, optimize=True) + np.einsum("vfk,vf->vk", Bn * (a * (1 - slide) * om), dn, optimize=True)
+                A += np.einsum("vfk,vfl->vkl", Bn * (a * (1 - s) * om), Bn, optimize=True)
+                b = np.einsum("vfka,vfa->vk", B, r, optimize=True) + np.einsum("vfk,vf->vk", Bn * (a * (1 - s) * om), dn, optimize=True)
                 if hit is not None:
                     self._press(g, hit, B, A, b)
-                e = hold * self.unit
-                A += e * np.eye(self.K)
+                e = (hold * self.unit * self.keep[g])[:, None]
+                A += e[:, :, None] * np.eye(self.K)
                 b += e * self.prior[g]
                 self.w[g] = descend(A, b, self.w[g], self.mask[g], steps)
                 self._place(g)

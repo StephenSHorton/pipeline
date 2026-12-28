@@ -12,6 +12,7 @@ import pytest
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 import body as B  # noqa: E402
+import mesh as MESH  # noqa: E402
 import muscle as MU  # noqa: E402
 import muscle_contact as MC  # noqa: E402
 import muscle_geom as G  # noqa: E402
@@ -21,7 +22,7 @@ import textured as TX  # noqa: E402
 import walk as WK  # noqa: E402
 from driver import Worker  # noqa: E402
 from model import Model  # noqa: E402
-from muscle_fit import blend  # noqa: E402
+from muscle_fit import Fit, blend  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -67,6 +68,85 @@ def test_the_leg_tops_fold_and_stretch_less_in_every_gait(skinned):
         (s0, b0), (s1, b1) = faults(mesh, sk, before, clip, look), faults(mesh, sk, W, clip, look)
         assert b0 > 0.004, (name, b0, "the old skin fails the limit below")
         assert b1 < 0.001 and s1 < 0.97 * s0, (name, "buried", b0, b1, "stretched", s0, s1)
+
+
+def test_the_skin_of_the_upper_fore_leg_goes_with_the_leg(skinned):
+    """Fails on the skin of D60, which let the leg turn inside it: over the elbow it went 0.73 to 0.79 as far from the bone as
+    the first skin does (now 0.43 to 0.53), and at the top of the forearm, the forearm's own at first, 2.3 to 2.7 times
+    (now 1.5 to 1.75)."""
+    ans, m, mesh, b, sk, before = skinned
+    V, W = mesh.V, spots(m, mesh)
+    for leg in ("front_l", "front_r"):
+        up, low, foot = sk.legs[leg][:3]
+        r, k, w = sk.pos[up], sk.pos[low], sk.pos[foot]
+        u, t = (V - k) @ (r - k) / ((r - k) @ (r - k)), (V - k) @ (w - k) / ((w - k) @ (w - k))
+        on = np.abs(V[:, 2] - k[2] - u * (r[2] - k[2])) < 0.35 * np.linalg.norm(r - k)
+        side = 1 if leg.endswith("_l") else -1
+        above = on & (side * (V[:, 0] - k[0]) > 0) & (u > 0.05) & (u < 0.4)
+        below = b.parts[leg] & (t > 0.1) & (t < 0.5)
+        assert above.sum() > 5 and below.sum() > 5
+        for name, (Pw, Qw) in zip(("walk", "trot"), WK.poses(m)):
+            R = G.quat_mat(Qw)
+
+            def slip(W, z, j):
+                bone = np.einsum("fab,vb->fva", R[:, j], V[z] - sk.pos[j]) + Pw[:, None, j]
+                return np.linalg.norm(blend(V, W, sk.pos, Pw, R)[:, z] - bone, axis=2).mean() / np.ptp(V[:, 2])
+            assert slip(W, above, up) < 0.65 * slip(before, above, up), (leg, name, slip(W, above, up), slip(before, above, up))
+            assert slip(W, below, low) < 2.0 * slip(before, below, low), (leg, name, slip(W, below, low), slip(before, below, low))
+
+
+def test_the_breast_gives_way_but_does_not_nod_with_the_head(skinned, monkeypatch):
+    """The made-up animal's neck sits high, so its breast is given weights that follow the neck and head, as a real one's do."""
+    _, m, mesh, b, sk, before = skinned
+    V, first = mesh.V, before.copy()
+    r = sk.pos[sk.legs["front_l"][0]]
+    legs = np.any([b.parts[leg] for leg in sk.legs], 0)
+    breast = ~legs & (V[:, 2] > r[2] + 0.02) & (V[:, 1] < r[1] - 0.01) & (V[:, 1] > sk.pos[sk.legs["front_l"][1]][1])
+    breast &= ~np.any([b.parts[k] for k in MU.SOFT if k in b.parts], 0)
+    assert breast.sum() > 5
+    first[breast] = 0
+    first[np.ix_(breast, [sk.ix("neck_1"), sk.ix("head")])] = 0.6, 0.4
+    j = MU._job(mesh, b.parts, sk, [], first)
+    assert j.free[breast].all(), "skin the neck led is fitted too"
+    assert j.allow[breast][:, sk.ix("neck_1")].all() and not j.allow[breast][:, sk.ix("head")].any()
+    assert (j.calm + j.arm)[breast].min() > 0.9, "and held back"
+    hind = np.any([b.parts[leg] for leg in sk.legs if leg.startswith("back")], 0)
+    assert (j.arm > 0.9).any() and not (j.arm + j.beside + j.calm)[hind].any(), "nothing of this reaches a hind leg"
+
+    class Asked(Exception):
+        pass
+
+    def fit(*a):
+        raise Asked(a[-1])
+    monkeypatch.setattr(MU, "Fit", fit)
+    with pytest.raises(Asked) as e:
+        MU.weights_for(j, None, None, None)
+    keep = e.value.args[0]
+    assert keep[j.calm > 0.9].min() > 100 and np.allclose(keep[j.calm == 0], 1)
+
+
+def test_a_spot_slides_or_goes_along_and_keeps_its_weights_as_it_is_told():
+    """A flat sheet, one bone still and one going along it."""
+    n = 8
+    V = np.array([[x, 0.0, z] for x in range(n) for z in range(n)], float)
+    q = np.array([x * n + z for x in range(n - 1) for z in range(n - 1)])
+    T = np.r_[np.c_[q, q + 1, q + n], np.c_[q + 1, q + n + 1, q + n]]
+    m = MESH.from_arrays(V, T)
+    L, area = m.laplacian()
+    first, free = np.tile([1.0, 0.0], (len(V), 1)), np.ones(len(V), bool)
+    Pw, R = np.array([[[0, 0, 0], [0.5, 0, 0]]], float), np.tile(np.eye(3), (1, 2, 1, 1))
+    left = V[:, 0] < n / 2
+
+    def moved(slide, keep):
+        f = Fit(V, T, L, area, np.zeros((2, 3)), Pw, R, first, free, np.ones((len(V), 2), bool), np.ones(1), keep)
+        f.sweep((V + [0.5, 0, 0])[None], np.tile([0.0, 1, 0], (1, len(V), 1)), np.full((1, len(V)), 50.0), slide, 2e-3, 20)
+        w = f.weights()[:, 1]
+        return w[left].mean(), w[~left].mean()
+    a, b = moved(np.where(left, 1.0, 0.0), 1.0)
+    assert a > 0.9 and b < 0.8 * a, ("held along the sheet, and free to slide on it", a, b)
+    a, b = moved(1.0, np.where(left, 1.0, 1e6))
+    assert a > 0.8 and b < 0.1, ("let go, and kept", a, b)
+    assert min(moved(1.0, 1.0)) > 0.95
 
 
 def test_weights_an_engine_can_carry_and_the_rest_left_alone(skinned):

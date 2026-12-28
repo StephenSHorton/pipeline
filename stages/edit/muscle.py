@@ -3,7 +3,9 @@
 `skin(...)` fills the animal with soft tissue (muscle_tissue.py), poses it by its bones at moments of the clips given and
 in a fixed set of poses (muscle_poses.py), and finds the weights on those same bones, at most four a spot, whose plain
 blend comes nearest the skin over that tissue (muscle_fit.py), pushed clear of the body where it would go in
-(muscle_contact.py). Nothing is added to the file: no bones, no shapes, nothing an engine must know about.
+(muscle_contact.py). The outer skin of a fore leg goes with the leg from the middle of the upper arm down, and the flank,
+chest and breast round it give way (docs/decisions.md D62). Nothing is added to the file: no bones, no shapes, nothing an
+engine must know about.
 
 When the tissue cannot be made, does not settle, or gives a worse skin in the clips than the weights it began from (the
 fixed poses are fitted to but not judged), the plain rule is used: the outer skin of the thigh and upper fore leg goes with its bone and the rest relaxes round it; and when that is
@@ -23,7 +25,8 @@ from muscle_contact import Finder
 from muscle_fit import Fit, blend
 
 SOFT = ("tail", "head", "jaw", "ear_l", "ear_r")    # the parts that keep the weights they came with
-NECK = 0.3           # so does skin that follows the neck or head more than this: the throat folds when the head goes down
+NECK = 0.3           # so does skin that follows the neck or head more than this, but for the breast (BREAST): the throat folds
+                     # when the head goes down
 LOW = 0.62           # so does a leg below this share of its elbow's or stifle's height
 HOLD = 6.0           # how firmly the skin stays on the muscle, against keeping its own shape
 SLIDE = 0.15         # the share of that along the surface: skin slides over muscle
@@ -37,8 +40,13 @@ ROUNDS = (None, 6, 4, 4)     # how many bones a spot may keep, round after round
 PRESS = 8.0          # how hard skin found inside the body is pushed out; much more pinches the leg
 GAP = 0.002          # and how far, as a share of the height
 FIXED = 0.35         # how much the fixed poses count together, beside the clips
-MOST = 4000          # triangles: past this the time runs towards the ten minutes the app waits (docs/decisions.md D60)
+MOST = 4000          # triangles: past this the time runs towards the ten minutes the app waits (docs/decisions.md D62)
+LEG = (1.0, 6.0)     # the outer skin of a fore leg does not slide: how firmly it stays on the muscle, upper arm and forearm
+WIDE = 2.0           # how far round an upper fore leg the trunk's skin gives way for it, in lengths of that bone
+BREAST = 1.3         # and how far round it skin that follows the neck does too: the breast, not the throat
+LAX = 0.15           # the trunk's skin round it, below the shoulder, is held to the muscle only this much of the rest
 KEEP = 2e-3          # a slight pull to the weights it began from, where nothing else decides
+CALM = 200.0         # and up to this much more of it on the breast, the more the neck led the skin there
 
 
 @dataclass
@@ -63,6 +71,10 @@ class _Job:
     free: np.ndarray                 # (spots,) weights to find
     allow: np.ndarray                # (spots, bones) which bones each may take
     left: np.ndarray                 # (spots,) no tissue under these
+    arm: np.ndarray                  # (spots,) how much each is the outer skin of a fore leg, below the middle of its upper arm
+    firm: np.ndarray                 # (spots,) how firmly that skin is held
+    calm: np.ndarray                 # (spots,) how much each is breast skin that the neck led
+    beside: np.ndarray               # (spots,) how much each is the trunk's skin round a fore leg, below the shoulder
     legs: dict                       # leg -> how far up its upper bone each spot is, how far outside it, how far along
     R: np.ndarray = None
     plain: np.ndarray = None         # (poses, spots, 3) the skin of the base weights
@@ -90,6 +102,9 @@ def _job(m, parts, sk, clips, base) -> _Job:
     allow[:, [sk.ix(x) for x in ("hips", "spine_1", "spine_2", "chest")]] = True
     allow[:, neck] = base[:, neck] > 0.02
     legs, near = {}, np.zeros(len(V), bool)
+    arm, hold, beside, calm = (np.zeros(len(V)) for _ in range(4))
+    hind = [leg for leg in sk.legs if leg.startswith("back")]
+    back = np.any([parts[leg] for leg in hind], 0) | (base[:, [j for leg in hind for j in sk.legs[leg]]].sum(1) > 0.02)
     for leg, ch in sk.legs.items():
         r, k = sk.pos[ch[0]], sk.pos[ch[1]]
         side = 1.0 if leg.endswith("_l") else -1.0
@@ -102,15 +117,47 @@ def _job(m, parts, sk, clips, base) -> _Job:
         apart = side * (V[:, 0] - mid) > 0.12 * abs(r[0] - middle(sk, r[2]))
         mine = parts[leg] | (apart & (along < 1.0) & (u < 1.9))
         blade = sk.parent[ch[0]]
-        allow[np.ix_(mine, list(ch[:3]) + ([blade] if "shoulder" in names[blade] else []))] = True
+        blade = [blade] if "shoulder" in names[blade] else []
+        allow[np.ix_(mine, list(ch[:3]) + blade)] = True
         near |= (along < 1.05) & (u > -0.6) & (u < 1.9)
+        if leg.startswith("front"):
+            outer, lower = _arm(V, parts[leg], r, k, sk.pos[ch[2]], side, mid)
+            arm, hold = np.maximum(arm, outer), np.maximum(hold, outer * (LEG[0] + (LEG[1] - LEG[0]) * lower))
+            # the flank and chest beside the leg give way for it
+            d = G.seg_dist(V, r, k) / size
+            wide = (d < WIDE) & ~back
+            near |= wide
+            beside = np.maximum(beside, wide * np.clip((1.0 - u) / 0.3, 0, 1))
+            allow[np.ix_(wide & apart, list(ch[:2]) + blade)] = True
+            # and so does the breast: it goes along with the neck, but does not nod with the head
+            breast = wide & (d < BREAST)
+            high &= ~breast
+            calm = np.maximum(calm, breast * (1 - outer) * np.clip((base[:, neck].sum(1) / NECK - 0.5) / 0.5, 0, 1))
+            allow[np.ix_(breast, [i for i in neck if names[i].startswith("neck")])] = True
+            allow[np.ix_(breast & (V[:, 1] < r[1]), [i for i in neck if not names[i].startswith("neck")])] = False
     free = near & ~soft & ~low & ~high
     allow[~free] = False
-    j = _Job(m, sk, parts, base, Pw, Qw, share, n, free, allow, soft | low, legs)
+    j = _Job(m, sk, parts, base, Pw, Qw, share, n, free, allow, soft | low, arm, hold, calm, beside * (1 - arm), legs)
     j.R = G.quat_mat(Qw)
     j.plain = blend(V, base, sk.pos, Pw, j.R)
     j.look = Finder(V, m.T, free[m.T].any(1), m.height)
     return j
+
+
+def _arm(V, part, shoulder, elbow, wrist, side, mid):
+    """(spots,) 1 on the outer skin of a fore leg from half way up the upper arm down, 0 at the shoulder, on the trunk and
+    between the legs; and (spots,) how much the forearm's each is."""
+    size, a = np.linalg.norm(shoulder - elbow), wrist - elbow
+    u, t = ((V - elbow) @ (shoulder - elbow)) / size ** 2, ((V - elbow) @ a) / (a @ a)
+    ring = part & (t > 0.25) & (t < 0.85)
+    if not ring.any():
+        return np.zeros(len(V)), np.zeros(len(V))
+    x0, half = (V[ring, 0].min() + V[ring, 0].max()) / 2, np.ptp(V[ring, 0]) / 2
+    on = elbow + np.clip(u, 0, 1)[:, None] * (shoulder - elbow)
+    up = np.clip((0.75 - u) / 0.35, 0, 1) * np.clip((0.55 - np.abs(V[:, 2] - on[:, 2]) / size) / 0.2, 0, 1)
+    down = np.where(part | (np.linalg.norm(V - elbow - np.clip(t, 0, 1)[:, None] * a, axis=1) < 0.45 * np.linalg.norm(a)), 1.0, 0.0)
+    return (np.where(t > 0.2, down, up) * (side * (V[:, 0] - x0) > -0.6 * half) * (side * (V[:, 0] - mid) > 0),
+            np.clip((t - 0.1) / 0.2, 0, 1))
 
 
 def middle(sk, z):
@@ -148,7 +195,9 @@ def tissue_skin(j: _Job):
     for k in range(3):
         lost[f, m.T[a, k]] = lost[f, m.T[b, k]] = True
     loose = 1 / (1 + (_strain(m, goal) / LOOSE) ** 2)
-    return goal, HOLD * under * j.free * ~lost * ((loose + outer) * (1 - shank) + FIRM * shank), note
+    firm = HOLD * under * j.free * ~lost * ((loose + outer) * (1 - shank) + FIRM * shank)
+    # a fore leg's own skin goes with it; the trunk's beside it gives way
+    return goal, firm * (1 - j.arm) * (1 - (1 - LAX) * j.beside) + under * j.free * j.firm, note
 
 
 def tied_skin(j: _Job):
@@ -165,7 +214,7 @@ def tied_skin(j: _Job):
 def weights_for(j: _Job, goal, on, slide) -> np.ndarray:
     """The weights nearest that skin, brought down to four a spot while skin found in the body is pushed out."""
     L, area = j.m.laplacian()
-    f = Fit(j.m.V, j.m.T, L, area, j.sk.pos, j.Pw, j.R, j.base, j.free, j.allow, j.share)
+    f = Fit(j.m.V, j.m.T, L, area, j.sk.pos, j.Pw, j.R, j.base, j.free, j.allow, j.share, 1 + CALM * j.calm)
     f.sharp, f.turned = SHARP, TURN
     N = np.stack([G.normals(x, j.m.T) for x in goal])
     f.sweep(goal, N, on, slide, KEEP, 12)
@@ -245,7 +294,7 @@ def skin(m, parts, sk, clips, base, muscle: bool = True) -> Skin:
             return "the muscle did not settle"
         if note["inverted_worst"] > 0.01 * note["cells"]:
             return f"{note['inverted_worst']} of the muscle's {note['cells']} cells turned inside out"
-        return weights_for(j, goal, on, SLIDE)
+        return weights_for(j, goal, on, SLIDE + (1 - SLIDE) * j.arm)
 
     used, W = "base", base
     try:
