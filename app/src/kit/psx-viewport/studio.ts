@@ -10,6 +10,7 @@ import type * as THREE from "three";
 /** The room's sizes and strengths. stages/edit/tests/test_metal.py checks the worker's are the same. */
 export const STUDIO = {
   room: 2.2, // floor and ceiling, times the fill light
+  bounce: 0.05, // the least their light is, times the key light: a lamp lights its room, however dim the fill (lantern)
   line: 0.3, // what is left of them at the dark line
   panel: 0.95, // the wide panel, times the key light
   panelEdge: 0.72, // the cosine where the wide panel ends
@@ -30,7 +31,7 @@ float studioPanel( const in float c, const in float edge, const in float rough )
 vec3 studio( const in vec3 dir, const in vec3 up, const in vec3 toKey, const in vec3 key, const in vec3 sky, const in vec3 ground, const in float rough ) {
 	float h = dot( dir, up );
 	float soft = 0.06 + 0.9 * rough * rough;
-	vec3 light = mix( ground, sky, smoothstep( - soft, soft, h ) ) * ${f(STUDIO.room)};
+	vec3 light = max( mix( ground, sky, smoothstep( - soft, soft, h ) ), key * ${f(STUDIO.bounce)} ) * ${f(STUDIO.room)};
 	light *= mix( mix( ${f(STUDIO.line)}, 1.0, rough * rough ), 1.0, smoothstep( 0.0, 0.45, abs( h ) ) );
 	light += key * ${f(STUDIO.panel)} * studioPanel( dot( dir, toKey ), ${f(STUDIO.panelEdge)}, rough );
 	vec3 side = toKey - up * dot( toKey, up );

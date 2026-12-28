@@ -109,6 +109,21 @@ def test_bare_metal_is_where_the_paint_shows_it(tmp_path):
     assert set(m.tex["baseColor"].reshape(-1, 4)[idx[~on & bare], 0]) == {120}
 
 
+def test_a_new_colour_reaches_the_padding_round_the_part(tmp_path):
+    """The texels round a part, which no triangle shows, take its colour too: an engine that blurs a texture reads them."""
+    m = small(tmp_path)
+    m.meta["metal"] = {}
+    ab = np.isin(np.arange(len(m.F)), (0, 1))
+    shown = PT.texel_pairs(m, ab)[1]
+    base = m.tex["baseColor"].copy()
+    base.reshape(-1, 4)[shown, :3] = 120
+    m.set_map("baseColor", base)
+    m.sel["ab"] = {"tris": ab, "where": ALL}
+    PT.metal(m, "ab", colour=[180, 180, 180])
+    changed = (m.tex["baseColor"] != base).any(-1).ravel()
+    assert changed.sum() > len(set(shown)) and set(m.tex["baseColor"].reshape(-1, 4)[changed, 0]) == {180}
+
+
 def test_every_engine_folder_carries_the_metal(made, tmp_path):
     w = start(made, tmp_path)
     w.ok("select", name="saddle", where=TOP)
@@ -143,6 +158,17 @@ def test_refusals_change_nothing(made, tmp_path):
     assert m.maps_changed == [] and "metal" not in m.meta
 
 
+def test_metal_normals_turn_with_a_moving_part(made):
+    """A clip that turns the whole model a quarter turn turns the normals its metal reflects by."""
+    m = opened(made)
+    t = np.arange(len(m.F))
+    b, toward = np.full((len(t), 3), 1 / 3), np.array([0.3, 0.8, 0.52])
+    uv = m.A["TEXCOORD_0"][m.F].mean(1)
+    R = np.array([[0, 0, 1.0], [0, 1, 0], [-1, 0, 0]])
+    rest, turned = ST.normals(m, m.P, t, b, uv, toward), ST.normals(m, m.P @ R.T, t, b, uv, R @ toward)
+    assert np.abs(turned - rest @ R.T).max() < 1e-3
+
+
 def test_the_studio_is_the_viewers_and_shows_metal_as_metal():
     src = (ROOT / "app/src/kit/psx-viewport/studio.ts").read_text()
     theirs = {k: float(v) for k, v in re.findall(r"^  (\w+): ([\d.]+),", src, re.M)}
@@ -158,4 +184,7 @@ def test_the_studio_is_the_viewers_and_shows_metal_as_metal():
     pipe = np.stack([np.sin(a), np.zeros(200), np.cos(a)], 1)
     steep = lambda v: np.abs(np.diff(v)).max()
     assert see(0.3).min() > 0.1 and steep(see(0.3, pipe)) > 1.5 * steep(see(0.9, pipe))
+    # a lamp lights its room (the lantern's fill is next to nothing): the room is never darker than a share of the key
+    assert ST.room(np.stack([-key, [0, -1.0, 0]]), np.full(2, 0.4), key).min() >= ST.KEY * ST.STUDIO["bounce"] * ST.STUDIO["room"] * ST.STUDIO["line"] / np.pi
+    assert "key * ${f(STUDIO.bounce)}" in src
     assert see(0.6)[np.argmax(N @ key)] > see(0.6)[np.argmin(N @ key)] + 0.2

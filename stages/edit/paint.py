@@ -276,13 +276,13 @@ def _fit(occ: np.ndarray, mask: np.ndarray):
     return divmod(i, free.shape[1])
 
 
-def own(m: Model, mask: np.ndarray, pad: int = PAD, change: np.ndarray | None = None, paints: str = "baseColor") -> dict:
+def own(m: Model, mask: np.ndarray, pad: int = PAD, change: np.ndarray | None = None, paints: tuple = ("baseColor",)) -> dict:
     """Give the selected triangles texels of their own: every selected triangle whose footprint shares a texel with an
     unselected one (a MOVER) gets a copy of what it reads (all four maps) somewhere free, with `pad` texels of padding,
     and its texture points moved there (turned a quarter turn only when it fits no other way). Changes m (a clone).
     Answers {inplace: tris, targets: flat texels to colour, ref: flat footprint texels, moved, texels, turned}.
     Refused, changing nothing it was given, when a mover has no room. With `change` (flat texels, D51) a triangle
-    moves only when a texel it shares with an unselected one is among them. `paints`: the map the caller goes on to write."""
+    moves only when a texel it shares with an unselected one is among them. `paints`: the maps the caller goes on to write."""
     from scipy import ndimage
     fp = footprints(m)
     H, W = fp["size"]
@@ -411,11 +411,12 @@ def own(m: Model, mask: np.ndarray, pad: int = PAD, change: np.ndarray | None = 
         if len(padn):   # padding takes the colour of its nearest footprint texel, then is coloured with it
             _, (ny, nx) = ndimage.distance_transform_edt(~on.reshape(H, W), return_indices=True)
             py, px_ = padn // W, padn % W
-            tex[paints][py, px_] = tex[paints][ny[py, px_], nx[py, px_]]
+            for name in paints:
+                tex[name][py, px_] = tex[name][ny[py, px_], nx[py, px_]]
         targets += [fi, padn]
         ref.append(fi)
     for name, px in tex.items():
-        if plans or name == paints:
+        if plans or name in paints:
             m.set_map(name, px)
     m.touched()
     cat = lambda a: np.unique(np.concatenate(a)) if a else np.zeros(0, int)
@@ -628,8 +629,8 @@ def metal(m: Model, name: str, on: bool = True, roughness: float | None = None, 
           colour=None) -> dict:
     """Say the selection `name` is metal (or, on False, that it is not): its texels' metal is 255 or 0, never between. clip:
     only at those places. bare {colour, within}: only the texels painted within `within` of that colour, so chipped paint
-    is metal in the chips. Metal's mean roughness becomes `roughness`, the map's texels rougher and smoother in the same proportion. colour: move those texels' paint toward it, as recolour does; left
-    out, no colour changes."""
+    is metal in the chips. Metal's mean roughness becomes `roughness`, the map's texels rougher and
+    smoother in the same proportion. colour: move those texels' paint toward it, as recolour does; left out, no colour changes."""
     mask = m.selection(name).copy()
     if not mask.any():
         raise Refused("the selection holds no triangle")
@@ -663,7 +664,7 @@ def metal(m: Model, name: str, on: bool = True, roughness: float | None = None, 
             raise Refused("no texel of the selection is painted within `within` of bare.colour: paint_at says what is there")
         mask = np.zeros(len(m.F), bool)
         mask[fp["tri"][hit]] = True
-    r = own(m, mask, change=change, paints="metallicRoughness")
+    r = own(m, mask, change=change, paints=("metallicRoughness",) + (("baseColor",) if colour is not None else ()))
     targets, refs = (r["targets"], r["ref"]) if clip is None else _clip_targets(m, mask, r, clip)
     targets, refs = targets[shows(targets)], refs[shows(refs)]
     px = m.tex["metallicRoughness"].copy()

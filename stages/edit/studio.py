@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import numpy as np
 
-STUDIO = {"room": 2.2, "line": 0.3, "panel": 0.95, "panelEdge": 0.72, "strip": 0.55, "across": 0.4, "stripEdge": 0.86}
+STUDIO = {"room": 2.2, "bounce": 0.05, "line": 0.3, "panel": 0.95, "panelEdge": 0.72, "strip": 0.55, "across": 0.4, "stripEdge": 0.86}
 KEY, SKY, GROUND = 3.2, 0.46, 0.16     # the noon light's strengths (view.ts), without its colours: these pictures' light is white
 
 
@@ -25,7 +25,7 @@ def room(d: np.ndarray, rough: np.ndarray, to_key: np.ndarray) -> np.ndarray:
     S, up = STUDIO, np.array([0.0, 1.0, 0.0])
     h, r2 = d @ up, rough * rough
     soft = 0.06 + 0.9 * r2
-    light = (GROUND + (SKY - GROUND) * _step(-soft, soft, h)) * S["room"]
+    light = np.maximum(GROUND + (SKY - GROUND) * _step(-soft, soft, h), KEY * S["bounce"]) * S["room"]
     line = S["line"] + (1 - S["line"]) * r2
     light = light * (line + (1 - line) * _step(0.0, 0.45, np.abs(h)))
     soft = 0.03 + 0.5 * r2

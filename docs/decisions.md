@@ -1475,17 +1475,20 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   The save now writes each part's name with `metal: true` in asset.json, and a reopened version keeps it. Undeclared metal still fails.
   Unreal's check rebuilds a model without its asset.json and so refused all metal. It now asks the master's asset.json.
 - **The studio** (`app/src/kit/psx-viewport/studio.ts`): a floor and a ceiling with a dark line between, a wide panel round the key
-  light, and two tall strips for upright faces. It is worked out in the shader from the scene's own lights, so it dims, warms and
+  light, and two tall strips for upright faces. The floor and ceiling are never dimmer than a twentieth of the key light, because a
+  lamp lights its room: without that, metal under the lantern was blacker than the paint it replaced. It is worked out in the shader from the scene's own lights, so it dims, warms and
   turns with them. No picture, no three.js environment map (that one would light every surface). It goes only into materials with metalness above 0,
   in `prepareModel`, so the viewport, twin view, lineup, thumbnails and present all have it with no new control.
 - **Agents' pictures** draw the same room (`stages/edit/studio.py`, a test holds its numbers to the app's), with the corners'
   normals and the normal map. Inside parts made of metal (D61) are now drawn as metal in both.
-- **Measured** in a headless browser: the dog and the hen, four pictures each under noon, lantern and overcast, and their
+- **Measured** in a headless browser: the dog and the hen, five pictures each under noon, lantern and overcast, and their
   thumbnails: 0 pixels different from before. A tin churn shape made for the test goes from mostly black to readable from every
   side, and holds while the light goes round.
 - **On the milk churn cart** (Version 8): it has no metal churn. It is one wooden barrel, and its wheel rims are painted as wood. So the barrel's
   hoops were made metal and the wheels left alone. As drawn, near-black, the gain is small: a little sheen. With the hoops moved to
-  worn iron [152, 148, 140] they read as metal at a glance.
+  worn iron [152, 148, 140] they read as metal at a glance at noon and overcast. Under the lantern
+  they shine from some sides and are a dull warm grey-brown from others. A slab or `bare` alone also caught wood near a
+  hoop (brackets, the bung): give it a `clip` that holds only the part, and a `within` wide enough for its darkest texels.
 - **Our picks, not the owner's words:** the room's sizes and strengths, roughness 0.4, `bare`'s default within 90.
 - **Known limits:** the studio is not the game's: an engine shows metal by its own surroundings, and one with none shows it black.
   The model does not mirror itself. No dither on reflections: the viewer dithers nothing else. `add` and `cut` caps take a texel by
