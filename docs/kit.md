@@ -197,7 +197,8 @@ Small pieces of behaviour that the UI SDK does not provide, added on top of a UI
 
 - **Shared 3D.** The twin view, the lineup and the presentation draw with one `PsxStage` (`app/src/kit/twin-view/stage.ts`): one
   WebGLRenderer, one camera, one key light, drawn only when something changes (no frame loop, but for a presentation that plays). The PSX viewport, twin
-  view and lineup share the model prep (`psx-viewport/prepare.ts`: nearest, no mipmaps, bare geometry as grey clay).
+  view and lineup share the model prep (`psx-viewport/prepare.ts`: nearest, no mipmaps, bare geometry as grey clay, metal reflecting the studio of
+  `psx-viewport/studio.ts`, D65).
 - **Frame rate.** Measured only in headless Chrome (SwiftShader): one draw of both hen-size tiles took about 0.3 to
   0.4 ms of script time. A real GPU frame rate on the Mac is **untested**.
 - **The Before / Now switch is not two buttons.** An option of a listbox may not hold buttons, and two more tab stops per row

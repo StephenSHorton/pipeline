@@ -276,13 +276,13 @@ def _fit(occ: np.ndarray, mask: np.ndarray):
     return divmod(i, free.shape[1])
 
 
-def own(m: Model, mask: np.ndarray, pad: int = PAD, change: np.ndarray | None = None) -> dict:
+def own(m: Model, mask: np.ndarray, pad: int = PAD, change: np.ndarray | None = None, paints: str = "baseColor") -> dict:
     """Give the selected triangles texels of their own: every selected triangle whose footprint shares a texel with an
     unselected one (a MOVER) gets a copy of what it reads (all four maps) somewhere free, with `pad` texels of padding,
     and its texture points moved there (turned a quarter turn only when it fits no other way). Changes m (a clone).
     Answers {inplace: tris, targets: flat texels to colour, ref: flat footprint texels, moved, texels, turned}.
     Refused, changing nothing it was given, when a mover has no room. With `change` (flat texels, D51) a triangle
-    moves only when a texel it shares with an unselected one is among them."""
+    moves only when a texel it shares with an unselected one is among them. `paints`: the map the caller goes on to write."""
     from scipy import ndimage
     fp = footprints(m)
     H, W = fp["size"]
@@ -411,11 +411,11 @@ def own(m: Model, mask: np.ndarray, pad: int = PAD, change: np.ndarray | None = 
         if len(padn):   # padding takes the colour of its nearest footprint texel, then is coloured with it
             _, (ny, nx) = ndimage.distance_transform_edt(~on.reshape(H, W), return_indices=True)
             py, px_ = padn // W, padn % W
-            tex["baseColor"][py, px_] = tex["baseColor"][ny[py, px_], nx[py, px_]]
+            tex[paints][py, px_] = tex[paints][ny[py, px_], nx[py, px_]]
         targets += [fi, padn]
         ref.append(fi)
     for name, px in tex.items():
-        if plans or name == "baseColor":
+        if plans or name == paints:
             m.set_map(name, px)
     m.touched()
     cat = lambda a: np.unique(np.concatenate(a)) if a else np.zeros(0, int)
@@ -597,3 +597,98 @@ def recolour(m: Model, mask: np.ndarray, colour, strength: float = 1.0, clip=Non
             "moved": {"triangles": r["movers"], "texels": r["moved_texels"], "turned": r["turned"]},
             "in_place": {"triangles": r["inplace"]}, "grid_bits": bits,
             **({"clip": {"triangles_touched": int(mask.sum())}} if clip is not None else {})}
+
+
+# ---- metal (D65) -----------------------------------------------------------------------------------------------------
+ROUGH = 0.4      # our pick: worn iron or tin that still shows what is round it, as shapes and not as a mirror
+
+
+def declared(m: Model) -> dict:
+    """{part's name: {roughness}}: what has been said to be metal, in this session or in the opened version's asset.json."""
+    import json
+    from pathlib import Path
+    if "metal" in m.meta:
+        return m.meta["metal"]
+    try:
+        d = json.loads(Path(m.meta["asset_json"]).read_text()) if m.meta.get("asset_json") else {}
+        return {k: {"roughness": v.get("roughness")} for k, v in ((d.get("parts") or {}).get("parts") or {}).items() if v.get("metal")}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def metal_share(m: Model) -> float:
+    """The share of the texels triangles show that is metal."""
+    if "metallicRoughness" not in m.tex or m.tex["metallicRoughness"].shape != m.tex["baseColor"].shape:
+        return 0.0
+    on = touched_mask(m)
+    return float((m.tex["metallicRoughness"][..., 2][on] > 0).mean() * (m.factors()[0] > 0)) if on.any() else 0.0
+
+
+def metal(m: Model, name: str, on: bool = True, roughness: float | None = None, clip=None, bare: dict | None = None,
+          colour=None) -> dict:
+    """Say the selection `name` is metal (or, on False, that it is not): its texels' metal is 255 or 0, never between. clip:
+    only at those places. bare {colour, within}: only the texels painted within `within` of that colour, so chipped paint
+    is metal in the chips. Metal's mean roughness becomes `roughness`, the map's texels rougher and smoother in the same proportion. colour: move those texels' paint toward it, as recolour does; left
+    out, no colour changes."""
+    mask = m.selection(name).copy()
+    if not mask.any():
+        raise Refused("the selection holds no triangle")
+    if "metallicRoughness" not in m.tex:
+        raise Refused("the model has no metal-roughness map to write metal in")
+    if m.tex["metallicRoughness"].shape != m.tex["baseColor"].shape:
+        raise Refused("the metal-roughness map is not the base colour's size, so a painted texel has no one texel in it")
+    picked, was = int(mask.sum()), declared(m)
+    # the factors go into the map, so 255 is metal and a texel's roughness is what it says
+    mf, rf = m.factors()
+    px = m.tex["metallicRoughness"].astype(float)
+    px[..., 1] *= rf
+    px[..., 2] *= mf
+    m.set_map("metallicRoughness", np.clip(np.round(px), 0, 255).astype(np.uint8))
+
+    def shows(t):       # which flat texels are bare: asked of the paint, so it holds for a moved triangle's copy too
+        if bare is None:
+            return np.ones(len(t), bool)
+        c = m.tex["baseColor"].reshape(-1, m.tex["baseColor"].shape[2])[t, :3].astype(int)
+        return np.abs(c - np.asarray(bare["colour"], int)).sum(1) <= float(bare.get("within", 90))
+
+    change = None
+    if clip is not None:
+        mask, change = _clip_tris(m, mask, clip)
+    if bare is not None:
+        fp = footprints(m)
+        H, W = fp["size"]
+        change = (np.ones(H * W, bool) if change is None else change) & shows(np.arange(H * W))
+        hit = change[fp["idx"]] & mask[fp["tri"]]
+        if not hit.any():
+            raise Refused("no texel of the selection is painted within `within` of bare.colour: paint_at says what is there")
+        mask = np.zeros(len(m.F), bool)
+        mask[fp["tri"][hit]] = True
+    r = own(m, mask, change=change, paints="metallicRoughness")
+    targets, refs = (r["targets"], r["ref"]) if clip is None else _clip_targets(m, mask, r, clip)
+    targets, refs = targets[shows(targets)], refs[shows(refs)]
+    px = m.tex["metallicRoughness"].copy()
+    flat = px.reshape(-1, px.shape[2])
+    want = ROUGH if roughness is None and on else roughness
+    if want is not None:
+        flat[targets, 1] = np.clip(np.round(flat[targets, 1] * (float(want) * 255 / max(flat[refs, 1].mean(), 1))), 0, 255)
+    flat[targets, 2] = 255 if on else 0
+    if colour is not None:
+        base = m.tex["baseColor"].copy()
+        b = base.reshape(-1, base.shape[2])
+        step = oklab(np.asarray(colour, float)) - oklab(b[refs, :3].astype(float)).mean(0)
+        b[targets, :3] = snap(from_oklab(oklab(b[targets, :3].astype(float)) + step), color_bits(m))
+        m.set_map("baseColor", base)
+    seen = touched_mask(m)
+    if not (px[..., 2][seen] > 0).any():     # copies no triangle shows any more are not metal either
+        px[..., 2] = 0
+    m.set_map("metallicRoughness", px)
+    left = {k: v for k, v in was.items() if k != name}
+    if on:
+        left[name] = {"roughness": round(float(flat[refs, 1].mean()) / 255, 3)}
+    elif px[..., 2].any() and not left:      # metal is left (a selection made smaller since): it stays declared
+        left = was
+    m.meta["metal"] = left if px[..., 2].any() else {}
+    return {"triangles": picked, "texels": int(len(refs)), "metal": bool(on), "roughness": round(float(flat[refs, 1].mean()) / 255, 3),
+            "metal_parts": list(m.meta["metal"]), "metal_share": round(metal_share(m), 4),
+            "moved": {"triangles": r["movers"], "texels": r["moved_texels"], "turned": r["turned"]},
+            "in_place": {"triangles": r["inplace"]}}

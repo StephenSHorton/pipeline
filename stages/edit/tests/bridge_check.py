@@ -26,7 +26,7 @@ WORKER = ["look", "measure", "slice", "paint_at", "select", "selections", "cut",
           # Slice 3: shape edits that keep the paint
           "transform", "smooth", "thicken", "extrude", "inset", "delete", "add", "subdivide", "weld", "symmetrize", "fill", "reduce",
           # Slice 4: new colours
-          "paint", "recolour", "pick"]
+          "paint", "recolour", "metal", "pick"]
 SESSION = ["edit_open", "edit_list", "undo", "checkpoint", "rollback", "edit_close", "edit_save"]
 
 
@@ -151,6 +151,9 @@ def run(c: Check, asset: str, frm: int) -> None:
                f"paint answers the colour painted and a line (after {full} refused for room)", pa)
         rc = c.works("recolour", {"session": s, "select": "boxed", "colour": [40, 40, 120], "strength": 0.5}, "boxed halfway to blue")
         c.must(bool(rc) and "lightness_corr" in rc["detail_kept"], "recolour says how much detail it kept", rc)
+        mt = c.works("metal", {"session": s, "select": "boxed", "roughness": 0.3}, "boxed as metal")
+        c.must(bool(mt) and mt["metal_parts"] == ["boxed"], "metal names the parts declared metal", mt)
+        c.works("undo", {"session": s})
         c.refused("recolour", {"session": s, "select": "boxed", "colour": [1, 2, 3], "strength": 0}, "strength 0", "nothing to do")
         c.refused("paint", {"session": s, "select": "nope", "colour": [1, 2, 3]}, "an unknown selection")
         c.refused("paint", {"session": s, "select": "patch", "colour": [1, 2, 300]}, "a colour over 255 (the schema)")

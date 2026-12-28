@@ -212,6 +212,14 @@ class Model:
                 self._tex[name] = self.g.texture_pixels(info["index"])
         return self._tex
 
+    def factors(self) -> tuple[float, float]:
+        """(metallicFactor, roughnessFactor) the metal-roughness map is multiplied by: the opened material's, until `metal`
+        has worked them into the map (D65)."""
+        if "metal" in self.meta:
+            return (1.0 if self.tex["metallicRoughness"][..., 2].any() else 0.0), 1.0
+        pbr = (self.g.J.get("materials") or [{}])[0].get("pbrMetallicRoughness", {})
+        return float(pbr.get("metallicFactor", 1.0)), float(pbr.get("roughnessFactor", 1.0))
+
     @property
     def maps(self) -> list[str]:
         mat = (self.g.J.get("materials") or [{}])[0]

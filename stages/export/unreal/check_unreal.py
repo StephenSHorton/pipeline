@@ -336,8 +336,12 @@ def check(folder: Path, master: Path, roundtrip_out: Path | None = None) -> Rows
                             "--max-tris", str(max(tris, 1))], capture_output=True, text=True)
         rows = json.loads(p.stdout) if p.stdout.strip().startswith(("[", "{")) else []
         rows = rows.get("rows", rows) if isinstance(rows, dict) else rows
-        # 'delit' is a declaration that lives only in asset.json, which a rebuilt file does not have
-        fails = [x for x in rows if str(x.get("status", "")).upper() == "FAIL" and x.get("id") != "delit"]
+        # 'delit' is a declaration that lives only in asset.json, which a rebuilt file does not have. So is which part is
+        # metal (D65): that row counts unless the master's asset.json declares one ([orm] holds the metal to the master's)
+        doc = json.loads(asset_json.read_text()) if asset_json.exists() else {}
+        declared = any(v.get("metal") for v in ((doc.get("parts") or {}).get("parts") or {}).values())
+        skip = {"delit", "metal"} if declared else {"delit"}
+        fails = [x for x in rows if str(x.get("status", "")).upper() == "FAIL" and x.get("id") not in skip]
         r.add("roundtrip", bool(rows) and not fails,
               f"rebuilt glTF passes check_master.py's {len(rows)} rows (delit not checkable without asset.json)"
               + (f"; fails: {[x.get('id') for x in fails]}" if fails else ""))
