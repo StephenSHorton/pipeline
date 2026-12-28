@@ -32,6 +32,7 @@ import paint as PT  # noqa: E402
 import raster as RA  # noqa: E402
 import rigging as RG  # noqa: E402
 import shape as SH  # noqa: E402
+import weather as WT  # noqa: E402
 import where as WH  # noqa: E402
 from model import Model, Refused, good_name  # noqa: E402
 from PIL import Image  # noqa: E402
@@ -57,6 +58,8 @@ class Worker:
                          "symmetrize", "fill", "reduce",
                          # Slice 4: new colours (paint.py, D49)
                          "paint", "recolour",
+                         # wear painted from the surface's own edges and hollows (weather.py, D66)
+                         "weather",
                          # the inside parts (inside.py, D61)
                          "inside_make", "inside_remove"}
         self.reading = {"look", "measure", "slice", "paint_at", "selections", "frames", "check_motion", "summary", "pick"}
@@ -401,6 +404,13 @@ class Worker:
                      + (f", shading kept (lightness corr {corr:.3f})" if corr is not None else "")
                      + (f"; {res['clipped']:.0%} of its texels were past what a screen shows and were brought back"
                         if res["clipped"] else ""))
+
+    def c_weather(self, m: Model, a):
+        a = dict(a, _what="weather")
+        res = self._paint_cmd(m, a, lambda mm, k: WT.weather(mm, k, a["kind"], a["amount"], a.get("seed") or 0,
+                                                             a.get("clip"), a.get("on")))
+        return res, (f"{res['kind']} on {a['select']}: {res['worn']:.0%} of its texels worn"
+                     + (f" ({res['moved']['triangles']} triangles on the border given their own texels)" if res["moved"]["triangles"] else ""))
 
     def r_pick(self, a):
         return LS.pick_at(self.model(), a), False

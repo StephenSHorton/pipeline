@@ -1457,6 +1457,36 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   tried in Unreal, Roblox Studio or any other engine; `import_unreal.py` does not import the Unreal ones, its manifest says how by
   hand. In present, metal is drawn as plain paint, because the viewer has nothing for it to reflect.
 
+### D66. `weather` ages a part: rust, chips, grime and dust that follow the shape
+
+- **Asked:** wear and rust on request, proved on one model first, because at 512 px it could have looked like noise.
+- **Decision:** one edit command (`stages/edit/weather.py`): `kind`, `amount` (0 to 1), where (`select`, with `clip` and `on`) and `seed`.
+  Only on request, never in a make.
+- **Where wear goes** is read from the finished model, so no dense mesh has to be kept. Each texel looks at the texels round it on
+  the surface, not in the flat texture, and compares the normals the normal map draws there. Turning apart is an edge, turning
+  together a hollow. The normal map holds the dense mesh's relief and undoes the low-poly facets, so a hoop's rim
+  shows and a barrel's facets mostly do not. The occlusion map and the dark gaps the paint draws add to the hollows.
+- **How it looks:** noise read at the texel's place in space, so a patch runs on over a texture seam. The highest scores wear
+  first. The worn texels fall into two or three flat bands, tidied so there are no lone specks, laid over the drawn
+  paint and snapped to its colour steps. One mask writes colour and roughness.
+- **Nothing knows what is metal.** Rust goes where the caller says. `on` {colour, within} takes only the texels painted near a colour, so
+  the cart's hoops rust and the planks between them do not, though they share triangles.
+- **Metal joins in one place:** `_surface()` writes what worn texels are made of. It writes roughness and leaves metallic alone.
+- **From elsewhere:** the methods (edges against hollows, noise in space, one mask for every map) are common practice, met
+  in Material Maker (MIT). No code of it is here. Its own curvature node compares neighbours in the flat texture, which breaks at seams.
+- **Judged** on the milk churn cart, version 8, at 512 px: light, medium and heavy (0.25, 0.5, 0.85) beside the plain one, at game
+  distance and close, and under three lights. Six rounds. Medium looks better than plain: rust on the hoops and wheel tyres, dirt under the hoops
+  and in the bottom of the churn, dust along the top. It is a modest change, not a new model. Light is hard to see at game distance. Early rounds failed as feared:
+  grime spread by noise alone looked like camouflage. It now starts only from hollows and drawn gaps.
+- **Known limits:**
+  - `chips` is weak. On the cart's hoops it wore 3 to 9% of the texels, and most of what shows is on the wheel tyres. Baked edges are soft, and
+    an edge is a texel or two wide.
+  - `on` goes by paint alone: some dark wood near the hoops' colour rusts too, and the pale hoop at the back was left out.
+  - Heavy grime makes some dark dashes along the planks. On the pig, dust and grime look like patches of mud.
+  - A model without a normal map shows its facets as edges. Texels that mirrored halves share wear the same on both.
+  - It took 6 to 16 seconds a call at 512 px on a busy Mac. At 1024 px, with four times the texels, it was not timed.
+  - Not tried in a game engine.
+
 ## Open (not decided)
 
 - **FBX for rigs.** Narrowed by D52 to s&box alone: which file s&box gets for a rigged model is D53.
