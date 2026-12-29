@@ -1871,17 +1871,30 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   in one view or both, or were cut off at the knee or waist). **The golem is the hard one:** on three of six seeds both sides still face one way, now right instead of left, but square-on (14 degrees
   or less), so the mirrored one is a fair side view. Four other wordings were tried on two or three of those seeds; one of them turned one sheet the right way, the rest none. The knight and zombie were drawn after the words were settled.
 - **The check, against the eye** on 36 sheets (these 28 and 8 from other wordings): one way or opposite right on 34, not known on 2 (a robot and a knight whose arms differ between the views,
-  which got the flaw `side`), wrong on none. The limits were set on 20 of the 36. Of the 28, the old check passed 3 of the 11 with both sides one way, and called the sides of 5 of the 9 good sheets different,
+  the knight's also with the flaw `side`), wrong on none. The limits were set on 20 of the 36. Of the 28, the old check passed 3 of the 11 with both sides one way, and called the sides of 5 of the 9 good sheets different,
   mostly for a floor shadow.
   A knight in steel all over had a true side taken for his back again; for a figure a repeat now has to have the back's outline too.
+- **A second look, on figures the words and limits had never seen** (wizard, astronaut, skeleton, goblin at two seeds each; a woman in a long dress, a ninja, a white android, a miner
+  at one): by eye 10 of the 12 sheets have true opposite sides, all close to square-on, one wizard and one goblin face one way. So the words carry over. The check did not, and four faults in it were fixed:
+  - white clothes were taken for floor (an astronaut lost half his suit, and two matching sides were called different): the floor is now no lighter than where it lies open at the same height;
+  - a robe has no toes: a wizard whose robe trailed behind him faced left in both views and was said to face right, "by the feet", and another, square-on, was called 25 degrees off for the corner of his
+    hem. The feet are only read when two shins can be seen from the front or from behind;
+  - feet alone no longer decide between one way and opposite: the white android's foot, half lost in the floor, pointed backwards;
+  - side views in each other's place were missed when one foot was short, and the log said "four views agree". Now both feet count together, and when they do not say, a `warn` says so (`sides_placed`).
+    A lone good side in the other's place is told by its feet, not by the colours of its ends.
+
+  After that: 11 of the 12 right, 1 not known (the android), none wrong; the 36 sheets above unchanged. These four fixes were made on those 12 sheets, so they are no longer an untouched test. Not told: which way a figure in a long robe, or a skeleton with thin
+  feet, faces. If both of its sides face one way, the mirrored one is "a guess".
 - **The angle reads low:** sides that look 25 to 30 degrees off read 20 to 25, and one with its chest turned 10 to 15 over square feet read 4. It sees feet, not a twisted body.
 - **Animals and objects:** the check was run before and after on all 79 readable saved sheets: the same result and the same pictures, all of them. Their words are the same.
 - **Finding the kind:** from the words, the app's guess or the setting, as everywhere. "Stone golem, a sturdy figure carved from ..." was no kind at all, because the name was looked for in the whole sentence. When that finds
-  nothing, the part before the first comma is asked, and golem, ogre, android, warrior and a few more are characters now. That can also give a kind, and its triangle count, to other assets described that way.
+  nothing, the part before the first comma is asked, and golem, ogre, android, warrior and a few more are characters now. That can also give a kind, and its triangle count, to other assets described that way; of the 24 different prompts saved so far only the golem's changed.
 - **Drawings already made keep their key,** also when the guess of the kind came later. A character's older drawing gets a `warn` in place of "four views agree".
 - **Why a whole model can be short:** nothing in trellis.cpp scales a model to its 1 m box; filling it is a habit of the model. Of 63 sources 58 did (0.993 to 1.004). Two whole ones did not:
   the golem (0.936) and a street lamp (0.911); the golem built below (0.94) is a third. A length limit cannot part them from the pig without a tail (0.913). Their place can: what is left of a broken model stays where it was, against the wall at
-  one end. Over all 63 only those two change, from refused to passed; the dog and the pig are still refused. Of 122 cuts across 61 sources it catches 92 with 6% gone where length alone caught 96, and as many (96) from 15%.
+  one end. Over all 63 only those two change, from refused to passed; the dog and the pig are still refused. Of 122 cuts across 61 sources it catches 92 with 6% gone where length alone caught 96, and 95 from 15%.
+  Another side than the longest is only asked when it comes as near a wall: along one that does not, whole models stand off the middle too (two dogs, 0.075 and 0.078), and a small whole figure that leans forward was refused.
+  The nearest call is the golem built below: one end 0.015 m from the wall, the other 0.044 (limits 0.005, and 0.065 between the two).
 - **What it gives up:** a model that lost both ends evenly, or was built small and then lost an end without reaching a wall, now passes, with a `warn` under 0.90 m.
 - **What it did for the golem:** the same words and seed 22 through the whole flow, no hand work, no check switched off or changed. Its new drawing passed first time (sides opposite, 0 and 4 degrees); the whole model came out
   0.94 m again and passed. Outline shared with the drawing, against the hand-helped golem (another drawing, one side mirrored by hand, the missing-end check off); 1,106 triangles both:
@@ -1895,7 +1908,7 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   a sharp false fold across the cheek and smaller eyes at the cut to 1,106 triangles, and fewer cracks in the stone.
 - **Not fixed here, in both golems:** the drawing's green moss came out purple-brown. `clean.py`'s key lean takes the ground's hue out of the views, and the ground here, #B5B6B3, is a grey with a
   trace of green in it, so all real green goes. It hits any green subject on such a ground.
-- **Not tried:** a figure from a picture (another model draws; it keeps a thing's words, and only the check is new), a robe to the ground on a real sheet, a figure with one arm different, a figure
+- **Not tried:** a figure from a picture (another model draws; it keeps a thing's words, and only the check is new), a figure with one arm different, a figure
   that crouches or strides. Mirroring is only right for a figure that is the same on both sides.
 
 ## Open (not decided)

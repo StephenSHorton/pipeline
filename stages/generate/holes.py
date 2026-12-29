@@ -37,10 +37,10 @@ from scipy import ndimage
 from scipy.spatial import cKDTree
 
 SHORT = 0.95  # metres: a longest side under this has lost an end ...
-WALL = 0.01  # ... when its other end is this near the box's wall: at most 0.002 off it in the two broken ones, 0.022 and 0.031 in
-#              the two whole ones
+WALL = 0.005  # ... when its other end is this near the box's wall: at most 0.002 off it in the two broken ones, 0.015, 0.022 and
+#               0.031 in the three whole ones
 UNEVEN = 0.065  # ... or, for one that was built small as well, when one end stops this much further from the wall than the other:
-#                 0.091 and 0.185 in the broken ones, 0.045 and 0.003 in the whole ones
+#                 0.091 and 0.185 in the broken ones, 0.045, 0.029 and 0.003 in the whole ones
 SMALL = 0.90  # metres: shorter than any whole one seen (0.911): in the middle or not, look at it
 BOX = 1.05  # metres: longer than this is not a mesh as trellis.cpp builds it, and none of these sizes mean anything
 FAIL_BALL, WARN_BALL = 0.050, 0.028  # radius, metres. A dog with a big hole is lost at 0.060, the pig at 0.031
@@ -60,12 +60,14 @@ def longest(T: np.ndarray) -> float:
 
 def stops_short(T: np.ndarray) -> tuple[float, float]:
     """How far the model's two ends stop from the walls of the generator's box (it runs from -0.5 to 0.5 m on every axis), the
-    nearer one first, along its longest side, or along another where the two differ by more than UNEVEN. A model is built in the middle of the box,
-    so a whole one stops about as far from both. Every axis is asked: with a third of a long body gone, another side is the longest."""
+    nearer one first, along its longest side, or along another that reaches as near a wall at one end and stops more than UNEVEN further off at the
+    other: with a third of a long body gone, another side is the longest. A model is built in the middle of the box, so a whole one stops about as
+    far from both; but along a side that comes near no wall even whole ones stand off the middle (two dogs 0.075), and that says nothing."""
     V = T.reshape(-1, 3)
     ends = np.sort(np.stack([V.min(0) + 0.5, 0.5 - V.max(0)]), axis=0)
-    apart = ends[1] - ends[0]
-    i = int(np.argmax(apart) if apart.max() > UNEVEN else np.argmin(ends.sum(0)))
+    long = int(np.argmin(ends.sum(0)))
+    apart = np.where(ends[0] <= ends[0, long] + WALL, ends[1] - ends[0], 0)
+    i = int(np.argmax(apart)) if apart.max() > UNEVEN else long
     return float(ends[0, i]), float(ends[1, i])
 
 

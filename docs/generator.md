@@ -606,11 +606,11 @@ Check lines (the run counts them, the app shows them):
   hole_share, null turns it off). trellis.cpp builds in a centred 1 m box and nearly always fills it: the longest side of 58 of 63 sources, along the
   world's axes and before any turn, was 0.993 to 1.004. The others: a dog with no back end (0.817), a pig with no tail (0.913), a whole hen
   with loose specks around it (0.975), and two that are whole but were built small, a stone golem (0.936) and a street lamp (0.911). Nothing in
-  trellis.cpp scales a model to the box, so short alone is not enough (decisions.md D73). Under 0.95 m, along the longest side (or another side where the two ends differ more), an end is
-  missing when one end is at the box's wall (within 0.01 m) or the two stop more than 0.065 m apart from it: what is left of a broken model
+  trellis.cpp scales a model to the box, so short alone is not enough (decisions.md D73). Under 0.95 m, along the longest side (or another side that comes as near a wall and whose two ends differ more), an end is
+  missing when one end is at the box's wall (within 0.005 m) or the two stop more than 0.065 m apart from it: what is left of a broken model
   still stands in its place (dog 0.184 m short at one end, pig 0.089, both at the wall at the other), and a small whole one stands in the middle (golem 0.033 and
   0.031, lamp 0.067 and 0.022). A small whole one reads `ok [source] no end cut off that can be seen: ...`, under 0.90 m a `warn`. Boxes of 61
-  sources cut at either end: of 122, the check catches 92 with 6% gone (96 by length alone), 94 with 8%, 96 with 15% (96); the rest are models with another side of 1 m. Over 1.05 is not a mesh as built: a `note`, and neither check runs.
+  sources cut at either end: of 122, the check catches 92 with 6% gone (96 by length alone), 94 with 8%, 95 with 15% (96); the rest are models with another side of 1 m. Over 1.05 is not a mesh as built: a `note`, and neither check runs.
 - **A big hole, generated sources** (`holes.py`, the same setting). The dense mesh is a thin double-walled shell, closed as a
   mesh, so counting open edges finds nothing. A ball is rolled over the model from outside; where it touches a piece of skin on
   both faces, it got into the hollow. Skin counts only when its opposite face is under 0.0065 m behind it (trellis.cpp's skin is
@@ -1037,13 +1037,13 @@ Port **by reading and re-writing** (CLAUDE.md section 7), citing each source as 
   measurable: birds, a crocodile whose belly hides its feet, a side turned past 45 to 50 degrees. For a four-legged animal that is a `warn`, for
   a two-legged one the `ok` line says it.
 - **An upright figure's side views** (`stages/concept/figure.py`, decisions.md D73). Its outline is nearly the same both ways round and so are its colours,
-  so the measures below say nothing of it. On cut-outs without shadow or the ground between the legs:
+  so the measures below say nothing of it. On cut-outs without shadow or the ground between the legs (never lighter than the open floor at that height, so white clothes stay):
   - one way or opposite ways: head, body and feet of the two side views, each stretched to its own box, overlaid as drawn and with one mirrored. The overlap as drawn less
-    the mirrored one, summed: over 0.30 they face one way, under -0.05 opposite ways, between them the feet decide or it is not known;
-  - which way: the foot reaches further past the shin in front than behind (0.02 of the height or more says something);
+    the mirrored one, summed: over 0.30 they face one way, under -0.05 opposite ways, between them, or when the feet contradict it, it is not known. The feet alone never decide;
+  - which way: the foot reaches further past the shin in front than behind (0.02 of the height or more, 0.04 for the two views together). Feet are only read when two shins are seen from the front or from behind: a robe's hem is no toes;
   - the angle: square-on, the far foot is hidden behind the near one. How far it sticks out, over the distance between the feet in the front view, is the sine. It reads low (a side that looks 25 to
     30 degrees off read 20). Not read past 60 degrees, for a robe to the ground, a stride, or legs that touch in the front and back views.
-  The same flaws, redraws and mirroring follow. `sides_opposite` in `concept.json` is `true`, `false` or `null` (not known, also a `warn`; `null` too for anything that is no figure).
+  The same flaws, redraws and mirroring follow. Sides that are opposite but whose feet do not say which is which get a `warn`, and `sides_placed` is `null`. `sides_opposite` in `concept.json` is `true`, `false` or `null` (not known, also a `warn`; `null` too for anything that is no figure).
 - **What the floor leaves in a cut-out:** two true sides that matched were called different (IoU 0.47 and 0.49) for a strip of horizon and the ground under
   the belly. A pair under 0.6 is now compared again without them (`split.body_only`): 0.93 for both.
 - **Both side views facing one way** (10 of 14 real hen sheets): the one drawn the right way round is kept and its mirror image
@@ -1085,7 +1085,7 @@ Port **by reading and re-writing** (CLAUDE.md section 7), citing each source as 
  "model": {"id": "qwen-image-edit-2511", "lora": "Qwen-Image-Edit-2511-Lightning-8steps-V1.0-bf16.safetensors", "steps": 8},
  "seed": 123, "seeds_tried": [123], "size": [1152, 1152], "layout": "grid", "background": "#C8C8C8",
  "views": [{"id": "front", "file": "views/front.png", "azimuth": 0, "cell": [0, 0, 576, 576], "bbox": [...], "fill": 0.71, "area": 0.31}],
- "left_out": [], "mirrored": null, "sides_face": null, "sides_opposite": null, "repeats": {}, "angles": {}, "rows": [{"status": "ok", "text": "four views agree"}], "flaws": [], "notes": [], "not_checked": ["facing", "likeness"], "consistent": true, "seconds": 74.2}
+ "left_out": [], "mirrored": null, "sides_face": null, "sides_opposite": null, "sides_placed": null, "repeats": {}, "angles": {}, "rows": [{"status": "ok", "text": "four views agree"}], "flaws": [], "notes": [], "not_checked": ["facing", "likeness"], "consistent": true, "seconds": 74.2}
 ```
 
 - Check lines: `ok [concept] four views agree` for a thing; for a creature or a figure `ok [concept] four views agree, both sides square-on (right 3 and left 7 degrees off)`, or

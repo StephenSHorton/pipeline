@@ -252,14 +252,18 @@ def test_a_whole_model_built_small_is_not_missing_an_end(tmp_path):
     assert look(meshes.shell(size=(0.5, 0.85, 0.5)))[1] == ["warn", "ok"]
     # a long body with a third gone: another side, in the middle, is the longest now
     assert look(meshes.box((0.3, 0.8, 0.7), (0, 0, -0.15)), limit=1)[1][0] == "FAIL"
+    # one that leans out to the front, but reaches no wall there: whole
+    assert look(meshes.box((0.4, 0.936, 0.3), (0, 0, 0.1)), limit=1)[1][0] == "ok"
+    # as wide as it is tall, and one arm gone: the height is the longest now
+    assert look(meshes.box((0.84, 0.936, 0.3), (0.05, 0, 0)), limit=1)[1][0] == "FAIL"
     # the same small body with its top gone is still caught
     V, F = meshes.shell(lambda D: D[:, 1] > 0.8, (0.5, 0.936, 0.5))
     assert look((V, F))[1][0] == "FAIL"
 
 
-@pytest.mark.parametrize("ends, said", (((0.001, 0.184), "FAIL"), ((0.089, -0.002), "FAIL"), ((0.067, 0.022), "ok"), ((0.033, 0.031), "ok"), ((0.001, 0.024), "ok")))
+@pytest.mark.parametrize("ends, said", (((0.001, 0.184), "FAIL"), ((0.089, -0.002), "FAIL"), ((0.067, 0.022), "ok"), ((0.033, 0.031), "ok"), ((0.0154, 0.0442), "ok"), ((0.001, 0.024), "ok")))
 def test_the_sources_the_limits_came_from(ends, said):
-    """How far each stopped from the box's two walls: a dog with no back end, a pig with no tail; a whole lamp, golem and hen."""
+    """How far each stopped from the box's two walls: a dog with no back end, a pig with no tail; a whole lamp, two golems and a hen."""
     long = 1 - sum(ends)
     m, rows = look(meshes.box((0.4, long, 0.4), (0, ends[0] - 0.5 + long / 2, 0)), limit=1)
     assert rows[0] == said and m["stops_short"] == pytest.approx(sorted(ends), abs=1e-3)

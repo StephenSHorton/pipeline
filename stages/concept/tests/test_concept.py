@@ -447,6 +447,70 @@ def test_a_figures_side_views_in_each_others_place_are_exchanged(tmp_path, capsy
     assert (a == np.asarray(im.crop(got["right"]["cell"]))).all()
 
 
+def test_a_robes_hem_is_no_toes(monkeypatch):
+    """A wizard whose robe trailed behind him faced left in both side views and was said to face right, "by the feet"; another, square-on,
+    was called 25 degrees off for the corner of his hem."""
+    monkeypatch.setattr(S.FIG, "toes", lambda m: 0.03)
+    monkeypatch.setattr(S.FIG, "turn", lambda m, apart, right: 25 if apart else None)
+    with monkeypatch.context() as patch:
+        patch.setattr(S.FIG, "same_way", lambda a, b: 0.7)  # his hat's; these boxes read 0.296
+        r = fig(person(way={"right": "left", "left": "left"}, robe=True))
+    assert r["side_same_way"] and r["faces"] is None, r["checks"]["figure"]
+    r = fig(person(robe=True))
+    assert r["angles"] == {"right": None, "left": None} and r["opposite"] and r["placed"] is None
+
+
+def test_white_clothes_are_no_floor():
+    """An astronaut lost half his suit to the ground between the legs, and two sides that match were called different."""
+    im, white = person(), np.array([238, 240, 240])
+    a = np.asarray(im).copy()
+    for brown in ((120, 95, 70), (190, 60, 40), (40, 60, 120)):
+        a[(a == brown).all(-1)] = white
+    r, whole = fig(Image.fromarray(a)), fig(im)
+    for p in PANELS:
+        b, w = (S.FIG.body(x["pictures"][p], x["masks"][p], x["key"]) for x in (r, whole))
+        assert b.sum() == pytest.approx(w.sum(), rel=0.08), p
+    assert r["opposite"] and r["placed"] and "side" not in r["flaws"]
+
+
+def test_opposite_sides_whose_feet_do_not_say_which_is_which(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(S.FIG, "toes", lambda m: 0.0)
+    monkeypatch.setattr(drawers, "stub_draw", lambda *a: person())
+    _, doc, text = run(tmp_path, "--prompt", "a robot", "--kind", "character", "--redraws", "0", capsys=capsys)
+    assert doc["sides_opposite"] and doc["sides_placed"] is None and "placed" in doc["not_checked"]
+    assert "views agree" not in text and "the feet do not say which is which" in text
+
+
+@pytest.mark.parametrize("feet", [(-0.05, -0.05), (-0.05, 0.05)])
+def test_feet_alone_never_decide(monkeypatch, feet):
+    """Two true sides of a white android, one foot half lost in the floor, were said to face one way, and both one way to be swapped."""
+    toes = iter(feet)
+    monkeypatch.setattr(S.FIG, "same_way", lambda a, b: 0.0)
+    monkeypatch.setattr(S.FIG, "toes", lambda m: next(toes))
+    r = fig(person())
+    assert r["opposite"] is None and r["flaws"] == []
+
+
+def test_one_short_foot_does_not_hide_that_the_sides_are_in_each_others_place(monkeypatch):
+    """A robot with round feet, his side views exchanged: "four views agree, both sides square-on" (feet -0.015 and 0.059)."""
+    im, toes = person(way={"right": "left", "left": "right"}), iter((-0.015, 0.059))
+    monkeypatch.setattr(S.FIG, "toes", lambda m: next(toes))
+    assert fig(im)["flaws"] == ["swapped"]
+
+
+def test_a_figures_lone_good_side_in_the_others_place_fills_both(tmp_path, capsys, monkeypatch):
+    """The two outlines do not match and the one kept faces the other's way, by its feet: it is the other's view, and mirrored its own."""
+    im = person(way={"right": "left", "left": "right"})
+    d = ImageDraw.Draw(im)
+    d.rectangle((576 + 288, 576 + 190, 576 + 560, 576 + 330), fill=(120, 95, 70))  # the left one holds out something wide
+    monkeypatch.setattr(drawers, "stub_draw", lambda *a: im)
+    r = fig(im)
+    assert r["flaws"].count("side") == 1 and r["turned"] == "right" and not r["swapped"] and not r["view_flaws"]["right"], (r["flaws"], r["turned"], r["checks"])
+    _, doc, text = run(tmp_path, "--prompt", "a golem", "--kind", "character", "--redraws", "0", capsys=capsys)
+    got = {v["id"]: v for v in doc["views"]}
+    assert got["left"]["drawn_as"] == "right" and got["right"]["mirrored_from"] == "right" and "the wrong way, by its feet" in text
+
+
 # ---------------------------------------------------------------- run.py end to end
 
 def test_clean_run_writes_concept_json(tmp_path, capsys):

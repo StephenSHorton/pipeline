@@ -115,13 +115,15 @@ def unread(views: list[dict]) -> str:
             + " drawn could not be read from the feet: look whether it is a true side")
 
 
-def agree_words(kind: str | None, angles: dict, opposite: bool | None = None) -> str:
+def agree_words(kind: str | None, angles: dict, opposite: bool | None = None, placed: bool | None = None) -> str:
     """The line for a sheet without a flaw. It never says more than was checked: only a four-legged creature's and a figure's feet tell
     from which angle its sides were drawn."""
     if not kind:
         return "four views agree"
     if kind == "figure" and not opposite:
         return "the four drawings look like one subject"  # and a warn says what could not be told
+    if kind == "figure" and not placed:
+        return "the four views match each other"  # and a warn says what is open
     if angles and all(a is not None for a in angles.values()):
         return "four views agree, both sides square-on (" + " and ".join(f"{p} {abs(a)}" for p, a in angles.items()) + " degrees off)"
     if angles:
@@ -286,19 +288,21 @@ def main(argv: list[str] | None = None) -> int:
         "kind": kind, "seed": best["seed"], "seeds_tried": [t["seed"] for t in attempts], "size": [size, size],
         "layout": "grid", "background": bg_hex, "ground_key": result["key"], "split": result["split"]["how"],
         "views": views, "left_out": left_out, "mirrored": mirrored,
-        "sides_face": result["faces"], "sides_opposite": result["opposite"], "turned": result["turned"], "crossed": result["crossed"], "repeats": result["repeats"], "flaws": result["flaws"], "notes": result["notes"],
+        "sides_face": result["faces"], "sides_opposite": result["opposite"], "sides_placed": result["placed"], "turned": result["turned"], "crossed": result["crossed"], "repeats": result["repeats"], "flaws": result["flaws"], "notes": result["notes"],
         "angles": result["angles"],
-        "not_checked": ["facing", "likeness"] + (["opposite"] if kind == "figure" and result["opposite"] is None else []) + (["angle"] if kind and None in (result["angles"] or {"": None}).values() else []) + (["caption"] if picture and not words else []),
+        "not_checked": ["facing", "likeness"] + (["opposite"] if kind == "figure" and result["opposite"] is None else []) + (["placed"] if kind == "figure" and result["opposite"] and result["placed"] is None else []) + (["angle"] if kind and None in (result["angles"] or {"": None}).values() else []) + (["caption"] if picture and not words else []),
         "checks": result["checks"], "consistent": not result["flaws"],
         "load_seconds": d.load_seconds, "seconds": round(time.monotonic() - t0, 1),
     }
     if not result["flaws"]:
-        check("ok", agree_words(kind, result["angles"], result["opposite"]))
+        check("ok", agree_words(kind, result["angles"], result["opposite"], result["placed"]))
     for flaw in result["flaws"]:
         check("warn", flaw_words(flaw, result))
     if kind == "figure" and result["opposite"] is None and not {"right", "left"} & {v["id"] for v in left_out}:
         check("warn", "whether the two side views face opposite ways could not be told from the head and the feet: look at the drawing. If "
                       "both face one way, draw again with another seed")
+    if kind == "figure" and result["opposite"] and result["placed"] is None and not result["turned"] and not left_out:
+        check("warn", "the two side views face opposite ways, but the feet do not say which is which: look whether the right view faces right")
     if kind in ("quadruped", "figure") and unread(views):
         check("warn", unread(views))
     if result["crossed"]:
@@ -310,7 +314,8 @@ def main(argv: list[str] | None = None) -> int:
         check("note", f"{n}: {S.NOTE_TEXT.get(n, n)}")
     if result["turned"]:
         t = result["turned"]
-        check("warn", f"the {t} view was drawn facing the wrong way, by the front and back views: it is used as the "
+        by = "its feet" if kind == "figure" else "the front and back views"
+        check("warn", f"the {t} view was drawn facing the wrong way, by {by}: it is used as the "
                       f"{'left' if t == 'right' else 'right'} view, and its mirror image as the {t} one")
     elif mirrored:
         kept = "right" if mirrored == "left" else "left"

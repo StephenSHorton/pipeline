@@ -30,6 +30,8 @@ LEVEL = 0.01  # of the height: the near foot's sole; what ends higher is the far
 FAR = 0.87  # the sine of 60 degrees: feet further apart than that are taking a step, or are no feet
 HOLE = 0.002  # of the height squared: a gap larger than this is ground between the legs, not a pale patch
 
+LIGHTER = 4  # grey levels over the open floor
+
 
 def body(rgb: np.ndarray, mask: np.ndarray, key: dict) -> np.ndarray:
     """The figure alone, cropped to its box: no drawn shadow, no ground between the legs. A long shadow beside the feet made two
@@ -38,9 +40,23 @@ def body(rgb: np.ndarray, mask: np.ndarray, key: dict) -> np.ndarray:
     if x1 <= x0:
         return np.zeros((0, 0), bool)
     m = mask[y0:y1, x0:x1].copy()
-    m[~m.any(1)] = True  # rows drop_lines took for a floor line, across the shoes: the floor goes in the next line
-    m &= ~S._floor(rgb[y0:y1, x0:x1], key, S.FEET_STEP)
+    lost = ~m.any(1)
+    m[lost] = True  # rows drop_lines took for a floor line, across the shoes: the floor goes in the next line
     h = m.shape[0]
+    px = rgb[y0:y1, x0:x1]
+    floor = S._floor(px, key, S.FEET_STEP)
+    open_ = ~mask[y0:y1, x0:x1]
+    if open_.any():  # the floor is no lighter here than where it lies open at the same height: a white suit or an apron is no floor
+        light = ndimage.gaussian_filter(px.astype(np.float32).mean(-1), 1)
+        most = np.full(h, np.percentile(light[open_], 99))
+        for y in np.nonzero(open_.sum(1) >= 5)[0]:
+            most[y] = np.percentile(light[y][open_[y]], 95)
+        floor &= light <= ndimage.median_filter(most, max(3, h // 40))[:, None] + LIGHTER
+    labels, n = ndimage.label(floor & m)
+    if n:  # nor does it lie on the chest
+        rows = ndimage.mean(np.arange(h)[:, None].repeat(m.shape[1], 1), labels, np.arange(1, n + 1))
+        m &= ~np.r_[False, rows > h / 2][labels]
+    m[lost] &= ~floor[lost]
     t = max(2, h // 80)
     m = ndimage.binary_closing(np.pad(m, t), np.ones((3, 3)), iterations=2)[t:-t, t:-t]
     holes, _ = ndimage.label(~m)
@@ -100,11 +116,16 @@ def toes(m: np.ndarray) -> float:
     return round(float(np.median(fr) - np.percentile(sr, 25) - np.percentile(sl, 75) + np.median(fl)) / len(m), 3)
 
 
-def feet_apart(m: np.ndarray) -> float | None:
+def crossed(kept: str, toes_of_it: float) -> bool:
+    """A side view kept on its own (the other does not match it): do its feet say that it faces the other panel's way?"""
+    return toes_of_it * (1 if kept == "right" else -1) <= -TOES
+
+
+def feet_apart(m: np.ndarray, band: tuple[float, float] = APART) -> float | None:
     """The distance between the middles of the two feet, as a share of the height. None when there are not two."""
     found = []
     if m.size:
-        for row in _rows(m, APART):
+        for row in _rows(m, band):
             labels, n = ndimage.label(row)
             size = np.bincount(labels)[1:]
             if n >= 2:
@@ -133,18 +154,23 @@ def turn(m: np.ndarray, apart: float | None, faces_right: bool | None) -> int | 
 
 def look(pictures: dict, masks: dict, key: dict) -> dict:
     """What check_sheet needs of a figure's sheet: {"way": "one", "opposite" or None (could not be told), "faces": "right", "left" or
-    None (which way, when it is one way), "swapped": True when each faces the other one's way, "bodies", "apart", "same_way", "toes", "iou", "iou_same_way" (as split.side_iou, without
+    None (which way, when it is one way), "placed": for opposite ways, True when each faces its own panel's way, False when each faces the other
+    one's, None when the feet do not say, "bodies", "apart", "same_way", "toes", "iou", "iou_same_way" (as split.side_iou, without
     shadows)}."""
     b = {p: body(pictures[p], masks[p], key) for p in pictures}
-    d, t = same_way(b["right"], b["left"]), {p: toes(b[p]) for p in ("right", "left")}
+    # two shins to be seen from the front or from behind, or the hem of a robe is taken for toes (a wizard whose robe trailed behind
+    # him "faced" backwards) and its corner for the far foot
+    legs = any(feet_apart(b[p], SHIN) for p in ("front", "back"))
+    d, t = same_way(b["right"], b["left"]), {p: toes(b[p]) if legs else 0.0 for p in ("right", "left")}
     clear = {p: 0 if abs(v) < TOES else (1 if v > 0 else -1) for p, v in t.items()}
     way = None if d is None else "one" if d > SAME else "opposite" if d < OPPOSITE else None
     both = clear["right"] * clear["left"]
-    if way is None and both:  # the outlines do not say, but both pairs of feet do
-        way = "one" if both > 0 else "opposite"
-    elif way == "opposite" and both > 0:
+    # the feet alone never decide: one of a white android's, half lost in the pale floor, pointed backwards
+    if way == "opposite" and both > 0:
         way = None  # the feet say otherwise
     total = t["right"] + t["left"]
     faces = None if way != "one" or both < 0 or abs(total) < 2 * TOES else "right" if total > 0 else "left"
-    return {"way": way, "faces": faces, "swapped": way == "opposite" and clear["right"] < 0 < clear["left"], "bodies": b, "apart": feet_apart(b["front"]) or feet_apart(b["back"]), "same_way": d, "toes": t,
+    apart = t["right"] - t["left"]  # both feet together, as for faces
+    placed = None if way != "opposite" or abs(apart) < 2 * TOES else apart > 0
+    return {"way": way, "faces": faces, "placed": placed, "bodies": b, "apart": (feet_apart(b["front"]) or feet_apart(b["back"])) if legs else None, "same_way": d, "toes": t,
             "iou": round(S.side_iou(b["right"], b["left"]), 4), "iou_same_way": round(S.side_iou(b["right"], b["left"][:, ::-1]), 4)}

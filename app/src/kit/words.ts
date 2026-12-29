@@ -267,7 +267,7 @@ const VIEW_FLAW: Record<string, string> = {
   touch: "runs into the view beside it",
 };
 
-const NOT_CHECKED: Record<string, string> = { facing: "which way it faces", likeness: "likeness to the picture", angle: "whether the sides are seen straight on", opposite: "whether the two sides face opposite ways" };
+const NOT_CHECKED: Record<string, string> = { facing: "which way it faces", likeness: "likeness to the picture", angle: "whether the sides are seen straight on", opposite: "whether the two sides face opposite ways", placed: "whether each side faces its own way" };
 
 /** One flaw code in words: "small:right" is "right view is too small in its panel", "side" the sides disagree. */
 export function flawWords(code: string): string {
@@ -308,7 +308,7 @@ export function sheetLines(c: ConceptJson | null): string[] {
   for (const n of c.notes ?? []) out.push(`note: ${flawWords(n)}`);
   const angles = Object.values(c.angles ?? {});
   const unmeasured = !!c.kind && (!angles.length || angles.includes(null)); // a creature's sides may be three-quarter views
-  if (!out.length) out.push(c.consistent === false ? "the views do not agree" : (c.not_checked ?? []).includes("opposite") ? "the four drawings look like one subject" : unmeasured ? "four views match each other" : "four views agree");
+  if (!out.length) out.push(c.consistent === false ? "the views do not agree" : (c.not_checked ?? []).includes("opposite") ? "the four drawings look like one subject" : unmeasured || (c.not_checked ?? []).includes("placed") ? "four views match each other" : "four views agree");
   const open = [...(c.not_checked ?? [])];
   if (unmeasured && !open.includes("angle")) open.push("angle");
   if (open.length) out.push(`not checked: ${open.map((n) => NOT_CHECKED[n] ?? n).join(", ")}`);

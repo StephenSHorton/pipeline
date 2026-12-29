@@ -325,6 +325,7 @@ describe("Make field and sheets", () => {
     expect(sheetLines({ kind: "quadruped", angles: { right: 3, left: -5 }, flaws: [], consistent: true })).toEqual(["four views agree"]);
     expect(sheetLines({ kind: "quadruped", flaws: [], not_checked: ["facing"], consistent: true })).toEqual(["four views match each other", "not checked: which way it faces, whether the sides are seen straight on"]);
     expect(sheetLines({ kind: "figure", angles: { right: 0, left: 2 }, flaws: [], not_checked: ["opposite"], consistent: true })).toEqual(["the four drawings look like one subject", "not checked: whether the two sides face opposite ways"]);
+    expect(sheetLines({ kind: "figure", angles: { right: 0, left: 2 }, flaws: [], not_checked: ["placed"], consistent: true })).toEqual(["four views match each other", "not checked: whether each side faces its own way"]);
     expect(sheetLines({ kind: "figure", angles: { right: 0, left: 2 }, flaws: ["swapped"], consistent: false })).toEqual(["the left and right views were drawn in each other's place, and are swapped back"]);
     expect(sheetLines({ kind: "quadruped", angles: { right: 45, left: 3 }, flaws: ["angle:right"], consistent: false })).toEqual(["right view is drawn at an angle, not straight from the side"]);
     // the shape stages/concept/run.py writes: a left-out view keeps its record and its own list of flaws

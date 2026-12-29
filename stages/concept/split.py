@@ -672,7 +672,7 @@ def check_sheet(image: Image.Image, creature: bool = False, four_legs: bool = Fa
     view that does not face the way its panel should, the left one when that cannot be told). side_same_way: both side
     views show the same subject facing one way; faces: which way that is ('right', 'left'), or None when the front and
     back views do not say; opposite: for a figure, whether the two side views were seen to face opposite ways (None: could not be
-    told); swapped: a figure's side views are each in the other one's place; turned: the side view that is kept alone but was drawn facing the other one's way; repeats: side views that are the back or front again."""
+    told); placed: and whether each faces its own panel's way (None: could not be told); swapped: a figure's side views are each in the other one's place; turned: the side view that is kept alone but was drawn facing the other one's way; repeats: side views that are the back or front again."""
     rgb = np.asarray(image.convert("RGB"))
     key = ground_key(image)
     fg = subject_mask(image, key)
@@ -739,7 +739,7 @@ def check_sheet(image: Image.Image, creature: bool = False, four_legs: bool = Fa
     ends = {p: points_right(panels["front"], panels["back"], panels[p]) for p in ("right", "left")}
     seen = FIG.look(whole["pictures"], masks, key) if figure else None
     if seen:  # its outline and colours are too alike both ways round: go by the head and the feet
-        iou, same, same_way = seen["iou"], seen["iou_same_way"], seen["way"] == "one"
+        iou, same, same_way = max(iou, seen["iou"]), seen["iou_same_way"], seen["way"] == "one"  # a match in either cut-out is one
         repeats = {p: o for p, o in repeats.items() if FIG.alike(seen["bodies"][p], seen["bodies"][o])}  # steel all over: every view's colours are alike
     if repeats and creature:
         for p in repeats:
@@ -756,14 +756,17 @@ def check_sheet(image: Image.Image, creature: bool = False, four_legs: bool = Fa
             wrong = "right" if faces == "left" or (not side_same_way and set(repeats) == {"right"}) else "left"
             view_flaws[wrong].append("side")
             kept = "left" if wrong == "right" else "right"
-            if not side_same_way and view_flaws[wrong] == ["side"] and not view_flaws[kept] and crossed(kept, ends[kept]):
+            if not side_same_way and view_flaws[wrong] == ["side"] and not view_flaws[kept] and (
+                    FIG.crossed(kept, seen["toes"][kept]) if seen else crossed(kept, ends[kept])):
                 turned = kept  # the one good side view sits in the other one's place (run.py puts it right)
-    swapped = bool(seen and seen["swapped"])
+    swapped = bool(seen and seen["placed"] is False)
+    if turned:  # both places are filled from the one kept
+        swapped = False
     if swapped and (view_flaws["right"] or view_flaws["left"]):  # one is spoiled and the other faces the wrong way: neither can be used
         swapped = False
         for p in ("right", "left"):
             view_flaws[p] = view_flaws[p] or ["side"]
-        flaws.append("side")
+        flaws += ["side"] * ("side" not in flaws)
     if swapped:  # each is a good view of the other side: not in view_flaws, run.py exchanges them
         flaws.append("swapped")
     angles = {}
@@ -796,7 +799,7 @@ def check_sheet(image: Image.Image, creature: bool = False, four_legs: bool = Fa
         checks["figure"] = {k: seen[k] for k in ("same_way", "toes", "apart")}
     return {"key": key, "split": split, "flaws": flaws, "view_flaws": view_flaws, "notes": notes, "checks": checks,
             "views": views, "masks": masks, "pictures": whole["pictures"], "crossed": whole["crossed"], "side_same_way": side_same_way, "faces": faces, "turned": turned,
-            "figure": figure, "swapped": swapped, "opposite": seen and {"one": False, "opposite": True}.get(seen["way"]), "repeats": repeats, "angles": angles}
+            "figure": figure, "swapped": swapped, "placed": seen and seen["placed"], "opposite": seen and {"one": False, "opposite": True}.get(seen["way"]), "repeats": repeats, "angles": angles}
 
 
 def score(result: dict) -> tuple:
