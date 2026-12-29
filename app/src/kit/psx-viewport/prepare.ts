@@ -1,10 +1,11 @@
 // Getting a parsed glTF ready for the PSX look, shared by the PSX viewport, the twin view and the lineup:
 // every texture nearest with no mipmaps, bare geometry as grey clay (not GLTFLoader's black metal), files with no
-// normals faceted, a hidden accent wireframe per mesh, and the triangle count and texture size.
+// normals faceted, metal with a studio to reflect (studio.ts), a hidden accent wireframe per mesh, and the triangle count and texture size.
 import * as THREE from "three";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { tokens } from "../dither";
+import { reflectStudio } from "./studio";
 
 export type Held = { mesh: THREE.Mesh; lit: THREE.Material | THREE.Material[] };
 export type Prepared = {
@@ -46,6 +47,7 @@ export function prepareModel(gltf: GLTF, opts: { wires?: boolean } = {}): Prepar
         m.metalness = 0;
         m.roughness = 0.9;
       }
+      reflectStudio(m);
       // a file with no normals (the reduce cut) is drawn faceted, as the flow's flat shading means
       if (!g.attributes.normal) {
         m.flatShading = true;

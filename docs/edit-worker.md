@@ -96,7 +96,7 @@ A refusal:
   holds to `model/`: a later worker started with `load` must carry on exactly where this one stopped. Requests answered
   with `changed: false` never write in `model/`.
 - **The maps.** Until a paint, the maps are read from the opened file (`model/source.glb`). A command that writes
-  texels (`paint`, `recolour`) writes each changed map to `model/tex/<map>.png` and lists it in `state.json`
+  texels (`paint`, `recolour`, `metal`) writes each changed map to `model/tex/<map>.png` and lists it in `state.json`
   `maps_changed`; `load` reads exactly the maps that list names from `tex/` over the opened file's, never by which
   files happen to be there. So a snapshot, undo, rollback and a new worker carry the paint, and a snapshot from
   before any paint (an empty list) gives the opened maps.
@@ -302,6 +302,7 @@ gamut lose chroma; `clipped` is the share of texels that were out of gamut or pa
 |---|---|---|---|
 | `paint` | yes | `select`, `colour`, `clip` (optional, D51) | `{triangles, texels_painted, colour (snapped), colour_asked, moved: {triangles, texels, turned}, in_place: {triangles}, free_before, free_after, grid_bits, clip: {triangles_touched} (with clip), pictures}` (pictures: the selection's three zoomed tiles before, top row, and after) |
 | `recolour` | yes | `select`, `colour`, `strength` (0 to 1, default 1; 0 refused: nothing to do), `clip` (optional, D51) | `{triangles, texels, mean_before, mean_after, colour, strength, detail_kept: {lightness_corr, lightness_spread_ratio}, clipped, moved, in_place, grid_bits, pictures}` |
+| `metal` | yes | `select`, `on` (default true), `roughness` (0 to 1; 0.4 when metal and left out), `colour` (moves only the metal texels, as `recolour`), `clip`, `bare` {`colour`, `within`} (only texels painted near a colour) (D65) | `{triangles, texels, metal, roughness, metal_parts, metal_share, moved, in_place, pictures}` |
 | `pick` | no | `view` (a named view or `{from, at}`), `at` ([x, y] pixels), `size` (default 512) | `{triangle, view, at, point, normal, colour, piece, selections, depth_m}`, or `{triangle: null, view, at}` over the background |
 
 ## 8. When things go wrong
@@ -309,6 +310,6 @@ gamut lose chroma; `clipped` is the share of texels that were out of gamut or pa
 | What | The core |
 |---|---|
 | The worker exits or its stdout closes mid-request | refuses the call ("the edit worker stopped: <last stderr line>; the session is as it was after the last change"), puts the newest snapshot back, starts a new worker with `load` at the next call |
-| No answer within the command's time (`look`, `frames`, `select`, `pick` 120 s; `open`, `save`, `load`, `subdivide`, `paint`, `recolour` 180 s; `reduce` 600 s; `inside_make` 900 s; `skin_auto` 1,200 s; others 60 s) | kills the worker, then as above |
+| No answer within the command's time (`look`, `frames`, `select`, `pick` 120 s; `open`, `save`, `load`, `subdivide`, `paint`, `recolour`, `metal` 180 s; `reduce` 600 s; `inside_make` 900 s; `skin_auto` 1,200 s; others 60 s) | kills the worker, then as above |
 | A line that is not JSON, or an answer with another `id` | as above, "the edit worker answered something that is not the protocol" |
 | A refusal | answers 400 `{error, valid}` to the caller and puts the snapshot back (section 2) |

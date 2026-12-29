@@ -58,6 +58,8 @@ class Worker:
                          "symmetrize", "fill", "reduce",
                          # Slice 4: new colours (paint.py, D49)
                          "paint", "recolour",
+                         # which parts are metal (paint.py, D65)
+                         "metal",
                          # the inside parts (inside.py, D61)
                          "inside_make", "inside_remove"}
         self.reading = {"look", "measure", "slice", "paint_at", "selections", "frames", "check_motion", "summary", "pick"}
@@ -173,11 +175,13 @@ class Worker:
             if clip is not None:
                 _, rot, trans = CL.sample(m, CL.clip_of(m, clip), [time])
                 V = CL.skin(m, *CL.world(m, rot, trans), V, x["W"])[0]
+            skin = "TANGENT" in x  # a piece of the skin (D64) keeps the skin's own maps
             out.append({"X": V, "F": np.arange(len(V)).reshape(-1, 3), "UV": x["UV"],
-                        "tex": m.tex if "TANGENT" in x else {"baseColor": (cut or m.inside)["picture"]}})
+                        "tex": m.tex if skin else {"baseColor": (cut or m.inside)["picture"]},
+                        "factors": m.factors() if skin else IN.MATERIALS.get(x["material"], IN.OTHER)})
         if show == "half":
             h = IN.Half(m)
-            out.append({"X": h.mix(X), "F": h.F, "UV": h.mix(m.A["TEXCOORD_0"]), "tex": m.tex, "shell": True})
+            out.append({"X": h.mix(X), "F": h.F, "UV": h.mix(m.A["TEXCOORD_0"]), "tex": m.tex, "factors": m.factors(), "shell": True})
         return out
 
     def r_look(self, a):
@@ -408,6 +412,13 @@ class Worker:
                      + (f", shading kept (lightness corr {corr:.3f})" if corr is not None else "")
                      + (f"; {res['clipped']:.0%} of its texels were past what a screen shows and were brought back"
                         if res["clipped"] else ""))
+
+    def c_metal(self, m: Model, a):
+        on = a.get("on", True)
+        res = self._paint_cmd(m, dict(a, _what="metal"), lambda mm, k: PT.metal(mm, a["select"], on, a.get("roughness"), a.get("clip"), a.get("bare"),
+                                                                                      a.get("colour")))
+        return res, (f"{a['select']} is {'metal' if on else 'not metal'}: {res['texels']} texels, roughness {res['roughness']:.2f}; "
+                     + (f"metal on {res['metal_share']:.1%} of the model's texture" if res["metal_parts"] else "no metal on the model"))
 
     def r_pick(self, a):
         return LS.pick_at(self.model(), a), False

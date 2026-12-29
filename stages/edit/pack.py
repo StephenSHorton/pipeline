@@ -77,10 +77,9 @@ def _weights4(W: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return jj, ww.astype(np.float32)
 
 
-def inside_meshes(m: Model, w: Writer, J: dict, metals: bool, cut: dict | None = None) -> None:
+def inside_meshes(m: Model, w: Writer, J: dict, cut: dict | None = None) -> None:
     """The inside parts (D61) added to the document: a mesh of its own on a node of its own for each region and material,
-    on the skin's skeleton, all with the one picture. metals False: metal is written as if it were not (a viewer with
-    nothing around it to reflect draws metal black). cut (wounds.py, D64): the parts split at the cut places, then the skin's
+    on the skin's skeleton, all with the one picture. cut (wounds.py, D64): the parts split at the cut places, then the skin's
     pieces with the skin's own material and the caps."""
     if cut:
         ms, picture = cut["meshes"], cut["picture"]
@@ -104,7 +103,7 @@ def inside_meshes(m: Model, w: Writer, J: dict, metals: bool, cut: dict | None =
             metal, rough = IN.MATERIALS.get(k, IN.OTHER)
             mats[k] = len(J["materials"])
             J["materials"].append({"name": f"inside_{k}", "pbrMetallicRoughness": {
-                "baseColorTexture": {"index": tex}, "metallicFactor": metal if metals else 0.0, "roughnessFactor": rough}})
+                "baseColorTexture": {"index": tex}, "metallicFactor": metal, "roughnessFactor": rough}})
         jj, ww = _weights4(x["W"])
         n = len(x["V"])
         ctype = 5125 if n > 65535 else 5123
@@ -143,11 +142,11 @@ def back_side(m: Model, w: Writer, J: dict) -> None:
     J["scenes"][0]["nodes"].append(len(J["nodes"]) - 1)
 
 
-def glb_bytes(m: Model, clip_names: list[str] | None = None, inside: bool = False, metals: bool = True, opened: bool = False,
+def glb_bytes(m: Model, clip_names: list[str] | None = None, inside: bool = False, opened: bool = False,
               cut: dict | None = None) -> bytes:
     """The model as a compact GLB. clip_names: only these clips (check_motion writes one at a time); None: all. inside: the
-    inside parts too, after everything of the skin's (D61); without it they are not in the file in any form. metals, opened: for a file to
-    look at only (inside_meshes, back_side). cut: what wounds.make gave, in place of the parts whole."""
+    inside parts too, after everything of the skin's (D61); without it they are not in the file in any form. opened: for a file to
+    look at only (back_side). cut: what wounds.make gave, in place of the parts whole."""
     g = m.g
     J0 = g.J
     w = Writer()
@@ -195,6 +194,8 @@ def glb_bytes(m: Model, clip_names: list[str] | None = None, inside: bool = Fals
             J[k] = copy.deepcopy(J0[k])
     if J0.get("materials"):
         J["materials"] = [copy.deepcopy(J0["materials"][prim0.get("material", 0)])]
+        if "metal" in m.meta:      # a part was said to be metal, or not (D65): the factors are in the map
+            J["materials"][0]["pbrMetallicRoughness"].update(zip(("metallicFactor", "roughnessFactor"), m.factors()))
     if J0.get("textures"):
         J["textures"] = copy.deepcopy(J0["textures"])
         J["samplers"] = copy.deepcopy(J0.get("samplers", []))
@@ -272,7 +273,7 @@ def glb_bytes(m: Model, clip_names: list[str] | None = None, inside: bool = Fals
     J["scene"] = 0
     J["scenes"] = [{"nodes": roots}]
     if inside:
-        inside_meshes(m, w, J, metals, cut)
+        inside_meshes(m, w, J, cut)
         if opened:
             back_side(m, w, J)
     J["accessors"] = w.accessors
@@ -291,7 +292,7 @@ def _unchanged(m: Model) -> str:
         maps = "the PNG bytes of the " + ", ".join(kept) + (" map" if len(kept) == 1 else " maps")
     else:
         maps = "the texture sizes (every map was written again by a paint: maps_changed)"
-    return f"material, samplers and {maps}; the mesh, skin and clips are the edit session's"
+    return f"material{' (its metal and roughness factors are now in the map)' if 'metal' in m.meta else ''}, samplers and {maps}; the mesh, skin and clips are the edit session's"
 
 
 def changed_images(m: Model) -> dict[int, bytes]:
@@ -345,6 +346,12 @@ def asset_doc(m: Model, data: bytes) -> dict:
                           "changes": [], "proof": None,
                           "unchanged": _unchanged(m),
                           "maps_changed": list(m.maps_changed)})
+    if "metal" in m.meta:          # what is declared metal, which the check holds the map against (D65)
+        metal, rough = m.factors()
+        doc.setdefault("material", {}).update({"metallicFactor": metal, "roughnessFactor": rough, "metal_share": MP.r(MP.metal_and_roughness(g)["metal_share"])})
+        rows = {k: {**v, "metal": False} for k, v in ((doc.get("parts") or {}).get("parts") or {}).items()}
+        rows.update({k: {**rows.get(k, {}), **v, "metal": True} for k, v in m.meta["metal"].items()})
+        doc["parts"] = {"from": "an edit session's metal", **(doc.get("parts") or {}), "parts": rows}
     J = g.J
     prim = J["meshes"][0]["primitives"][0]
     P = g.accessor(prim["attributes"]["POSITION"]).astype(float)
@@ -470,10 +477,10 @@ def drawn(folder: Path, show: str = "skin") -> bytes:
         return glb_bytes(m, keyed)
     IN.ready(m, f"show {show}")
     if show == "cut":
-        return whole_skin_out(glb_bytes(m, keyed, inside=True, metals=False, cut=WO.apart(m, WO.places(m))))
+        return whole_skin_out(glb_bytes(m, keyed, inside=True, cut=WO.apart(m, WO.places(m))))
     if show == "half":
-        return glb_bytes(IN.half(m), keyed, inside=True, metals=False, opened=True)
-    return no_skin(glb_bytes(m, keyed, inside=True, metals=False))
+        return glb_bytes(IN.half(m), keyed, inside=True, opened=True)
+    return no_skin(glb_bytes(m, keyed, inside=True))
 
 
 def main(argv: list[str]) -> int:

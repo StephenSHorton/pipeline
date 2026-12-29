@@ -689,7 +689,7 @@ With `clip` (places in space: box, sphere, plane and their and, or, not) only th
 inside are painted, so a collar or stripe gets edges that follow its planes texel by texel through the triangles (no subdivide, \
 no new triangles); only the selected triangles holding such a texel are touched or moved. \
 The normal, occlusion and metal-roughness maps are not changed, so the new colour is still shaded by the bake. To keep the drawn \
-shading and grain and only change the colour, use `recolour`. A moved triangle makes a texture seam, so `reduce` folds less freely \
+shading and grain and only change the colour, use `recolour`; to make a part metal, `metal`. A moved triangle makes a texture seam, so `reduce` folds less freely \
 there afterwards. The answer has a before and after picture of the selection (`pictures[0].path`). Refused, changing nothing: an \
 unknown selection, a model with no base colour map, no room in the texture for the border triangles (it says how many and the \
 texels they need; growing the texture is not built), a clip holding no texel of the selection or naming whole triangles \
@@ -711,6 +711,28 @@ texels inside places in space, as in `paint`. `detail_kept` says how much of the
 and after; spread ratio); `clipped` is the share of texels whose new colour was past what a screen shows (lighter than white, \
 darker than black, or a stronger colour) and was brought back: information, never a limit. Refused, changing nothing: strength 0 \
 (nothing to do), an unknown selection, no room in the texture, a clip as paint refuses.")
+            .changes().by_worker(),
+        row("metal", "Paint", "Say a selection is metal, all of it or only where its bare metal shows, or that it is not",
+            props(json!({"session": session(), "select": t("string", "a selection: its name is kept as the metal part's name"),
+                "on": t("boolean", "false: it is not metal after all (default true)"),
+                "roughness": {"type": "number", "minimum": 0, "maximum": 1, "description": "0.2 polished, 0.4 (default) worn iron or tin, 0.7 dull cast iron"},
+                "colour": colour(),
+                "clip": clip(),
+                "bare": {"type": "object", "description": "only the texels painted near this colour: the chips in a coat of paint",
+                    "properties": {"colour": colour(), "within": {"type": "number", "minimum": 0, "maximum": 765, "description": "the sum of the R, G and B differences, default 90"}},
+                    "required": ["colour"], "additionalProperties": false}}), &["session", "select"]),
+            "{triangles, texels, metal, roughness, metal_parts, metal_share, moved, in_place, pictures, summary}",
+            json!({"session": "cart-1a2b3c", "select": "hoops", "roughness": 0.4, "bare": {"colour": [69, 66, 60], "within": 70}}), worker)
+            .help("Judge by what it looks like: bare or worn metal is metal, a coat of paint over metal is not, and neither is thick rust. \
+Metal shows no colour of its own, only what it reflects times its paint colour, so near-black paint stays near-black: give `colour` \
+(worn iron about [150, 146, 138], tin or steel [180, 180, 176], brass [200, 160, 80]) to move just the metal texels toward it, their grain kept \
+as in `recolour`. A texel is metal or it is not. `clip` keeps it to places in space, `bare` to texels painted near one colour, both \
+together to where both hold: one mask for metal, roughness and colour. Nothing outside the selection changes (the same \
+own-texels step as `paint`). `look`, `present` and the app draw metal reflecting a small studio; everything else is drawn as before. The \
+save writes the part's name and `metal: true` in asset.json, without which the check refuses metal. `on: false` takes the metal \
+off again and leaves the roughness unless you give one (undo brings the old one back). `paint` does not take metal off: after a \
+coat of paint call this with `on: false`. Refused, changing nothing: an unknown selection, a clip or bare that holds no texel of \
+it, no room in the texture for the border triangles.")
             .changes().by_worker(),
         row("pick", "Paint", "What lies under one pixel of a view: triangle, point, normal, colour, selections",
             props(json!({"session": session(), "view": view_one(), "at": pixel(), "size": pic_size()}), &["session", "view", "at"]),
@@ -1243,6 +1265,7 @@ pub fn recipes() -> Value {
             {"name": "checkpoint", "args": {"tag": "before-paint"}},
             {"name": "recolour", "args": {"select": "legs", "colour": "[r, g, b]"}, "why": "keeps the drawn shading and grain (\"black iron legs\", \"a deeper red comb\"); it never changes another part"},
             {"name": "paint", "args": {"select": "band", "colour": "[r, g, b]", "clip": "a band or stripe: {and: [{plane: {point, normal}}, {plane: {point, normal, side: below}}]}"}, "why": "or: one flat new colour; for a collar or stripe select the part round it generously and give the band as clip: its edges follow the planes texel by texel, with no subdividing"},
+            {"name": "metal", "args": {"select": "hoops", "colour": "[r, g, b], when its paint is too dark to shine"}, "why": "only for a part that looks like bare or worn metal (blades, armour, hoops): it then reflects; painted iron stays paint"},
             {"name": "look", "args": {"views": ["front", "right", "three_quarter"], "sheet": true}, "why": "compare from the same views; rollback before-paint if it is wrong"},
             {"name": "edit_save", "args": {"why": "one line: what changed", "by": "your name"}}
         ]},
@@ -1461,6 +1484,7 @@ mod tests {
             "reduce",
             "paint",
             "recolour",
+            "metal",
             "pick",
             "list_sets",
             "list_set",
@@ -1553,6 +1577,11 @@ mod tests {
         let rc = &find("recolour").unwrap().args;
         check(rc, &json!({"session": "s", "select": "comb", "colour": [150, 20, 30], "strength": 0.5}), "").unwrap();
         assert!(check(rc, &json!({"session": "s", "select": "comb", "colour": [150, 20, 30], "strength": 2}), "").is_err());
+        let mt = &find("metal").unwrap().args; // D65
+        check(mt, &json!({"session": "s", "select": "hoops", "bare": {"colour": [69, 66, 60], "within": 70}, "on": true}), "").unwrap();
+        assert!(check(mt, &json!({"session": "s", "select": "hoops", "roughness": 2}), "").is_err());
+        assert!(check(mt, &json!({"session": "s", "select": "hoops", "bare": {"within": 70}}), "").is_err());
+        assert!(find("metal").unwrap().changes_model);
         let pk = &find("pick").unwrap().args;
         assert!(check(pk, &json!({"session": "s", "view": "front"}), "").is_err());
         assert!(find("paint").unwrap().changes_model && find("recolour").unwrap().changes_model && !find("pick").unwrap().changes_model);

@@ -1038,7 +1038,8 @@ These follow from the decisions above and the corrections below.
     straight place fits is it tried turned 90, 180 and 270 degrees. A turn turns the normal map's tangent-space x and
     y with it (exact in 8 bits: a swap and one 255 - v). The moved triangles' tangents are worked out again.
   - **The other maps.** Normal, occlusion and metal-roughness are never changed in place, only copied with a moved
-    triangle, so a painted part is still shaded by the bake. Paint never makes anything metal. Nothing is baked again.
+    triangle, so a painted part is still shaded by the bake. Paint never makes anything metal (the `metal` command does, D65).
+    Nothing is baked again.
   - **The colour grid.** Painted and recoloured values snap to the bake's colour depth (`bake.sculta_bake.color_bits`,
     6 on the three copies measured: multiples of 4, at most 252); with none, to whole numbers.
   - **Recolour's maths.** In OKLab (Björn Ottosson's): L' = L + s (t_L - r_L) and (a', b') = (a, b) + s (t_ab - r_ab),
@@ -1094,9 +1095,8 @@ These follow from the decisions above and the corrections below.
   51), and 4 of 5 bands 6 cm deep are refused. A red collar band on the dog fits only narrow (3 cm), until the
   texture can grow.
 - **Open for the owner:** growing the texture when it is full (it changes the asset's texture size, a choice per asset,
-  D28, and needs every map, `settings.size`, the save's `--size` and asset.json's `textures` changed together), and
-  whether painted iron should be metal (paint never makes metal today; metal on parts not declared metal fails the
-  check's `metal` row).
+  D28, and needs every map, `settings.size`, the save's `--size` and asset.json's `textures` changed together). Whether
+  painted iron should be metal was open here too: settled by D65.
 
 ### D50. Select by a picture: `lasso`, `pick` and `linked`, and the `pick` command
 
@@ -1459,7 +1459,44 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   - It was not used to shape a model's skin. That idea is open.
 - **Known limits of the store:** a saved rigged version still cannot be opened again, so its inside parts cannot be changed later. Not
   tried in Unreal, Roblox Studio or any other engine; `import_unreal.py` does not import the Unreal ones, its manifest says how by
-  hand. In present, metal is drawn as plain paint, because the viewer has nothing for it to reflect.
+  hand. (Present drew metal parts as plain paint. Since D65 they are metal there too.)
+
+### D65. Metal looks like metal: a part is said to be metal, and only metal reflects a small studio
+
+- **Problem:** every generated model has metallic 0 (D22: TRELLIS.2 paints about half metal everywhere, so its own metal is
+  no use), nothing could be declared metal by hand, and neither the app's viewers nor an agent's pictures had anything for metal to
+  reflect: a metal model was black outside one highlight in the app, and plain paint in the pictures.
+- **What counts as metal:** what it looks like. Bare or worn metal is metal. A coat of paint over metal is not, and neither is
+  thick rust.
+- **`metal {select, on, roughness, colour, clip, bare}`** in the edit worker says so. Each texel is metal (255) or not (0). One mask
+  decides metal, roughness and colour together: the selection, cut down to places in space (`clip`, D51) and to texels painted near
+  one colour (`bare`: the chips in a coat of paint). Border triangles get their own texels as in D49, so nothing outside
+  changes. The map's factors are worked into the map, so metallicFactor is 1 with metal and 0 without. Metal's mean roughness
+  becomes 0.4 unless given, and rougher and smoother texels stay so.
+- **Dark paint makes dark metal.** Metal shows only what it reflects times its paint colour, and drawn iron is nearly black. `colour`
+  moves the metal texels alone toward a worn iron or tin, their grain kept.
+- **The check keeps its rule:** metal only where a part is declared metal. What was missing was a way to declare one after the bake.
+  The save now writes each part's name with `metal: true` in asset.json, and a reopened version keeps it. Undeclared metal still fails.
+  Unreal's check rebuilds a model without its asset.json and so refused all metal. It now asks the master's asset.json.
+- **The studio** (`app/src/kit/psx-viewport/studio.ts`): a floor and a ceiling with a dark line between, a wide panel round the key
+  light, and two tall strips for upright faces. The floor and ceiling are never dimmer than a twentieth of the key light, because a
+  lamp lights its room: without that, metal under the lantern was blacker than the paint it replaced. It is worked out in the shader from the scene's own lights, so it dims, warms and
+  turns with them. No picture, no three.js environment map (that one would light every surface). It goes only into materials with metalness above 0,
+  in `prepareModel`, so the viewport, twin view, lineup, thumbnails and present all have it with no new control.
+- **Agents' pictures** draw the same room (`stages/edit/studio.py`, a test holds its numbers to the app's), with the corners'
+  normals and the normal map. Inside parts made of metal (D61) are now drawn as metal in both.
+- **Measured** in a headless browser: the dog and the hen, five pictures each under noon, lantern and overcast, and their
+  thumbnails: 0 pixels different from before. A tin churn shape made for the test goes from mostly black to readable from every
+  side, and holds while the light goes round.
+- **On the milk churn cart** (Version 8): it has no metal churn. It is one wooden barrel, and its wheel rims are painted as wood. So the barrel's
+  hoops were made metal and the wheels left alone. As drawn, near-black, the gain is small: a little sheen. With the hoops moved to
+  worn iron [152, 148, 140] they read as metal at a glance at noon and overcast. Under the lantern
+  they shine from some sides and are a dull warm grey-brown from others. A slab or `bare` alone also caught wood near a
+  hoop (brackets, the bung): give it a `clip` that holds only the part, and a `within` wide enough for its darkest texels.
+- **Our picks, not the owner's words:** the room's sizes and strengths, roughness 0.4, `bare`'s default within 90.
+- **Known limits:** the studio is not the game's: an engine shows metal by its own surroundings, and one with none shows it black.
+  The model does not mirror itself. No dither on reflections: the viewer dithers nothing else. `add` and `cut` caps take a texel by
+  colour, so one that picks a metal texel is metal. `paint` over metal leaves it metal until `metal` with `on` false. Generation still makes nothing metal by itself.
 
 ### D62. The skin of the upper fore leg goes with the leg
 

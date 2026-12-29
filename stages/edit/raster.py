@@ -3,7 +3,8 @@
 Started from the proof's tools/texquad.py (a numpy rasteriser that drew base colour with nearest filtering and one
 light). Here each picture is drawn in two passes: the triangles are rasterised once into a triangle-and-barycentric
 buffer, then the colours come from that buffer: base colour (nearest texel) times the occlusion map, lit by two
-lights from the face's own normal (flat shading), or a colour per part, bone or weight. Orthographic cameras.
+lights from the face's own normal (flat shading), or a colour per part, bone or weight. Metal is drawn by what it
+reflects (studio.py, D65). Orthographic cameras.
 
 Named views, for a model facing +Z with +Y up (the master contract). A model whose asset.json declares another front
 (axes.front: -z, +x or -x) gets every named view turned with it, so `front` always shows its face:
@@ -20,6 +21,8 @@ from __future__ import annotations
 
 import numpy as np
 from PIL import Image, ImageDraw
+
+import studio
 
 VIEWS = {
     "front": ((0, 0, 1), (0, 1, 0)),
@@ -190,6 +193,16 @@ def picture(m, X: np.ndarray, cam: Camera, size: int, colour_by: str = "paint", 
     else:
         raise ValueError(colour_by)
     out = np.clip(col * sh, 0, 1)
+    if colour_by == "paint" and "baseColor" in tex and "metallicRoughness" in tex:
+        mf, rf = m.factors()
+        mr = texel(tex["metallicRoughness"], uv)
+        on = mr[:, 2] * mf > 0
+        if on.any():
+            N = studio.normals(m, X, t[on], b[on], uv[on], cam.d)
+            ao = texel(tex["occlusion"], uv[on])[:, 0] if "occlusion" in tex else 1.0
+            shine = studio.shine(texel(tex["baseColor"], uv[on]), mr[on, 1] * rf, N, cam.d, L1, ao)
+            much = mr[on, 2:3] * mf
+            out[on] = out[on] * (1 - much) + shine * much
     if highlight is not None:
         on = highlight[t]
         out[on] = 0.45 * out[on] + 0.55 * ACID
@@ -234,7 +247,8 @@ def picture(m, X: np.ndarray, cam: Camera, size: int, colour_by: str = "paint", 
 
 def layered(layers: list[dict], cam: Camera, size: int, ticks: bool = False, label: str = "", wire: bool = False) -> Image.Image:
     """One picture of several meshes together, each in its own paint (the inside parts and what is left of the skin, D61).
-    A layer: {X, F, UV, tex: {baseColor, occlusion?}, shell?}; a shell's back faces, seen through its opening, are dark."""
+    A layer: {X, F, UV, tex: {baseColor, occlusion?, metallicRoughness?}, factors?, shell?}; a shell's back faces, seen through
+    its opening, are dark. factors (metallic, roughness): metal is drawn by what it reflects (D65), from its faces' own normals."""
     at = np.cumsum([0] + [len(y["X"]) for y in layers])
     X = np.concatenate([y["X"] for y in layers])
     F = np.concatenate([y["F"] + a for y, a in zip(layers, at)])
@@ -255,7 +269,17 @@ def layered(layers: list[dict], cam: Camera, size: int, ticks: bool = False, lab
             col[on] *= 0.55 + 0.45 * texel(y["tex"]["occlusion"], uv[on])[:, :1]
         if y.get("shell"):
             col[on & away[t]] *= 0.3
-    img[hit] = np.clip(col * shade(X, F, cam)[t][:, None], 0, 1)
+    out = np.clip(col * shade(X, F, cam)[t][:, None], 0, 1)
+    for i, y in enumerate(layers):
+        metal, rough = y.get("factors") or (0.0, 1.0)
+        on = (own[t] == i) & ~(away[t] & bool(y.get("shell")))
+        if metal > 0 and on.any():
+            mr = texel(y["tex"]["metallicRoughness"], uv[on]) if "metallicRoughness" in y["tex"] else np.ones((on.sum(), 3))
+            n = np.cross(X[F[:, 1]] - X[F[:, 0]], X[F[:, 2]] - X[F[:, 0]])[t[on]]
+            n = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12) * np.where(away[t[on]], -1.0, 1.0)[:, None]
+            much = mr[:, 2:] * metal
+            out[on] = out[on] * (1 - much) + studio.shine(col[on], mr[:, 1] * rough, n, cam.d, L1) * much
+    img[hit] = out
     if wire:
         edge = np.zeros((size, size), bool)
         edge[:, 1:] |= tid[:, 1:] != tid[:, :-1]
