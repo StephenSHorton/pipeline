@@ -126,7 +126,7 @@ FORE = [
                                            ("R", .0, 180, 12, .12, .06)], "flesh_b", ends=(0., .92)),
     belly("arm_back_side", "front_upper", [("H", .10, 116, 16, .12, .03), ("H", .42, 118, 30, .28, .0), ("H", .78, 124, 26, .22, .0), ("R", .0, 142, 12, .10, .06)], "flesh_a"),
     belly("arm_front", "front_upper", [("H", .20, 24, 18, .14, .16), ("H", .56, 26, 32, .28, .04), ("H", .88, 24, 24, .20, .04), ("R", .14, -30, 14, .10, .14)], "flesh_c"),
-    barrel("arm_core", "front_upper", "H", [(-.10, .44), (.20, .56), (.60, .60), (.88, .48)], 6, tile="flesh_deep", side=True),
+    barrel("arm_core", "front_upper", "H", [(-.10, .44), (.20, .56), (.60, .60), (1.06, .50)], 6, tile="flesh_deep", side=True),
     _row("shoulder_blade", "front_upper", "strap", [(("S", .02, 40), ("S", .02, 140), .06, .40), (("S", .45, 40), ("S", .45, 140), .07, .38),
                                                     (("S", .95, 50), ("S", .95, 130), .14, .42)], material="bone", tile="bone", dome=.0, bind="side:front_shoulder"),
     bone("upper_arm_bone", "front_upper", [("H", .02, 0, 0, .34), ("H", .22, 0, 0, .22), ("H", .76, 0, 0, .22), ("H", 1.0, 0, 0, .34)]),
@@ -134,7 +134,7 @@ FORE = [
     belly("forearm_front", "front_lower", [("R", -.03, 52, 28, .16, .04), ("R", .20, 46, 48, .40, .0), ("R", .42, 34, 46, .36, .0), ("R", .70, 14, 26, .20, .03)], "flesh_a"),
     belly("forearm_back", "front_lower", [("R", .0, 150, 28, .14, .06), ("R", .20, 150, 46, .40, .0), ("R", .42, 158, 44, .36, .0), ("R", .72, 174, 26, .20, .03)], "flesh_b"),
     belly("forearm_inner", "front_lower", [("R", .12, 262, 26, .16, .06), ("R", .28, 262, 44, .34, .0), ("R", .48, 256, 42, .28, .0), ("R", .74, 236, 20, .16, .05)], "flesh_c"),
-    barrel("forearm_core", "front_lower", "R", [(.14, .48), (.30, .58), (.55, .58), (.86, .36)], 6, tile="flesh_deep", side=True),
+    barrel("forearm_core", "front_lower", "R", [(-.02, .46), (.22, .58), (.55, .58), (.86, .36)], 6, tile="flesh_deep", side=True),
     bone("forearm_bone", "front_lower", [("R", .0, 0, 0, .38), ("R", .20, 0, 0, .34), ("R", .74, 0, 0, .42), ("R", 1.0, 0, 0, .52)]),
 ]
 HIND = [

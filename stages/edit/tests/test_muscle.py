@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -112,6 +113,9 @@ def test_the_breast_gives_way_but_does_not_nod_with_the_head(skinned, monkeypatc
     assert (j.calm + j.arm)[breast].min() > 0.9, "and held back"
     hind = np.any([b.parts[leg] for leg in sk.legs if leg.startswith("back")], 0)
     assert (j.arm > 0.9).any() and not (j.arm + j.beside + j.calm)[hind].any(), "nothing of this reaches a hind leg"
+    neck = [i for i, n in enumerate(sk.names) if n.startswith("neck") or n in ("head", "jaw")]
+    fore = b.parts["front_l"] | b.parts["front_r"]
+    assert not (j.allow & (first < 0.02))[np.ix_(fore, neck)].any(), "a leg that did not follow the neck does not begin to"
 
     class Asked(Exception):
         pass
@@ -123,6 +127,45 @@ def test_the_breast_gives_way_but_does_not_nod_with_the_head(skinned, monkeypatc
         MU.weights_for(j, None, None, None)
     keep = e.value.args[0]
     assert keep[j.calm > 0.9].min() > 100 and np.allclose(keep[j.calm == 0], 1)
+
+
+def test_a_ring_of_any_width_leaves_the_hind_legs_as_they_were(case, monkeypatch):
+    mesh, parts, sk, _, base = case
+    monkeypatch.setattr(MU, "WIDE", 0.0)
+    a = MU._job(*case[:4], base)
+    monkeypatch.setattr(MU, "WIDE", 50.0)
+    j = MU._job(*case[:4], base)
+    hind = np.any([parts[leg] for leg in sk.legs if leg.startswith("back")], 0)
+    hind |= base[:, [i for leg, ch in sk.legs.items() if leg.startswith("back") for i in ch]].sum(1) > 0.02
+    assert j.free.sum() > a.free.sum() and np.array_equal(j.free[hind], a.free[hind]) and np.array_equal(j.allow[hind], a.allow[hind])
+
+
+def test_the_trunk_round_a_fore_leg_is_let_go(case, monkeypatch):
+    """Its skin is held to the muscle only a little of what it would be, the leg's own as much; and its core begins deeper."""
+    mesh, parts, sk, _, base = case
+    j = MU._job(*case[:4], base)
+    at = np.arange(len(mesh.V))
+    note = {}
+    with monkeypatch.context() as mp:
+        mp.setattr(MU.TS, "build", lambda *a: SimpleNamespace(spots=at, bound=np.ones(len(at), bool)))
+        mp.setattr(MU.TS, "solve", lambda *a: (j.plain, note))
+        on = MU.tissue_skin(j)[1].max(0)
+        mp.setattr(MU, "LAX", 1.0)
+        full = MU.tissue_skin(j)[1].max(0)
+    k = (j.beside > 0.9) & (full > 0)
+    assert k.sum() > 5 and (on[k] < 0.3 * full[k]).all() and np.allclose(on[j.beside == 0], full[j.beside == 0])
+
+    def core():
+        t = MU.TS.build(mesh.V, mesh.T, sk, j.left, base, mesh.height)
+        trunk = [sk.ix(n) for n in ("hips", "spine_1", "spine_2", "chest")]
+        return t.X, t.hold * t.share[:, trunk].sum(1)
+    X, held = core()
+    monkeypatch.setattr(MU.TS, "SLACK", 0.0)
+    before = core()[1]
+    pos = (sk.pos - mesh.V.mean(0)) / mesh.height
+    up = [sk.legs[leg][:2] for leg in ("front_l", "front_r")]
+    far = np.min([G.seg_dist(X, pos[r], pos[k]) / np.linalg.norm(pos[r] - pos[k]) for r, k in up], 0)
+    assert held[far < 1].sum() < 0.7 * before[far < 1].sum() and np.allclose(held[far > 1.7], before[far > 1.7])
 
 
 def test_a_spot_slides_or_goes_along_and_keeps_its_weights_as_it_is_told():

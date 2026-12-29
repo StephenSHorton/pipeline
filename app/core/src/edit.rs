@@ -155,9 +155,10 @@ fn timeout_of(cmd: &str) -> Duration {
         "open" | "save" | "load" | "subdivide" => 180,
         // folding a large mesh down runs in Python: 149 s for 90,000 triangles to 2,000 on this Mac (2026-12-18)
         "reduce" => 600,
-        // the muscle under the leg tops (D60): 40 to 60 s of processor time for 1,100 triangles. At 4,000, the most it is made
-        // for (MOST in muscle.py), the longest way through took 440 s of processor time, 420 s by the clock on a very busy Mac
-        "skin_auto" => 600,
+        // the muscle under the leg tops (D60, D62): about a minute of processor time for 1,100 triangles. Near 4,000, the most it is
+        // made for (MOST in muscle.py), the longest way through took 290 to 730 s of processor time, 170 to 980 s by the clock on a
+        // Mac kept busy by others
+        "skin_auto" => 1200,
         // the anatomy (D61), by the clock on a very busy Mac: 90 to 160 s for 1,100 triangles of skin, 430 s near 4,000, the most it
         // is made for, and 540 s with a clip hardly a part can follow, where it stops looking (MOST and LOOKS in inside_anatomy.py)
         "inside_make" => 900,

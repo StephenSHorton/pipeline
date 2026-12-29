@@ -41,6 +41,7 @@ GAP, GAP_MIN, GAP_MAX = 0.09, 0.0045, 0.012   # skin over the parts: share of th
 BEARABLE = 0.004                              # a part that no try gets nearer than this stays, and is named in `shows`
 SHOWS = 0.0005                                # what comes out less than this does not count, shares of the body's length
 REST, MOVING = 0.0015, 0.0006                 # least depth asked for at rest and in the clips, shares of the body's length
+FLESH = 0.8                                   # a stiff barrel (the ribs) keeps at least this much of the depth it has at rest in every pose
 CRUSHED = 0.35                                # a part that keeps less of its volume than this is left out
 ROUNDS = 26
 MOMENTS, WORK = 120, 240_000                  # the most moments of the clips the parts are fitted to; and of moments times triangles of skin
@@ -311,14 +312,16 @@ class Body:
             return low
         return np.min(G.shared(one, len(self.X), 8), 0)
 
-    def fit_in(self, C, off, W, group):
-        """the largest share of each offset from its middle C that stays under the skin when moved stiffly with W; one share a group"""
+    def fit_in(self, C, off, W, group, need=0., steps=(1., .9, .8, .7, .6, .5, .42, .35, .28, .2)):
+        """the largest share of each offset from its middle C that stays under the skin when moved stiffly with W; one share a group.
+        need: how deep under it at least, one number or one a place"""
         share = np.ones(group.max() + 1)
         todo = np.arange(len(C))
-        for step in (1., .9, .8, .7, .6, .5, .42, .35, .28, .2):
+        need = np.maximum(np.broadcast_to(need, (len(C),)), 2 * MOVING * self.size)
+        for step in steps:
             share[group[todo]] = step
-            d = self.deep(C[todo] + off[todo] * step, W[todo], 2.5 * MOVING * self.size)
-            bad = np.unique(group[todo[d < 2 * MOVING * self.size]])
+            d = self.deep(C[todo] + off[todo] * step, W[todo], 1.25 * need.max())
+            bad = np.unique(group[todo[d < need[todo]]])
             todo = todo[np.isin(group[todo], bad)]
             if not len(todo):
                 break
@@ -658,7 +661,11 @@ def shell(B, row, side, calm=0.):
         if row["bind"] != "line":
             W = np.zeros_like(Wb)
             W[:, B.ix(row["bind"].replace("side:", "") + (f"_{side}" if row["bind"].startswith("side:") else ""))] = 1
-        r = r * B.fit_in(O, D * r[:, None], W, np.arange(len(O)))
+        lie = np.arange(len(O))
+        if row["bind"] == "line":                # ribs: the flesh over them goes with the skin, they do not, and must stay under it
+            r = r * B.fit_in(O, D * r[:, None], W, lie, FLESH * (R - r), np.arange(1, .5, -.03))
+        else:
+            r = r * B.fit_in(O, D * r[:, None], W, lie)
         P = O + D * r[:, None]
     else:
         far = np.where(~on)[0]

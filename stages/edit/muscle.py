@@ -40,7 +40,7 @@ ROUNDS = (None, 6, 4, 4)     # how many bones a spot may keep, round after round
 PRESS = 8.0          # how hard skin found inside the body is pushed out; much more pinches the leg
 GAP = 0.002          # and how far, as a share of the height
 FIXED = 0.35         # how much the fixed poses count together, beside the clips
-MOST = 4000          # triangles: past this the time runs towards the ten minutes the app waits (docs/decisions.md D62)
+MOST = 4000          # triangles: past this the time runs towards the twenty minutes the app waits (docs/decisions.md D62)
 LEG = (1.0, 6.0)     # the outer skin of a fore leg does not slide: how firmly it stays on the muscle, upper arm and forearm
 WIDE = 2.0           # how far round an upper fore leg the trunk's skin gives way for it, in lengths of that bone
 BREAST = 1.3         # and how far round it skin that follows the neck does too: the breast, not the throat
@@ -105,6 +105,7 @@ def _job(m, parts, sk, clips, base) -> _Job:
     arm, hold, beside, calm = (np.zeros(len(V)) for _ in range(4))
     hind = [leg for leg in sk.legs if leg.startswith("back")]
     back = np.any([parts[leg] for leg in hind], 0) | (base[:, [j for leg in hind for j in sk.legs[leg]]].sum(1) > 0.02)
+    fore = np.any([parts[leg] for leg in sk.legs if leg not in hind], 0)
     for leg, ch in sk.legs.items():
         r, k = sk.pos[ch[0]], sk.pos[ch[1]]
         side = 1.0 if leg.endswith("_l") else -1.0
@@ -129,11 +130,11 @@ def _job(m, parts, sk, clips, base) -> _Job:
             near |= wide
             beside = np.maximum(beside, wide * np.clip((1.0 - u) / 0.3, 0, 1))
             allow[np.ix_(wide & apart, list(ch[:2]) + blade)] = True
-            # and so does the breast: it goes along with the neck, but does not nod with the head
+            # and so does the breast: it goes along with the neck, but does not nod with the head; no leg follows the neck
             breast = wide & (d < BREAST)
             high &= ~breast
             calm = np.maximum(calm, breast * (1 - outer) * np.clip((base[:, neck].sum(1) / NECK - 0.5) / 0.5, 0, 1))
-            allow[np.ix_(breast, [i for i in neck if names[i].startswith("neck")])] = True
+            allow[np.ix_(breast & ~fore, [i for i in neck if names[i].startswith("neck")])] = True
             allow[np.ix_(breast & (V[:, 1] < r[1]), [i for i in neck if not names[i].startswith("neck")])] = False
     free = near & ~soft & ~low & ~high
     allow[~free] = False

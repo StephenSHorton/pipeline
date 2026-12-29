@@ -301,6 +301,6 @@ gamut lose chroma; `clipped` is the share of texels that were out of gamut or pa
 | What | The core |
 |---|---|
 | The worker exits or its stdout closes mid-request | refuses the call ("the edit worker stopped: <last stderr line>; the session is as it was after the last change"), puts the newest snapshot back, starts a new worker with `load` at the next call |
-| No answer within the command's time (`look`, `frames`, `select`, `pick` 120 s; `open`, `save`, `load`, `subdivide`, `paint`, `recolour` 180 s; `reduce` 600 s; others 60 s) | kills the worker, then as above |
+| No answer within the command's time (`look`, `frames`, `select`, `pick` 120 s; `open`, `save`, `load`, `subdivide`, `paint`, `recolour` 180 s; `reduce` 600 s; `inside_make` 900 s; `skin_auto` 1,200 s; others 60 s) | kills the worker, then as above |
 | A line that is not JSON, or an answer with another `id` | as above, "the edit worker answered something that is not the protocol" |
 | A refusal | answers 400 `{error, valid}` to the caller and puts the snapshot back (section 2) |

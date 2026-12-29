@@ -21,6 +21,7 @@ import rigging as RG  # noqa: E402
 import textured as TX  # noqa: E402
 from driver import Worker  # noqa: E402
 from model import Model, Refused  # noqa: E402
+from muscle_contact import closest  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -85,6 +86,37 @@ def test_they_stay_under_the_skin_in_the_clips(made):
             q = np.einsum("nc,nci->ni", rng.dirichlet((1, 1, 1), 1500), Y[F[rng.choice(len(F), 1500, p=area / area.sum())]])
             out, n = out + int((G.winding(q, X[mesh.T]) < 0.5).sum()), n + len(q)
     assert out <= 0.002 * n, f"{out} of {n} places are out of the skin"
+
+
+def test_the_ribs_stay_under_the_flesh_where_the_flank_goes_in(made, monkeypatch):
+    """The flank's skin gives way for the leg and its thin muscle goes with it; stiff ribs do not, and stood out of the muscle."""
+    _, m, _ = made
+    mesh = RG.surface(m)
+    W = np.zeros((len(mesh.V), len(m.bones)))
+    W[mesh.corner_of] = m.W
+    j = m.bone_names().index
+    side = (np.abs(mesh.V[:, 0]) > 0.6 * np.abs(mesh.V[:, 0]).max()) & (mesh.V[:, 2] > m.bones[j("spine_1")]["head"][2]) & (W[:, j("spine_2")] > 0.2)
+    assert side.sum() > 5
+    W[side] = 0
+    W[side, j("front_lower_l")] = 1                  # one bone the ribs do not go with, moved into the body on its own
+    heads = np.array([b["head"] for b in m.bones])
+    Pw = np.tile(heads, (2, 1, 1))
+    size = np.ptp(mesh.V[:, 2])
+    Pw[1, j("front_lower_l"), 0] -= 0.03 * size
+    clips = {"in": (Pw, np.tile(np.eye(3), (2, len(heads), 1, 1)))}
+    row = next(r for r in TB.TRUNK if r["name"] == "ribcage")
+
+    def least():
+        """how near the ribs' corners come to the skin that went in"""
+        got = AN.make(mesh.V, mesh.T, W, m.bone_names(), heads, [b["tail"] for b in m.bones], B.read(mesh, "dog").parts, "digitigrade", clips, table=[row])
+        X = AN.move(mesh.V, W, heads, *clips["in"])[1]
+        P = AN.move(got.parts[0].P, np.eye(len(heads))[np.zeros(len(got.parts[0].P), int)], heads, *clips["in"])[1]
+        T = mesh.T[side[mesh.T].any(1)]
+        d = [np.linalg.norm(closest(np.tile(p, (len(T), 1)), X[T])[0] - p, axis=1).min() for p in P]
+        return min(d) / size
+    now = least()
+    monkeypatch.setattr(AN, "FLESH", 0.0)
+    assert now > 2 * least() and now > 0.01, now
 
 
 def test_the_same_code_makes_metal_and_wood_from_another_table(made):
