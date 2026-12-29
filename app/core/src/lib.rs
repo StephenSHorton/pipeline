@@ -30,6 +30,7 @@
 
 pub mod agent;
 pub mod api;
+pub mod draws;
 pub mod edit;
 pub mod files;
 pub mod flow;

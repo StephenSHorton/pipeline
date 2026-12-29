@@ -18,7 +18,8 @@ Every source runs this: a generated one (--generated) and a dropped one. Check l
              FAIL only when it runs through the body, sticks out past it, and the drawn views have nothing there; or
              when it sticks out by more than the whole body and the drawn views plainly show the body without it. With
              no drawn views to ask it warns.
-  length     generated sources only (holes.py): the generator fills a 1 m box, so a mesh under 0.95 m long is missing an end.
+  length     generated sources only (holes.py): the generator builds in the middle of a 1 m box, so a mesh under 0.95 m long that
+             stops further from the box's wall at one end than at the other is missing an end.
   holes      generated sources only (holes.py): a ball rolled over the model from outside gets into its hollow body and
              reaches more than --hole-share of the skin from inside. FAIL for a ball 0.10 m wide, warn for 0.056 m.
              Parts open by design and thin boards are not judged: a hole in one is not seen.
@@ -313,7 +314,7 @@ def main(argv=None) -> int:
         is_, words = sheet.verdict(found)
         line(hard if is_ == "FAIL" else is_, ("no sheet through the middle: " if is_ == "ok" else "a sheet through the middle: ") + words
              + ("" if is_ == "ok" else " (setting sheet_share, null turns this check off)"))
-    hollow = {"longest": None, "open_share": None, "open_share_big": None}
+    hollow = {"longest": None, "stops_short": None, "open_share": None, "open_share_big": None}
     if a.generated and a.hole_share is None:
         line("note", "missing ends and holes not checked (setting hole_share is null)")
     elif a.generated:

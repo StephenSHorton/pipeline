@@ -7,6 +7,7 @@ from __future__ import annotations
 import importlib.machinery
 import importlib.util
 import json
+import shutil
 import os
 import stat
 import subprocess
@@ -274,9 +275,9 @@ def test_generator_runs_concept_generate_source(tmp_path, tools):
     a = gen_asset(tmp_path)
     p, lines = gen_run(a, tools, "--stop-after", "reduce")
     assert p.returncode == 0, p.stdout + p.stderr
-    assert steps(lines) == ["run.py", "run.py", "source.py", "reduce", "bends.py", "reduce"]
+    assert steps(lines) == ["run.py", "run.py", "source.py", "reduce"]
     out = a / "out"
-    con, gen, src, red, *_ = lines
+    con, gen, src, red = lines
     assert "concept/run.py" in con and f"--out {out}/concept --key " in con
     assert "--seed 1418210377 --size 1152 --background #C8C8C8 --redraws 1 --prompt a hen" in con
     assert f"--reference {a}/reference.png --brief-file {tmp_path}/set.json" in con
@@ -293,7 +294,7 @@ def test_match_reads_the_drawing_and_feeds_the_bake(tmp_path, tools):
     (a / "p.json").write_text('{"parts": []}')
     p, lines = gen_run(a, tools, "--stop-after", "bake")
     assert p.returncode == 0, p.stdout + p.stderr
-    assert steps(lines) == ["run.py", "run.py", "source.py", "delit.sh", "match.py", "parts.py", "reduce", "bends.py", "reduce", "unwrap", "bake", "bake", "bake"]
+    assert steps(lines) == ["run.py", "run.py", "source.py", "delit.sh", "match.py", "parts.py", "reduce", "unwrap", "bake", "bake", "bake"]
     out, by = a / "out", {s: l for s, l in zip(steps(lines), lines)}
     assert (f"--in {out}/paint_unlit.glb --views {out}/generate/generate.json --front=+z --strength 1 "
             f"--out {out}/paint_matched.glb --report {out}/maps/match.json") in by["match.py"]
@@ -462,6 +463,69 @@ def test_seed_or_brief_change_draws_again(tmp_path, tools):
     log.unlink()
     p, lines = version(a, tools, 4, base=3, gen_faces=150000)
     assert "concept: reused" in p.stdout and steps(lines) == ["run.py", "source.py"], "only generate runs again"
+
+
+def test_draw_several_then_build_the_picked_one_as_it_was_drawn(tmp_path, tools):
+    """D74: --draw only draws, each under the key an ordinary make with that seed has; --as-drawn never draws again, whatever
+    changed since, and says the drawing's own warnings; a later version keeps the drawing."""
+    a = gen_asset(tmp_path)
+    v = a / "takes" / "1"
+    v.mkdir(parents=True)
+    (v / "settings.json").write_text((a / "settings.json").read_text())
+    at = ["--out", str(v), "--settings", str(v / "settings.json")]
+    p, lines = gen_run(a, tools, *at, "--draw", "1:11,2:22")
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert steps(lines) == ["run.py"]
+    sheets = lines[0].split("--sheets ")[1].split()[0].split(",")
+    assert [s.rsplit(":", 1)[0] for s in sheets] == ["1:11", "2:22"] and f"--out {v}/drawings --sheets" in lines[0]
+    key = sheets[1].rsplit(":", 1)[1]
+    # picked: the drawing in place, its seed in the settings
+    (v / "concept").mkdir()
+    (v / "concept/sheet.png").write_bytes(b"png")
+    (v / "concept/concept.json").write_text(json.dumps({"key": key, "views": [], "rows": [{"status": "warn", "text": "side: x"}]}))
+    s = json.loads((v / "settings.json").read_text())
+    (v / "settings.json").write_text(json.dumps({**s, "seed": 22}))
+    (tmp_path / "set.json").write_text(json.dumps({"brief": "another brief"}))
+    p, lines = gen_run(a, tools, *at, "--as-drawn", "--stop-after", "generate")
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert len(lines) == 2 and "generate/run.py" in lines[1] and "--seed 22" in lines[1]  # the first is the draw run's
+    assert "warn  [concept] side: x (reused from the drawing that was picked)" in p.stdout
+    # the 3D build's own key is the picked drawing's, not the new brief's; a build of it kept beside the drawing is taken
+    # from there, and is not when another shape is asked for
+    gkey = lines[1].split("--key ")[1].split()[0]
+    kept = v / "drawings" / "2" / "generate"
+    kept.mkdir(parents=True)
+    (kept / "source.glb").write_bytes(b"glb")
+    (kept / "generate.json").write_text(json.dumps({"key": gkey, "files": ["source.glb"]}))
+    p, lines = gen_run(a, tools, *at, "--as-drawn", "--reuse-from", str(kept.parent), "--stop-after", "generate")
+    assert p.returncode == 0 and len(lines) == 2, p.stdout + p.stderr
+    assert "generate: reused from the last build of drawing 2" in p.stdout
+    p, lines = gen_run(a, tools, *at, "--as-drawn", "--reuse-from", str(kept.parent), "--stop-after", "generate", "--set", "shape_seed=5")
+    assert len(lines) == 3 and "--seed 5" in lines[2] and lines[2].split("--key ")[1].split()[0] != gkey
+    (tmp_path / "set.json").write_text(json.dumps({"brief": "a third brief"}))
+    p, lines = gen_run(a, tools, *at, "--as-drawn", "--stop-after", "generate")
+    assert lines[-1].split("--key ")[1].split()[0] == gkey, "the drawing's key counts, whatever the brief says"
+    shutil.rmtree(v / "generate", ignore_errors=True)
+    # with the brief as it was, a later version of these settings keeps the drawing
+    (tmp_path / "set.json").write_text(json.dumps({"brief": "chunky PS1 farm"}))
+    p, lines = version(a, tools, 2, 1, seed=22, size=512)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert "concept: reused from Version 1" in p.stdout
+
+
+def test_several_drawings_of_a_figure_are_drawn_as_figures_and_kept(tmp_path, tools):
+    """D74 with D73: each of the four is asked for as an upright figure, under the key a make with that seed has."""
+    a = gen_asset(tmp_path)
+    (a / "height.json").write_text('{"metres": 2.0, "by": "guess", "kind": "character"}')
+    p, lines = gen_run(a, tools, "--out", str(a / "takes/1"), "--draw", "1:11,2:22")
+    assert p.returncode == 0 and "--kind character" in lines[0], p.stdout + p.stderr
+    key = lines[0].split("--sheets ")[1].split()[0].split(",")[1].rsplit(":", 1)[1]
+    c = a / "takes/1/concept"
+    c.mkdir(parents=True)
+    (c / "sheet.png").write_bytes(b"png")
+    (c / "concept.json").write_text(json.dumps({"key": key, "kind": "character", "views": [], "rows": []}))
+    p, lines = version(a, tools, 2, 1, seed=22)
+    assert p.returncode == 0 and "concept: reused from Version 1" in p.stdout, p.stdout + p.stderr
 
 
 def test_a_new_shape_seed_keeps_the_drawing_and_builds_again(tmp_path, tools):
@@ -670,7 +734,7 @@ def test_only_a_model_run_waits_for_the_lock(lit, tmp_path, monkeypatch):
 
 
 # a drawing made before the side views were told apart -------------------------------------------------------------------------
-@pytest.mark.parametrize("old_v", (3, 5))
+@pytest.mark.parametrize("old_v", (3, 5, 6, 7))
 @pytest.mark.parametrize("flaws, told", [([], False), (["colour"], False), (["side"], True)])
 def test_an_older_drawing_is_kept_and_an_old_side_rule_is_named(tmp_path, tools, flaws, told, old_v):
     a = gen_asset(tmp_path)
@@ -678,8 +742,8 @@ def test_an_older_drawing_is_kept_and_an_old_side_rule_is_named(tmp_path, tools,
     version(a, tools, 1)
     con, gen = a / "takes/1/concept/concept.json", a / "takes/1/generate/generate.json"
     # rewrite Version 1 as the old code keyed it
-    src = MAKE.read_text().replace("CONCEPT_V, GENERATE_V, DELIGHT_V = 6, 1, 1", "CONCEPT_V, GENERATE_V, DELIGHT_V = %d, 1, 1" % old_v)
-    assert m.CONCEPT_V == 6 and src != MAKE.read_text()
+    src = MAKE.read_text().replace("CONCEPT_V, GENERATE_V, DELIGHT_V = 8, 1, 1", "CONCEPT_V, GENERATE_V, DELIGHT_V = %d, 1, 1" % old_v)
+    assert m.CONCEPT_V == 8 and src != MAKE.read_text()
     old = tmp_path / "bin" / "make-asset"
     old.parent.mkdir()
     old.write_text(src.replace("Path(__file__).resolve().parents[1]", f"Path({str(ROOT)!r})"))
@@ -703,6 +767,26 @@ def test_an_older_drawing_is_kept_and_an_old_side_rule_is_named(tmp_path, tools,
     assert p.returncode == 0 and steps(lines) == ["run.py", "run.py", "source.py"], p.stdout + p.stderr
 
 
+def test_a_character_is_drawn_as_a_figure_and_a_late_guess_keeps_the_drawing(tmp_path, tools):
+    """D73. The app's guess of the kind may come after the first make: the drawing it was made from stays until a new seed."""
+    a = gen_asset(tmp_path)
+    _, lines = version(a, tools, 1)
+    assert steps(lines)[0] == "run.py" and "--kind" not in lines[0]
+    (a / "height.json").write_text('{"metres": 2.0, "by": "guess", "kind": "character"}')
+    (tmp_path / "log.txt").unlink()
+    con = a / "takes/1/concept/concept.json"
+    con.write_text(json.dumps({**json.loads(con.read_text()), "kind": None, "rows": [{"status": "ok", "text": "four views agree"}]}))
+    p, lines = version(a, tools, 2, base=1, relief=0.2)
+    assert p.returncode == 0 and steps(lines) == ["source.py"], p.stdout + p.stderr
+    assert "warn  [concept] this drawing is from before a figure's sides were checked" in p.stdout and "four views agree" not in p.stdout
+    (tmp_path / "log.txt").unlink()
+    p, lines = version(a, tools, 3, base=2, seed=99)
+    assert steps(lines) == ["run.py", "run.py", "source.py"] and lines[0].endswith("--kind character"), lines
+    (tmp_path / "log.txt").unlink()
+    p, lines = version(a, tools, 4, base=3, seed=99, relief=0.3)
+    assert steps(lines) == ["source.py"], p.stdout + p.stderr
+
+
 def test_the_real_height_reaches_only_the_exporters(tmp_path, tools):
     """D31: ASSET_DIR/height.json is read at the export steps, never by a step that makes the model."""
     a = asset(tmp_path, verify=True)
@@ -724,7 +808,7 @@ def test_the_real_height_reaches_only_the_exporters(tmp_path, tools):
 # ---- rings of edges where an animal bends (docs/decisions.md D68)
 
 def test_an_animal_is_cut_again_with_rings_where_it_bends(tmp_path, tools):
-    a = asset(tmp_path, kind="animal", photo=None, unspill=0)
+    a = asset(tmp_path, kind="animal", joint_rings=1, photo=None, unspill=0)
     p, lines = run(a, tools, "--stop-after", "unwrap")
     assert p.returncode == 0, p.stdout + p.stderr
     assert steps(lines) == ["source.py", "reduce", "bends.py", "reduce", "unwrap"]
@@ -739,7 +823,7 @@ def test_an_animal_is_cut_again_with_rings_where_it_bends(tmp_path, tools):
                                         ({"FAKE_REACHED": "false"}, "too many triangles"),
                                         ({"FAKE_RINGS_FAIL": "1"}, "could not be made")])
 def test_with_no_certain_joints_or_a_worse_cut_the_first_cut_stays(tmp_path, tools, fault, said):
-    a = asset(tmp_path, kind="animal", photo=None, unspill=0)
+    a = asset(tmp_path, kind="animal", joint_rings=1, photo=None, unspill=0)
     p, lines = run(a, tools, "--stop-after", "unwrap", **fault)
     assert p.returncode == 0, p.stdout + p.stderr
     assert (a / "out/cut.glb").read_text() == "cut 0\n" and steps(lines)[-1] == "unwrap"
@@ -749,9 +833,15 @@ def test_with_no_certain_joints_or_a_worse_cut_the_first_cut_stays(tmp_path, too
 
 
 def test_other_kinds_and_other_fronts_are_cut_once(tmp_path, tools):
-    a = asset(tmp_path, kind="vehicle", photo=None, unspill=0)
+    a = asset(tmp_path, kind="vehicle", joint_rings=1, photo=None, unspill=0)
     p, lines = run(a, tools, "--stop-after", "reduce")
     assert steps(lines) == ["source.py", "reduce"] and "[rings]" not in p.stdout
     (tmp_path / "log.txt").unlink()
     p, lines = run(a, tools, "--stop-after", "reduce", "--set", "kind=animal", "--set", "front=-z")
     assert steps(lines) == ["source.py", "reduce"] and "faces +z" in p.stdout
+
+
+def test_rings_are_off_unless_asked_for(tmp_path, tools):
+    a = asset(tmp_path, kind="animal", photo=None, unspill=0)
+    p, lines = run(a, tools, "--stop-after", "unwrap")
+    assert steps(lines) == ["source.py", "reduce", "unwrap"] and "[rings]" not in p.stdout and "--rings" not in lines[1]

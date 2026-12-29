@@ -397,7 +397,7 @@ fn build() -> Vec<Command> {
             |svc, _, _, _| to(Ok(svc.last_place()))),
         // ---- versions ----
         row("list_versions", "Versions", "An asset's versions, oldest first, with the model and drawing each shows",
-            props(json!({"asset": asset()}), &["asset"]), "Version[] (version.json + dir, legacy, model, drawing, source, trouble, files)",
+            props(json!({"asset": asset()}), &["asset"]), "Version[] (version.json + dir, legacy, model, drawing, sheets, source, trouble, files)",
             json!({"asset": "/path/to/My set/dog"}), |svc, _, a, _| to(svc.list_versions(&s(a, "asset")))),
         row("read_version", "Versions", "One version with what its folder holds", asset_n(),
             "the version + outputs (an AssetState)", json!({"asset": "/path/to/My set/dog", "n": 2}),
@@ -432,16 +432,33 @@ fn build() -> Vec<Command> {
         row("try_again", "Make", "Make a version that did not finish again, the way its trouble says", asset_n(),
             "{n, asset, waits}", json!({"asset": "/path/to/My set/dog", "n": 3}),
             |svc, _, a, ctx| to(svc.try_again(&s(a, "asset"), n(a, "n")?, ctx.sink.clone()))),
-        row("waiting_makes", "Make", "The makes waiting in line", none(), "[{id, asset, name, note, from, again, reads, size, by, since, held, problem}]",
+        row("waiting_makes", "Make", "The makes waiting in line", none(), "[{id, asset, name, note, from, again, reads, draws, pick, size, by, since, held, problem}]",
             json!({}), |svc, _, _, _| to(Ok(svc.waiting_makes()))),
         row("remove_waiting", "Make", "Take a make out of the line", props(json!({"id": t("string", "its id in the line")}), &["id"]),
             "null", json!({"id": "1"}), |svc, _, a, ctx| to(svc.remove_waiting(&s(a, "id"), ctx.sink.clone()))),
         row("start_waiting", "Make", "Start a held make (or all of them)", props(json!({"id": t("string", "its id; none: all that are held")}), &[]),
             "null", json!({}), |svc, _, a, ctx| to(svc.start_waiting(a["id"].as_str(), ctx.sink.clone()))),
         row("start_make_from_file", "Make", "A new asset from a model file, a picture or words, and its Version 1",
-            props(json!({"path": t("string", "a .glb, a picture, or the words"), "set": set(), "size": t("integer", "texture size")}), &["path"]),
+            props(json!({"path": t("string", "a .glb, a picture, or the words"), "set": set(), "size": t("integer", "texture size"),
+                "pick": t("boolean", "draw four and wait for a pick, then build only that one (words or a picture)")}), &["path"]),
             "{ok, message, asset, n, waits, needs}", json!({"path": "a rusty lantern"}),
-            |svc, _, a, ctx| to(svc.start_make_from_file(&s(a, "path"), a["set"].as_str(), a.get("size").filter(|v| !v.is_null()), ctx.sink.clone()))),
+            |svc, _, a, ctx| to(svc.start_make(&s(a, "path"), a["set"].as_str(), a.get("size").filter(|v| !v.is_null()), a["pick"] == true, ctx.sink.clone())))
+            .help("With `pick` Version 1 draws four drawings from four seeds and then waits (state waiting_for_pick); other makes run meanwhile. \
+list_versions has them under `sheets`: `sheet` is the picture with the four views (read_file), `usable`, and `says`, what the checks found. pick_drawing builds \
+one, also before the others are finished; draw_more draws four more; stop_picking ends the wait. Refused for a model file: it has no drawing."),
+        row("pick_drawing", "Make", "Build a version from one of its drawings, exactly as it was drawn",
+            props(json!({"asset": asset(), "n": version_n(), "k": {"type": "integer", "minimum": 1, "description": "the drawing's number, as list_versions has it"}}), &["asset", "n", "k"]),
+            "{n, asset, waits}", json!({"asset": "/path/to/My set/lantern", "n": 1, "k": 3}),
+            |svc, _, a, ctx| to(svc.pick_drawing(&s(a, "asset"), n(a, "n")?, n(a, "k")?, ctx.sink.clone())))
+            .help("For a version made with `pick`. Nothing is drawn again: its seed, sheet and views are the ones you saw. The build takes its turn in line \
+(`waits`), and drawings still being made are stopped. Until the build starts another pick replaces this one. After a build that was stopped or failed you can pick again, the same one or another. Refused: a \
+drawing that is not finished, one whose front view cannot be used, a version being built now (stop_make first), and a finished one."),
+        row("draw_more", "Make", "Draw four more drawings to pick from, beside the ones a version has", asset_n(),
+            "{n, asset, waits}", json!({"asset": "/path/to/My set/lantern", "n": 1}),
+            |svc, _, a, ctx| to(svc.draw_more(&s(a, "asset"), n(a, "n")?, ctx.sink.clone()))),
+        row("stop_picking", "Make", "Stop waiting for a pick; the drawings stay and one can still be picked", asset_n(),
+            "null", json!({"asset": "/path/to/My set/lantern", "n": 1}),
+            |svc, _, a, ctx| to(svc.stop_picking(&s(a, "asset"), n(a, "n")?, ctx.sink.clone()))),
         // ---- heights and game files ----
         row("read_height", "Height", "An asset's real height (D31)", props(json!({"asset": asset()}), &["asset"]),
             "{metres, by, said_by, asking}", json!({"asset": "/path/to/My set/dog"}), |svc, _, a, _| to(svc.read_height(&s(a, "asset")))),
@@ -968,6 +985,28 @@ unless inside is true.")
         row("inside_remove", "Rig", "Take the inside parts out: all, or one region's",
             props(json!({"session": session(), "region": t("string", "one of summary.inside.regions (front_l_lower, head ...); left out: all of them")}), &["session"]),
             "{removed, left, summary}", json!({"session": "dog-1a2b3c", "region": "tail"}), worker).changes().by_worker(),
+        row("stiff", "Rig", "Cut a model into solid parts that turn on its bones' joints and do not bend: robots, golems, machines",
+            props(json!({"session": session(),
+                "joints": {"type": "array", "minItems": 1, "description": "the bones a part begins at; left out: every bone but the body's. A bone's name, or {bone, at, normal, swing, ball}",
+                    "items": {"anyOf": [t("string", "a bone"), props(json!({"bone": t("string", ""), "at": point("the middle of the limb there, when the bone's head is not"),
+                        "normal": point("the way the limb runs there, when its bone does not run along it (a foot)"),
+                        "swing": {"type": "number", "minimum": 0, "maximum": 120}, "ball": {"type": "number", "minimum": 0.3, "maximum": 1.2}}), &["bone"])]}},
+                "swing": {"type": "number", "minimum": 0, "maximum": 120, "description": "degrees each joint turns any way before its two ends touch (default 5). It turns further, the ends sinking into each other out of sight; more swing cuts the ends to longer cones and thins a short limb"},
+                "ball": {"type": "number", "minimum": 0.3, "maximum": 1.2, "description": "the joint's ball against its usual size (default 1)"}}), &["session"]),
+            "{parts, joints: [{bone, turns_on, at, moved, width, ends}], left_out, density, free_after, pictures, summary}", json!({"session": "golem-1a2b3c", "swing": 20}), worker)
+            .help("Place the bones first (bone_add): each bone's head at its joint, its tail at the far end of its part, so that it runs the way the part does. One bone \
+for the body. Do not use skin_auto. Each joint is cut where the limb is thinnest within an eighth of the bone from the head, both ends are closed, a ball fills the \
+joint, and the bone's head is moved to the middle of the cut (`moved`, metres). The new faces get texels of their own, copied from the part's own skin, all four maps. Every part hangs on one bone at full \
+weight and is a selection named after it. With `joints` left out, a place that cannot be cut is in `left_out` with why, and stays with the part above; a joint you name is refused instead. \
+Then joint_sweep, for how far each joint may turn; then clip and keys, or walk. Not for what bends: an animal wants rig_auto and skin_auto.")
+            .changes().by_worker(),
+        row("joint_sweep", "Rig", "Turn every joint of a stiff model through its travel: where parts hit or a gap opens, and the usable range",
+            props(json!({"session": session(), "joints": {"type": "array", "minItems": 1, "items": t("string", ""), "description": "these bones only (default all)"},
+                "most": {"type": "number", "minimum": 5, "maximum": 120, "description": "degrees each way (default 120)"}}), &["session"]),
+            "{joints: [{joint, width, crack_at_rest, rx+: {clear, usable, stops, sinks, opens}, rx-, ry+, ...}], step, most, touch_m, note}", json!({"session": "golem-1a2b3c"}), worker)
+            .help("One joint and one axis at a time from standing, 5 degrees a step. `clear`: nothing touches. `usable`: the joint's two ends sink into each other by no more than a quarter \
+of its width and no other part is touched. `stops`: what ends it. `sinks` and `opens`: metres, the most within usable. Keep a clip's keys inside usable, and check the clip itself with check_motion, whose \
+`parts` row looks at all parts in every pose.").by_worker(),
         row("clip", "Animate", "Add a clip (the clips already there are kept)",
             props(json!({"session": session(), "name": t("string", ""), "seconds": {"type": "number", "exclusiveMinimum": 0, "maximum": 600},
                 "fps": {"type": "integer", "minimum": 1, "maximum": 120, "description": "default 30"}, "loop": t("boolean", "")}), &["session", "name", "seconds"]),
@@ -979,11 +1018,12 @@ unless inside is true.")
                     "description": "[[time, value, ease]]"}}), &["session", "clip", "bone", "channel", "keys"]),
             "the keys, summary", json!({"session": "dog-1a2b3c", "clip": "Bark", "bone": "jaw", "channel": "rx", "keys": [[0.33, 0, "in"], [0.39, 30, "back"], [0.65, 0, "out"]]}), worker)
             .changes().by_worker(),
-        row("walk", "Animate", "Make a walk for a four-legged animal, from its own legs and real size",
+        row("walk", "Animate", "Make a walk for a four-legged animal, or a slow heavy one for a two-legged figure, from its own legs and real size",
             props(json!({"session": session(), "name": t("string", "the clip's name (default Walk)"),
                 "back_bend": {"type": "number", "minimum": 0, "maximum": 15, "description": "degrees the back bends each step; default 7 for an animal with paws, 3 for one with hooves"}}), &["session"]),
             "{clip, stride_m, period_s, back_bend_degrees, max_reach, notes, plan, summary}", json!({"session": "dog-1a2b3c"}), worker)
-            .help("Needs rig_auto and skin_auto first. Adds a looping clip that walks in place; made again, it replaces the clip of that \
+            .help("Needs rig_auto and skin_auto first; or, for two legs, the bones thigh_l, shin_l and foot_l (and _r), each hung from the one before and both thighs from one \
+body bone, with stiff or skin_auto done (upper_arm_, forearm_ and head swing too when there; no back_bend). Adds a looping clip that walks in place; made again, it replaces the clip of that \
 name. Both sides step alike, half a cycle apart. `speed_m_per_s` is how fast the game must move the model for the feet to stay \
 still on the ground; it is saved in the file with the clip. The step's timing comes from the asset's real height. Then: frames \
 to see it, check_motion to check it (read `notes` first: it names a paw or a stride that did not fit), keys to change one bone (a channel keyed by hand replaces the walk's own).")
@@ -1255,6 +1295,14 @@ pub fn recipes() -> Value {
             {"name": "frames", "args": {"clip": "Walk", "count": 8, "view": "right"}},
             {"name": "check_motion", "args": {"clip": "Walk"}, "why": "stretch names the bone where the skin pulls most"}
         ]},
+        {"ask": "rig a robot or a golem (solid parts, no bending)", "calls": [
+            {"name": "look", "args": {"views": ["front", "right"], "ticks": true, "sheet": true}, "why": "where each joint is, in the model's own metres"},
+            {"name": "bone_add", "args": {"name": "torso", "head": "between the hips", "tail": "the base of the neck"}, "why": "one bone for the body; then head, upper_arm_l, forearm_l, hand_l, thigh_l, shin_l, foot_l (and _r), each with its head at its joint, in the middle of the limb, and its tail where the part ends"},
+            {"name": "stiff", "why": "cuts, closes and hangs every part; read left_out and moved, and look at the picture"},
+            {"name": "joint_sweep", "why": "how far each joint may turn"},
+            {"name": "walk", "why": "on two legs named as above; else clip and keys"},
+            {"name": "check_motion", "args": {"clip": "Walk"}, "why": "the parts row: which parts go into each other"}
+        ]},
         {"ask": "add a clip", "calls": [
             {"name": "clip", "args": {"name": "Bark", "seconds": 1.6, "loop": true}},
             {"name": "keys", "args": {"clip": "Bark", "bone": "jaw", "channel": "rx", "keys": [[0, 0, "linear"], [0.4, 25, "back"], [0.7, 0, "out"]]}},
@@ -1298,6 +1346,12 @@ pub fn recipes() -> Value {
             {"name": "weather", "args": {"select": "all", "kind": "grime", "amount": 0.5}},
             {"name": "weather", "args": {"select": "all", "kind": "dust", "amount": 0.3}, "why": "last: it lies on top of the rest"},
             {"name": "look", "args": {"views": ["three_quarter", "back", "top"], "sheet": true}, "why": "rust on wood means `within` is too wide; blotches mean amount is too high: rollback and try again"}
+        ]},
+        {"ask": "review a finished model before you show it", "calls": [
+            {"name": "measure", "args": {"what": "bounds"}, "why": "before the first edit, write 3 to 6 goals in the person's own words, and keep them as they are to the end"},
+            {"name": "look", "args": {"views": ["front", "right", "back", "three_quarter"], "sheet": true}, "why": "when you think it is done: the pictures for the reviewer"},
+            {"name": "frames", "args": {"clip": "Walk", "count": 8, "view": "right"}, "why": "only when it has a clip"},
+            {"name": "look", "args": {"views": ["front", "right", "back", "three_quarter"], "sheet": true}, "why": "a fresh agent that did not do the work gets only the goals, the drawing and these pictures, not your reasons. It names each fault by its place and says how to fix it; no score. Fix, then look again from the same views. The same fault twice: stop adjusting, and go back a stage or change the method. After 3 rounds, show the person what is left and say so"}
         ]},
         {"ask": "save and show", "calls": [
             {"name": "edit_save", "args": {"why": "one line: what changed", "by": "your name"}},
@@ -1492,6 +1546,8 @@ mod tests {
             "bone_add",
             "bone_set",
             "skin_auto",
+            "stiff",
+            "joint_sweep",
             "inside_make",
             "inside_remove",
             "weights",
@@ -1623,6 +1679,13 @@ mod tests {
         check(we, &json!({"session": "s", "select": "all", "kind": "rust", "amount": 0.5, "on": {"metal": true}}), "").unwrap();
         assert!(check(we, &json!({"session": "s", "select": "all", "kind": "rust", "amount": 0.5, "on": {"metal": false}}), "").is_err());
         assert!(find("weather").unwrap().changes_model);
+        // stiff parts (D70)
+        let st = &find("stiff").unwrap().args;
+        check(st, &json!({"session": "s"}), "").unwrap();
+        check(st, &json!({"session": "s", "joints": ["head", {"bone": "foot_l", "normal": [0, -1, 0], "swing": 30}], "swing": 50}), "").unwrap();
+        assert!(check(st, &json!({"session": "s", "swing": 200}), "").is_err());
+        assert!(check(st, &json!({"session": "s", "joints": [{"at": [0, 0, 0]}]}), "").is_err());
+        assert!(find("stiff").unwrap().changes_model && !find("joint_sweep").unwrap().changes_model);
         let pk = &find("pick").unwrap().args;
         assert!(check(pk, &json!({"session": "s", "view": "front"}), "").is_err());
         assert!(find("paint").unwrap().changes_model && find("recolour").unwrap().changes_model && !find("pick").unwrap().changes_model);

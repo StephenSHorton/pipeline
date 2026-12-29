@@ -3,7 +3,7 @@
 // model comes from the core (list_versions, read_version, read_file); nothing here is a sample.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
-import type { Asked, EditSession, Engine, FilesSize, Height, RunDetail, VersionEntry, VersionModel, VersionView } from "../api/contract";
+import type { Asked, EditSession, Engine, FilesSize, Height, PickSheet, RunDetail, VersionEntry, VersionModel, VersionView } from "../api/contract";
 import { Button } from "../kit/button/Button";
 import { ChangeLine } from "../kit/change-line/ChangeLine";
 import { changeBetween } from "../kit/change-line/change";
@@ -13,6 +13,8 @@ import { heightWords } from "../kit/height/height";
 import { HeightLine } from "../kit/height/HeightLine";
 import { ignoreHeld } from "../kit/held";
 import { Drawing, MakingTile, Redraw, SHEET_VIEWS } from "../kit/sheet-tile/SheetTile";
+import { PickDrawing } from "../kit/pick-drawing/PickDrawing";
+import type { Shot } from "../kit/pick-drawing/pick";
 import { madeSize, pickedSize } from "../kit/size-picker/sizes";
 import { StepLine } from "../kit/step-line/StepLine";
 import { Trouble } from "../kit/trouble/Trouble";
@@ -23,7 +25,7 @@ import { modelKey } from "../kit/version-thumbs/thumbs";
 import { useThumbs } from "../kit/version-thumbs/useThumbs";
 import { VersionsColumn } from "../kit/versions-column/VersionsColumn";
 import { ViewControls } from "../kit/view-controls/ViewControls";
-import { assetWords, checksToRead, makePin, waitingName, waitingWords } from "../kit/words";
+import { assetWords, checksToRead, type ConceptJson, pickLines, makePin, waitingName, waitingWords } from "../kit/words";
 import { useShell } from "./App";
 import { notes, useNote } from "./notes";
 import { asksForFiles, assetHash, attempt, besideRetry, canRedraw, checkItems, doingWords, goBackTo, heard, nextNumber, pickPair, putOn, robloxNote, samePath, saying, sboxNote, stepLine, stepsDone, tileState } from "./logic";
@@ -70,6 +72,47 @@ function usePicture(asset: string, rel: string | null | undefined, tick = 0): st
   const url = pic?.url;
   useEffect(() => () => void (url && URL.revokeObjectURL(url)), [url]);
   return pic && pic.rel === rel ? pic.url : null;
+}
+
+const NO_SHEETS: PickSheet[] = [];
+
+/**
+ * The drawings to pick from (D74) as the page shows them: each one's picture as soon as it is there, and once it is
+ * finished the picture again (one that was cut off is drawn anew in its place) with what its concept.json says is wrong.
+ */
+function useShots(asset: string, sheets: PickSheet[]): Shot[] {
+  const [got, setGot] = useState<Record<number, { key: string; src: string; flaws: string[] }>>({});
+  const urls = useRef<string[]>([]);
+  useEffect(
+    () => () => {
+      for (const u of urls.current) URL.revokeObjectURL(u);
+    },
+    [],
+  );
+  const keyOf = (s: PickSheet) => `${s.sheet}|${s.done}`;
+  const want = sheets.map(keyOf).join("\n");
+  useEffect(() => {
+    let gone = false;
+    for (const s of sheets) {
+      const { k, sheet } = s;
+      const key = keyOf(s);
+      if (!sheet || got[k]?.key === key) continue;
+      void (async () => {
+        const png = await api().read_file(sheet, asset);
+        const doc = s.done ? await api().read_file(sheet.replace(/sheet\.png$/, "concept.json"), asset).catch(() => null) : null;
+        if (gone) return;
+        const src = URL.createObjectURL(new Blob([png], { type: "image/png" }));
+        urls.current.push(src);
+        const flaws = doc ? pickLines(JSON.parse(new TextDecoder().decode(doc)) as ConceptJson) : [];
+        setGot((m) => ({ ...m, [k]: { key, src, flaws } }));
+      })().catch(() => undefined);
+    }
+    return () => {
+      gone = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asset, want]);
+  return sheets.map(({ k, sheet, done, usable, tried }) => ({ k, tried, src: sheet ? (got[k]?.src ?? null) : null, done, usable, flaws: got[k]?.flaws ?? [] }));
 }
 
 /**
@@ -182,6 +225,8 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
   const [detail, setDetail] = useState<RunDetail | null>(null);
   // the version a redraw stops: the screen goes on to the one made in its place as soon as that starts
   const [redrawing, setRedrawing] = useState<number | null>(null);
+  // the last thing said while drawing four (D74): when it changes, a drawing was finished or the next was begun
+  const drawn = useRef("");
   const editing = useEditing(asset, shell.listen, useCallback(() => setRev((r) => r + 1), []));
 
   // the core's open asset follows the screen (the Make field's default set, the lab's sample files)
@@ -216,6 +261,11 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
         if (ev.kind === "detail") {
           const n = ev.n ?? shell.making.n;
           if (n === shell.making.n) setDetail((d) => heard(d, { ...ev, n }));
+          const at = `${ev.what}|${ev.image}`;
+          if (shell.making.draws && drawn.current !== at) {
+            drawn.current = at;
+            setRev((r) => r + 1);
+          }
           return;
         }
         if (ev.kind !== "log" && ev.n != null) setRev((r) => r + 1);
@@ -385,6 +435,11 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
   const lone = versions?.length === 1 ? nowV : undefined;
   const nowSheet = usePicture(asset, drawingOf(nowV), mk?.n === now ? sheetTick : 0);
   const beforeSheet = usePicture(asset, beforeV?.model ? null : drawingOf(beforeV));
+  // its drawings wait for a pick, or are being drawn for one (D74): they stand where the model will be. So they do again when
+  // the build of the picked one was stopped or failed (app/core/src/draws.rs, `open`)
+  const tried = nowV?.drawings?.picked != null;
+  const picking = !!nowV?.drawings && nowV.state !== "done" && !(tried && nowV.state === "running");
+  const shots = useShots(asset, picking ? (nowV.sheets ?? NO_SHEETS) : NO_SHEETS);
   const sourceGlb = useModel(asset, lone?.source && !lone.drawing ? { rel: lone.source, bytes: 0, modified: null, outline: [] } : null);
 
   const go = useCallback((b: number | null, n: number | null) => shell.go(assetHash(asset, b, n), true), [shell, asset]);
@@ -522,8 +577,34 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
     ),
   };
 
+  /** The drawings, where the model will be. What is drawn now is this version's own run, never its build. */
+  const pickOne = () => {
+    if (!nowV) return null;
+    const { n } = nowV;
+    const mine = here.filter((w) => w.again === n);
+    const press = (work: () => Promise<Asked | void>) => () =>
+      attempt(shell.say, async () => {
+        await work();
+        setRev((r) => r + 1);
+      });
+    const waits = nowV.state === "waiting_for_pick";
+    const inLine = mine.find((w) => w.pick != null)?.pick ?? null;
+    return (
+      <PickDrawing
+        shots={shots}
+        drawing={mk?.n === n}
+        picked={inLine}
+        onPick={(k) => press(() => a.pick_drawing(asset, n, k))()}
+        onMore={(waits || tried) && inLine == null ? press(() => a.draw_more(asset, n)) : undefined}
+        onStop={waits ? press(() => a.stop_picking(asset, n)) : undefined}
+        moreInLine={mine.some((w) => w.draws)}
+        trouble={inLine == null ? troubleOf(nowV, true) : null}
+      />
+    );
+  };
+
   return (
-    <main className="asc" aria-label="Light table">
+    <main className="asc" aria-label="Light table" data-picking={picking || undefined}>
       <div className="asc-body">
         <div className="asc-left">
         <HeightLine
@@ -564,6 +645,7 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
             go(p.before, p.now);
           }}
           reference={photo ? { src: photo, alt: "Reference picture" } : null}
+          picked={Object.fromEntries(here.flatMap((w) => (w.pick != null && w.again != null ? [[w.again, w.pick]] : [])))}
           editing={editing.map((e) => ({
             ...e,
             onStop: () =>
@@ -573,7 +655,7 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
           }))}
         />
         </div>
-        <div className="asc-main" data-running={(mk && line) ? true : undefined}>
+        <div className="asc-main" data-running={(mk && line) ? true : undefined} data-picking={picking || undefined}>
           {mk && line && (
             <StepLine n={mk.n} steps={line.labels} done={stepsDone(line.groupOf, mk)} value={far} long={mk.long} waiting={shell.waiting.some((w) => !w.held)} state={stopping ? "stopping" : "running"} onStop={() => {
               setStopping(true);
@@ -584,24 +666,30 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
               });
             }} />
           )}
-          <TwinView
-            before={beforeSide}
-            now={nowSide}
-            light={light}
-            turn={turn}
-            shade={{ look, wire, normals }}
-          />
-          {nowV && <ChangeLine key={`${before}-${now}`} change={changeBetween(beforeV, nowV)} />}
-          <ViewControls light={light} turn={turn} onLightChange={setLight} onTurnChange={setTurn} look={look} onLookChange={setLook} wire={wire} normals={normals} onWireChange={setWire} onNormalsChange={setNormals} />
+          {picking ? (
+            pickOne()
+          ) : (
+            <>
+              <TwinView
+                before={beforeSide}
+                now={nowSide}
+                light={light}
+                turn={turn}
+                shade={{ look, wire, normals }}
+              />
+              {nowV && <ChangeLine key={`${before}-${now}`} change={changeBetween(beforeV, nowV)} />}
+              <ViewControls light={light} turn={turn} onLightChange={setLight} onTurnChange={setTurn} look={look} onLookChange={setLook} wire={wire} normals={normals} onWireChange={setWire} onNormalsChange={setNormals} />
+            </>
+          )}
         </div>
       </div>
-      {now != null && (
+      {now != null && (!picking || tried) && (
         <DecisionBar
           now={now}
           // a note being read is a make going on; one nobody can read has not started
           nowState={nowV?.state === "waiting_for_agent" && !nowV.trouble ? "running" : (nowV?.state ?? null)}
           nowAccepted={!!nowV?.accepted}
-          next={nextNumber(versions, here.filter((w) => !w.held && !w.reads).length)}
+          next={nextNumber(versions, here.filter((w) => !w.held && !w.reads && w.pick == null && !w.draws).length)}
           note={note}
           onNoteChange={(t) => setDraft({ note: t })}
           pins={pins}

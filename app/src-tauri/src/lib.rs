@@ -387,8 +387,47 @@ fn start_make_from_file(
     path: String,
     set: Option<String>,
     size: Option<serde_json::Value>,
+    pick: Option<bool>,
 ) -> Result<MakeFromFile, String> {
-    svc.start_make_from_file(&path, set.as_deref(), size.as_ref(), sink(&app))
+    svc.start_make(
+        &path,
+        set.as_deref(),
+        size.as_ref(),
+        pick == Some(true),
+        sink(&app),
+    )
+}
+
+/// Build a version from one of its four drawings (D74).
+#[tauri::command]
+fn pick_drawing(
+    app: AppHandle,
+    svc: State<'_, Service>,
+    asset: String,
+    n: u32,
+    k: u32,
+) -> Result<Asked, String> {
+    svc.pick_drawing(&asset, n, k, sink(&app))
+}
+
+#[tauri::command]
+fn draw_more(
+    app: AppHandle,
+    svc: State<'_, Service>,
+    asset: String,
+    n: u32,
+) -> Result<Asked, String> {
+    svc.draw_more(&asset, n, sink(&app))
+}
+
+#[tauri::command]
+fn stop_picking(
+    app: AppHandle,
+    svc: State<'_, Service>,
+    asset: String,
+    n: u32,
+) -> Result<(), String> {
+    svc.stop_picking(&asset, n, sink(&app))
 }
 
 #[tauri::command]
@@ -636,6 +675,9 @@ pub fn start() {
             open_set,
             last_place,
             start_make_from_file,
+            pick_drawing,
+            draw_more,
+            stop_picking,
             list_models,
             read_licence,
             licences_due,

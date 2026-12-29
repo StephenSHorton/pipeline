@@ -2,7 +2,7 @@
 """Run the whole 3D flow for one asset folder: dense source in, master GLB and three engine folders out.
 
     bin/make-asset ASSET_DIR [--out DIR] [--settings FILE] [--set key=value ...] [--start-at STEP] [--stop-after STEP]
-                   [--reuse-from DIR]
+                   [--reuse-from DIR] [--draw N:SEED,...] [--as-drawn]
 
 ASSET_DIR holds the asset's inputs and its settings.json (see stages/flow.json for every setting and its default;
 examples/hen/ is a worked example). Paths in settings.json are relative to ASSET_DIR. The steps, in order:
@@ -16,8 +16,8 @@ examples/hen/ is a worked example). Paths in settings.json are relative to ASSET
   match     the paint's hues back to the approved drawing's            stages/bake/match.py        (setting match)
   parts     per-part roughness map onto the paint                      stages/bake/parts.py        (setting parts)
   reduce    dense shape -> low-poly cut                                sculta reduce
-            an animal is cut twice: its joints are read off the first cut (stages/edit/bends.py) and the second keeps
-            rings of edges there, at the same triangle count; with no certain joints the first cut stays (D68)
+            with joint_rings 1 an animal is cut twice: its joints are read off the first cut (stages/edit/bends.py) and the
+            second keeps rings of edges there, at the same triangle count; with no certain joints the first cut stays (D68)
   unwrap    texel-exact UVs, turned to the paint's lines               sculta unwrap
   bake      normal, occlusion, colour (+ roughness) from the paint     sculta bake, three reliefs
   inspect   the three GLBs checked from the file alone                 stages/judge/inspect.py
@@ -37,6 +37,11 @@ the ok and warn lines that step printed then are printed again, marked as reused
 setting shape_seed when it is set (and concept is on), else seed; so a new shape_seed alone keeps the drawing and builds the
 3D shape again. The delight step's light estimate
 (the two Marigold passes) is reused the same way, so a new triangle count, texture size or delight strength runs no model.
+
+--draw N:SEED[,...] only draws (docs/decisions.md D74): one drawing for each, whole and checked, into --out/drawings/<N>/concept,
+then stops. Its key is the one these settings have with that seed, so a later version keeps the drawing that was picked.
+--as-drawn takes the drawing that lies in --out/concept as it is, whatever changed since (the set's brief, a rule): it is
+never drawn again, and its check lines are printed again.
 
 --settings FILE reads the asset's settings from FILE instead of ASSET_DIR/settings.json (the app keeps one copy per
 version, in ASSET_DIR/takes/<n>/settings.json); paths in it are still relative to ASSET_DIR. The photo is needed only
@@ -78,7 +83,7 @@ sys.path.insert(0, str(ST / "common"))
 import kinds  # noqa: E402
 
 SCULTA_MAX_FACES = 200000  # sculta's import limit; the source check holds every source to it
-CONCEPT_V, GENERATE_V, DELIGHT_V = 6, 1, 1  # raise when a step's code changes its output (the reuse keys carry them)
+CONCEPT_V, GENERATE_V, DELIGHT_V = 8, 1, 1  # raise when a step's code changes its output (the reuse keys carry them)
 DELIGHT_CODE = ("delit.sh", "render.py", "infer.py", "fuse.py", "lane.py", "look_ok.py")  # what makes the light estimate
 FINISH_ONLY = {"STRENGTH", "OTHER", "TAME", "LIFT"}  # delight settings that only finish.py reads, after the estimate
 STEPS = ["concept", "generate", "source", "unspill", "delight", "match", "parts", "reduce", "unwrap", "bake", "inspect", "master", "sbox", "unreal", "roblox", "verify"]
@@ -143,7 +148,7 @@ def detach(folder: Path) -> None:
             os.replace(tmp, f)
 
 
-def replay(step: str, doc: dict, name: str) -> None:
+def replay(step: str, doc: dict, name: str, character: bool = False) -> None:
     """Print a reused step's own check lines again, so a version says what is wrong with what it was made from. The
     record keeps them as "rows"; one written before it did gets them back from its other fields."""
     rows = doc.get("rows")
@@ -162,12 +167,22 @@ def replay(step: str, doc: dict, name: str) -> None:
         rows = [{"status": "warn", "text": "the four views match each other, but this drawing is from before the angle of a creature's "
                  "sides was checked: they may be three-quarter views. Look at them; a new seed draws them square-on"}
                 if r["text"] == "four views agree" else r for r in rows]
+    elif step == "concept" and character and doc.get("kind") is None:  # drawn before D73: a golem's sides both faced left, and "agreed"
+        rows = [{"status": "warn", "text": "this drawing is from before a figure's sides were checked: they may both face one way or be "
+                 "three-quarter views. Look at them; a new seed draws them with better words"}
+                if r["text"] == "four views agree" else r for r in rows]
     for r in rows:
         if r["status"] in ("ok", "warn", "FAIL"):
             print(f"  {r['status']:<5} [{r.get('tag', step)}] {r['text']} (reused from {name})", flush=True)
 
 
-def reuse(step: str, key: str, base: Path | None, dest: Path) -> bool:
+def called(base: Path) -> str:
+    if not base.name.isdigit():
+        return str(base)
+    return f"{'the last build of drawing' if base.parent.name == 'drawings' else 'Version'} {base.name}"
+
+
+def reuse(step: str, key: str, base: Path | None, dest: Path, character: bool = False) -> bool:
     """Hard-link base/<step> into dest when its record has the same key and every file it lists is there."""
     if base is None:
         return False
@@ -191,15 +206,21 @@ def reuse(step: str, key: str, base: Path | None, dest: Path) -> bool:
                 os.link(f, t)
             except OSError:
                 shutil.copy2(f, t)
-    name = f"Version {base.name}" if base.name.isdigit() else str(base)
+    name = called(base)
     print(f"{step}: reused from {name}", flush=True)
-    replay(step, doc, name)
+    replay(step, doc, name, character)
     return True
+
+
+def same_key(folder: Path, key: str) -> bool:
+    rec = folder / "concept" / "concept.json"
+    return rec.is_file() and json.loads(rec.read_text()).get("key") == key
 
 
 def same_drawing(old_key: str, *folders: Path | None) -> bool:
     """CONCEPT_V 3 to 5 changed only what is done when the two side views do not agree (and the pose of "a hen with cream
-    feathers", taken for a thing before 5); 6 changed the words for creatures (square-on sides, D63), which a new seed uses. An older drawing keeps its key,
+    feathers", taken for a thing before 5); 6 changed the words for creatures (square-on
+    sides, D63), 7 gave each view its whole subject (D71), 8 draws and checks a figure as one (D73); a new seed uses them. An older drawing keeps its key,
     so a change to a later setting (delight, triangles, texture size) keeps the drawing and the mesh the person was looking
     at. One with the side flaw would be drawn differently now; that is said, and a new seed draws it again."""
     for d in folders:
@@ -281,7 +302,7 @@ def estimate_light(paint: Path, out: Path, work: Path, strength: str, extra: dic
             if (src / f).is_file():
                 shutil.copy2(src / f, work / f)
         have = True
-        name = f"Version {base.name}" if base.name.isdigit() else str(base)
+        name = called(base)
         print(f"delight: light estimate reused from {name}", flush=True)
     env = {"STRENGTH": strength, "PY": py, **{k: num(v) for k, v in extra.items()}}
     cmd = ["sh", ST / "bake/delight/delit.sh", paint, out, work]
@@ -346,6 +367,8 @@ def main(argv=None) -> int:
     ap.add_argument("--start-at", choices=STEPS, default=STEPS[0])
     ap.add_argument("--stop-after", choices=STEPS, default=STEPS[-1])
     ap.add_argument("--reuse-from", type=Path)
+    ap.add_argument("--draw", metavar="N:SEED,...")
+    ap.add_argument("--as-drawn", action="store_true")
     a = ap.parse_args(argv)
     asset = a.asset.resolve()
     S = settings(asset, a.set, a.settings.resolve() if a.settings else None)
@@ -400,12 +423,28 @@ def main(argv=None) -> int:
             drawn = {"step": "concept", "v": CONCEPT_V, "prompt": S.get("prompt"), "reference_sha256": sha256_file(REF) if REF else None,
                            "brief": brief, "seed": S["seed"], "sheet_size": S["sheet_size"], "sheet_background": S["sheet_background"],
                            "concept_redraws": S["concept_redraws"], "model": model, "files": registry_files([model]) or {}}
+            # a character is drawn and checked as an upright figure (D73). In the key only then; and as the app's guess of the kind may
+            # come after the first make, a drawing made without it (or with it) keeps its key too
+            character = kinds.resolve(S, asset)[0] == "character"
+            other = dict(drawn) if character else {**drawn, "character": True}
+            if character:
+                drawn["character"] = True
             ckey = key_of(drawn)
+            sheets = [(*s.split(":"), key_of({**drawn, "seed": int(s.split(":")[1])})) for s in a.draw.split(",")] if a.draw else []
+            if not sheets and any(same_key(d, key_of(other)) for d in (base, None if on("concept") else OUT) if d):
+                ckey, character = key_of(other), not character
+            drawn.pop("character", None)
             for v in range(CONCEPT_V - 1, 2, -1):  # a drawing by an older rule keeps its key
                 if same_drawing(key_of({**drawn, "v": v}), base, None if on("concept") else OUT):
                     ckey = key_of({**drawn, "v": v})
                     break
-            if on("concept") and not reuse("concept", ckey, base, OUT / "concept"):
+            figure = kinds.resolve(S, asset)[0] == "character"
+            if a.as_drawn:
+                doc = json.loads(concept_json.read_text())
+                ckey = doc["key"]
+                print("concept: reused from the drawing that was picked", flush=True)
+                replay("concept", doc, "the drawing that was picked", figure)
+            elif on("concept") and (sheets or not reuse("concept", ckey, base, OUT / "concept", figure)):
                 detach(OUT / "concept")
                 cpy = os.environ.get("CONCEPT_PY")
                 if not cpy or not Path(cpy).is_file():
@@ -418,7 +457,13 @@ def main(argv=None) -> int:
                     cmd += ["--reference", REF]
                 if brief_file:
                     cmd += ["--brief-file", brief_file]
+                if character:
+                    cmd += ["--kind", "character"]
+                if sheets:
+                    cmd += ["--out", OUT / "drawings", "--sheets", ",".join(":".join(s) for s in sheets)]
                 run(locked(["/usr/bin/time", "-l"] + cmd))  # the drawer's time and peak memory land in run.log
+                if sheets:
+                    return 0
             ginput = ckey
         else:
             if not REF:
@@ -507,7 +552,7 @@ def main(argv=None) -> int:
                "--slit", num(S["slit"]), "--out", OUT / "cut.glb", "--report", maps / "reduce.json"]
         run(cmd)
         (maps / "rings.json").unlink(missing_ok=True)
-        if kind == "animal":
+        if kind == "animal" and int(S["joint_rings"] or 0):
             ring_cut(cmd, OUT, stem, S["front"], py)
     if on("unwrap"):
         # the lines come from the paint the bake reads. The app can cut before that paint is cleaned (its Reduce stage alone):

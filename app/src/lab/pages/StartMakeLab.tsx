@@ -4,12 +4,13 @@ import { StartMake } from "../../kit/start-make/StartMake";
 import { Page, State } from "../State";
 
 const noop = () => undefined;
-const FIELD: MakeField = { words: "", onWordsChange: noop, file: null, onRemoveFile: noop, onPick: noop, size: 512, onSizeChange: noop, onMake: noop };
+const FIELD: MakeField = { words: "", onWordsChange: noop, file: null, onRemoveFile: noop, onPick: noop, size: 512, onSizeChange: noop, four: false, onFourChange: noop, onMake: noop };
 
 function Live() {
   const [words, setWords] = useState("");
   const [file, setFile] = useState<{ name: string } | null>(null);
   const [size, setSize] = useState(512);
+  const [four, setFour] = useState(false);
   const [last, setLast] = useState("nothing made");
   return (
     <>
@@ -23,6 +24,8 @@ function Live() {
             onPick: () => setFile({ name: "hen-photo.png" }),
             size,
             onSizeChange: setSize,
+            four,
+            onFourChange: setFour,
             onMake: () => setLast(`make ${file ? file.name : words.trim()} at ${size} px`),
           }}
           onOpenSet={() => setLast("open a set")}

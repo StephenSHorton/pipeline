@@ -51,8 +51,9 @@ If a decision needs changing, add a new dated entry to docs/decisions.md; don't 
 
 sculta ([github.com/wrong-nebula/sculta](https://github.com/wrong-nebula/sculta)) is a headless polygon-mesh
 modelling engine in Rust. It is Forma renamed; pipeline-legacy's `forma/` is an MIT fork of Forma v0.4.1
-(`pipeline-legacy:forma/Cargo.toml`, version `0.4.1-pipeline.1`). Upstream is GPL-3.0-or-later since v0.4.2,
-which this repo can now take.
+(`pipeline-legacy:forma/Cargo.toml`, version `0.4.1-pipeline.1`). Upstream was GPL-3.0-or-later from v0.4.2
+to v0.5.1 and is MIT again from v0.6.0 (commit 45f7851). Our copy is pinned at 95595b2, which is GPL. This repo
+can take either.
 
 Fork rules:
 
@@ -73,8 +74,9 @@ Fork rules:
   7. A textured preview render, or hand renders to a renderer (Jolteon is a candidate, untested). Today's
      preview draws material and vertex colours only, never image textures.
 - Blender's source (GPL-2.0-or-later) is fine to read as a reference for algorithms (bake, decimate, UV).
-- Watch upstream issue [#362](https://github.com/wrong-nebula/sculta/issues/362) (proposed licence change); our
-  repo is GPL either way.
+- Upstream issue [#362](https://github.com/wrong-nebula/sculta/issues/362), which asks contributors to agree to the
+  licence change, was still open on 2026-12-29. Treat code taken from v0.6.0 or later as MIT with its notice kept;
+  our repo is GPL either way, so nothing here depends on it.
 
 ## 5. UI: two hard rules
 

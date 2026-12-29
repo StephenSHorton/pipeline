@@ -42,7 +42,7 @@ export function LightTableLab() {
         <div className="lab-lt">
           <div className="app-top">
           <TopBar
-            make={{ words: "", onWordsChange: noop, file: null, onRemoveFile: noop, onPick: noop, size: 512, onSizeChange: noop, onMake: noop }}
+            make={{ words: "", onWordsChange: noop, file: null, onRemoveFile: noop, onPick: noop, size: 512, onSizeChange: noop, four: false, onFourChange: noop, onMake: noop }}
             set={{ name: "farm", path: "/sets/app/farm", sets: [], onGo: noop, onNew: noop, onFolder: noop }}
             assetName="Hen"
             status={{ name: "Hen", line: statusLine("hen", 5, "Painting", 134), onOpen: noop }}

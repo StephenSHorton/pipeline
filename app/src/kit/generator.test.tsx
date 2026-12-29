@@ -154,7 +154,7 @@ describe("Settings: one yellow button", () => {
     const m = byId("dinov3");
     const h = renderToStaticMarkup(
       <div>
-        <TopBar make={{ words: "", onWordsChange: noop, file: null, onRemoveFile: noop, onPick: noop, size: 512, onSizeChange: noop, onMake: noop }} set={{ name: "farm", path: "/sets/app/farm", sets: [], onGo: noop, onNew: noop, onFolder: noop }} assetName={null} needs={[]} onNeed={noop} onSettings={noop} settingsOpen />
+        <TopBar make={{ words: "", onWordsChange: noop, file: null, onRemoveFile: noop, onPick: noop, size: 512, onSizeChange: noop, four: false, onFourChange: noop, onMake: noop }} set={{ name: "farm", path: "/sets/app/farm", sets: [], onGo: noop, onNew: noop, onFolder: noop }} assetName={null} needs={[]} onNeed={noop} onSettings={noop} settingsOpen />
         <ModelList models={SAMPLE_MODELS} selected="dinov3" onSelect={noop} need={SAMPLE_PICTURE_NEEDS} modelsDir={DIR} />
         <LicencePanel model={m} licence={licence(m)} onInstall={noop} onCancel={noop} />
       </div>,
@@ -314,10 +314,19 @@ describe("Make field and sheets", () => {
   test("a sheet's checks in words", () => {
     expect(flawWords("small:right")).toBe("right view is too small in its panel");
     expect(flawWords("side")).toBe("the left and right views do not match");
+    // a subject over its panel's edge (D71)
+    expect(sheetLines({ flaws: ["cut:right", "touch:left"], notes: ["crossed"], consistent: false })).toEqual([
+      "right view is cut off at the edge of its picture",
+      "left view runs into the view beside it",
+      "note: a view reached over the line to the next one: each was cut out whole",
+    ]);
     expect(sheetLines({ flaws: [], left_out: [], not_checked: ["facing", "likeness"], consistent: true })).toEqual(["four views agree", "not checked: which way it faces, likeness to the picture"]);
     // a creature's sides may be three-quarter views: "agree" only when their angles were measured (D63)
     expect(sheetLines({ kind: "quadruped", angles: { right: 3, left: -5 }, flaws: [], consistent: true })).toEqual(["four views agree"]);
     expect(sheetLines({ kind: "quadruped", flaws: [], not_checked: ["facing"], consistent: true })).toEqual(["four views match each other", "not checked: which way it faces, whether the sides are seen straight on"]);
+    expect(sheetLines({ kind: "figure", angles: { right: 0, left: 2 }, flaws: [], not_checked: ["opposite"], consistent: true })).toEqual(["the four drawings look like one subject", "not checked: whether the two sides face opposite ways"]);
+    expect(sheetLines({ kind: "figure", angles: { right: 0, left: 2 }, flaws: [], not_checked: ["placed"], consistent: true })).toEqual(["four views match each other", "not checked: whether each side faces its own way"]);
+    expect(sheetLines({ kind: "figure", angles: { right: 0, left: 2 }, flaws: ["swapped"], consistent: false })).toEqual(["the left and right views were drawn in each other's place, and are swapped back"]);
     expect(sheetLines({ kind: "quadruped", angles: { right: 45, left: 3 }, flaws: ["angle:right"], consistent: false })).toEqual(["right view is drawn at an angle, not straight from the side"]);
     // the shape stages/concept/run.py writes: a left-out view keeps its record and its own list of flaws
     const back = { id: "back", file: "views/back.png", azimuth: 180, cell: [0, 574, 522, 1152], bbox: [0, 0, 0, 0], fill: 0, area: 0, flaws: ["empty:back"] };

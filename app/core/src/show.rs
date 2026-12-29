@@ -260,6 +260,7 @@ mod tests {
                     from: None,
                     started: None,
                     went_back_to: None,
+                    drawings: None,
                 },
             )
             .unwrap();

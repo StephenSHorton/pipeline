@@ -321,6 +321,196 @@ def test_a_birds_sides_are_not_said_to_be_square_on(tmp_path, capsys):
     assert "four views agree" not in text and "could not be checked" in text and "angle" in doc["not_checked"]
 
 
+# ---------------------------------------------------------------- an upright figure (decisions.md D73)
+
+def person(turns: dict[str, float] | None = None, way: dict[str, str] | None = None, robe: bool = False, plain: bool = False, size: int = 1152) -> Image.Image:
+    """A sheet of a boxy figure with a red chest and a blue back, seen by a camera tilted a little down, on a floor with a long shadow to one
+    side. turns: degrees each side view is off square-on, above 0 with the front toward the viewer. way: which way a side panel faces."""
+    c = size // 2
+    ramp = np.linspace(-14, 10, size)[:, None] + np.linspace(-6, 6, size)[None, :]
+    im = Image.fromarray(np.clip(200 + ramp[..., None], 0, 255).astype(np.uint8).repeat(3, 2))
+    d = ImageDraw.Draw(im)
+    way = {"right": "right", "left": "left", **(way or {})}
+
+    def box(x, y, z, hx, hy, hz):
+        return np.array([(x + i * hx, y + j * hy, z + k * hz) for i in (-1, 1) for j in (-1, 1) for k in (-1, 1)])
+    parts = [box(0, .67, 0, .15, .17, .09), box(0, .92, 0, .07, .08, .08), box(0, .90, .10, .03, .02, .03)]
+    parts += [box(x, .62, 0, .04, .20, .045) for x in (-.24, .24)]
+    parts += [box(0, .25, 0, .2, .25, .13)] if robe else [p for x in (-.11, .11) for p in (box(x, .28, 0, .06, .24, .06), box(x, .03, .05, .06, .03, .13))]
+    for i, p in enumerate(PANELS):
+        if p in way:
+            az = 270 + (turns or {}).get(p, 0) if way[p] == "right" else 90 - (turns or {}).get(p, 0)
+        else:
+            az = {"front": 0, "back": 180}[p]
+        a, e = np.radians(az), np.radians(7)
+        toward, right = np.array([np.sin(a), 0, np.cos(a)]), np.array([np.cos(a), 0, -np.sin(a)])
+
+        def seen(P):
+            return np.stack([(i % 2) * c + c / 2 + (P @ right) * c * .8, (i // 2) * c + c * .93 - (P[:, 1] * np.cos(e) - (P @ toward) * np.sin(e)) * c * .8], 1)
+        x, y = seen(np.zeros((1, 3)))[0]
+        d.polygon([(x, y - 5), (x - c * .45, y - 2), (x - c * .45, y + 5), (x, y + 6)], fill=(150, 150, 150))
+        chest, pack = box(0, .69, .10, .11, .12, .012), box(0, .69, -.10, .11, .12, .012)
+        for part in sorted(parts if plain else [*parts, chest, pack], key=lambda P: (P @ toward).mean()):
+            u = seen(part)
+            d.polygon([tuple(u[j]) for j in hull_of(u)], fill=(190, 60, 40) if part is chest else (40, 60, 120) if part is pack else (120, 95, 70))
+    return im
+
+
+def fig(im: Image.Image) -> dict:
+    return S.check_sheet(im, creature=True, figure=True)
+
+
+def test_a_figure_is_drawn_with_words_of_its_own():
+    """A golem asked for as a thing came with both sides facing left, turned to the viewer, on three seeds of three."""
+    golem = "Stone golem, a sturdy humanoid figure carved from granite"
+    p, kind = full_prompt(golem, None, "#C8C8C8", False, character=True)
+    assert kind == "figure" and "Standing upright on two straight legs" in p
+    assert "in strict profile, the whole figure turned to face RIGHT, its nose and its toes at the right edge" in p
+    assert "in strict profile, the whole figure turned to face LEFT, its nose and its toes at the left edge" in p
+    assert "creature" not in p and "tail" not in p and "object" not in p
+    # everything else is asked for as before
+    thing = full_prompt(golem, None, "#C8C8C8", False)
+    assert thing[1] is None and "the same single object" in thing[0]
+    for words in ("a hen", "Horse"):
+        assert full_prompt(words, None, "#C8C8C8", False, character=True) == full_prompt(words, None, "#C8C8C8", False)
+    # from a picture another model draws: the words stay, only the check changes
+    now, kind = full_prompt(golem, None, "#C8C8C8", True, character=True)
+    assert kind == "figure" and now == full_prompt(golem, None, "#C8C8C8", True)[0]
+
+
+@pytest.mark.parametrize("words, yes", [("a farmer in a straw hat", True), ("a farmer holding a chicken", True), ("a knight with a wolf pelt", True),
+                                        ("a chicken knight", False), ("a horse skeleton", False), ("a toy soldier", True)])
+def test_which_characters_stand_upright(words, yes):
+    assert (full_prompt(words, None, "#C8C8C8", False, character=True)[1] == "figure") == yes
+
+
+def test_a_good_figure_sheet_passes_and_says_its_angles():
+    r = fig(person())
+    assert r["flaws"] == [] and r["opposite"] is True and all(abs(a) <= 5 for a in r["angles"].values()), (r["flaws"], r["angles"], r["checks"]["figure"])
+
+
+@pytest.mark.parametrize("way", ["right", "left"])
+def test_a_figures_sides_facing_one_way_are_seen_and_the_right_one_is_kept(tmp_path, capsys, monkeypatch, way):
+    im = person(way={"right": way, "left": way})
+    r = fig(im)
+    assert r["flaws"] == ["side"] and r["side_same_way"] and r["opposite"] is False and r["faces"] == way, r["checks"]["figure"]
+    monkeypatch.setattr(drawers, "stub_draw", lambda *a: im)
+    _, doc, text = run(tmp_path, "--prompt", "a golem", "--kind", "character", "--redraws", "0", capsys=capsys)
+    assert doc["kind"] == "figure" and doc["mirrored"] == OTHER[way] and doc["sides_face"] == way
+    assert "the two side views face the same way" in text and "agree" not in text and f"the {way} one is the one that faces {way}, by the feet" in text
+
+
+def test_a_turned_figure_is_a_flaw_and_is_drawn_again(tmp_path, capsys, monkeypatch):
+    r = fig(person({"right": 25, "left": 25}))
+    assert {"angle:right", "angle:left"} <= set(r["flaws"]) and all(16 <= a <= 35 for a in r["angles"].values()), (r["angles"], r["flaws"])
+    r = fig(person({"left": -30}))
+    assert -45 <= r["angles"]["left"] <= -20 and abs(r["angles"]["right"]) <= 5, r["angles"]
+    sheets = [person({"right": 25, "left": 25}), person()]
+    monkeypatch.setattr(drawers, "stub_draw", lambda *a: sheets[min(a[5], 1)])
+    _, doc, text = run(tmp_path, "--prompt", "a golem", "--kind", "character", "--redraws", "1", capsys=capsys)
+    assert len(doc["seeds_tried"]) == 2 and doc["flaws"] == [] and "angle" not in doc["not_checked"]
+    assert "four views agree, both sides square-on" in text and "warn" not in text
+
+
+def test_a_side_in_the_colours_of_the_front_is_not_the_front_again():
+    """A knight in steel all over: his true left side was thrown out as his back. A side that is the back is still caught."""
+    r = fig(person({"right": 35, "left": 30}, plain=True))
+    assert not r["repeats"] and {"angle:right", "angle:left"} <= set(r["flaws"]), r["flaws"]
+    im = person()
+    im.paste(im.crop((0, 576, 576, 1152)), (576, 576))
+    assert "repeat:left" in fig(im)["flaws"]
+
+
+def test_what_cannot_be_told_of_a_figure_is_said(tmp_path, capsys, monkeypatch):
+    """A robe to the ground has no feet to read."""
+    monkeypatch.setattr(drawers, "stub_draw", lambda *a: person(robe=True))
+    _, doc, text = run(tmp_path / "a", "--prompt", "a wizard", "--kind", "character", "--redraws", "0", capsys=capsys)
+    assert doc["angles"] == {"right": None, "left": None} and "four views agree" not in text
+    assert "from which angle the right and left views were drawn could not be read from the feet" in text
+    # and one the same both ways round: nothing says which way it faces
+    monkeypatch.setenv("CONCEPT_STUB_FLAW", "none")
+    monkeypatch.setattr(S.FIG, "same_way", lambda a, b: 0.1)
+    monkeypatch.setattr(S.FIG, "toes", lambda m: 0.0)
+    monkeypatch.setattr(drawers, "stub_draw", lambda *a: person())
+    _, doc, text = run(tmp_path / "b", "--prompt", "a robot", "--kind", "character", "--redraws", "0", capsys=capsys)
+    assert doc["sides_opposite"] is None and "opposite" in doc["not_checked"] and "agree" not in text and "warn  [concept] whether the two side views face opposite ways could not be told" in text
+
+
+def test_a_figures_side_views_in_each_others_place_are_exchanged(tmp_path, capsys, monkeypatch):
+    im = person(way={"right": "left", "left": "right"})
+    monkeypatch.setattr(drawers, "stub_draw", lambda *a: im)
+    _, doc, text = run(tmp_path, "--prompt", "a golem", "--kind", "character", "--redraws", "0", capsys=capsys)
+    assert doc["flaws"] == ["swapped"] and "used in each other's place" in text
+    got = {v["id"]: v for v in doc["views"]}
+    assert got["right"]["drawn_as"] == "left" and got["left"]["drawn_as"] == "right"
+    a = np.asarray(Image.open(tmp_path / "concept/views/right.png"))
+    assert (a == np.asarray(im.crop(got["right"]["cell"]))).all()
+
+
+def test_a_robes_hem_is_no_toes(monkeypatch):
+    """A wizard whose robe trailed behind him faced left in both side views and was said to face right, "by the feet"; another, square-on,
+    was called 25 degrees off for the corner of his hem."""
+    monkeypatch.setattr(S.FIG, "toes", lambda m: 0.03)
+    monkeypatch.setattr(S.FIG, "turn", lambda m, apart, right: 25 if apart else None)
+    with monkeypatch.context() as patch:
+        patch.setattr(S.FIG, "same_way", lambda a, b: 0.7)  # his hat's; these boxes read 0.296
+        r = fig(person(way={"right": "left", "left": "left"}, robe=True))
+    assert r["side_same_way"] and r["faces"] is None, r["checks"]["figure"]
+    r = fig(person(robe=True))
+    assert r["angles"] == {"right": None, "left": None} and r["opposite"] and r["placed"] is None
+
+
+def test_white_clothes_are_no_floor():
+    """An astronaut lost half his suit to the ground between the legs, and two sides that match were called different."""
+    im, white = person(), np.array([238, 240, 240])
+    a = np.asarray(im).copy()
+    for brown in ((120, 95, 70), (190, 60, 40), (40, 60, 120)):
+        a[(a == brown).all(-1)] = white
+    r, whole = fig(Image.fromarray(a)), fig(im)
+    for p in PANELS:
+        b, w = (S.FIG.body(x["pictures"][p], x["masks"][p], x["key"]) for x in (r, whole))
+        assert b.sum() == pytest.approx(w.sum(), rel=0.08), p
+    assert r["opposite"] and r["placed"] and "side" not in r["flaws"]
+
+
+def test_opposite_sides_whose_feet_do_not_say_which_is_which(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(S.FIG, "toes", lambda m: 0.0)
+    monkeypatch.setattr(drawers, "stub_draw", lambda *a: person())
+    _, doc, text = run(tmp_path, "--prompt", "a robot", "--kind", "character", "--redraws", "0", capsys=capsys)
+    assert doc["sides_opposite"] and doc["sides_placed"] is None and "placed" in doc["not_checked"]
+    assert "views agree" not in text and "the feet do not say which is which" in text
+
+
+@pytest.mark.parametrize("feet", [(-0.05, -0.05), (-0.05, 0.05)])
+def test_feet_alone_never_decide(monkeypatch, feet):
+    """Two true sides of a white android, one foot half lost in the floor, were said to face one way, and both one way to be swapped."""
+    toes = iter(feet)
+    monkeypatch.setattr(S.FIG, "same_way", lambda a, b: 0.0)
+    monkeypatch.setattr(S.FIG, "toes", lambda m: next(toes))
+    r = fig(person())
+    assert r["opposite"] is None and r["flaws"] == []
+
+
+def test_one_short_foot_does_not_hide_that_the_sides_are_in_each_others_place(monkeypatch):
+    """A robot with round feet, his side views exchanged: "four views agree, both sides square-on" (feet -0.015 and 0.059)."""
+    im, toes = person(way={"right": "left", "left": "right"}), iter((-0.015, 0.059))
+    monkeypatch.setattr(S.FIG, "toes", lambda m: next(toes))
+    assert fig(im)["flaws"] == ["swapped"]
+
+
+def test_a_figures_lone_good_side_in_the_others_place_fills_both(tmp_path, capsys, monkeypatch):
+    """The two outlines do not match and the one kept faces the other's way, by its feet: it is the other's view, and mirrored its own."""
+    im = person(way={"right": "left", "left": "right"})
+    d = ImageDraw.Draw(im)
+    d.rectangle((576 + 288, 576 + 190, 576 + 560, 576 + 330), fill=(120, 95, 70))  # the left one holds out something wide
+    monkeypatch.setattr(drawers, "stub_draw", lambda *a: im)
+    r = fig(im)
+    assert r["flaws"].count("side") == 1 and r["turned"] == "right" and not r["swapped"] and not r["view_flaws"]["right"], (r["flaws"], r["turned"], r["checks"])
+    _, doc, text = run(tmp_path, "--prompt", "a golem", "--kind", "character", "--redraws", "0", capsys=capsys)
+    got = {v["id"]: v for v in doc["views"]}
+    assert got["left"]["drawn_as"] == "right" and got["right"]["mirrored_from"] == "right" and "the wrong way, by its feet" in text
+
+
 # ---------------------------------------------------------------- run.py end to end
 
 def test_clean_run_writes_concept_json(tmp_path, capsys):
@@ -456,6 +646,49 @@ def test_cli_as_make_asset_calls_it(tmp_path):
     assert p.returncode == 0, p.stderr
     doc = json.loads((tmp_path / "c/concept.json").read_text())
     assert doc["key"] == "abc" and doc["size"] == [384, 384]
+
+
+def test_several_sheets_to_pick_from(tmp_path, capsys, monkeypatch):
+    """--sheets (D74): four seeds, four whole drawings, one load of the model, each drawn once even with a flaw."""
+    loads, draws = [], []
+    real = drawers.drawer
+
+    def once(*a):
+        loads.append(1)
+        d = real(*a)
+        draw = d.draw
+        d.draw = lambda *x: draws.append(x[1]) or draw(*x)
+        return d
+    monkeypatch.setattr(drawers, "drawer", once)
+    monkeypatch.setenv("CONCEPT_STUB_FLAW", "empty:left")
+    out = tmp_path / "drawings"
+    argv = ["--out", str(out), "--size", "384", "--redraws", "1", "--prompt", "a crate", "--sheets", "1:11:ka,2:22:kb,3:33:kc,4:44:kd"]
+    assert R.main(argv) == 0
+    assert (len(loads), draws) == (1, [11, 22, 33, 44])
+    for k, seed, key in (("1", 11, "ka"), ("4", 44, "kd")):
+        doc = json.loads((out / k / "concept/concept.json").read_text())
+        assert (doc["seed"], doc["key"], doc["seeds_tried"]) == (seed, key, [seed])
+        assert "empty:left" in doc["flaws"] and doc["rows"]
+        assert (out / k / "concept/sheet.png").is_file() and (out / k / "concept/views/front.png").is_file()
+    said = [json.loads(l.split(" ", 1)[1]) for l in capsys.readouterr().out.splitlines() if l.startswith("@progress")]
+    done = [s["done"] for s in said]
+    assert done == sorted(done) and done[-1] == 1.0
+    assert said[0]["what"] == "Loading the drawing model" and said[-1]["what"] == "Drawing 4 of 4"
+    assert [s["image"] for s in said if "image" in s][::2] == [f"drawings/{k}/concept/sheet.png" for k in (1, 2, 3, 4)]
+    assert not R.PLACE
+    # one bad front does not end the others or fail the run; four do
+    real_main, bad = R.main, {"22"}
+
+    def one_bad(av):
+        monkeypatch.setenv("CONCEPT_STUB_FLAW", "empty:front" if av[av.index("--seed") + 1] in bad else "empty:left")
+        return real_main(av)
+    monkeypatch.setattr(R, "main", one_bad)
+    assert R.several("1:11:ka,2:22:kb,3:33:kc,4:44:kd", argv[:-2]) == 0
+    assert [v["id"] for v in json.loads((out / "2/concept/concept.json").read_text())["views"]][:1] != ["front"]
+    monkeypatch.setattr(R, "main", real_main)
+    monkeypatch.setenv("CONCEPT_STUB_FLAW", "empty:front")
+    assert R.main(argv) == 1
+    assert (out / "4/concept/concept.json").is_file()
 
 
 # ---------------------------------------------------------------- the reference picture
@@ -678,3 +911,156 @@ def test_a_sheet_whose_sides_are_sure_beats_one_that_guesses():
     sure, guess = S.check_sheet(sheet_of(animal, right="left"), True), S.check_sheet(drawers.stub_sheet(7, 512, GREY, "same"), True)
     assert sure["flaws"] == guess["flaws"] == ["side"] and sure["faces"] == "left" and guess["faces"] is None
     assert S.score(sure) < S.score(guess)
+
+
+# ---------------------------------------------------------------- each view gets its whole subject (decisions.md D71)
+
+WHITE_TIP = (212, 210, 204)
+
+
+def has(picture: np.ndarray, colour) -> int:
+    return int((np.abs(picture.astype(int) - np.array(colour)).sum(-1) < 12).sum())
+
+
+def four_studios(size: int = 1152, seam: int = 488) -> Image.Image:
+    """Four studio pictures side by side, as Qwen-Image-2512 paints them: a wall, a lighter floor, a step between panels."""
+    c = size // 2
+    a = np.zeros((size, size, 3), np.float32)
+    for y0 in (0, c):
+        t = np.clip((np.arange(c) - c * .55) / (c * .2), 0, 1)[:, None, None]
+        a[y0:y0 + c] = np.array((160, 163, 157)) * (1 - t) + np.array((206, 208, 203)) * t
+    a[:, :seam] -= 6
+    return Image.fromarray(a.astype(np.uint8))
+
+
+def boxes_on(im: Image.Image, tail: str | None = None) -> Image.Image:
+    """Four brown blocks on legs; tail="pale" gives the right one a tail over the line, its tip as pale and soft as fur."""
+    from PIL import ImageFilter
+    brown = (140, 75, 40)
+    lay = Image.new("RGBA", im.size)
+    d = ImageDraw.Draw(lay)
+    for i, (x0, x1) in enumerate(((150, 310), (590, 1100), (180, 350), (500, 1040))):
+        y = 576 * (i // 2)
+        d.rectangle((x0, y + 90, x1, y + 380), fill=brown)
+        for x in (x0, x1 - 50):
+            d.rectangle((x, y + 380, x + 50, y + 530), fill=brown)
+    if tail:
+        d.polygon(((600, 230), (600, 300), (520, 330), (520, 260)), fill=brown)
+    out = im.copy()
+    if tail:  # soft enough that the grey ground grows into it
+        soft = Image.new("L", im.size)
+        ImageDraw.Draw(soft).ellipse((430, 258, 545, 328), fill=255)
+        out.paste(WHITE_TIP, (0, 0), soft.filter(ImageFilter.GaussianBlur(8)))
+    if tail:
+        d.rectangle((436, 285, 442, 300), fill=brown)  # a few dark hairs at its end: the first empty band is inside the tip
+    out.paste(lay.convert("RGB"), (0, 0), lay.split()[3])
+    return out
+
+
+def test_a_pale_tail_over_the_line_goes_back_to_its_animal():
+    """The dog: her white tail tip grew into the grey ground, the cut ran through it, and it was left in the front view."""
+    im = boxes_on(four_studios(), "pale")
+    fg = S.subject_mask(im, S.ground_key(im))
+    line = S.split_sheet(fg)["boxes"]["front"][2]
+    assert 445 < line < 520 and not fg[293, 446:510].any()  # the mask does not see the tip, so the line runs through it
+    r = S.check_sheet(im)
+    assert has(np.asarray(im), WHITE_TIP) > 1000
+    assert has(r["pictures"]["front"], WHITE_TIP) == 0
+    assert r["crossed"] == ["right"] and r["split"]["boxes"]["front"][2] < 425
+    assert has(r["pictures"]["right"], WHITE_TIP) == has(np.asarray(im)[:576], WHITE_TIP)
+    assert not [f for f in r["flaws"] if f.split(":")[0] in ("cut", "touch", "pieces")], r["flaws"]
+
+
+def test_views_no_straight_line_can_part_are_each_whole(tmp_path, capsys, monkeypatch):
+    """The crocodile: the left view's snout reached over the back view's tail, and the tail under the snout."""
+    tail, snout = (20, 90, 200), (28, 24, 26)  # near black: smooth and dark, but no shadow
+    im = sheet_of(animal)
+    d = ImageDraw.Draw(im)
+    d.rectangle((150, 440, 290, 455), fill=tail)  # the back view's, 34 px into the left view's quarter
+    d.rectangle((230, 330, 320, 350), fill=snout)  # the left view's, over it
+    r = S.check_sheet(im, True)
+    assert set(r["crossed"]) == {"back", "left"} and r["split"]["how"] == "subjects" and "crossed" in r["notes"]
+    for p, mine, other in (("back", tail, snout), ("left", snout, tail)):
+        assert has(r["pictures"][p], mine) == has(np.asarray(im), mine) and has(r["pictures"][p], other) == 0, p
+        assert (r["pictures"][p].shape[:2]) == r["masks"][p].shape
+    assert has(r["pictures"]["left"], GREY) > 0 and not any(f.startswith("touch") for f in r["flaws"])
+    monkeypatch.setattr(drawers, "stub_sheet", lambda *_: im)  # and that is what is written
+    _, doc, text = run(tmp_path, "--prompt", "a hen", "--redraws", "0", capsys=capsys)
+    assert has(np.asarray(Image.open(tmp_path / "concept/views/back.png")), snout) == 0
+    assert set(doc["crossed"]) == {"back", "left"} and "the back and left views reached over the line" in text
+
+
+def test_loose_parts_of_a_thing_stay_and_a_clean_sheet_is_cut_as_before():
+    im = sheet_of(cart)
+    d = ImageDraw.Draw(im)
+    for x, y in ((0, 0), (256, 0), (0, 256), (256, 256)):
+        d.rectangle((x + 100, y + 14, x + 150, y + 30), fill=DARK)  # a knob that floats above it
+        d.rectangle((x + 214, y + 90, x + 234, y + 120), fill=DARK)  # and one beside it, toward the next view
+    r = S.check_sheet(im)
+    old = S.split_sheet(S.subject_mask(im, S.ground_key(im)))["boxes"]
+    assert r["split"]["boxes"] == old and r["crossed"] == []
+    for p, (x0, y0, x1, y1) in old.items():
+        assert (r["pictures"][p] == np.asarray(im)[y0:y1, x0:x1]).all(), p
+    assert not [f for f in r["flaws"] if f.split(":")[0] in ("cut", "touch")]
+
+
+def test_a_loose_part_that_floats_nearer_to_the_next_view_is_still_its_own():
+    im = sheet_of(cart)
+    d = ImageDraw.Draw(im)
+    d.rectangle((0, 0, 255, 255), fill=GREY)
+    d.rectangle((110, 50, 146, 230), fill=WOOD)
+    d.rectangle((236, 100, 252, 130), fill=DARK)  # 90 px from its post, 44 from the next view's cart
+    r = S.check_sheet(im)
+    assert r["crossed"] == [] and has(r["pictures"]["front"], DARK) == has(np.asarray(im)[:240, :256], DARK) > 400
+
+
+def test_a_subject_chopped_by_an_edge_is_a_flaw_and_its_shadow_is_not():
+    whole = boxes_on(four_studios())
+    assert not [f for f in S.check_sheet(whole)["flaws"] if f.startswith("cut")]
+    shadow = whole.copy()  # a cast shadow that runs off the picture and up to the panel's edge
+    d = ImageDraw.Draw(shadow)
+    d.rectangle((1040, 1060, 1151, 1100), fill=(120, 126, 138))
+    d.rectangle((310, 480, 487, 520), fill=(120, 126, 138))
+    assert not [f for f in S.check_sheet(shadow)["flaws"] if f.startswith("cut")]
+    off = whole.copy()  # off the picture itself
+    ImageDraw.Draw(off).rectangle((1000, 700, 1151, 800), fill=(140, 75, 40))
+    assert [f for f in S.check_sheet(off)["flaws"] if f.startswith("cut")] == ["cut:left"]
+    panel = whole.copy()  # off its own panel: the second crocodile, a body that begins at a straight line in mid-sheet
+    ImageDraw.Draw(panel).rectangle((488, 150, 600, 300), fill=(140, 75, 40))
+    assert [f for f in S.check_sheet(panel)["flaws"] if f.startswith("cut")] == ["cut:right"]
+    near = whole.copy()  # a round nose that ends beside that line is whole
+    ImageDraw.Draw(near).ellipse((489, 150, 700, 300), fill=(140, 75, 40))
+    assert not [f for f in S.check_sheet(near)["flaws"] if f.startswith("cut")]
+
+
+def test_a_black_leg_chopped_by_the_edge_is_not_taken_for_ground():
+    """The ground is grown in from the picture's border, and black iron is as smooth and grey as a floor: it was eaten from the foot up."""
+    im = boxes_on(four_studios())
+    ImageDraw.Draw(im).rectangle((900, 900, 940, 1151), fill=(34, 35, 34))
+    fg = S.subject_mask(im, S.ground_key(im))
+    assert fg[1110:1150, 905:935].all()
+    assert [f for f in S.check_sheet(im)["flaws"] if f.startswith("cut")] == ["cut:left"]
+
+
+def test_a_cut_off_subject_is_drawn_again_once_then_used_with_a_warning(tmp_path, capsys, monkeypatch):
+    bad = sheet_of(cart)
+    ImageDraw.Draw(bad).rectangle((490, 100, 511, 140), fill=WOOD)
+    ImageDraw.Draw(bad).rectangle((235, 170, 490, 180), fill=WOOD)
+    ImageDraw.Draw(bad).rectangle((490, 100, 494, 180), fill=WOOD)
+    sheets = [bad, sheet_of(cart)]
+    monkeypatch.setattr(drawers, "stub_draw", lambda *a: sheets[min(a[5], len(sheets) - 1)])
+    _, doc, _ = run(tmp_path / "a", "--prompt", "a cart", "--redraws", "1", capsys=capsys)
+    assert len(doc["seeds_tried"]) == 2 and doc["flaws"] == []
+    monkeypatch.setattr(drawers, "stub_draw", lambda *a: bad)
+    code, doc, text = run(tmp_path / "b", "--prompt", "a cart", "--redraws", "1", capsys=capsys)
+    assert code == 0 and len(doc["seeds_tried"]) == 2 and "cut:right" in doc["flaws"]
+    assert "right" in [v["id"] for v in doc["views"]] and "cut:right: the right view is cut off at the edge of its picture" in text
+
+
+def test_two_views_that_touch_are_a_flaw_but_still_used(tmp_path, capsys, monkeypatch):
+    im = sheet_of(animal)
+    ImageDraw.Draw(im).rectangle((150, 150, 330, 170), fill=CREAM)  # a bar from the front view to the right one
+    monkeypatch.setattr(drawers, "stub_sheet", lambda *_: im)
+    code, doc, text = run(tmp_path, "--prompt", "a hen", "--redraws", "1", capsys=capsys)
+    assert code == 0 and {"touch:front", "touch:right"} <= set(doc["flaws"]) and len(doc["seeds_tried"]) == 2
+    assert "the front view runs into the view beside it" in text and "front" in [v["id"] for v in doc["views"]]

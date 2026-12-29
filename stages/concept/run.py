@@ -10,6 +10,9 @@ them with BiRefNet), prompt.txt and concept.json. Flaws do not stop the make (de
 warn lines, and a view that still fails after the redraws is left out of what Generate builds from. Exit 1 when the
 front view is unusable or the drawer fails; exit 2 for bad input (nothing to draw from, no model folder).
 
+  --sheets N:SEED:KEY[,...]   several drawings to pick one from (D74), with the model loaded once: each goes whole into OUT/N/concept/
+      as it is finished, through the same checks, drawn once (the others are its redraw). Exit 1 when none has a usable front view.
+
 Environment: QWEN_IMAGE, QWEN_IMAGE_LORA (words), QWEN_EDIT, QWEN_EDIT_LORA (a picture), PIPELINE_Q8 (where the
 8-bit copy is saved once), CONCEPT_DRAWER=stub (tests: no model).
 """
@@ -46,8 +49,11 @@ FLAW_TEXT = {
     "small": "the subject fills under 50% of the {v} view (aim 70%)",
     "colour": "the views' colours disagree",
     "side": "the two side views are not mirror images",
+    "swapped": "each side view faces the other one's way; they are used in each other's place",
     "repeat": "the {v} view is the {again} view again, not the side",
     "angle": "the {v} view is a three-quarter view, drawn about {angle} degrees from square-on ({end} end toward the viewer)",
+    "cut": "the {v} view is cut off at the edge of its picture, so part of the subject is missing",
+    "touch": "the {v} view runs into the view beside it; the two are parted by a straight line, which may cut a piece off",
 }
 
 
@@ -59,7 +65,14 @@ def check(word: str, text: str) -> None:
     print(f"  {word:<6}[concept] {text}", flush=True)
 
 
+PLACE: dict = {}  # --sheets: which drawing this is ("i" of "n", its number "k"), and the drawer "d" kept for the next one
+
+
 def progress_line(done: float, what: str, image: str | None = None) -> None:
+    if PLACE:
+        i, n, k = PLACE["i"], PLACE["n"], PLACE["k"]
+        done, what = (i + done) / n, what if "d" not in PLACE else f"Drawing {i + 1} of {n}"
+        image = f"drawings/{k}/{image}" if image else None
     doc = {"step": "concept", "done": round(max(0.0, min(1.0, done)), 3), "what": what}
     if image:
         doc["image"] = image
@@ -103,7 +116,7 @@ def flaw_words(flaw: str, result: dict | None = None) -> str:
 
 
 def unread(views: list[dict]) -> str:
-    """The line for a four-legged animal's side views whose feet did not say their angle. Every square-on horse, dog and pig drawn
+    """The line for a four-legged animal's or a figure's side views whose feet did not say their angle. Every square-on horse, dog and pig drawn
     so far could be read; past 45 to 50 degrees the two pairs of feet run together and cannot."""
     lost = [v["id"] for v in views if v["id"] in ("right", "left") and v.get("angle") is None]
     if not lost:
@@ -112,11 +125,15 @@ def unread(views: list[dict]) -> str:
             + " drawn could not be read from the feet: look whether it is a true side")
 
 
-def agree_words(kind: str | None, angles: dict) -> str:
-    """The line for a sheet without a flaw. It never says more than was checked: only a four-legged creature's feet tell
+def agree_words(kind: str | None, angles: dict, opposite: bool | None = None, placed: bool | None = None) -> str:
+    """The line for a sheet without a flaw. It never says more than was checked: only a four-legged creature's and a figure's feet tell
     from which angle its sides were drawn."""
     if not kind:
         return "four views agree"
+    if kind == "figure" and not opposite:
+        return "the four drawings look like one subject"  # and a warn says what could not be told
+    if kind == "figure" and not placed:
+        return "the four views match each other"  # and a warn says what is open
     if angles and all(a is not None for a in angles.values()):
         return "four views agree, both sides square-on (" + " and ".join(f"{p} {abs(a)}" for p, a in angles.items()) + " degrees off)"
     if angles:
@@ -135,18 +152,37 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--key", default="", help="the concept reuse key make-asset computed (recorded as is)")
-    ap.add_argument("--seed", type=int, required=True)
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--sheets", help="N:SEED:KEY[,...]: several drawings to pick one from, instead of --seed and --key")
     ap.add_argument("--size", type=int, default=1152)
     ap.add_argument("--background", default="#C8C8C8")
     ap.add_argument("--redraws", type=int, default=1)
     ap.add_argument("--prompt")
     ap.add_argument("--reference", type=Path)
+    ap.add_argument("--kind", help="the asset's kind (stages/common/kinds.py); character: it is drawn and checked as an upright figure")
     ap.add_argument("--brief-file", type=Path)
     return ap.parse_args(argv)
 
 
+def several(sheets: str, argv: list[str]) -> int:
+    """--sheets: main() once for each, with one drawer."""
+    out, codes, todo = parse(argv).out, [], [s.split(":") for s in sheets.split(",")]
+    try:
+        for i, (k, seed, key) in enumerate(todo):
+            PLACE.update(i=i, n=len(todo), k=k)
+            print(f"concept: drawing {k} (seed {seed})", flush=True)
+            codes.append(main([*argv, "--sheets", "", "--out", str(out / k / "concept"), "--seed", seed, "--key", key, "--redraws", "0"]))
+            if codes[-1] == 2:
+                return 2
+    finally:
+        PLACE.clear()
+    return min(codes)
+
+
 def main(argv: list[str] | None = None) -> int:
     a = parse(argv)
+    if a.sheets:
+        return several(a.sheets, sys.argv[1:] if argv is None else list(argv))
     ROWS.clear()
     t0 = time.monotonic()
     if not 1 <= a.seed <= SEED_MAX:
@@ -172,7 +208,7 @@ def main(argv: list[str] | None = None) -> int:
     words = " ".join((a.prompt or "").split())
     brief = read_brief(a.brief_file)
     try:
-        prompt, kind = full_prompt(words, brief, bg_hex, picture)
+        prompt, kind = full_prompt(words, brief, bg_hex, picture, a.kind == "character")
     except ValueError as e:
         print(f"concept: {e}", file=sys.stderr)
         return 2
@@ -199,17 +235,19 @@ def main(argv: list[str] | None = None) -> int:
 
     progress_line(0.0, "Loading the drawing model")
     try:
-        d = drawers.drawer(picture, lambda f, what: progress_line(0.02, what))
+        d = PLACE.get("d") or drawers.drawer(picture, lambda f, what: progress_line(0.02, what))
     except drawers.DrawerError as e:
         print(f"concept: {e}", file=sys.stderr)
         return 2
 
+    if PLACE:
+        PLACE["d"] = d
     attempts = []
     for i in range(tries):
         seed = attempt_seed(a.seed, i)
         image = d.draw(prompt, seed, size, background, out / "reference_in.png" if picture else None, i,
                        progress_for(i))
-        result = S.check_sheet(image, creature=kind is not None, four_legs=kind == "quadruped")
+        result = S.check_sheet(image, creature=kind is not None, four_legs=kind == "quadruped", figure=kind == "figure")
         attempts.append({"seed": seed, "image": image, "result": result})
         if i == 0:
             image.save(out / "sheet.png", format="PNG")  # D17: the drawing shows as soon as it exists
@@ -225,11 +263,11 @@ def main(argv: list[str] | None = None) -> int:
 
     views, left_out, mirrored = [], [], None
     cells = {v["id"]: v for v in result["views"]}
+    crops = {pid: Image.fromarray(a) for pid, a in result["pictures"].items()}  # whole, without a neighbour's pieces (D71)
     for v in result["views"]:
         pid = v["id"]
-        x0, y0, x1, y1 = v["cell"]
         rel = f"views/{pid}.png"
-        image.crop((x0, y0, x1, y1)).save(out / rel, format="PNG")
+        crops[pid].save(out / rel, format="PNG")
         entry = {"id": pid, "file": rel, "azimuth": AZIMUTH[pid], "cell": v["cell"], "bbox": v["bbox"],
                  "fill": v["fill"], "area": v["area"]}
         if pid in ("right", "left"):  # degrees from square-on, above 0 with the front end toward the viewer; null: not known
@@ -237,12 +275,17 @@ def main(argv: list[str] | None = None) -> int:
         own = result["view_flaws"][pid]
         other = {"left": "right", "right": "left"}.get(pid)
         turned = result["turned"]
+        if other and result["swapped"]:
+            r = cells[other]
+            crops[other].save(out / rel, format="PNG")
+            views.append({**entry, "cell": r["cell"], "bbox": r["bbox"], "fill": r["fill"], "area": r["area"], "angle": result["angles"].get(other), "drawn_as": other})
+            continue
         if other and turned:
             # The two side views do not match, and the front and back views say the better one faces the other way. Fed as
             # it lay, a hen's head met her tail and she was built with two tails. It is the other side's view, and its
             # mirror image is this one's.
             r = cells[turned]
-            crop = image.crop(tuple(r["cell"]))
+            crop = crops[turned]
             (crop.transpose(Image.Transpose.FLIP_LEFT_RIGHT) if pid == turned else crop).save(out / rel, format="PNG")
             entry.update({"cell": r["cell"], "bbox": r["bbox"], "fill": r["fill"], "area": r["area"], "angle": result["angles"].get(turned),
                           "mirrored_from" if pid == turned else "drawn_as": turned})
@@ -257,8 +300,7 @@ def main(argv: list[str] | None = None) -> int:
             # check_sheet blames the left one and the line below says it is a guess; generate/facing.py looks again
             # on the built mesh.
             r = cells[other]
-            rx0, ry0, rx1, ry1 = r["cell"]
-            image.crop((rx0, ry0, rx1, ry1)).transpose(Image.Transpose.FLIP_LEFT_RIGHT).save(out / rel, format="PNG")
+            crops[other].transpose(Image.Transpose.FLIP_LEFT_RIGHT).save(out / rel, format="PNG")
             entry.update({"cell": r["cell"], "bbox": r["bbox"], "fill": r["fill"], "area": r["area"], "angle": result["angles"].get(other),
                           "mirrored_from": other})
             mirrored = pid
@@ -276,30 +318,43 @@ def main(argv: list[str] | None = None) -> int:
         "kind": kind, "seed": best["seed"], "seeds_tried": [t["seed"] for t in attempts], "size": [size, size],
         "layout": "grid", "background": bg_hex, "ground_key": result["key"], "split": result["split"]["how"],
         "views": views, "left_out": left_out, "mirrored": mirrored,
-        "sides_face": result["faces"], "turned": result["turned"], "repeats": result["repeats"], "flaws": result["flaws"], "notes": result["notes"],
+        "sides_face": result["faces"], "sides_opposite": result["opposite"], "sides_placed": result["placed"], "turned": result["turned"], "crossed": result["crossed"], "repeats": result["repeats"], "flaws": result["flaws"], "notes": result["notes"],
         "angles": result["angles"],
-        "not_checked": ["facing", "likeness"] + (["angle"] if kind and None in (result["angles"] or {"": None}).values() else []) + (["caption"] if picture and not words else []),
+        "not_checked": ["facing", "likeness"] + (["opposite"] if kind == "figure" and result["opposite"] is None else []) + (["placed"] if kind == "figure" and result["opposite"] and result["placed"] is None else []) + (["angle"] if kind and None in (result["angles"] or {"": None}).values() else []) + (["caption"] if picture and not words else []),
         "checks": result["checks"], "consistent": not result["flaws"],
         "load_seconds": d.load_seconds, "seconds": round(time.monotonic() - t0, 1),
     }
     if not result["flaws"]:
-        check("ok", agree_words(kind, result["angles"]))
+        check("ok", agree_words(kind, result["angles"], result["opposite"], result["placed"]))
     for flaw in result["flaws"]:
         check("warn", flaw_words(flaw, result))
-    if kind == "quadruped" and unread(views):
+    if kind == "figure" and result["opposite"] is None and not {"right", "left"} & {v["id"] for v in left_out}:
+        check("warn", "whether the two side views face opposite ways could not be told from the head and the feet: look at the drawing. If "
+                      "both face one way, draw again with another seed")
+    if kind == "figure" and result["opposite"] and result["placed"] is None and not result["turned"] and not left_out:
+        check("warn", "the two side views face opposite ways, but the feet do not say which is which: look whether the right view faces right")
+    if kind in ("quadruped", "figure") and unread(views):
         check("warn", unread(views))
+    if result["crossed"]:
+        check("note", f"crossed: the {' and '.join(result['crossed'])} view{'s' if len(result['crossed']) > 1 else ''} reached over the line to the next "
+                      "one; each view was given its whole subject")
     for n in result["notes"]:
+        if n == "crossed":
+            continue
         check("note", f"{n}: {S.NOTE_TEXT.get(n, n)}")
     if result["turned"]:
         t = result["turned"]
-        check("warn", f"the {t} view was drawn facing the wrong way, by the front and back views: it is used as the "
+        by = "its feet" if kind == "figure" else "the front and back views"
+        check("warn", f"the {t} view was drawn facing the wrong way, by {by}: it is used as the "
                       f"{'left' if t == 'right' else 'right'} view, and its mirror image as the {t} one")
     elif mirrored:
         kept = "right" if mirrored == "left" else "left"
+        unsure = "its feet" if kind == "figure" else "the front and back views"
+        says = f"faces {kept}, by the feet" if kind == "figure" else "fits the front and back views"
         if result["faces"]:
-            check("warn", f"the {mirrored} view is the {kept} one mirrored: the {kept} one is the one that fits the front and back views")
+            check("warn", f"the {mirrored} view is the {kept} one mirrored: the {kept} one is the one that {says}")
         else:
-            check("warn", f"the {mirrored} view is the {kept} one mirrored, a guess: the front and back views do not say which of the "
+            check("warn", f"the {mirrored} view is the {kept} one mirrored, a guess: {unsure} do not say which of the "
                           "two faces the right way. Look at the drawing: if its sides point the wrong way, draw again with another seed")
     for lo in left_out:
         if lo["id"] != "front":

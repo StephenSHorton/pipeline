@@ -20,7 +20,7 @@ Related docs:
 | **Pipeline** | This product: a local tool that turns a picture or a prompt into a game-ready 3D asset. This repo (github.com/StephenSHorton/pipeline, GPL-3.0-or-later) rebuilds it from scratch. |
 | **pipeline-legacy** | The old Pipeline repo (github.com/StephenSHorton/pipeline-legacy, formerly `ai-asset-pipeline`; archived, read-only). Paths written `pipeline-legacy:<path>` point into its `main` branch. Its own code was MIT. |
 | **The hen** | The first proof asset: pipeline-legacy `out/a-ps1-style-graphics-of-a-chicken-2/`. `out/` is gitignored, so the files exist only on Stephen's Mac. |
-| **sculta** | A headless polygon-modelling engine written in Rust (github.com/wrong-nebula/sculta). It is **Forma** renamed. pipeline-legacy's `forma/` folder is an MIT fork of Forma v0.4.1 (commit 53bfeb4). Upstream has been GPL-3.0-or-later since v0.4.2. |
+| **sculta** | A headless polygon-modelling engine written in Rust (github.com/wrong-nebula/sculta). It is **Forma** renamed. pipeline-legacy's `forma/` folder is an MIT fork of Forma v0.4.1 (commit 53bfeb4). Upstream was GPL-3.0-or-later from v0.4.2 to v0.5.1 and is MIT again since v0.6.0; our copy is from the GPL time. |
 | **Hullyeah, Jolteon, BoneDry** | Tools by sculta's author: a mesh baker and UV tool, a renderer, and a skinned-glTF exporter. All are **untested** here. |
 | **Marso / Sensei** | Marso Studio is a hosted asset-generation service. Sensei (`UnrealSensei/sensei-environment-workflow`, MIT) is an agent workflow built on Marso. We copy some of their working methods, not their code. |
 | **PSX look** | The visual target: PlayStation 1 style low-poly meshes with small pixel textures, lit by modern lighting. |
@@ -80,7 +80,7 @@ one entry command runs them in order for an asset folder.
 
 **An asset folder** holds the inputs (`shape.glb` dense unpainted, `paint.glb` dense painted, `photo.png`), the
 asset's `settings.json` (overrides of `stages/flow.json`) and any per-asset files it names. `bin/make-asset ASSET_DIR`
-runs, in this order: unspill, delight (opt-in), match (generated assets: the hues back to the drawing's), parts, `sculta reduce` (an animal twice: the second cut keeps rings of edges where its legs bend, D68), `sculta unwrap`, `sculta bake` (three reliefs),
+runs, in this order: unspill, delight (opt-in), match (generated assets: the hues back to the drawing's), parts, `sculta reduce` (with `joint_rings` an animal twice: the second cut keeps rings of edges where its legs bend, D68), `sculta unwrap`, `sculta bake` (three reliefs),
 inspect, master (+ check), the s&box, Unreal and Roblox exporters, and optionally the independent checker. Output goes
 to `ASSET_DIR/out/`, the export to `ASSET_DIR/out/export/<stem>/`. Tool paths are machine settings from the
 environment (`PY`, `SCULTA`, `MARIGOLD_PY`, `MARIGOLD_MODELS`, `PIPELINE_MIKK`, `PIPELINE_JOLTEON`), never asset
@@ -125,8 +125,8 @@ The build spec is [generator.md](generator.md), section 8. Summary:
 | Background | Light neutral grey `#C8C8C8`; mid grey `#8C8C8C` for light subjects; never a colour, never dark (Sensei's rule). The old magenta key left casts on grey metal and the magenta bleed on the hen's tail. |
 
 **Checks, no model:** the sheet is split at the empty bands nearest the grid lines. Hard flaws (a view empty, in
-pieces, under 50% of the cell height, off in colour, or the right view not mirroring the left) are redrawn once
-with a new seed; a side view that still fails is left out of Generate with a warning; a failing front fails the
+pieces, under 50% of the cell height, off in colour, cut off by an edge, run into the next view, or the right view not mirroring the left) are redrawn once
+with a new seed; a side view that still fails is left out of Generate with a warning (one that is only cut off, run into the next or drawn at an angle is used, with a warning); a failing front fails the
 step. When both side views are drawn facing the same way, the front and back views say which one is right, and it is
 mirrored into the other, with a warning: right for a subject that is the same on both sides, wrong for one that is not. Where they
 do not say, the warning calls it a guess (generator.md section 8). **Not checked, and said so in the log:** facing, likeness to the photo and captions. Legacy checked these
@@ -250,7 +250,7 @@ bake will use and turns each chart so that painted lines, such as the gaps betwe
 | Tool | sculta fork: QEM `decimate`, plus LSCM unwrap and the MaxRects packer (`crates/sculta-core/src/uv.rs` upstream) |
 | Alternatives | xatlas (MIT, C++, no GPU; already used by trellis.cpp and by legacy reduce); QuadriFlow (MIT); Instant Meshes (reported BSD-3, LICENSE not read); trellis.cpp's all-quad path |
 | Mac status | sculta builds with cargo on macOS. Release binaries are Linux-only, and upstream CI runs only on Ubuntu, so the Mac build is **untested** by upstream. |
-| Licence | sculta upstream GPL-3.0-or-later; xatlas MIT |
+| Licence | our sculta copy GPL-3.0-or-later (upstream MIT since v0.6.0); xatlas MIT |
 
 **Carry over from pipeline-legacy:**
 
@@ -452,15 +452,15 @@ ordered here bake first, per decision D6, to match `CLAUDE.md` section 4 and the
 
 Pin the fork to a known upstream commit and rebase on purpose.
 
-**GPL note.** This repo is GPL-3.0-or-later from its first commit, so upstream sculta (GPL-3.0-or-later since v0.4.2,
-licence change at commit 2d6fa78) can be merged and compiled in.
+**GPL note.** This repo is GPL-3.0-or-later from its first commit, so upstream sculta (GPL-3.0-or-later from v0.4.2 to v0.5.1,
+MIT since v0.6.0) can be merged and compiled in.
 
 - pipeline-legacy's MIT `forma/` (v0.4.1) keeps its MIT notice wherever its code is reused.
 - Old MIT releases of pipeline-legacy stay MIT.
 - **Assets the pipeline outputs are not GPL.**
 - Model weights keep their own licences and are never committed.
-- Upstream issue #362 (https://github.com/wrong-nebula/sculta/issues/362) proposes MIT OR Apache-2.0. That would not
-  change anything for us.
+- Upstream issue #362 (https://github.com/wrong-nebula/sculta/issues/362), asking contributors to agree to the licence
+  change, was still open on 2026-12-29. It does not change anything for us.
 
 **Same-author candidates, all untested.** Each has about 18 to 27 commits. Trial each before relying on it:
 

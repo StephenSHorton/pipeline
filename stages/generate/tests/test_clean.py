@@ -80,3 +80,15 @@ def test_ground_of_a_picture():
 def test_parse_colour():
     assert clean.parse_colour("#C8C8C8") == (200, 200, 200) == clean.parse_colour("200,200,200")
     assert clean.hex_colour((200, 0, 255)) == "#C800FF"
+
+
+def test_a_grey_ground_with_a_trace_of_green_takes_no_green():
+    """A drawn studio grey is seldom exactly neutral: #B5B6B3 took all the moss off a stone golem (D75)."""
+    img = np.zeros((40, 40, 4), np.uint8)
+    img[5:35, 5:35] = (130, 128, 126, 255)
+    img[12:20, 12:28] = (86, 116, 40, 255)  # moss
+    for ground in ((181, 182, 179), (194, 196, 194), (183, 184, 178), (190, 199, 201)):
+        out, info = clean.clean(img, ground)
+        assert info["lean"]["pixels"] == 0 and (out[12:20, 12:28, :3] == (86, 116, 40)).all(), ground
+    _, info = clean.clean(img, (95, 150, 20))  # a real green key still leans on it
+    assert info["lean"]["pixels"] > 0

@@ -30,8 +30,8 @@ Terms used below:
 
 - **Decision:** the repo's code is GPL-3.0-or-later. Assets that Pipeline outputs are not GPL. Model weights
   keep their own licences.
-- **Reason:** so upstream sculta, which is GPL-3.0-or-later since v0.4.2 (its v0.4.1 tag is still MIT), can be
-  used and merged freely.
+- **Reason:** so upstream sculta, which was GPL-3.0-or-later when this was decided (MIT again since v0.6.0, see the
+  supporting fact under Corrections), can be used and merged freely.
 - **Rules out:** a permissive (MIT/Apache) licence for this repo; any code under a GPL-incompatible licence;
   any non-commercial (for example CC BY-NC) code in the build.
 
@@ -991,7 +991,7 @@ These follow from the decisions above and the corrections below.
   kind is not told apart.
 - **Not done by this: the legs are not black.** The match moves hue only, so the second bench's iron is a plain grey at
   the lightness the generator painted (Lab 31 to 36 in the paint; drawn 14 to 25), not near-black; the first bench's
-  paint gave iron and wood one olive, so its legs turn brown with the wood. A rule taking a colour the drawing has
+  paint gave iron and wood one olive, so its legs turned brown with the wood (one shift a colour, until D69). A rule taking a colour the drawing has
   near-black down to the drawing's lightness was tried and not kept. From the fitting views (front and back, where the
   legs are a few pixels wide) it took the iron only to a median lightness of 28 (24 when learnt at 1 px of blur instead
   of 3), and it also lowered the paint it touched elsewhere, by a median of 8 on 49% of the cart's texels, 7 on 78% of the
@@ -1254,7 +1254,7 @@ These follow from the decisions above and the corrections below.
 - **When it does not fit:** a paw that stands high on a short leg is set down only as far as a real stride allows, and
   `notes` in the answer names it. A bone put between a leg's bones, or between root and hips, is refused by name.
 - **Known limits:** skin at the top of a leg still stretches about 3 times at worst (the weights, not the walk). Two-legged
-  animals are refused.
+  animals were refused; a figure on two legs has a walk of its own since D70.
 
 ### D56. The trunk's skin follows the spine, not the legs
 
@@ -1414,7 +1414,7 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   again slimmer and round the bones, then left out, and the answer says why. The skull is slid along the head until its sockets lie at
   the painted eyes, if both are found. Bones that meet at a joint share their ends, and a sleeve and cords of tendon run across each joint. The prototype's soft-body solve, helper bones and hand-tuned meshes are gone.
 - **What is not flesh** goes the same way: a row names its material, and a table of metal and wood makes parts through the same code.
-  That is a test, not something the app offers: no robot or golem has been designed yet, and the lines are a four-legged body's. The
+  That is a test, not something the app offers: the one golem made so far (D70) has solid parts and no insides, and the lines are a four-legged body's. The
   metal rod along every bone that first proved the store is a test helper now (`tests/rods.py`).
 - **Out of date:** the parts remember the joints, skin weights and skin shape they were made for. When one changes the summary says
   so, and look, present and a save that keeps them refuse until they are made again. They do not follow by themselves. A new clip
@@ -1560,9 +1560,9 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   `angle` is recorded and not passed on. That is the horse only. The farm dog's sides were turned opposite ways (47 degrees front first, 40 hind first), its tail up in
   one and down in the other, and it was built short (length 1.07; new dog drawings show 1.23 to 1.32), without a tail and with a deep hollow in its rump. The
   horse had the most forgiving of the three drawings, so a dog is the better next trial of the new words.
-- **Known limits:** two-legged creatures are not measured, and the log says so. A crocodile did badly both ways: three-quarter and curled with the old words; with the new
-  ones a true side cut off at the picture's edge, facing right in both. That was caught as sides that do not match, but nothing checks for a cut-off
-  subject. No dog or pig was built.
+- **Known limits:** two-legged creatures are not measured (upright figures are since D73, birds are not), and the log says so. A crocodile did badly both ways: three-quarter and curled with the old words; with the new
+  ones a true side cut off at the picture's edge, facing right in both. That was caught as sides that do not match; a cut-off
+  subject is a flaw of its own since D71. No dog or pig was built then.
 
 ### D64. A limb can come off: cut places, a closed cut face on both sides
 
@@ -1744,22 +1744,20 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   ticks 2.6 degrees at the join. Looking at why the trot first did showed a real slip: the head's nod held still for
   one key and made up for it at the join. That is fixed (`motion.py`).
 
-### D68. An animal's cut keeps rings of edges where its legs bend
+### D68. An animal's cut can keep rings of edges where its legs bend (`joint_rings`, off by default)
 
 - **Problem:** `sculta reduce` cut to 1,106 triangles before any skeleton exists, so a bend got whatever edges fell there: 10 to 44
-  triangles near a joint, in no order. The owner approved keeping joint rings.
-- **Decision:** make-asset cuts an animal twice. The first cut is the old one. `stages/edit/bends.py` reads the joints off it with the
+  triangles near a joint, in no order.
+- **An option, off by default** (2026-12-29): the setting `joint_rings`. It helps a model that is animated and seen close up, and only costs
+  one that is not. An agent sets it, or a note that asks for joint rings does. Off, the cut is the one there was before.
+- **Decision:** with it on, make-asset cuts an animal twice. The first cut is the old one. `stages/edit/bends.py` reads the joints off it with the
   body reader `rig_auto` uses, and the second cut must keep a loop of edges in each of 18 planes: three round each wrist and
-  hock, one on each fore leg under the elbow, two at the top of each hind leg. Same total, no new setting, nothing for any one animal.
+  hock, one on each fore leg under the elbow, two at the top of each hind leg. Same total, nothing for any one animal.
 - **How:** the reducer cuts each loop into the cleaned dense mesh and keeps it. Its points move only within the plane, its edges are
   never flipped, and it keeps at least six sides (`reduce.rs`, `rings`). The head weighs twice as much (`holds`), so it does not pay.
 - **When unsure, the first cut stays**, byte for byte, and a `[rings]` line says why: no four matching legs, a model that does not
   face +z, a quarter of the rings lost, or more open, crowded or crossing edges than before. Every other kind is cut once.
-- **The rig read some elbows wrong, and that is fixed too** (`limb_at_top` in `stages/edit/body.py`, used by `rig_auto` and `bends.py`). Where a leg
-  joins the body its middle was the mean of the few vertices near that height, some of them the chest's: on the ringed dog the right
-  elbow stood on the body's midline, and in two trial cuts an elbow flew up into the chest. The leg's middle and width there now come from the
-  loops in which level planes cut the leg, followed up from the free leg; the old mean may stray 0.6 of the half width from it. Elbows
-  and stifles of animals rigged from now on sit up to 5% of the height from where they did (the three animals' old cuts), other joints up to 3%. Rigs already saved do not change.
+- **The joints** are read with the leg's own cross-section (D72), by `rig_auto` and `bends.py` alike.
 - **Measured** on the dog, horse and pig, 1,106 triangles, the same texture size and paint, then the same rig (with that fix), skin and Walk, against the old cut:
 
   | | triangles near a wrist or hock | wrist's cut area kept in the bend (left, right) | outline off the source | head's outline | most stretch |
@@ -1782,6 +1780,215 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
 - **Other budgets:** the horse at 700 and the dog at 2,000 triangles kept all 18 rings at the same total. At 700 the rings take 60 more triangles to the legs and
   15 from the head, so the case for them is weaker there. Neither was rigged or walked.
 - **Untested:** any animal but these three, other clips than Walk, and a make through the running app.
+
+### D69. Colour matching goes place by place: each area gets the drawing's colour for that same area
+
+- **Decision:** the colour match (generator.md 7.10) gives a paint colour one shift per place on the model (0.05 of its diagonal
+  wide), not one for the whole model. Each patch of the paint is first laid on the patch of the drawing at most 8 px of 160
+  away that is most like it; a pixel drawn far darker or lighter than the paint hardly counts; and a shift is cut back where it
+  would take that colour there further from the drawing than the paint was. A colour no drawn view shows at a place still takes its
+  shift over the whole model. The setting, `match`, is the same. A version's paint changes only when it is made again.
+- **Reason:** the owner's horse from true side drawings was drawn with a cream mane, was painted with one, and came out of the
+  match with a pink one. The generator had painted the mane and the body nearly the same cream (Lab 78 / 2.5 / 13.7 and 80 / 2.4 /
+  14.6), though the drawing has them apart. One shift a colour can only send both the same way, and the body, being larger,
+  won. It was the rule itself, not a slip in it.
+- **Measured:** hue distance (Lab a, b) between an area and the same part of its drawing. The horse's mane: 4.8 as painted, 2.8 after
+  the old match, 0.5 now; its barrel 8.5, 2.7, 0.2; its haunch 12.9, 7.0, 2.6. Old and new were run on 18 saved models (12 of the
+  farm, 6 of the town): the average area is nearer its drawing on all 18 (pig 4.6 to 2.4, cart 3.1 to 2.1, hen 3.5 to 2.0, accepted
+  dog 3.9 to 2.4). Areas left more than 1 further off than the paint fell on 14, stayed level on 2 and rose on 2 (a truck 22 to 27 of
+  726, a hen 0 to 4 of 499). The pairing that says which part is the same is the new rule's own.
+- **Tried on the way:** places alone, without laying patches on each other: a pig's ear, built beside where it was drawn, turned
+  grey from the white body drawn there. And without passing over what is drawn far darker: a cart's planks, drawn as an open
+  barrel's dark, turned blue. And a second cut-back judging all of a place's colours together: a bench's
+  iron stayed blue, because the wood beside it had less to move.
+- **What it does not do:** lightness still stays as painted (D47), so the horse's tail, drawn dark brown and painted pale, has the
+  drawn hue at a pale lightness and reads pinkish beige, and its drawn red cheek stays paler than drawn. A side drawn at an angle still has no say.
+  Never further is the aim, not a promise: the cut-back is worked out for each place before places are blended, and where two parts meet the paint is
+  sometimes paired with the wrong one (worst area 9 further, on the truck). And a hue the drawing's own light throws on one side now
+  comes through faintly: a grey can drawn with one side in blue shade is a little bluer there, and of a cart's two brown wheels the one
+  drawn in blue shade turns blue-grey. The pig's flanks and back, drawn cream with pink low down, turn paler and creamier than the one pink of before.
+- **What the cut-back is worth:** little on most models, since a place's own shift is seldom wrong: without it 3 areas instead of 2 end
+  further off on the horse, 37 instead of 35 on a new dog. It is kept for a small part that already is as drawn, beside a large one that is not.
+
+### D70. What does not bend is cut into solid parts that turn on joints; and a walk on two legs
+
+- **Decision:** a new edit command, `stiff`, for a robot, a golem or a machine with its bones placed. It cuts the model in two at each joint, closes both
+  sides, and hangs every part on one bone at full weight, so nothing bends. `joint_sweep` turns every joint through its travel and says where
+  parts hit, how wide a gap opens and how far is usable. `walk` also takes a figure on two legs. Animals go the way they went: a dog, a
+  horse and a pig, from the opened model to the three game exports, came out byte for byte the same.
+- **The joint:** each end runs as a blunt cone towards the joint, and a ball on the turning part fills the middle. A ball looks the same however far it
+  turns. Where one side belongs to something wider (a shoulder in a chest, a head on a neck), that side stays nearly flat.
+- **Little clearance on purpose:** the ends touch after 5 degrees, and past that they sink into each other, inside the stone where nobody
+  sees it. Tried on a golem at 4, 5, 8, 15 and 40 degrees: 40 ate up its short limbs until the fists hung on spindles, and at 15 the seam at a wide
+  shoulder was 3 cm of a 94 cm figure, with the sky through it and a spike on either side. At 5 it keeps its outline.
+- **The paint of an end is its own part's,** copied from the skin next to the cut in all four maps and darker towards the joint, with texels of its own. It is not the flesh of D64,
+  whose cutting it shares.
+- **Where it cuts:** where the limb is thinnest within an eighth of the bone from the bone's head, and where both ends come out whole. Where a square cut is
+  wrong, cuts that lean up to 60 degrees from the bone are tried, the smallest first (an arm that hangs from a shoulder). The bone's head moves to the middle of the cut.
+- **What makes a cut wrong:** more than a quarter of the skin it takes lies nearer to bones that do not hang from the joint (right cuts had 13% at most, wrong ones 50% and
+  more: square to the arm's bone a golem was cut across the chest, and the arm got both legs); it runs across another joint's; it takes the skin another joint's end sits on, which left
+  a part open; or its end would have a triangle too thin for a tangent, which failed the master's check. Such a joint is refused, or left out with the reason when nobody named it.
+- **Usable** is our pick by eye: the two ends sink in by at most a quarter of the joint's width and no other part is touched. A gap that opens is told, not held
+  against it. `check_motion` has a `parts` row for the same thing in a clip. Moving a stiff joint's bone is refused: it would no longer turn about its ball.
+- **Two legs:** the bones thigh, shin and foot, left and right. The feet stay flat and still while down, the body leans over the one that is
+  down, the arms swing against the legs. The step is worked out from the leg's length and the real height; the rest of the numbers are picks by eye on one golem. No clip was read.
+- **Measured on one golem** (made from words, 1,106 triangles, 13 joints): 14 closed parts and 13 balls, no open edge, 4,144 triangles, no part bends. In the walk the
+  deepest two ends sink into each other is 20% of the joint's width, at a knee. Saved, it passes the master's check and the Unreal and s&box checks.
+- **Known limits:** the triangles go up nearly four times, most of them balls and ends. The joints are placed by hand: there is no `rig_auto` for a figure. With bones
+  alone all 13 of the golem's joints are cut, but the ankles slant, and a heel then dips 1.6 cm into the ground in the walk: a foot, whose bone does not run as the shin does, still
+  wants its cut's direction said. The new ends have half the skin's texels a metre when the texture is nearly full.
+  A thin lip can be left where a cut runs along a crease. The sweep turns one joint at a time and took about a minute on a busy Mac. A pig cut up as a trial came out closed, with 12 of its joints left out. At walking angles the same golem with bending
+  skin does not look broken: what is gained is blocks that stay blocks, seams between them, and soles that stay flat.
+
+### D71. Each drawn view gets its whole subject; one that is cut off or run into the next is a flaw
+
+- **Decision:** after the sheet is split at its empty bands, every connected piece of subject goes to the view it belongs to, and a line
+  that ran through a subject moves into the gap beside it (`split.whole_views`, generator.md section 8). Where no straight line
+  parts two subjects, both pictures grow and the neighbour's piece is painted out with ground. A subject chopped by the picture's edge, or
+  by the edge of the panel the drawer painted (`cut:<view>`), and two views run together (`touch:<view>`), are flaws: redrawn
+  once by the same rule as any other, then used, with a plain warning. A sheet on which nothing reaches over a line gives the
+  same four pictures as before, to the pixel.
+- **Reason:** a new dog's white tail tip was too like its smooth grey ground for the mask, so the split saw an empty band inside the
+  tail and cut there. The right view lost the tip, and the front view got it as a scrap floating beside the dog. The checks
+  passed the sheet: "four views agree".
+- **Measured:** old and new split on the 91 different sheets saved on this Mac. 87 gave the same pictures and the same flaws. The four that
+  changed were all looked at, and each change is right: the dog (its line moved from x 506 to about 420, the tail whole, the scrap gone); a
+  crocodile whose snout and tail tip had been left in its neighbours' pictures; a second crocodile (`cut` and `touch`, before only
+  "sides do not match") and a cart with its shafts chopped off (`cut` twice, before no flaw), whose pictures stay as they were.
+- **Near-black is never ground.** On an uneven ground the mask is grown in from the picture's border, and took a black iron leg chopped there for
+  floor, so the chop was missed. Anything darker than 0.4 of the ground is now subject. The 91 sheets keep their pictures and flaws; at 0.5 a whole
+  house was called cut off.
+- **Tried on known answers:** the subjects of 11 saved sheets, set on two plain grounds and moved over the lines and off the edges (132 sheets, so
+  each pixel's owner is known). Wherever two did not touch, every view kept all of its own subject and none of another's, and no whole one was called cut off.
+- **Loose parts stay.** A piece changes view only when it is within 2% of a panel of the neighbour's subject and twice nearer to it than to its own.
+- **What it does not do:** a chop in the middle of a sheet with one even ground is not seen (there is no panel edge to find), nor is one of a
+  smooth part the colour of the ground or of its shadow (grey, and brighter than 0.4 of the ground), which looks like floor. Painted-out ground can keep a faint shadow. No new sheet was
+  drawn for this: the redraw is proven with the tests' stand-in for the drawing model only.
+- **The dog, built again** from the repaired views with the same settings and seed (1,106 triangles both times), judged from many sides, close up,
+  under four lights and turning: better than the one from the damaged views. The tail ends in a tapered white tip, not a squared-off stub, the eyes are
+  open and clear, the ragged pixels by the ears are gone, and the white neck is as drawn. Its outline fits the drawn sides only a little better (84% and 84%
+  before, 85% and 86% now) and the front and back a point worse (89% and 89%, now 87% and 88%), both dogs against the repaired views. New and not good: ginger
+  blotches on the white crown, seen from above and behind. It is one build of each: the tail follows from the repair, the better face may be luck.
+  Against the accepted dog (another, older drawing) it is a trade: a clearer face, a tail with a marked tip and no pale scratches on the rump, but a duller
+  coat than the accepted dog's and than its own drawing, and a near-black band on the tail that only the back view has.
+
+### D72. A leg's elbow and stifle are read from the leg's own cross-section, not from the few vertices near its top
+
+- **Decision:** `rig_auto` follows a leg upwards with level cuts, from the free leg to where it joins the body, and takes the
+  leg's middle and width there from the last cut that is still the leg's own. The elbow or stifle stays near that middle.
+- **Reason:** the leg's line was the mean of the vertices near each height. A low-poly leg has few, and near its top some belong to
+  the chest. On a trial cut of the farm dog one elbow landed on the body's midline, and the farm horse and pig had one elbow well inside
+  the other.
+- **Measured:** elbow's distance from the body's middle, left and right, as a share of height, on the same cut. Horse 0.036 and
+  0.089 before, 0.074 and 0.082 now; pig 0.070 and 0.121, now 0.104 and 0.129; dog 0.145 and 0.134, now 0.130 and 0.125. The
+  walk looks much the same: by eye no bend got worse on any of the three, and none got clearly better.
+- **What it changes:** a rig already saved stays as it is. Running `rig_auto` again puts elbows and stifles a little elsewhere.
+- **Costs:** on that horse, `check` now warns that the hips change speed slightly at the Walk's join, which it did not before.
+- **Not tried:** clips other than Walk, and animals other than these three and the made-up one in the tests.
+
+### D73. An upright figure is drawn and checked as one; and a whole model may be built small
+
+- **Decision, drawing:** an asset of the kind character whose own name is no animal is an upright figure (a person, a robot, a golem). From words it is asked
+  for with words of its own. Its side views are read from the head and the feet: do both face one way, which way, and from what angle was each drawn. The same
+  redraw, mirror and "a guess" rules follow as for animals. When it cannot tell, it warns, and the log does not say "four views agree".
+- **Decision, length:** a generated source under 0.95 m is only refused as "an end is missing" when it also stands off the middle of the generator's box.
+- **Why:** a stone golem from words had both sides facing left on every seed, turned up to about 45 degrees, and the check found nothing wrong with two of the first three. One had to be mirrored by hand. Then
+  the whole golem was refused for being 0.94 m long.
+- **The words** say profile, nose and toes at one edge, back at the other, what a side view hides, and a straight standing pose. Same seeds for both, by eye:
+
+  | from words | seeds | sides facing opposite ways, old | new |
+  |---|---|---|---|
+  | stone golem | 6 | 0 | 3 |
+  | robot | 2 | 2 | 2 |
+  | farmer | 2 | 0 | 2 |
+  | knight | 2 | 2 | 2 |
+  | zombie | 2 | 1 | 2 |
+
+  Together 5 of 14 and 11 of 14. Both true opposite and both close to square-on, whole, in one pose: 0 of 14 and 9 of 14 (the old opposite ones sat without legs, held out an arm
+  in one view or both, or were cut off at the knee or waist). **The golem is the hard one:** on three of six seeds both sides still face one way, now right instead of left, but square-on (14 degrees
+  or less), so the mirrored one is a fair side view. Four other wordings were tried on two or three of those seeds; one of them turned one sheet the right way, the rest none. The knight and zombie were drawn after the words were settled.
+- **The check, against the eye** on 36 sheets (these 28 and 8 from other wordings): one way or opposite right on 34, not known on 2 (a robot and a knight whose arms differ between the views,
+  the knight's also with the flaw `side`), wrong on none. The limits were set on 20 of the 36. Of the 28, the old check passed 3 of the 11 with both sides one way, and called the sides of 5 of the 9 good sheets different,
+  mostly for a floor shadow.
+  A knight in steel all over had a true side taken for his back again; for a figure a repeat now has to have the back's outline too.
+- **A second look, on figures the words and limits had never seen** (wizard, astronaut, skeleton, goblin at two seeds each; a woman in a long dress, a ninja, a white android, a miner
+  at one): by eye 10 of the 12 sheets have true opposite sides, all close to square-on, one wizard and one goblin face one way. So the words carry over. The check did not, and four faults in it were fixed:
+  - white clothes were taken for floor (an astronaut lost half his suit, and two matching sides were called different): the floor is now no lighter than where it lies open at the same height;
+  - a robe has no toes: a wizard whose robe trailed behind him faced left in both views and was said to face right, "by the feet", and another, square-on, was called 25 degrees off for the corner of his
+    hem. The feet are only read when two shins can be seen from the front or from behind;
+  - feet alone no longer decide between one way and opposite: the white android's foot, half lost in the floor, pointed backwards;
+  - side views in each other's place were missed when one foot was short, and the log said "four views agree". Now both feet count together, and when they do not say, a `warn` says so (`sides_placed`).
+    A lone good side in the other's place is told by its feet, not by the colours of its ends.
+
+  After that: 11 of the 12 right, 1 not known (the android), none wrong; the 36 sheets above unchanged. These four fixes were made on those 12 sheets, so they are no longer an untouched test. Not told: which way a figure in a long robe, or a skeleton with thin
+  feet, faces. If both of its sides face one way, the mirrored one is "a guess".
+- **The angle reads low:** sides that look 25 to 30 degrees off read 20 to 25, and one with its chest turned 10 to 15 over square feet read 4. It sees feet, not a twisted body.
+- **Animals and objects:** the check was run before and after on all 79 readable saved sheets: the same result and the same pictures, all of them. Their words are the same.
+- **Finding the kind:** from the words, the app's guess or the setting, as everywhere. "Stone golem, a sturdy figure carved from ..." was no kind at all, because the name was looked for in the whole sentence. When that finds
+  nothing, the part before the first comma is asked, and golem, ogre, android, warrior and a few more are characters now. That can also give a kind, and its triangle count, to other assets described that way; of the 24 different prompts saved so far only the golem's changed.
+- **Drawings already made keep their key,** also when the guess of the kind came later. A character's older drawing gets a `warn` in place of "four views agree".
+- **Why a whole model can be short:** nothing in trellis.cpp scales a model to its 1 m box; filling it is a habit of the model. Of 63 sources 58 did (0.993 to 1.004). Two whole ones did not:
+  the golem (0.936) and a street lamp (0.911); the golem built below (0.94) is a third. A length limit cannot part them from the pig without a tail (0.913). Their place can: what is left of a broken model stays where it was, against the wall at
+  one end. Over all 63 only those two change, from refused to passed; the dog and the pig are still refused. Of 122 cuts across 61 sources it catches 92 with 6% gone where length alone caught 96, and 95 from 15%.
+  Another side than the longest is only asked when it comes as near a wall: along one that does not, whole models stand off the middle too (two dogs, 0.075 and 0.078), and a small whole figure that leans forward (a made-up one, in the tests) was refused.
+  The nearest call is the golem built below: one end 0.015 m from the wall, the other 0.044 (limits 0.005, and 0.065 between the two).
+- **What it gives up:** a model that lost both ends evenly, or was built small and then lost an end without reaching a wall, now passes, with a `warn` under 0.90 m.
+- **What it did for the golem:** the same words and seed 22 through the whole flow, no hand work, no check switched off or changed. Its new drawing passed first time (sides opposite, 0 and 4 degrees); the whole model came out
+  0.94 m again and passed. Outline shared with the drawing, against the hand-helped golem (another drawing, one side mirrored by hand, the missing-end check off); 1,106 triangles both:
+
+  | | front | left | right | back | length, built and drawn |
+  |---|---|---|---|---|---|
+  | hand-helped | 91% | 64% | 78% | 90% | 0.33 and 0.55 |
+  | normal flow | 93% | 89% | 89% | 93% | 0.40 and 0.41 |
+
+  The first one's low side numbers are mostly its three-quarter drawings. By eye the new one is **as good, not clearly better**. Better: a deeper body and head, straighter blocks, and no warning about proportions or a missing part. Worse:
+  a sharp false fold across the cheek and smaller eyes at the cut to 1,106 triangles, and fewer cracks in the stone.
+- **Not fixed here, in both golems (fixed by D75):** the drawing's green moss came out purple-brown. `clean.py`'s key lean takes the ground's hue out of the views, and the ground here, #B5B6B3, is a grey with a
+  trace of green in it, so all real green goes. It hits any green subject on such a ground.
+- **Not tried:** a figure from a picture (another model draws; it keeps a thing's words, and only the check is new), a figure with one arm different, a figure
+  that crouches or strides. Mirroring is only right for a figure that is the same on both sides.
+
+### D74. "Draw 4, I'll pick": an option that waits for a pick, beside the make that does not
+
+- **Decision:** where a new asset is started, a small checkbox, "Draw 4, I'll pick", off for every new asset. With it, Version 1 draws
+  four drawings from four seeds, waits, and builds only the one the person presses. It is for words and for a picture. A model
+  file has no drawing, so the option is not there.
+- **D17 stands.** This adds an option to it and does not change its default: the plain Make is one press, draws one and builds it
+  without waiting for anyone. D17 rules out a hold "by default", and this hold is asked for each time.
+- **Reason:** a drawing takes one to four minutes and a 3D build 11 to 67 minutes, so a bad drawing wastes the long part. The checks
+  do not find everything an eye does: of the first four carts drawn this way, one was flagged (a shaft cut off), and another had
+  a left view drawn at an angle that no check saw.
+- **Four drawings are four, never up to eight.** A flawed drawing is not drawn again by itself here: the other three are its
+  second try, and he sees the flaw in words. Each goes through every other check there is.
+- **The model is loaded once** for all four. Each shows as it is finished and can be pressed at once; then the rest stop.
+- **Nothing is drawn again after the pick.** The build gets the picked drawing's folder as it is (`--as-drawn`), also when the
+  set's style or a drawing rule changed since. The version records its seed. A later version made from it keeps the drawing by the same
+  rule as any other: until the words, the picture or the set's style change.
+- **All of it is one version.** The drawings lie in `takes/<n>/drawings/<k>/concept/`, the picked one is copied to
+  `takes/<n>/concept/`, and version.json has `drawings: {asked: [{k, seed}], picked}`. Those not picked stay there.
+- **A wrong press can be taken back.** When the build of the picked drawing is stopped, fails or is cut off, the drawings show again, the
+  one that was tried marked "Tried", and any of them can be pressed, or four more drawn. Only a finished version is closed: it has a
+  model to protect. Start again and Try again build the same drawing, in the same version, never a new one nobody saw; after
+  a 3D shape that came out unusable they only give the shape a new random start.
+- **What such a build made is kept beside its drawing** (`drawings/<k>/`), so building that drawing again does not repeat a
+  finished 3D shape.
+- **Waiting holds nothing.** The version's state is `waiting_for_pick`, the line goes on, and Needs you says "Hen has 4
+  drawings to pick from". A pick goes to the end of the line like any other make; until its turn another pick replaces it.
+  Draw 4 more is not offered then, as it would drop the pick.
+- **If none will do:** "Draw 4 more" (beside the first four, in the same version) or "Stop". Nothing beyond that. After Stop, a failure or a
+  crash the finished ones can still be picked, and Start again draws only what is missing.
+- **Older copies of the app** do not know the new state and leave such a version out of their list until it is built.
+- **Not measured:** whether four drawings make better models than one. That is for the eye that picks.
+
+### D75. A grey ground with a trace of a tint takes no colour out of the subject
+
+- **Decision:** `clean.py`'s key lean, which takes the ground's hue out of a cut-out view, runs only when the ground has a hue of its own: a chroma
+  of at least 12, the same measure by which a pixel counts as coloured. Before, any ground that was not exactly neutral counted as a key.
+- **Why:** it was made for photos on magenta. A drawn sheet's grey is seldom exactly neutral: a stone golem on #B5B6B3 (chroma 2.2) lost all its
+  green moss, 30 to 35% of its pixels were changed, and the moss was built purple-brown. A saved oak tree on #C2C4C2 (1.6) had 25 to 28% changed.
+- **Measured on the builds saved on this Mac:** every drawn grey ground has a chroma of 8.3 or less, the one magenta ground 159. The golem's views again: 0 pixels
+  changed, the moss green, and no more ground-coloured edge pixels than before.
+- **Not covered:** a photo on a pale but clearly tinted wall (a chroma of 12 and up) still has that hue taken out of the subject.
 
 ## Open (not decided)
 
@@ -1838,7 +2045,8 @@ these win.
 - **C10. Nearest filtering may not carry through every engine.** Check Roblox SurfaceAppearance especially; an
   exporter may need to write a nearest-upscaled texture. **Untested.**
 
-Supporting fact (from the sculta research, not a correction): upstream sculta is GPL-3.0-or-later since
-v0.4.2; the v0.4.1 tag is MIT. Issue [#362](https://github.com/wrong-nebula/sculta/issues/362) proposes
-MIT OR Apache-2.0 but is not agreed. Scripts can't yet assign image textures to materials
+Supporting fact (from the sculta research, not a correction): upstream sculta is MIT up to v0.4.1,
+GPL-3.0-or-later from v0.4.2 to v0.5.1, and MIT again from v0.6.0 (commit 45f7851, 2026-12-28; checked 2026-12-29).
+Issue [#362](https://github.com/wrong-nebula/sculta/issues/362), asking contributors to agree, was still open
+then. Our copy (95595b2) is from the GPL time and stays GPL. D2 stands: a GPL repo can take either. Scripts can't yet assign image textures to materials
 ([#471](https://github.com/wrong-nebula/sculta/issues/471), open).

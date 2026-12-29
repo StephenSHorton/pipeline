@@ -56,14 +56,20 @@ def build(path: Path) -> Path:
             base[i, j] = MUZZLE
         if ctr[2] > 0.37 and abs(ctr[1] - LIP_Y) < 0.6 * QD.CELL and ctr[1] > 0.5:
             base[i, j] = LIPS
+    return finish(path, P, F, uv, base)
+
+
+def finish(path: Path, P, F, uv, base, name: str = "animal") -> Path:
+    """The model as a GLB with all four maps, flat normals and tangents; the maps other than the colour are plain."""
+    side = len(base)
     N = np.zeros_like(P)
     n = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]])
     n /= np.linalg.norm(n, axis=1, keepdims=True)
     for k in range(3):
         N[F[:, k]] = n
     T = tangents(P, F.astype(np.int64), N, uv)
-    maps = [png(base), png(np.tile([0, 200, 0], (SIZE, SIZE, 1))), png(np.tile([128, 128, 255], (SIZE, SIZE, 1))),
-            png(np.full((SIZE, SIZE, 3), 255))]
+    maps = [png(base), png(np.tile([0, 200, 0], (side, side, 1))), png(np.tile([128, 128, 255], (side, side, 1))),
+            png(np.full((side, side, 3), 255))]
     arrays = [P.astype(np.float32), N.astype(np.float32), uv.astype(np.float32), T.astype(np.float32), F.astype(np.uint32).ravel()]
     blob, views = b"", []
     for data in [a.tobytes() for a in arrays] + maps:
@@ -81,7 +87,7 @@ def build(path: Path) -> Path:
            {"bufferView": 3, "componentType": 5126, "count": len(P), "type": "VEC4"},
            {"bufferView": 4, "componentType": 5125, "count": int(F.size), "type": "SCALAR"}]
     J = {"asset": {"version": "2.0", "generator": "edit worker tests"}, "scene": 0, "scenes": [{"nodes": [0]}],
-         "nodes": [{"name": "animal", "mesh": 0}],
+         "nodes": [{"name": name, "mesh": 0}],
          "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2, "TANGENT": 3},
                                      "indices": 4, "material": 0}]}],
          "materials": [{"name": "coat", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "metallicFactor": 0.0,
@@ -99,12 +105,12 @@ def build(path: Path) -> Path:
     return path
 
 
-def master(folder: Path) -> Path:
-    """folder/animal/master.glb and asset.json, made by master.py from build()'s file (checked there)."""
+def master(folder: Path, make=None, name: str = "animal") -> Path:
+    """folder/animal/master.glb and asset.json, made by master.py from build()'s file (checked there). make: another maker's file."""
     folder.mkdir(parents=True, exist_ok=True)
-    raw = build(folder / "animal_raw.glb")
-    p = subprocess.run([sys.executable, "-B", str(EDIT.parent / "export/master/master.py"), str(raw), "animal",
+    raw = (make or build)(folder / f"{name}_raw.glb")
+    p = subprocess.run([sys.executable, "-B", str(EDIT.parent / "export/master/master.py"), str(raw), name,
                         "--out", str(folder), "--delit", "yes", "--front", "+z", "--no-check"],
                        capture_output=True, text=True)
     assert p.returncode == 0, p.stdout + p.stderr
-    return folder / "animal"
+    return folder / name

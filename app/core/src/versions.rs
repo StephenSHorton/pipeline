@@ -5,6 +5,7 @@
 //!
 //! An asset made before versions has a single `out/` folder. It is read in place as Version 1 (`dir` "out",
 //! `legacy` true) and moved to `takes/1/` by the first new make, so from then on every version lives in `takes/`.
+use crate::draws::Drawings;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -14,6 +15,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 #[serde(rename_all = "snake_case")]
 pub enum VersionState {
     WaitingForAgent,
+    /// Its drawings wait for the person to pick one (D74). An app older than this drops such a version from its list.
+    WaitingForPick,
     Running,
     Done,
     Failed,
@@ -115,6 +118,9 @@ pub struct Version {
     /// This version is a copy of that one: Stephen went back to it. Absent on every other version.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub went_back_to: Option<u32>,
+    /// The drawings to pick one from, and the picked one (D74). Absent on a version that draws one and goes on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drawings: Option<Drawings>,
 }
 
 /// A version as `list_versions` / `read_version` return it: version.json plus where its files are.
@@ -249,6 +255,7 @@ fn legacy_version(asset: &Path) -> Version {
         from: None,
         started: None,
         went_back_to: None,
+        drawings: None,
     }
 }
 
@@ -324,7 +331,7 @@ pub fn migrate_legacy(asset: &Path) -> crate::Result<()> {
 /// costs no space; hard links become files of their own, so a later write here never reaches the other version. Links
 /// stay links (one that names a file inside `from` by its full path names the same file inside `last`, where the copy
 /// will live), and times are kept, so the steps read as finished in the same order.
-fn copy_tree(from: &Path, to: &Path, last: &Path, skip: &[&str]) -> std::io::Result<()> {
+pub(crate) fn copy_tree(from: &Path, to: &Path, last: &Path, skip: &[&str]) -> std::io::Result<()> {
     fn walk(
         root: &Path,
         from: &Path,
@@ -452,7 +459,13 @@ pub fn copy_back(asset: &Path, of: u32) -> crate::Result<Copied> {
         placed: false,
     };
     let fail = |e: std::io::Error| format!("Version {of} could not be copied: {e}");
-    let leave = ["version.json", "agent-prompt.txt", "agent-answer.txt"];
+    // the drawings that were not picked stay with the version he picked from
+    let leave = [
+        "version.json",
+        "agent-prompt.txt",
+        "agent-answer.txt",
+        "drawings",
+    ];
     copy_tree(&from, &c.tmp, &to, &leave).map_err(fail)?;
     // a version without its own settings copy ran with the asset's: the copy keeps them
     let (own, settings) = (c.tmp.join("settings.json"), settings_file(asset, &old));
@@ -486,6 +499,7 @@ pub fn copy_back(asset: &Path, of: u32) -> crate::Result<Copied> {
         from: Some(of),
         started: None,
         went_back_to: Some(of),
+        drawings: None,
     };
     write_json(&c.tmp.join("version.json"), &v)?;
     Ok(c)
@@ -579,6 +593,7 @@ mod tests {
             from: None,
             started: None,
             went_back_to: None,
+            drawings: None,
         }
     }
 

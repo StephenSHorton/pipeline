@@ -218,6 +218,11 @@
   width: 100%;
   height: 460px;
 }
+.lab-pick {
+  display: grid;
+  width: 100%;
+  height: 700px;
+}
 .lab-settings {
   display: grid;
   height: 640px;

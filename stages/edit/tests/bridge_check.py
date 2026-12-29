@@ -28,7 +28,9 @@ WORKER = ["look", "measure", "slice", "paint_at", "select", "selections", "cut",
           # Slice 4: new colours
           "paint", "recolour", "metal", "pick",
           # wear (D66)
-          "weather"]
+          "weather",
+          # stiff parts (D70)
+          "stiff", "joint_sweep"]
 SESSION = ["edit_open", "edit_list", "undo", "checkpoint", "rollback", "edit_close", "edit_save"]
 
 

@@ -2,7 +2,8 @@
 // Kept by hand to mirror the core; field names are the JSON on disk and on the wire, so they stay snake_case.
 // On disk a version lives in <asset>/takes/<n>/; the app always says "Version N".
 
-export type VersionState = "waiting_for_agent" | "running" | "done" | "failed" | "stopped";
+/** `waiting_for_pick`: its drawings wait for the person to pick the one to build (D74). */
+export type VersionState = "waiting_for_agent" | "waiting_for_pick" | "running" | "done" | "failed" | "stopped";
 
 /** Why a version exists: the first make, Stephen's note, or a redo. `by` is "you" or an agent's name. */
 /** `edit`: an AI edited Version `from` through the edit commands and saved it (D33, D36). */
@@ -40,6 +41,25 @@ export type Version = {
   started?: string | null;
   /** This version is a copy of that one: Stephen went back to it. Absent on every other version. */
   went_back_to?: number | null;
+  /** Made with "Draw 4, I'll pick" (D74): the drawings asked for, and the one last built from. Absent on every other version. */
+  drawings?: { asked: { k: number; seed: number }[]; picked: number | null } | null;
+};
+
+/** One of the drawings to pick from (app/core/src/draws.rs). */
+export type PickSheet = {
+  k: number;
+  seed: number;
+  /** Its picture with the four views, relative to the asset folder, once there is one. */
+  sheet: string | null;
+  /** Drawn and checked. */
+  done: boolean;
+  /** It can be built: its front view is good enough. */
+  usable: boolean;
+  /** The checks' flaw codes, and what they warned of in the tools' words (for agents; the app reads its concept.json). */
+  flaws: string[];
+  says: string[];
+  /** It was built from, and that build did not finish. */
+  tried: boolean;
 };
 
 /**
@@ -53,6 +73,8 @@ export type VersionEntry = Version & {
   model?: VersionModel | null;
   /** Its drawn sheet, relative to the asset folder, once there is one. */
   drawing?: string | null;
+  /** The drawings to pick from, in order; empty for a version made the ordinary way. */
+  sheets?: PickSheet[];
   /** What it was made from when nothing was drawn: the dense model, relative to the asset folder. */
   source?: string | null;
   /** Why it did not finish, and what can be done. Null for a finished one and the one being made. */
@@ -145,6 +167,8 @@ export type SetPiece = {
   to_judge: number | null;
   /** The newest version, when it failed or the app closed during it (not one the person stopped). */
   failed?: { n: number; say: string; closed: boolean } | null;
+  /** The newest version whose drawings wait for a pick, and how many of them can be built. */
+  to_pick?: { n: number; drawings: number } | null;
   /** Its real height, shared by all its versions (D31). */
   height?: Height;
   /** The version its picture is of, with that model: what there is to judge, else what stands in the set. */
@@ -188,6 +212,8 @@ export type Making = {
   long: boolean;
   /** The last thing the running step said, for a screen opened after that: it can say nothing new for many minutes. */
   detail: RunDetail | null;
+  /** It only draws, for the person to pick from. */
+  draws?: boolean;
   /** Stop was pressed, and it has not ended yet. */
   stopping: boolean;
 };
@@ -208,6 +234,10 @@ export type Waiting = {
   again: number | null;
   /** `again` has its note read into itself: no new version comes of it. */
   reads?: boolean;
+  /** It draws four to pick from. */
+  draws?: boolean;
+  /** It builds version `again` from this drawing. */
+  pick?: number | null;
   size: number | null;
   by: string;
   since: string;
@@ -403,8 +433,15 @@ export interface VersionsApi {
    * The Make field: a dense model file, a picture (png, jpg, jpeg, webp) or typed words start a new asset in `set`
    * (default: the open asset's set; with nothing open the core makes a first set). A picture or words first need the generator's models accepted and ready:
    * otherwise {ok:false, message, needs}, and nothing is created. `size`: the new asset's texture size (default 512).
+   * `pick`: draw four and wait for pick_drawing (D74); refused for a model file.
    */
-  start_make_from_file(path: string, set?: string | null, size?: number | null): Promise<MakeFromFile>;
+  start_make_from_file(path: string, set?: string | null, size?: number | null, pick?: boolean): Promise<MakeFromFile>;
+  /** Build version `n` from its drawing `k`, exactly as it was drawn. Drawings still being made are stopped. */
+  pick_drawing(asset: string, n: number, k: number): Promise<Asked>;
+  /** Four more drawings, beside the ones version `n` has. */
+  draw_more(asset: string, n: number): Promise<Asked>;
+  /** Version `n` stops waiting for a pick; its drawings stay. */
+  stop_picking(asset: string, n: number): Promise<void>;
   /** The decision bar's typing state (D19): while true, `pipeline show` requests wait in the top bar. */
   set_typing(typing: boolean): Promise<void>;
   /** A file inside the open asset folder, or inside `asset`. */

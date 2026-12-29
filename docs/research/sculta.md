@@ -21,8 +21,9 @@ This note is a curated copy of a raw comparison report. Where the decisions in [
 | Version | Licence |
 |---|---|
 | v0.4.1 and earlier | MIT (pipeline-legacy:forma/ is this) |
-| v0.4.2 onward | GPL-3.0-or-later. The change is at upstream commit `2d6fa78`. |
-| Proposed | Issue [#362](https://github.com/wrong-nebula/sculta/issues/362) proposes MIT OR Apache-2.0; several contributors hadn't agreed. |
+| v0.4.2 to v0.5.1 | GPL-3.0-or-later. The change is at upstream commit `2d6fa78`. Pipeline's copy (`95595b2`) is from here. |
+| v0.6.0 onward | MIT. The change is at upstream commit `45f7851` (2026-12-28). |
+| Consent | Issue [#362](https://github.com/wrong-nebula/sculta/issues/362) asks contributors to agree to a change to MIT OR Apache-2.0. Still open on 2026-12-29. |
 
 ### Maturity (as of 2026-12-12)
 
@@ -90,7 +91,7 @@ All three licences are GPL-3.0-compatible, so code from them can be taken into P
 
 ## 4. GPL implications
 
-- **Pipeline is GPL-3.0-or-later from its first commit.** That makes upstream sculta (GPL-3.0-or-later since v0.4.2) usable directly: Pipeline can fork current upstream, merge its fixes and compile it into its own code.
+- **Pipeline is GPL-3.0-or-later from its first commit.** That makes upstream sculta (GPL-3.0-or-later from v0.4.2 to v0.5.1, MIT since v0.6.0) usable directly: Pipeline can fork current upstream, merge its fixes and compile it into its own code.
 - **Corrected:** the raw report's advice to avoid upstream merges, or to keep sculta at arm's length as a separate program, came from pipeline-legacy being MIT. It no longer applies.
 - **pipeline-legacy:forma/ is MIT.** Changes from it can be re-applied in the GPL fork; keep its MIT notice (pipeline-legacy:forma/LICENSE) and list it in [NOTICE](../../NOTICE).
 - **Blender's source** is GPL-2.0-or-later, which is compatible with GPL-3.0-or-later. Reading it as a reference is fine; porting code from it is also allowed, with its notice kept.

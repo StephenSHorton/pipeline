@@ -91,6 +91,8 @@
   "_dent_sky_note": "a dent is where this share of the sky or less is seen",
   "slit": 0.01,
   "_slit_note": "cost of a sharp inward fold in the cut; 0 = off",
+  "joint_rings": 0,
+  "_joint_rings_note": "1: keep rings of edges round a four-legged animal's leg joints, at the same triangle count, so wrists and hocks bend fuller and rounder up close (docs/decisions.md D68). It costs a slightly looser outline, and nothing is gained on a model that will not be animated or is only seen small. 0: off. Read for kind animal only.",
   "metallic": "source",
   "_metallic_note": "source: the dense file's metallic passes through the bake. A number sets it. Never assumed: an asset that is not metal says 0 in its own settings.",
   "roughness": "source",

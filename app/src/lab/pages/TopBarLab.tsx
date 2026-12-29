@@ -20,12 +20,13 @@ const MISSING = "4 models to download first: TRELLIS.2, DINOv3, BiRefNet, Qwen-I
 const SET: SetMenuProps = { name: "farm", path: SAMPLE_SETS[0]!.path, sets: SAMPLE_SETS, onGo: noop, onNew: noop, onFolder: noop };
 const LINE = <MakeLine waiting={SAMPLE_LINE} onRemove={noop} onStart={noop} onGo={noop} />;
 
-const FIELD: MakeField = { words: "", onWordsChange: noop, file: null, onRemoveFile: noop, onPick: noop, size: 512, onSizeChange: noop, onMake: noop };
+const FIELD: MakeField = { words: "", onWordsChange: noop, file: null, onRemoveFile: noop, onPick: noop, size: 512, onSizeChange: noop, four: false, onFourChange: noop, onMake: noop };
 
 function Live() {
   const [msg, setMsg] = useState<MakeMessage | null>(null);
   const [last, setLast] = useState("—");
   const [size, setSize] = useState(512);
+  const [four, setFour] = useState(false);
   const [words, setWords] = useState("");
   const [file, setFile] = useState<{ name: string } | null>(null);
   const missing: MakeMessage = { kind: "refused", text: MISSING, action: { label: "Open Settings", onClick: () => setLast("settings: #/settings?need=...") } };
@@ -40,6 +41,8 @@ function Live() {
           onPick: () => setFile({ name: "crate.glb" }),
           size,
           onSizeChange: setSize,
+          four,
+          onFourChange: setFour,
           onMake: () => setMsg(file ? { kind: "info", text: "“crate.glb” waits in line. It starts when Hen is done." } : missing),
         }}
         set={{ name: "farm", path: SAMPLE_SETS[0]!.path, sets: SAMPLE_SETS, onGo: (p) => setLast(`set: ${p}`), onNew: () => setLast("new set"), onFolder: () => setLast("open a folder") }}

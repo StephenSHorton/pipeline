@@ -92,7 +92,9 @@ export const waitingName = (w: Pick<Waiting, "asset" | "name">): string => (w.as
 
 /** What a waiting make is, under its name. */
 export function waitingWords(w: Waiting): string {
-  if (!w.asset) return "New asset";
+  if (!w.asset) return w.draws ? "New asset, 4 drawings to pick from" : "New asset";
+  if (w.pick != null) return `Version ${w.again} from drawing ${w.pick}`;
+  if (w.draws) return `4 more drawings for Version ${w.again}`;
   if (w.note) return `“${w.note}”`;
   if (w.again != null) return `Version ${w.again} again`;
   return w.size != null ? `New version at ${w.size} px` : "New version";
@@ -150,7 +152,7 @@ export function editedWords(v: Pick<VersionEntry, "why" | "from">): string | nul
 
 export function stateWord(v: Pick<VersionEntry, "state" | "trouble">): string | null {
   if (v.state === "waiting_for_agent") return !v.trouble ? READING : v.trouble.get_claude ? "Needs Claude Code" : "Not started";
-  return { running: "Making", failed: "Failed", stopped: "Stopped", done: null }[v.state];
+  return { waiting_for_pick: "Pick a drawing", running: "Making", failed: "Failed", stopped: "Stopped", done: null }[v.state];
 }
 
 /**
@@ -193,6 +195,7 @@ export function pieceStand(p: SetPiece, inLine = false): PieceStand {
   if (p.making || p.state === "running") return { ...plain, words: p.making_step ? `Making · ${lowerFirst(stepWord(p.making_step))}` : "Making" };
   // a note nobody could read; the newest one when there are more
   if (p.state === "waiting_for_agent" && !inLine) return { words: `Version ${p.latest} not started`, needs: true, before: null, now: p.latest };
+  if (p.to_pick && !inLine) return { words: `Pick a drawing · Version ${p.to_pick.n}`, needs: true, before: null, now: p.to_pick.n };
   // a finished version to judge, even under a newer failed one
   if (p.to_judge != null) return { words: `Ready to judge · Version ${p.to_judge}`, needs: true, before: p.accepted, now: p.to_judge };
   if (inLine) return { ...plain, words: "Waiting in line" };
@@ -263,9 +266,11 @@ const VIEW_FLAW: Record<string, string> = {
   small: "is too small in its panel",
   repeat: "shows the back or front again, not the side",
   angle: "is drawn at an angle, not straight from the side",
+  cut: "is cut off at the edge of its picture",
+  touch: "runs into the view beside it",
 };
 
-const NOT_CHECKED: Record<string, string> = { facing: "which way it faces", likeness: "likeness to the picture", angle: "whether the sides are seen straight on" };
+const NOT_CHECKED: Record<string, string> = { facing: "which way it faces", likeness: "likeness to the picture", angle: "whether the sides are seen straight on", opposite: "whether the two sides face opposite ways", placed: "whether each side faces its own way" };
 
 /** One flaw code in words: "small:right" is "right view is too small in its panel", "side" the sides disagree. */
 export function flawWords(code: string): string {
@@ -273,16 +278,18 @@ export function flawWords(code: string): string {
   if (view && VIEW_FLAW[kind]) return `${view} view ${VIEW_FLAW[kind]}`;
   if (kind === "colour") return "the views' colours disagree";
   if (kind === "side") return "the left and right views do not match";
+  if (kind === "swapped") return "the left and right views were drawn in each other's place, and are swapped back";
   if (kind === "height") return "the views stand at different heights";
   if (kind === "quarters") return "split in plain quarters (no clear gaps)";
+  if (kind === "crossed") return "a view reached over the line to the next one: each was cut out whole";
   if (kind === "cloudy") return "the ground is cloudy";
   if (kind === "repeat") return "a side looks the same as the back or front (fine for a box)";
   if (kind === "shadow") return "a shadow under the subject";
   return code.replace(/[_:]/g, " ");
 }
 
-/** The Sheets tab's lines for one drawing: its flaws and what was left out, or that the four views agree. */
-export function sheetLines(c: ConceptJson | null): string[] {
+/** What is wrong with one drawing, a line each: its flaws, what was left out, what was mirrored. None when nothing is. */
+export function flawLines(c: ConceptJson | null): string[] {
   if (!c) return [];
   const out: string[] = [];
   const said = new Set<string>();
@@ -301,10 +308,26 @@ export function sheetLines(c: ConceptJson | null): string[] {
       // sides_face is null when nothing in the sheet says which side is right; sheets from before it was read lack it
       `${c.mirrored} view is the ${c.mirrored === "left" ? "right" : "left"} one mirrored${c.sides_face === null ? ", a guess: look which way the sides face" : ""}`,
     );
+  return out;
+}
+
+/** The same beside a drawing to pick from (D74), short: a view that is not built from says its name once. */
+export function pickLines(c: ConceptJson | null): string[] {
+  const out = (c?.left_out ?? []).map(({ id, flaws = [] }) => {
+    const why = flaws.map((f) => flawWords(f).replace(new RegExp(`^${id} view (is )?`), ""));
+    return `${id} view is not used${why.length ? `: ${why.join(", ")}` : ""}`;
+  });
+  return [...out, ...flawLines(c).filter((l) => !l.startsWith("left out "))];
+}
+
+/** The Sheets tab's lines for one drawing: what is wrong with it, or that the four views agree. */
+export function sheetLines(c: ConceptJson | null): string[] {
+  if (!c) return [];
+  const out = flawLines(c);
   for (const n of c.notes ?? []) out.push(`note: ${flawWords(n)}`);
   const angles = Object.values(c.angles ?? {});
   const unmeasured = !!c.kind && (!angles.length || angles.includes(null)); // a creature's sides may be three-quarter views
-  if (!out.length) out.push(c.consistent === false ? "the views do not agree" : unmeasured ? "four views match each other" : "four views agree");
+  if (!out.length) out.push(c.consistent === false ? "the views do not agree" : (c.not_checked ?? []).includes("opposite") ? "the four drawings look like one subject" : unmeasured || (c.not_checked ?? []).includes("placed") ? "four views match each other" : "four views agree");
   const open = [...(c.not_checked ?? [])];
   if (unmeasured && !open.includes("angle")) open.push("angle");
   if (open.length) out.push(`not checked: ${open.map((n) => NOT_CHECKED[n] ?? n).join(", ")}`);
