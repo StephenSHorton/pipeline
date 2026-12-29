@@ -1561,8 +1561,8 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   one and down in the other, and it was built short (length 1.07; new dog drawings show 1.23 to 1.32), without a tail and with a deep hollow in its rump. The
   horse had the most forgiving of the three drawings, so a dog is the better next trial of the new words.
 - **Known limits:** two-legged creatures are not measured, and the log says so. A crocodile did badly both ways: three-quarter and curled with the old words; with the new
-  ones a true side cut off at the picture's edge, facing right in both. That was caught as sides that do not match, but nothing checks for a cut-off
-  subject. No dog or pig was built.
+  ones a true side cut off at the picture's edge, facing right in both. That was caught as sides that do not match; a cut-off
+  subject is a flaw of its own since D71. No dog or pig was built then.
 
 ### D64. A limb can come off: cut places, a closed cut face on both sides
 

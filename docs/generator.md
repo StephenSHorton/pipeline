@@ -1009,7 +1009,16 @@ Port **by reading and re-writing** (CLAUDE.md section 7), citing each source as 
   `small:<view>` (subject box under **50%** of the cell height; aim 70%, architecture.md fill gate), `colour`
   (Lab distance over 18 from the median), `side` (right against mirrored left IoU under 0.6, or both facing one way), `repeat:<view>`
   (a creature's side view that is its back or front again), `angle:right` and `angle:left` (a four-legged animal's side view drawn more than 15 degrees
-  from square-on). Notes only: `height`, `quarters`, `cloudy`, `shadow`, `repeat` (the same, for a thing).
+  from square-on), `cut:<view>` and `touch:<view>` (next point). Notes only: `height`, `quarters`, `crossed`, `cloudy`, `shadow`, `repeat` (the same, for a thing).
+- **Each view gets its whole subject** (`split.whole_views`, decisions.md D71). The empty bands give a first line between the views. Then every
+  connected piece of subject goes to the panel most of it lies in, and a loose piece within 2% of a panel of a neighbour's subject, and twice nearer to it
+  than to its own, goes to the neighbour. Pale fur that the mask lost to smooth ground is looked for beside the subject first (brighter than the
+  ground of its own rows, with an edge of its own). When a subject reaches over the line (`crossed` in `concept.json`, a note) the line
+  moves into the gap; where no straight line parts the two, both pictures grow and the other's piece is painted out with ground. Otherwise nothing changes.
+  - `cut:<view>`: the subject stands flat against the picture's edge, or in one straight line against the edge of the panel the drawer painted (found by the step in
+    the ground), for 2% of a panel or more. A shadow that runs off does not count, nor does a nose that only comes near the edge.
+  - `touch:<view>`: one connected piece is the subject of two panels. They are parted along the line.
+  - Both are redrawn like any other flaw. If the last sheet still has one, the view is used, with a `warn`.
 - **From which angle a side view was drawn** (`split.side_angle`, decisions.md D63): a four-legged animal's two nearer feet stand lower in the
   picture than its two farther ones by the camera's small tilt, so when the front pair stands lower than the hind pair the front end is turned
   toward the viewer. Rise over the distance between the pairs, over 0.125, is the tangent. `concept.json` keeps `angles` (`{"right": 45, "left": 46}`, `null` when it

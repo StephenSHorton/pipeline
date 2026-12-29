@@ -263,6 +263,8 @@ const VIEW_FLAW: Record<string, string> = {
   small: "is too small in its panel",
   repeat: "shows the back or front again, not the side",
   angle: "is drawn at an angle, not straight from the side",
+  cut: "is cut off at the edge of its picture",
+  touch: "runs into the view beside it",
 };
 
 const NOT_CHECKED: Record<string, string> = { facing: "which way it faces", likeness: "likeness to the picture", angle: "whether the sides are seen straight on" };
@@ -275,6 +277,7 @@ export function flawWords(code: string): string {
   if (kind === "side") return "the left and right views do not match";
   if (kind === "height") return "the views stand at different heights";
   if (kind === "quarters") return "split in plain quarters (no clear gaps)";
+  if (kind === "crossed") return "a view reached over the line to the next one: each was cut out whole";
   if (kind === "cloudy") return "the ground is cloudy";
   if (kind === "repeat") return "a side looks the same as the back or front (fine for a box)";
   if (kind === "shadow") return "a shadow under the subject";

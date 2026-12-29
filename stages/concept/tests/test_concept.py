@@ -678,3 +678,129 @@ def test_a_sheet_whose_sides_are_sure_beats_one_that_guesses():
     sure, guess = S.check_sheet(sheet_of(animal, right="left"), True), S.check_sheet(drawers.stub_sheet(7, 512, GREY, "same"), True)
     assert sure["flaws"] == guess["flaws"] == ["side"] and sure["faces"] == "left" and guess["faces"] is None
     assert S.score(sure) < S.score(guess)
+
+
+# ---------------------------------------------------------------- each view gets its whole subject (decisions.md D71)
+
+WHITE_TIP = (236, 233, 226)
+
+
+def has(picture: np.ndarray, colour) -> int:
+    return int((np.abs(picture.astype(int) - np.array(colour)).sum(-1) < 12).sum())
+
+
+def four_studios(size: int = 1152, seam: int = 488) -> Image.Image:
+    """Four studio pictures side by side, as Qwen-Image-2512 paints them: a wall, a lighter floor, a step between panels."""
+    c = size // 2
+    a = np.zeros((size, size, 3), np.float32)
+    for y0 in (0, c):
+        t = np.clip((np.arange(c) - c * .55) / (c * .2), 0, 1)[:, None, None]
+        a[y0:y0 + c] = np.array((160, 163, 157)) * (1 - t) + np.array((206, 208, 203)) * t
+    a[:, :seam] -= 6
+    return Image.fromarray(a.astype(np.uint8))
+
+
+def boxes_on(im: Image.Image, tail: str | None = None) -> Image.Image:
+    """Four brown blocks on legs; tail="pale" gives the right one a tail over the line, its tip as pale and soft as fur."""
+    from PIL import ImageFilter
+    brown = (140, 75, 40)
+    lay = Image.new("RGBA", im.size)
+    d = ImageDraw.Draw(lay)
+    for i, (x0, x1) in enumerate(((170, 350), (590, 1100), (180, 350), (500, 1040))):
+        y = 576 * (i // 2)
+        d.rectangle((x0, y + 90, x1, y + 380), fill=brown)
+        for x in (x0, x1 - 50):
+            d.rectangle((x, y + 380, x + 50, y + 530), fill=brown)
+    if tail:
+        d.polygon(((600, 230), (600, 300), (520, 330), (520, 260)), fill=brown)
+        d.ellipse((440, 265, 530, 325), fill=WHITE_TIP)
+    out = im.copy()
+    lay = lay.filter(ImageFilter.GaussianBlur(4)) if tail else lay
+    out.paste(lay.convert("RGB"), (0, 0), lay.split()[3])
+    return out
+
+
+def test_a_pale_tail_over_the_line_goes_back_to_its_animal():
+    """The dog: her white tail tip grew into the grey ground, the cut ran through it, and it was left in the front view."""
+    im = boxes_on(four_studios(), "pale")
+    r = S.check_sheet(im)
+    assert has(np.asarray(im), WHITE_TIP) > 1000
+    assert has(r["pictures"]["front"], WHITE_TIP) == 0
+    assert has(r["pictures"]["right"], WHITE_TIP) == has(np.asarray(im)[:576], WHITE_TIP)
+    assert not [f for f in r["flaws"] if f.split(":")[0] in ("cut", "touch", "pieces")], r["flaws"]
+
+
+def test_views_no_straight_line_can_part_are_each_whole(tmp_path, capsys, monkeypatch):
+    """The crocodile: the left view's snout reached over the back view's tail, and the tail under the snout."""
+    tail, snout = (20, 90, 200), (200, 30, 160)
+    im = sheet_of(animal)
+    d = ImageDraw.Draw(im)
+    d.rectangle((150, 440, 290, 455), fill=tail)  # the back view's, 34 px into the left view's quarter
+    d.rectangle((230, 330, 320, 350), fill=snout)  # the left view's, over it
+    r = S.check_sheet(im, True)
+    assert set(r["crossed"]) == {"back", "left"} and r["split"]["how"] == "subjects" and "crossed" in r["notes"]
+    for p, mine, other in (("back", tail, snout), ("left", snout, tail)):
+        assert has(r["pictures"][p], mine) == has(np.asarray(im), mine) and has(r["pictures"][p], other) == 0, p
+        assert (r["pictures"][p].shape[:2]) == r["masks"][p].shape
+    assert has(r["pictures"]["left"], GREY) > 0 and not any(f.startswith("touch") for f in r["flaws"])
+    monkeypatch.setattr(drawers, "stub_sheet", lambda *_: im)  # and that is what is written
+    _, doc, text = run(tmp_path, "--prompt", "a hen", "--redraws", "0", capsys=capsys)
+    assert has(np.asarray(Image.open(tmp_path / "concept/views/back.png")), snout) == 0
+    assert set(doc["crossed"]) == {"back", "left"} and "the back and left views reached over the line" in text
+
+
+def test_loose_parts_of_a_thing_stay_and_a_clean_sheet_is_cut_as_before():
+    im = sheet_of(cart)
+    d = ImageDraw.Draw(im)
+    for x, y in ((0, 0), (256, 0), (0, 256), (256, 256)):
+        d.rectangle((x + 100, y + 14, x + 150, y + 30), fill=DARK)  # a knob that floats above it
+        d.rectangle((x + 214, y + 90, x + 234, y + 120), fill=DARK)  # and one beside it, toward the next view
+    r = S.check_sheet(im)
+    old = S.split_sheet(S.subject_mask(im, S.ground_key(im)))["boxes"]
+    assert r["split"]["boxes"] == old and r["crossed"] == []
+    for p, (x0, y0, x1, y1) in old.items():
+        assert (r["pictures"][p] == np.asarray(im)[y0:y1, x0:x1]).all(), p
+    assert not [f for f in r["flaws"] if f.split(":")[0] in ("cut", "touch")]
+
+
+def test_a_subject_chopped_by_an_edge_is_a_flaw_and_its_shadow_is_not():
+    whole = boxes_on(four_studios())
+    assert not [f for f in S.check_sheet(whole)["flaws"] if f.startswith("cut")]
+    shadow = whole.copy()  # a cast shadow that runs off the picture and up to the panel's edge
+    d = ImageDraw.Draw(shadow)
+    d.rectangle((1040, 1060, 1151, 1100), fill=(120, 126, 138))
+    d.rectangle((350, 480, 487, 520), fill=(120, 126, 138))
+    assert not [f for f in S.check_sheet(shadow)["flaws"] if f.startswith("cut")]
+    off = whole.copy()  # off the picture itself
+    ImageDraw.Draw(off).rectangle((1000, 700, 1151, 800), fill=(140, 75, 40))
+    assert [f for f in S.check_sheet(off)["flaws"] if f.startswith("cut")] == ["cut:left"]
+    panel = whole.copy()  # off its own panel: the second crocodile, a body that begins at a straight line in mid-sheet
+    ImageDraw.Draw(panel).rectangle((488, 150, 600, 300), fill=(140, 75, 40))
+    assert [f for f in S.check_sheet(panel)["flaws"] if f.startswith("cut")] == ["cut:right"]
+    near = whole.copy()  # a round nose that ends beside that line is whole
+    ImageDraw.Draw(near).ellipse((489, 150, 700, 300), fill=(140, 75, 40))
+    assert not [f for f in S.check_sheet(near)["flaws"] if f.startswith("cut")]
+
+
+def test_a_cut_off_subject_is_drawn_again_once_then_used_with_a_warning(tmp_path, capsys, monkeypatch):
+    bad = sheet_of(cart)
+    ImageDraw.Draw(bad).rectangle((490, 100, 511, 140), fill=WOOD)
+    ImageDraw.Draw(bad).rectangle((235, 170, 490, 180), fill=WOOD)
+    ImageDraw.Draw(bad).rectangle((490, 100, 494, 180), fill=WOOD)
+    sheets = [bad, sheet_of(cart)]
+    monkeypatch.setattr(drawers, "stub_draw", lambda *a: sheets[min(a[5], len(sheets) - 1)])
+    _, doc, _ = run(tmp_path / "a", "--prompt", "a cart", "--redraws", "1", capsys=capsys)
+    assert len(doc["seeds_tried"]) == 2 and doc["flaws"] == []
+    monkeypatch.setattr(drawers, "stub_draw", lambda *a: bad)
+    code, doc, text = run(tmp_path / "b", "--prompt", "a cart", "--redraws", "1", capsys=capsys)
+    assert code == 0 and len(doc["seeds_tried"]) == 2 and "cut:right" in doc["flaws"]
+    assert "right" in [v["id"] for v in doc["views"]] and "cut:right: the right view is cut off at the edge of its picture" in text
+
+
+def test_two_views_that_touch_are_a_flaw_but_still_used(tmp_path, capsys, monkeypatch):
+    im = sheet_of(animal)
+    ImageDraw.Draw(im).rectangle((150, 150, 330, 170), fill=CREAM)  # a bar from the front view to the right one
+    monkeypatch.setattr(drawers, "stub_sheet", lambda *_: im)
+    code, doc, text = run(tmp_path, "--prompt", "a hen", "--redraws", "1", capsys=capsys)
+    assert code == 0 and {"touch:front", "touch:right"} <= set(doc["flaws"]) and len(doc["seeds_tried"]) == 2
+    assert "the front view runs into the view beside it" in text and "front" in [v["id"] for v in doc["views"]]
