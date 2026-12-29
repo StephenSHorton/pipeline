@@ -11,9 +11,10 @@ import { Paperclip } from "lucide-react";
 import { useRef } from "react";
 import { Button } from "../button/Button";
 import { FileChip } from "../file-chip/FileChip";
+import { DrawFour } from "../draw-four/DrawFour";
 import { SizePicker } from "../size-picker/SizePicker";
 import type { MakeMessage } from "../message-line/MessageLine";
-import { canStart, type MakeField } from "./field";
+import { canDraw, canStart, type MakeField } from "./field";
 import "./start-make.css";
 
 type Props = {
@@ -65,6 +66,7 @@ export function StartMake({ field: f, message, onOpenSet, force }: Props) {
             Choose a picture or model
           </Button>
           <span className="stm-gap" />
+          {canDraw(f) && <DrawFour checked={f.four} onCheckedChange={f.onFourChange} />}
           <SizePicker value={f.size} onValueChange={f.onSizeChange} target="the new asset" />
           <Button variant="primary" disabled={!ready} force={force?.make} onClick={f.onMake}>
             Make

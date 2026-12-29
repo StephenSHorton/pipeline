@@ -461,6 +461,38 @@ def test_seed_or_brief_change_draws_again(tmp_path, tools):
     assert "concept: reused" in p.stdout and steps(lines) == ["run.py", "source.py"], "only generate runs again"
 
 
+def test_draw_several_then_build_the_picked_one_as_it_was_drawn(tmp_path, tools):
+    """D74: --draw only draws, each under the key an ordinary make with that seed has; --as-drawn never draws again, whatever
+    changed since, and says the drawing's own warnings; a later version keeps the drawing."""
+    a = gen_asset(tmp_path)
+    v = a / "takes" / "1"
+    v.mkdir(parents=True)
+    (v / "settings.json").write_text((a / "settings.json").read_text())
+    at = ["--out", str(v), "--settings", str(v / "settings.json")]
+    p, lines = gen_run(a, tools, *at, "--draw", "1:11,2:22")
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert steps(lines) == ["run.py"]
+    sheets = lines[0].split("--sheets ")[1].split()[0].split(",")
+    assert [s.rsplit(":", 1)[0] for s in sheets] == ["1:11", "2:22"] and f"--out {v}/drawings --sheets" in lines[0]
+    key = sheets[1].rsplit(":", 1)[1]
+    # picked: the drawing in place, its seed in the settings
+    (v / "concept").mkdir()
+    (v / "concept/sheet.png").write_bytes(b"png")
+    (v / "concept/concept.json").write_text(json.dumps({"key": key, "views": [], "rows": [{"status": "warn", "text": "side: x"}]}))
+    s = json.loads((v / "settings.json").read_text())
+    (v / "settings.json").write_text(json.dumps({**s, "seed": 22}))
+    (tmp_path / "set.json").write_text(json.dumps({"brief": "another brief"}))
+    p, lines = gen_run(a, tools, *at, "--as-drawn", "--stop-after", "generate")
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert len(lines) == 2 and "generate/run.py" in lines[1] and "--seed 22" in lines[1]  # the first is the draw run's
+    assert "warn  [concept] side: x (reused from the drawing that was picked)" in p.stdout
+    # with the brief as it was, a later version of these settings keeps the drawing
+    (tmp_path / "set.json").write_text(json.dumps({"brief": "chunky PS1 farm"}))
+    p, lines = version(a, tools, 2, 1, seed=22, size=512)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert "concept: reused from Version 1" in p.stdout
+
+
 def test_a_new_shape_seed_keeps_the_drawing_and_builds_again(tmp_path, tools):
     """Try again after a broken 3D shape (docs/generator.md 7.7): the same drawing, a new random start for the build."""
     a = gen_asset(tmp_path)

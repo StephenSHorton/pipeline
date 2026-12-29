@@ -47,6 +47,8 @@ type Props = {
   reference?: { src: string; alt: string } | null;
   /** Lab only: force a row's look ("hover", "focus"). */
   force?: Record<number, string>;
+  /** Versions whose drawing was picked and whose build waits in line (D74): nothing is left to pick there. */
+  picked?: number[];
   /** AI edit sessions on this asset (D36): one row each on top. */
   editing?: Editing[];
 };
@@ -79,7 +81,7 @@ function EditRow({ e }: { e: Editing }) {
 }
 
 /** What a row shows where its picture goes. A version with no picture says its state here, in words. */
-function Picture({ v, thumb }: { v: Row; thumb: Thumb }) {
+function Picture({ v, thumb, word }: { v: Row; thumb: Thumb; word: string | null }) {
   if (v.state === "running")
     return (
       <span className="vcol-pic" aria-hidden="true">
@@ -100,9 +102,9 @@ function Picture({ v, thumb }: { v: Row; thumb: Thumb }) {
         </span>
       ) : (
         <>
-          {stateWord(v) && (
+          {word && (
             <span className="vcol-state" data-state={v.state}>
-              {stateWord(v)}
+              {word}
             </span>
           )}
           {!unfinished(v) && <span>No model</span>}
@@ -112,7 +114,7 @@ function Picture({ v, thumb }: { v: Row; thumb: Thumb }) {
   );
 }
 
-export function VersionsColumn({ versions, thumbs, seen, before, now, onPut, reference, force, editing = [] }: Props) {
+export function VersionsColumn({ versions, thumbs, seen, before, now, onPut, reference, force, picked = [], editing = [] }: Props) {
   const rows = newestFirst(versions);
   const id = useId();
   const list = useRef<HTMLDivElement>(null);
@@ -171,7 +173,8 @@ export function VersionsColumn({ versions, thumbs, seen, before, now, onPut, ref
       >
         {rows.map((v) => {
           // said once: in the picture's place when there is none, else here
-          const word = v.state === "running" || typeof thumbs[v.n] === "string" ? stateWord(v) : null;
+          const state = picked.includes(v.n) ? "Waits in line" : stateWord(v);
+          const word = v.state === "running" || typeof thumbs[v.n] === "string" ? state : null;
           const when = rowTime(v);
           return (
             <ListboxItem
@@ -226,7 +229,7 @@ export function VersionsColumn({ versions, thumbs, seen, before, now, onPut, ref
                   </>
                 ) : null}
               </span>
-              <Picture v={v} thumb={thumbs[v.n]} />
+              <Picture v={v} thumb={thumbs[v.n]} word={state} />
             </ListboxItem>
           );
         })}

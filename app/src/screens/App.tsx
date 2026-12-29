@@ -7,7 +7,7 @@ import { api } from "../api/client";
 import { listenForDrops, type PickedFile, pickFile, pickFolder } from "../api/files";
 import type { AppEvent, HardwareReport, KnownSet, Making, ModelView, PendingShow, Presentation, SetPiece, Waiting } from "../api/contract";
 import { NEW_ASSET_SIZE } from "../kit/size-picker/sizes";
-import type { MakeField } from "../kit/start-make/field";
+import { canDraw, type MakeField } from "../kit/start-make/field";
 import { StartMake } from "../kit/start-make/StartMake";
 import { type MakeMessage, MessageLine, ShowLine } from "../kit/message-line/MessageLine";
 import { MakeLine } from "../kit/make-line/MakeLine";
@@ -71,6 +71,8 @@ export function App({ route }: { route: Route }) {
   const queued = useRef<{ id: string; message: MakeMessage } | null>(null);
   // the new asset's texture size (D28): back to the default once its make starts
   const [size, setSize] = useState(NEW_ASSET_SIZE);
+  // "Draw 4, I'll pick" (D74): off again once its make starts
+  const [four, setFour] = useState(false);
   // what is in the Make field, on the start screen and in the top bar: kept until its make starts, so a refused make can
   // be sent again as it is
   const [words, setWords] = useState("");
@@ -243,7 +245,7 @@ export function App({ route }: { route: Route }) {
     setMsg(null);
     sending.current = true;
     try {
-      const r = await a.start_make_from_file(what, set, size);
+      const r = await a.start_make_from_file(what, set, size, four && canDraw({ file }));
       if (!r.ok) {
         const text = r.message ?? "Pipeline could not start that make";
         if (!r.needs.length) return say({ kind: "refused", text });
@@ -257,6 +259,7 @@ export function App({ route }: { route: Route }) {
       }
       setNeeded([]);
       setSize(NEW_ASSET_SIZE);
+      setFour(false);
       if (file) setFile((cur) => (cur === file ? null : cur));
       else setWords((cur) => (cur.trim() === what ? "" : cur));
       if (r.asset) go(assetHash(r.asset, null, r.n));
@@ -358,6 +361,8 @@ export function App({ route }: { route: Route }) {
     dragging,
     size,
     onSizeChange: setSize,
+    four,
+    onFourChange: setFour,
     onMake: make,
   };
   const starting = route.kind === "home" && nothing;

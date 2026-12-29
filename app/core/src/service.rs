@@ -1,6 +1,7 @@
 //! The commands the front end calls, in one place. The Tauri shell wraps each in a `#[tauri::command]`; the dev
 //! bridge serves each at `POST /api/<name>`. Both keep one `Service`.
 use crate::agent;
+use crate::draws::{self, Draw};
 use crate::files::{self, Entry};
 use crate::flow::{self, CommandSpec};
 use crate::gate::Gate;
@@ -158,6 +159,8 @@ pub struct ListedVersion {
     pub model: Option<state::ShownModel>,
     /// Its drawn sheet, relative to the asset folder, once there is one.
     pub drawing: Option<String>,
+    /// The drawings to pick from (D74), in order; empty for a version made the ordinary way.
+    pub sheets: Vec<draws::Drawing>,
     /// What it was made from when nothing was drawn: the dense model, relative to the asset folder.
     pub source: Option<String>,
     /// Why it did not finish and what can be done (trouble.rs). Null for a finished one and the one being made.
@@ -721,7 +724,12 @@ impl Service {
         {
             e = now;
         }
-        if open(&e.version) {
+        let drawn = draws::open(&e.version)
+            && draws::list(asset, &e.version).iter().all(|d| d.done);
+        if open(&e.version) && drawn {
+            // closed between the last drawing and saying so
+            e.version.state = VersionState::WaitingForPick;
+        } else if open(&e.version) {
             e.version.state = VersionState::Stopped;
             e.version.message = Some(trouble::CLOSED.into());
         }
@@ -760,6 +768,7 @@ impl Service {
                 versions::read(a, *f).is_ok_and(|b| b.version.state == VersionState::Done)
             }),
             has_drawing: dir.join("concept/concept.json").is_file(),
+            drawing: draws::open(v).then(|| draws::list(a, v).iter().any(|d| !d.done)),
         };
         trouble::of(v, log.as_deref(), made, &agent::reader(&st))
     }
@@ -788,7 +797,9 @@ impl Service {
                     .and_then(there);
                 let trouble = self.trouble(&a, &entry);
                 let files = self.files_size(&a, &entry, &s);
+                let sheets = draws::list(&a, &entry.version);
                 ListedVersion {
+                    sheets,
                     entry,
                     model,
                     drawing,
@@ -855,6 +866,9 @@ impl Service {
             why: Some(format!("Version {n} did not finish.{}", note_of(&a, v))),
             ..Default::default()
         };
+        if draws::open(v) {
+            return self.draw_again(&a, n, true, sink);
+        }
         let mut request = MakeRequest {
             asset: a.display().to_string(),
             from: Some(n),
@@ -915,6 +929,88 @@ impl Service {
         self.submit(Want::Version { request, more }, false, sink)
     }
 
+    // ---- drawings to pick from (D74) ----
+
+    /// Take what waits in line for this version's drawings out: the newest press counts.
+    fn drop_draws(&self, a: &Path, n: u32, sink: &Arc<dyn Sink>) {
+        let mut l = self.line.lock().unwrap();
+        let was = l.items.len();
+        l.items.retain(|i| {
+            !matches!(&i.want, Want::Version { request, more }
+                if Path::new(&request.asset) == a && more.draw.is_some_and(|d| d.at() == Some(n)))
+        });
+        if l.items.len() != was {
+            l.save();
+            sink.line(&l.views());
+        }
+    }
+
+    fn submit_draw(&self, a: &Path, draw: Draw, sink: Arc<dyn Sink>) -> crate::Result<Asked> {
+        let request = MakeRequest {
+            asset: a.display().to_string(),
+            ..Default::default()
+        };
+        let more = More {
+            draw: Some(draw),
+            ..Default::default()
+        };
+        self.submit(Want::Version { request, more }, false, sink)
+    }
+
+    /// Build version `n` from its drawing `k`: now, or when its turn comes. The rest stop being drawn.
+    pub fn pick_drawing(
+        &self,
+        asset: &str,
+        n: u32,
+        k: u32,
+        sink: Arc<dyn Sink>,
+    ) -> crate::Result<Asked> {
+        let a = Self::asset_dir(asset)?;
+        self.saved(&a, n)?;
+        draws::pickable(&a, &versions::read(&a, n)?.version, k)?;
+        self.drop_draws(&a, n, &sink);
+        let asked = self.submit_draw(&a, Draw::Pick { n, k }, sink)?;
+        if asked.waits.is_some() {
+            self.maker.stop_drawing(&self.runner, &a, n);
+        }
+        Ok(asked)
+    }
+
+    /// Draw four more for version `n`, beside the ones it has.
+    pub fn draw_more(&self, asset: &str, n: u32, sink: Arc<dyn Sink>) -> crate::Result<Asked> {
+        let a = Self::asset_dir(asset)?;
+        self.draw_again(&a, n, false, sink)
+    }
+
+    fn draw_again(
+        &self,
+        a: &Path,
+        n: u32,
+        rest: bool,
+        sink: Arc<dyn Sink>,
+    ) -> crate::Result<Asked> {
+        self.saved(a, n)?;
+        draws::next(a, Some(&versions::read(a, n)?.version), 1, false)?;
+        if self.maker.is_making(a, n) {
+            return Err(format!("Version {n} is being drawn already"));
+        }
+        self.drop_draws(a, n, &sink);
+        self.submit_draw(a, Draw::More { n, rest }, sink)
+    }
+
+    /// None of version `n`'s drawings will do: it stops waiting for a pick. They stay, and one can still be picked.
+    pub fn stop_picking(&self, asset: &str, n: u32, sink: Arc<dyn Sink>) -> crate::Result<()> {
+        let a = Self::asset_dir(asset)?;
+        self.saved(&a, n)?;
+        let e = self.fix_stale(&a, versions::read(&a, n)?);
+        if e.version.state != VersionState::WaitingForPick {
+            return Err(format!("Version {n} is not waiting for you to pick a drawing"));
+        }
+        self.drop_draws(&a, n, &sink);
+        self.maker.stop_waiting(&a, n, sink.as_ref());
+        Ok(())
+    }
+
     // ---- the line (D30, change 8) ----
 
     fn submit(&self, want: Want, first: bool, sink: Arc<dyn Sink>) -> crate::Result<Asked> {
@@ -968,8 +1064,14 @@ impl Service {
                     ..Default::default()
                 })
             }
-            Want::Asset { input, set, size } => {
-                let r = self.start_new(input, set.as_deref(), size.as_ref(), sink)?;
+            Want::Asset {
+                input,
+                set,
+                size,
+                draw_four,
+            } => {
+                let r =
+                    self.start_new(input, set.as_deref(), size.as_ref(), *draw_four, sink)?;
                 if !r.ok {
                     return Err(r.message.unwrap_or_default());
                 }
@@ -1297,6 +1399,13 @@ impl Service {
             let e = self.fix_stale(&a, e);
             p.state = Some(e.version.state);
             // the newest version only: one made after it is the answer to it
+            if e.version.state == VersionState::WaitingForPick {
+                let usable = draws::list(&a, &e.version).iter().filter(|d| d.usable).count();
+                p.to_pick = Some(sets::ToPick {
+                    n: e.version.n,
+                    drawings: usable,
+                });
+            }
             let closed = e.version.message.as_deref() == Some(trouble::CLOSED);
             if e.version.state == VersionState::Failed || closed {
                 p.failed = self.trouble(&a, &e).map(|t| sets::Failed {
@@ -1505,6 +1614,24 @@ impl Service {
         size: Option<&serde_json::Value>,
         sink: Arc<dyn Sink>,
     ) -> crate::Result<MakeFromFile> {
+        self.start_make(path, set, size, false, sink)
+    }
+
+    /// The same; `draw_four`: draw four and wait for the person to pick the one to build (D74). Refused for a model file.
+    pub fn start_make(
+        &self,
+        path: &str,
+        set: Option<&str>,
+        size: Option<&serde_json::Value>,
+        draw_four: bool,
+        sink: Arc<dyn Sink>,
+    ) -> crate::Result<MakeFromFile> {
+        if draw_four && matches!(make::route(path), Route::Glb(_)) {
+            return Ok(MakeFromFile::no(
+                "A model file is made as it is: there is no drawing to pick",
+                vec![],
+            ));
+        }
         // the set is settled at the press: another one may be open when its turn comes
         let set = set
             .filter(|s| !s.trim().is_empty())
@@ -1527,6 +1654,7 @@ impl Service {
                     input: path.trim().to_string(),
                     set,
                     size: size.cloned(),
+                    draw_four,
                 };
                 let id = l.add(want, false, sink.clone())?;
                 sink.line(&l.views());
@@ -1541,7 +1669,7 @@ impl Service {
                     needs,
                 });
             }
-            self.start_new(path, set.as_deref(), size, sink)
+            self.start_new(path, set.as_deref(), size, draw_four, sink)
                 .map_err(trouble::in_words)
         }
     }
@@ -1552,10 +1680,11 @@ impl Service {
         path: &str,
         set: Option<&str>,
         size: Option<&serde_json::Value>,
+        draw_four: bool,
         sink: Arc<dyn Sink>,
     ) -> crate::Result<MakeFromFile> {
         let mut fresh = None;
-        let r = self.start_make_in(path, set, size, sink, &mut fresh);
+        let r = self.start_make_in(path, set, size, draw_four, sink, &mut fresh);
         match (&r, &fresh) {
             (Ok(m), Some(s)) if m.ok => self.remember_set(s),
             // nothing was made after all: the set made for it goes too
@@ -1660,11 +1789,13 @@ impl Service {
     }
 
     /// `fresh`: the set made for this make, if one was.
+    #[allow(clippy::too_many_arguments)]
     fn start_make_in(
         &self,
         path: &str,
         set: Option<&str>,
         size: Option<&serde_json::Value>,
+        draw_four: bool,
         sink: Arc<dyn Sink>,
         fresh: &mut Option<PathBuf>,
     ) -> crate::Result<MakeFromFile> {
@@ -1695,6 +1826,7 @@ impl Service {
             asset: a.display().to_string(),
             more: More {
                 why: make::first_why(&route),
+                draw: draw_four.then_some(Draw::New),
                 ..Default::default()
             },
             ..Default::default()

@@ -63,8 +63,37 @@
   align-items: center;
   gap: 6px;
   /* wide enough for the hint in full, also at the smallest window (but while something is made there, below) */
-  flex: 1 0 612px;
-  max-width: 660px;
+  flex: 1 0 684px;
+  max-width: 732px;
+}
+/* "Draw 4, I'll pick" in full where there is room for it beside a running make and its line */
+.tpb .drf-pick {
+  display: none;
+}
+@container (width >= 1400px) {
+  .tpb .drf-pick {
+    display: inline;
+  }
+  .tpb .tpb-make {
+    flex-basis: 732px;
+    max-width: 780px;
+  }
+}
+/* with makes in line the short words, and the field gives way before Make new goes under the make going on */
+@container (1300px <= width < 1600px) {
+  .tpb:has(.mkl) .drf-pick {
+    display: none;
+  }
+  .tpb:has(.mkl) .tpb-make {
+    flex: 1 1 684px;
+    min-width: 560px;
+  }
+  .tpb:has(.mkl) .tpb-mid {
+    flex-shrink: 0;
+  }
+  .tpb:has(.mkl) .tpb-status {
+    max-width: 200px;
+  }
 }
 /* the smallest windows while something is made: the size alone, and the running make keeps its place beside Make new */
 @container (width < 1180px) {
@@ -72,14 +101,14 @@
     display: none;
   }
   .tpb:has(.tpb-status) .tpb-make {
-    flex: 1 1 556px;
+    flex: 1 1 628px;
     min-width: 0;
   }
   .tpb:has(.tpb-status) .tpb-mid {
     flex-shrink: 0;
   }
   .tpb:has(.tpb-status) .tpb-status {
-    max-width: clamp(104px, 100cqw - 982px, 280px);
+    max-width: clamp(104px, 100cqw - 1054px, 280px);
   }
 }
 /* a small window with makes in line: the size alone, so what is being made can still be read */
@@ -96,14 +125,15 @@
   }
   /* both buttons of the make going on keep their place; the field's hint gives way, so Make new is never under them */
   .tpb:has(.mkl) .tpb-make {
-    flex: 1 1 556px;
-    min-width: 0;
+    flex: 1 1 628px;
+    /* words can still be typed under a long asset name */
+    min-width: 460px;
   }
   .tpb:has(.mkl) .tpb-mid {
     flex-shrink: 0;
   }
   .tpb:has(.mkl) .tpb-status {
-    max-width: clamp(104px, 100cqw - 1071px, 280px);
+    max-width: clamp(104px, 100cqw - 1143px, 280px);
   }
 }
 .tpb-drop {

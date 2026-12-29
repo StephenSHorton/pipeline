@@ -10,6 +10,9 @@ them with BiRefNet), prompt.txt and concept.json. Flaws do not stop the make (de
 warn lines, and a view that still fails after the redraws is left out of what Generate builds from. Exit 1 when the
 front view is unusable or the drawer fails; exit 2 for bad input (nothing to draw from, no model folder).
 
+  --sheets N:SEED:KEY[,...]   several drawings to pick one from (D74), with the model loaded once: each goes whole into OUT/N/concept/
+      as it is finished, through the same checks, drawn once (the others are its redraw). Exit 1 when none has a usable front view.
+
 Environment: QWEN_IMAGE, QWEN_IMAGE_LORA (words), QWEN_EDIT, QWEN_EDIT_LORA (a picture), PIPELINE_Q8 (where the
 8-bit copy is saved once), CONCEPT_DRAWER=stub (tests: no model).
 """
@@ -61,7 +64,14 @@ def check(word: str, text: str) -> None:
     print(f"  {word:<6}[concept] {text}", flush=True)
 
 
+PLACE: dict = {}  # --sheets: which drawing this is ("i" of "n", its number "k"), and the drawer "d" kept for the next one
+
+
 def progress_line(done: float, what: str, image: str | None = None) -> None:
+    if PLACE:
+        i, n, k = PLACE["i"], PLACE["n"], PLACE["k"]
+        done, what = (i + done) / n, what if "d" not in PLACE else f"Drawing {i + 1} of {n}"
+        image = f"drawings/{k}/{image}" if image else None
     doc = {"step": "concept", "done": round(max(0.0, min(1.0, done)), 3), "what": what}
     if image:
         doc["image"] = image
@@ -137,7 +147,8 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--key", default="", help="the concept reuse key make-asset computed (recorded as is)")
-    ap.add_argument("--seed", type=int, required=True)
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--sheets", help="N:SEED:KEY[,...]: several drawings to pick one from, instead of --seed and --key")
     ap.add_argument("--size", type=int, default=1152)
     ap.add_argument("--background", default="#C8C8C8")
     ap.add_argument("--redraws", type=int, default=1)
@@ -147,8 +158,25 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     return ap.parse_args(argv)
 
 
+def several(sheets: str, argv: list[str]) -> int:
+    """--sheets: main() once for each, with one drawer."""
+    out, codes, todo = parse(argv).out, [], [s.split(":") for s in sheets.split(",")]
+    try:
+        for i, (k, seed, key) in enumerate(todo):
+            PLACE.update(i=i, n=len(todo), k=k)
+            print(f"concept: drawing {k} (seed {seed})", flush=True)
+            codes.append(main([*argv, "--sheets", "", "--out", str(out / k / "concept"), "--seed", seed, "--key", key, "--redraws", "0"]))
+            if codes[-1] == 2:
+                return 2
+    finally:
+        PLACE.clear()
+    return min(codes)
+
+
 def main(argv: list[str] | None = None) -> int:
     a = parse(argv)
+    if a.sheets:
+        return several(a.sheets, sys.argv[1:] if argv is None else list(argv))
     ROWS.clear()
     t0 = time.monotonic()
     if not 1 <= a.seed <= SEED_MAX:
@@ -201,11 +229,13 @@ def main(argv: list[str] | None = None) -> int:
 
     progress_line(0.0, "Loading the drawing model")
     try:
-        d = drawers.drawer(picture, lambda f, what: progress_line(0.02, what))
+        d = PLACE.get("d") or drawers.drawer(picture, lambda f, what: progress_line(0.02, what))
     except drawers.DrawerError as e:
         print(f"concept: {e}", file=sys.stderr)
         return 2
 
+    if PLACE:
+        PLACE["d"] = d
     attempts = []
     for i in range(tries):
         seed = attempt_seed(a.seed, i)

@@ -458,6 +458,40 @@ def test_cli_as_make_asset_calls_it(tmp_path):
     assert doc["key"] == "abc" and doc["size"] == [384, 384]
 
 
+def test_several_sheets_to_pick_from(tmp_path, capsys, monkeypatch):
+    """--sheets (D74): four seeds, four whole drawings, one load of the model, each drawn once even with a flaw."""
+    loads, draws = [], []
+    real = drawers.drawer
+
+    def once(*a):
+        loads.append(1)
+        d = real(*a)
+        draw = d.draw
+        d.draw = lambda *x: draws.append(x[1]) or draw(*x)
+        return d
+    monkeypatch.setattr(drawers, "drawer", once)
+    monkeypatch.setenv("CONCEPT_STUB_FLAW", "empty:left")
+    out = tmp_path / "drawings"
+    argv = ["--out", str(out), "--size", "384", "--redraws", "1", "--prompt", "a crate", "--sheets", "1:11:ka,2:22:kb,3:33:kc,4:44:kd"]
+    assert R.main(argv) == 0
+    assert (len(loads), draws) == (1, [11, 22, 33, 44])
+    for k, seed, key in (("1", 11, "ka"), ("4", 44, "kd")):
+        doc = json.loads((out / k / "concept/concept.json").read_text())
+        assert (doc["seed"], doc["key"], doc["seeds_tried"]) == (seed, key, [seed])
+        assert "empty:left" in doc["flaws"] and doc["rows"]
+        assert (out / k / "concept/sheet.png").is_file() and (out / k / "concept/views/front.png").is_file()
+    said = [json.loads(l.split(" ", 1)[1]) for l in capsys.readouterr().out.splitlines() if l.startswith("@progress")]
+    done = [s["done"] for s in said]
+    assert done == sorted(done) and done[-1] == 1.0
+    assert said[0]["what"] == "Loading the drawing model" and said[-1]["what"] == "Drawing 4 of 4"
+    assert [s["image"] for s in said if "image" in s][::2] == [f"drawings/{k}/concept/sheet.png" for k in (1, 2, 3, 4)]
+    assert not R.PLACE
+    # one bad front does not end the others; four do
+    monkeypatch.setenv("CONCEPT_STUB_FLAW", "empty:front")
+    assert R.main(argv) == 1
+    assert (out / "4/concept/concept.json").is_file()
+
+
 # ---------------------------------------------------------------- the reference picture
 
 def test_reference_on_a_colour_key_goes_grey(tmp_path):

@@ -45,8 +45,8 @@ struct World {
 /// show. A seed of 7 comes out flat; a seed of 8 with no shape_seed comes out with an end missing; "fail" in the settings
 /// fails at the cut.
 const FAKE: &str = r#"#!/bin/sh
-here=$(dirname "$0"); asset=$1; shift
-while [ $# -gt 0 ]; do case $1 in --out) out=$2; shift;; --settings) set=$2; shift;; --reuse-from) reuse=$2; shift;; esac; shift; done
+here=$(dirname "$0"); asset=$1; shift; draw=; as=; ok=
+while [ $# -gt 0 ]; do case $1 in --out) out=$2; shift;; --settings) set=$2; shift;; --reuse-from) reuse=$2; shift;; --draw) draw=$2; shift;; --as-drawn) as=1;; esac; shift; done
 name=$(basename "$asset")
 echo "start $name $(basename "$out")" >> "$here/log"
 trap 'echo "end $name $(basename "$out")" >> "$here/log"' EXIT
@@ -54,7 +54,19 @@ trap 'exit 143' TERM
 echo "reuse=$(basename "${reuse:-none}")" > "$out/reuse"
 echo '+ py stages/concept/run.py x'
 echo '@progress {"step": "concept", "done": 0.5, "what": "Drawing four views"}'
-mkdir -p "$out/concept"; echo '{}' > "$out/concept/concept.json"; echo png > "$out/concept/sheet.png"
+if [ -n "$draw" ]; then
+  for s in $(echo "$draw" | tr , ' '); do k=${s%%:*}
+    until [ -e "$here/go/draw$k" ] || [ -e "$here/go/draws" ]; do sleep 0.02; done
+    [ -e "$here/go/crash$k" ] && { echo 'OSError: [Errno 28] No space left on device' >&2; exit 1; }
+    d="$out/drawings/$k/concept"; mkdir -p "$d/views"; echo "png $s" > "$d/sheet.png"; echo png > "$d/views/front.png"
+    if [ -e "$here/go/bad$k" ]; then echo "  FAIL  [concept] front view unusable: empty:front"; v='[]'; else v='[{"id": "front"}]'; ok=1; fi
+    echo "{\"views\": $v, \"flaws\": [\"side\"], \"rows\": [{\"status\": \"warn\", \"text\": \"side: they differ\"}]}" > "$d/concept.json"
+    echo "@progress {\"step\": \"concept\", \"done\": 0.5, \"what\": \"Drawing $k\", \"image\": \"drawings/$k/concept/sheet.png\"}"
+  done
+  [ -n "$ok" ] && exit 0; exit 1
+fi
+[ -n "$as" ] && echo 'concept: reused from the drawing that was picked'
+[ -n "$as" ] || { mkdir -p "$out/concept"; echo '{}' > "$out/concept/concept.json"; echo png > "$out/concept/sheet.png"; }
 while [ ! -e "$here/go/$name" ] && [ ! -e "$here/go/all" ]; do sleep 0.02; done
 echo '+ py stages/generate/run.py x'
 echo '+ py stages/generate/source.py x'
@@ -174,6 +186,9 @@ fn wait(what: &str, f: impl Fn() -> bool) {
 fn version(a: &str, n: u32) -> Version {
     versions::read(Path::new(a), n).unwrap().version
 }
+
+#[path = "draws_tests.rs"]
+mod draws_tests;
 
 const GEN: &str = r#"{"generator": "trellis2", "prompt": "a gate", "seed": 5}"#;
 

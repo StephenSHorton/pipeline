@@ -431,7 +431,7 @@ try {
   await page.keyboard.press("Enter");
   check((await text(".lab-state:first-child .lab-readout")) === "nothing made", "start: Enter with no words makes nothing");
   await page.keyboard.type("an old cart");
-  for (const [sel, what] of [[".stm-foot .btn", "Choose a picture or model"], [".szp", "the texture size"], [".stm-foot .btn[data-variant=primary]", "Make"], [".stm-open", "Open a set you already have"]] as const)
+  for (const [sel, what] of [[".stm-foot .btn", "Choose a picture or model"], [".drf-box", "Draw 4, I'll pick"], [".szp", "the texture size"], [".stm-foot .btn[data-variant=primary]", "Make"], [".stm-open", "Open a set you already have"]] as const)
     check(await tabTo(page, `[data-live] ${sel}`, 1), `start: then ${what}`);
   check(ringOk(await ringOn(page, ".stm-open")), "start: real focus ring on the link");
   check((await yellowIn("[data-live]")).join() === "Make", "start: one yellow button");
@@ -697,6 +697,27 @@ try {
   await page.keyboard.press("Escape");
   await wait(300);
   check(await page.evaluate(() => !!document.activeElement?.matches(".mkl")), "makes in line: Escape closes it and gives focus back");
+
+  // Draw 4, I'll pick: Space ticks it, and so does a click on its words
+  await open("draw-four");
+  const ticked = () => page.$eval(".drf-box", (e) => e.getAttribute("aria-checked"));
+  check(await tabTo(page, ".drf-box"), "draw 4: Tab reaches the box");
+  check(ringOk(await ringOn(page, ".drf-box")), "draw 4: real focus ring");
+  await page.keyboard.press("Space");
+  check((await ticked()) === "true", "draw 4: Space ticks it");
+  await page.click(".drf > span:last-child");
+  check((await ticked()) === "false", "draw 4: a click on the words takes it off");
+
+  // Drawings to pick from: each good one is a stop, one that cannot be built is not, Enter picks
+  await open("pick-drawing");
+  check(await tabTo(page, ".pkd-shot"), "drawings to pick from: Tab reaches the first");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  const on = await page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+  check(on === "Drawing 4. Build this one", `drawings to pick from: Tab skips the one that cannot be built (on "${on}")`);
+  await page.keyboard.press("Enter");
+  await wait(200);
+  check((await page.$$eval(".pkd-shot[data-state=picked]", (l) => l.length)) >= 1 && (await text("[data-live] .pkd-shot[data-state=picked]")).includes("Waits in line"), "drawings to pick from: Enter picks it");
 
   check(asked.length === 0, `lab pages: nothing asked of the dev bridge (${asked.join(", ") || "none"})`);
 

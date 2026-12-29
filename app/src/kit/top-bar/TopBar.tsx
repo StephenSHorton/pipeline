@@ -13,10 +13,11 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { ChevronDown, Paperclip, Settings, X } from "lucide-react";
 import { type ReactNode, useRef } from "react";
 import { Button } from "../button/Button";
+import { DrawFour } from "../draw-four/DrawFour";
 import { FileChip } from "../file-chip/FileChip";
 import { SetMenu, type SetMenuProps } from "../set-menu/SetMenu";
 import { SizePicker } from "../size-picker/SizePicker";
-import { canStart, type MakeField } from "../start-make/field";
+import { canDraw, canStart, type MakeField } from "../start-make/field";
 import "../menu.css";
 import "./top-bar.css";
 
@@ -142,6 +143,7 @@ function Field({ make: f, sizeOpen, force }: { make: MakeField; sizeOpen?: boole
           Drop to make
         </span>
       </div>
+      {canDraw(f) && <DrawFour checked={f.four} onCheckedChange={f.onFourChange} />}
       <SizePicker value={f.size} onValueChange={f.onSizeChange} target="the new asset" open={sizeOpen} />
       <Button className="tpb-go" disabled={!ready} onClick={f.onMake}>
         Make new

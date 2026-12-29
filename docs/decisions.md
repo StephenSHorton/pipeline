@@ -1849,6 +1849,30 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
 - **Costs:** on that horse, `check` now warns that the hips change speed slightly at the Walk's join, which it did not before.
 - **Not tried:** clips other than Walk, and animals other than these three and the made-up one in the tests.
 
+### D74. "Draw 4, I'll pick": an option that waits for a pick, beside the make that does not
+
+- **Decision:** where a new asset is started, a small checkbox, "Draw 4, I'll pick", off for every new asset. With it, Version 1 draws
+  four drawings from four seeds, waits, and builds only the one the person presses. It is for words and for a picture. A model
+  file has no drawing, so the option is not there.
+- **D17 stands.** This adds an option to it and does not change its default: the plain Make is one press, draws one and builds it
+  without waiting for anyone. D17 rules out a hold "by default", and this hold is asked for each time.
+- **Reason:** a drawing takes one to four minutes and a 3D build 11 to 67 minutes, so a bad drawing wastes the long part. The checks
+  do not find everything an eye does: of the first four carts drawn this way, one was flagged (a shaft cut off), and another had
+  a left view drawn at an angle that no check saw.
+- **Four drawings are four, never up to eight.** A flawed drawing is not drawn again by itself here: the other three are its
+  second try, and he sees the flaw in words. Each goes through every other check there is.
+- **The model is loaded once** for all four. Each shows as it is finished and can be pressed at once; then the rest stop.
+- **Nothing is drawn again after the pick.** The build gets the picked drawing's folder as it is (`--as-drawn`), also when the
+  set's style or a drawing rule changed since. The version records its seed, and a later version made from it keeps the drawing.
+- **All of it is one version.** The drawings lie in `takes/<n>/drawings/<k>/concept/`, the picked one is copied to
+  `takes/<n>/concept/`, and version.json has `drawings: {asked: [{k, seed}], picked}`. Those not picked stay there.
+- **Waiting holds nothing.** The version's state is `waiting_for_pick`, the line goes on, and Needs you says "Hen has 4
+  drawings to pick from". A pick goes to the end of the line like any other make; until its turn another pick replaces it.
+- **If none will do:** "Draw 4 more" (beside the first four, in the same version) or "Stop". Nothing beyond that. After Stop, a failure or a
+  crash the finished ones can still be picked, and Start again draws only what is missing.
+- **Older copies of the app** do not know the new state and leave such a version out of their list until it is built.
+- **Not measured:** whether four drawings make better models than one. That is for the eye that picks.
+
 ## Open (not decided)
 
 - **Triangle count per asset class.** Settled for six kinds by D34; a finer split (a small prop against a large one) is open.

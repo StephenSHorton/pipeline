@@ -71,6 +71,9 @@ pub struct Made {
     pub from_finished: Option<u32>,
     /// Its drawing is there already.
     pub has_drawing: bool,
+    /// It draws several to pick from, and none was picked yet (D74): Try again draws. True inside when some that were asked
+    /// for never came out.
+    pub drawing: Option<bool>,
 }
 
 fn step_words(step: Option<&str>) -> &'static str {
@@ -151,7 +154,7 @@ pub fn of(v: &Version, log: Option<&str>, made: Made, reader: &Reader) -> Option
         details: details(msg, log),
     };
     match v.state {
-        VersionState::Running | VersionState::Done => None,
+        VersionState::Running | VersionState::Done | VersionState::WaitingForPick => None,
         VersionState::WaitingForAgent => Some(match reader {
             _ if msg.is_empty() => return None, // it is being read now
             Reader::NoClaude => Trouble {
@@ -192,6 +195,8 @@ pub fn of(v: &Version, log: Option<&str>, made: Made, reader: &Reader) -> Option
                 "This version was stopped."
             };
             let hint = match (unread, made.has_drawing) {
+                _ if made.drawing == Some(true) => "Start again draws the ones that are missing.",
+                _ if made.drawing == Some(false) => "Start again draws 4 more.",
                 (true, _) => "Start again has your note read again.",
                 (_, true) => "Start again keeps the drawing it already made.",
                 _ => "",
@@ -324,6 +329,23 @@ fn failed(
         );
     }
 
+    if made.drawing.is_some() {
+        let none = has("[concept] front view unusable");
+        return t(
+            if none {
+                "None of the new drawings came out usable.".into()
+            } else {
+                "Something went wrong while drawing.".into()
+            },
+            if made.drawing == Some(true) {
+                "Try again draws the ones that are missing."
+            } else {
+                "Try again draws 4 more."
+            },
+            Some(Again::Drawing),
+        );
+    }
+
     // ---- what it drew, built or cut: the same settings do it again ----
     let flaw = if has("[source] flat card") {
         Some("The 3D shape came out flat, like a card.")
@@ -450,6 +472,7 @@ mod tests {
             from: Some(2),
             started: None,
             went_back_to: None,
+            drawings: None,
         }
     }
     const GEN: Made = Made {
@@ -457,6 +480,7 @@ mod tests {
         draws: true,
         from_finished: None,
         has_drawing: false,
+        drawing: None,
     };
     fn claude() -> Reader {
         Reader::Here(AgentConfig {

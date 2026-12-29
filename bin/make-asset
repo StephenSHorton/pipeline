@@ -2,7 +2,7 @@
 """Run the whole 3D flow for one asset folder: dense source in, master GLB and three engine folders out.
 
     bin/make-asset ASSET_DIR [--out DIR] [--settings FILE] [--set key=value ...] [--start-at STEP] [--stop-after STEP]
-                   [--reuse-from DIR]
+                   [--reuse-from DIR] [--draw N:SEED,...] [--as-drawn]
 
 ASSET_DIR holds the asset's inputs and its settings.json (see stages/flow.json for every setting and its default;
 examples/hen/ is a worked example). Paths in settings.json are relative to ASSET_DIR. The steps, in order:
@@ -35,6 +35,11 @@ the ok and warn lines that step printed then are printed again, marked as reused
 setting shape_seed when it is set (and concept is on), else seed; so a new shape_seed alone keeps the drawing and builds the
 3D shape again. The delight step's light estimate
 (the two Marigold passes) is reused the same way, so a new triangle count, texture size or delight strength runs no model.
+
+--draw N:SEED[,...] only draws (docs/decisions.md D74): one drawing for each, whole and checked, into --out/drawings/<N>/concept,
+then stops. Its key is the one these settings have with that seed, so a later version keeps the drawing that was picked.
+--as-drawn takes the drawing that lies in --out/concept as it is, whatever changed since (the set's brief, a rule): it is
+never drawn again, and its check lines are printed again.
 
 --settings FILE reads the asset's settings from FILE instead of ASSET_DIR/settings.json (the app keeps one copy per
 version, in ASSET_DIR/takes/<n>/settings.json); paths in it are still relative to ASSET_DIR. The photo is needed only
@@ -311,6 +316,8 @@ def main(argv=None) -> int:
     ap.add_argument("--start-at", choices=STEPS, default=STEPS[0])
     ap.add_argument("--stop-after", choices=STEPS, default=STEPS[-1])
     ap.add_argument("--reuse-from", type=Path)
+    ap.add_argument("--draw", metavar="N:SEED,...")
+    ap.add_argument("--as-drawn", action="store_true")
     a = ap.parse_args(argv)
     asset = a.asset.resolve()
     S = settings(asset, a.set, a.settings.resolve() if a.settings else None)
@@ -366,11 +373,17 @@ def main(argv=None) -> int:
                            "brief": brief, "seed": S["seed"], "sheet_size": S["sheet_size"], "sheet_background": S["sheet_background"],
                            "concept_redraws": S["concept_redraws"], "model": model, "files": registry_files([model]) or {}}
             ckey = key_of(drawn)
+            sheets = [(*s.split(":"), key_of({**drawn, "seed": int(s.split(":")[1])})) for s in a.draw.split(",")] if a.draw else []
             for v in range(CONCEPT_V - 1, 2, -1):  # a drawing by an older rule keeps its key
                 if same_drawing(key_of({**drawn, "v": v}), base, None if on("concept") else OUT):
                     ckey = key_of({**drawn, "v": v})
                     break
-            if on("concept") and not reuse("concept", ckey, base, OUT / "concept"):
+            if a.as_drawn:
+                doc = json.loads(concept_json.read_text())
+                ckey = doc["key"]
+                print("concept: reused from the drawing that was picked", flush=True)
+                replay("concept", doc, "the drawing that was picked")
+            elif on("concept") and (sheets or not reuse("concept", ckey, base, OUT / "concept")):
                 detach(OUT / "concept")
                 cpy = os.environ.get("CONCEPT_PY")
                 if not cpy or not Path(cpy).is_file():
@@ -383,7 +396,11 @@ def main(argv=None) -> int:
                     cmd += ["--reference", REF]
                 if brief_file:
                     cmd += ["--brief-file", brief_file]
+                if sheets:
+                    cmd += ["--out", OUT / "drawings", "--sheets", ",".join(":".join(s) for s in sheets)]
                 run(locked(["/usr/bin/time", "-l"] + cmd))  # the drawer's time and peak memory land in run.log
+                if sheets:
+                    return 0
             ginput = ckey
         else:
             if not REF:

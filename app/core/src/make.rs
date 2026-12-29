@@ -10,6 +10,7 @@
 //!    goes to the run log (`takes/<n>/run.log`) and the checks are counted; at the end version.json gets the state,
 //!    the time and the checks.
 use crate::agent::{self, Outcome};
+use crate::draws::{self, Draw};
 use crate::flow;
 use crate::gate::Gate;
 use crate::progress::Bar;
@@ -67,6 +68,7 @@ impl MakeRequest {
         bare(self) == bare(o)
             && self.more.again == o.more.again
             && self.more.resume == o.more.resume
+            && self.more.draw == o.more.draw
     }
 }
 
@@ -82,6 +84,15 @@ pub struct More {
     pub again: Option<u32>,
     /// No new version: this one, which waited for an agent and never started, has its note read now.
     pub resume: Option<u32>,
+    /// Draw several to pick from, or build the picked one (D74).
+    pub draw: Option<Draw>,
+}
+
+impl More {
+    /// The version that is there already and goes on, when no new one is made.
+    pub fn at(&self) -> Option<u32> {
+        self.resume.or(self.draw.and_then(|d| d.at()))
+    }
 }
 
 /// One change in `MakeRequest.changes`.
@@ -122,6 +133,8 @@ pub struct MakingInfo {
     /// The last `detail` event of the step running now that said something, for a screen opened after it was sent: a
     /// step can say nothing new for many minutes.
     pub detail: Option<RunEvent>,
+    /// It only draws, for the person to pick from (D74).
+    pub draws: bool,
     /// It was told to stop, and has not ended yet.
     pub stopping: bool,
 }
@@ -132,6 +145,8 @@ struct Making {
     asset: PathBuf,
     agent_pid: Arc<AtomicI32>,
     stop: Arc<AtomicBool>,
+    /// It is stopped because a drawing was picked: the version goes on waiting, for that build's turn.
+    picked: bool,
     /// What was asked for, so the very same press twice is one make.
     asked: MakeRequest,
 }
@@ -286,7 +301,7 @@ impl Maker {
     /// from: one that does not means the newest, which is the one being made now.
     pub fn making_this(&self, req: &MakeRequest) -> Option<u32> {
         let g = self.making.lock().unwrap();
-        let named = req.from.is_some() || req.more.resume.is_some();
+        let named = req.from.is_some() || req.more.at().is_some();
         g.as_ref()
             .filter(|m| named && m.asked.same(req))
             .map(|m| m.info.n)
@@ -493,6 +508,27 @@ impl Maker {
                 changes: vec![],
             });
         }
+        if let Some(at) = req.more.draw.and_then(|d| d.at()) {
+            let e = versions::read(asset, at)?;
+            let mut own = read_obj(&versions::settings_file(asset, &e))?;
+            match req.more.draw {
+                // the build runs with the seed the picked drawing was made with
+                Some(Draw::Pick { k, .. }) => {
+                    own["seed"] = draws::pickable(asset, &e.version, k)?.seed.into();
+                }
+                _ => {
+                    draws::next(asset, Some(&e.version), 1, false)?;
+                }
+            }
+            gate.check(&merge_values(flow.as_ref(), &own), None)?;
+            return Ok(Plan {
+                base: None,
+                own,
+                picked: None,
+                set: vec![],
+                changes: vec![],
+            });
+        }
         let base: Option<VersionEntry> = match req.from {
             Some(f) => Some(versions::read(asset, f)?),
             None => versions::list(asset)
@@ -595,7 +631,8 @@ impl Maker {
             set,
             changes,
         } = Self::plan(gate, &asset, req)?;
-        let resumed = match req.more.resume {
+        let at = req.more.at();
+        let resumed = match at {
             Some(n) => Some(versions::read(&asset, n)?.version),
             None => None,
         };
@@ -609,10 +646,10 @@ impl Maker {
             .as_ref()
             .map(|e| asset.join(&e.dir))
             .filter(|d| d.is_dir());
-        let n = req.more.resume.unwrap_or_else(|| versions::next_n(&asset));
+        let n = at.unwrap_or_else(|| versions::next_n(&asset));
         let dir = versions::dir_of(&asset, n);
         let fresh = |r: crate::Result<()>| {
-            if r.is_err() && req.more.resume.is_none() {
+            if r.is_err() && at.is_none() {
                 let _ = std::fs::remove_dir_all(&dir);
             }
             r
@@ -627,7 +664,17 @@ impl Maker {
             fresh(versions::write_json(&dir.join("settings.json"), &own))?;
         }
         let (merged, _, _) = merged_settings_from(&dir.join("settings.json"), flow_json.as_deref());
-        let ask_agent = note.is_some() && req.changes.is_empty();
+        let ask_agent = note.is_some() && req.changes.is_empty() && req.more.draw.is_none();
+        // what is drawn now, and what version.json then says of the drawings
+        let (sheets, drawings) = match req.more.draw {
+            None | Some(Draw::Pick { .. }) => (vec![], None),
+            Some(d) => {
+                let first = merged["seed"].as_u64().unwrap_or_else(random_seed);
+                let rest = matches!(d, Draw::More { rest: true, .. });
+                let (now, all) = draws::next(&asset, resumed.as_ref(), first, rest)?;
+                (now, Some(all))
+            }
+        };
         let why = match &note {
             _ if !changes.is_empty() => Why {
                 kind: WhyKind::Note,
@@ -691,20 +738,45 @@ impl Maker {
             from: base.as_ref().map(|e| e.version.n),
             started: Some(started.clone()),
             went_back_to: None,
+            drawings: drawings.clone(),
         };
         // a version that only waited keeps all it says, but for why it waited
         let v = match resumed {
-            Some(old) => Version {
-                message: None,
-                started: Some(started.clone()),
-                ..old
-            },
+            Some(old) => {
+                let mut v = Version {
+                    message: None,
+                    started: Some(started.clone()),
+                    ..old
+                };
+                if let Some(d) = req.more.draw {
+                    v.state = VersionState::Running;
+                    v.checks = None;
+                    v.drawings = drawings.or(v.drawings);
+                    if let (Draw::Pick { k, .. }, Some(of)) = (d, v.drawings.as_mut()) {
+                        of.picked = Some(k);
+                        v.why.text = format!("{}. Built from drawing {k}", v.why.text);
+                        draws::put_in_place(&asset, n, k)?;
+                        versions::write_json(&dir.join("settings.json"), &own)?;
+                    }
+                }
+                v
+            }
             None => v,
         };
-        fresh(versions::write(&asset, &v))?;
+        fresh(versions::write(&asset, &v)).inspect_err(|_| {
+            if matches!(req.more.draw, Some(Draw::Pick { .. })) {
+                let _ = std::fs::remove_dir_all(dir.join("concept")); // it still waits, with nothing picked
+            }
+        })?;
         let stop = Arc::new(AtomicBool::new(false));
         let agent_pid = Arc::new(AtomicI32::new(0));
+        let steps = if sheets.is_empty() {
+            steps_of(&merged)
+        } else {
+            vec!["concept".to_string()]
+        };
         *g = Some(Making {
+            picked: false,
             info: MakingInfo {
                 asset: asset.display().to_string(),
                 name: name.clone(),
@@ -713,14 +785,15 @@ impl Maker {
                 run: None,
                 step: None,
                 started,
-                steps: steps_of(&merged),
+                steps: steps.clone(),
                 note: ask_agent,
                 done: 0.0,
                 long: false,
                 detail: None,
+                draws: !sheets.is_empty(),
                 stopping: false,
             },
-            bar: Bar::new(&steps_of(&merged), ask_agent),
+            bar: Bar::new(&steps, ask_agent),
             asset: asset.clone(),
             agent_pid: agent_pid.clone(),
             stop: stop.clone(),
@@ -730,7 +803,12 @@ impl Maker {
         self.update(&asset, n, sink.as_ref(), |_| {});
 
         let Some(note) = note.filter(|_| ask_agent) else {
-            self.start_run(gate, runner, &asset, n, reuse_from.as_deref(), sink)?;
+            let how = match req.more.draw {
+                None => How::Whole(reuse_from.as_deref()),
+                Some(Draw::Pick { .. }) => How::Picked,
+                Some(_) => How::Draws(draws::argument(&sheets)),
+            };
+            self.start_run(gate, runner, &asset, n, how, sink)?;
             return Ok(n);
         };
         let Some(cfg) = agent::resolve(settings) else {
@@ -895,7 +973,7 @@ impl Maker {
             m.info.steps = steps;
             m.info.done = m.bar.value();
         }
-        if let Err(e) = self.start_run(gate, runner, asset, n, reuse_from, sink.clone()) {
+        if let Err(e) = self.start_run(gate, runner, asset, n, How::Whole(reuse_from), sink.clone()) {
             eprintln!("make {n}: {e}");
         }
     }
@@ -907,27 +985,46 @@ impl Maker {
         runner: &Runner,
         asset: &Path,
         n: u32,
-        reuse_from: Option<&Path>,
+        how: How,
         sink: Arc<dyn Sink>,
     ) -> crate::Result<u64> {
         let settings = &gate.settings;
         let dir = versions::dir_of(asset, n);
         let make_asset = settings.make_asset().unwrap_or_default();
-        let spec = flow::make_version_command(
+        let mut spec = flow::make_version_command(
             &settings.python(),
             &make_asset,
             asset,
             &dir,
             &dir.join("settings.json"),
-            reuse_from,
+            match how {
+                How::Whole(reuse_from) => reuse_from,
+                _ => None,
+            },
             &gate.env(),
         );
+        let draws = matches!(how, How::Draws(_));
+        match how {
+            How::Whole(_) => {}
+            How::Draws(sheets) => spec.args.extend(["--draw".into(), sheets]),
+            How::Picked => spec.args.push("--as-drawn".into()),
+        }
+        let log = dir.join("run.log");
         let vs = Arc::new(VersionSink {
             inner: sink.clone(),
             maker: self.clone(),
             asset: asset.to_path_buf(),
             n,
-            log: Mutex::new(std::fs::File::create(dir.join("run.log")).ok()),
+            draws,
+            log: Mutex::new(
+                std::fs::File::options()
+                    .create(true)
+                    .write(true)
+                    .truncate(!draws) // four more go on in the same log
+                    .append(draws)
+                    .open(log)
+                    .ok(),
+            ),
             checks: Mutex::new(Checks::default()),
             first_fail: Mutex::new(None),
             last_err: Mutex::new(None),
@@ -960,6 +1057,29 @@ impl Maker {
         }
     }
 
+    /// Version `n` stops waiting for a pick (service.rs has looked that it does).
+    pub fn stop_waiting(&self, asset: &Path, n: u32, sink: &dyn Sink) {
+        self.update(asset, n, sink, |v| {
+            v.state = VersionState::Stopped;
+            v.message = Some(trouble::STOPPED.into());
+        });
+    }
+
+    /// Stop version `n`'s drawing run, if that is what runs, because one of its drawings was picked. Its build is never
+    /// stopped by this.
+    pub fn stop_drawing(&self, runner: &Runner, asset: &Path, n: u32) {
+        if let Some(m) = self.making.lock().unwrap().as_mut()
+            && m.asset == asset
+            && m.info.n == n
+            && m.info.draws
+        {
+            m.picked = true;
+        } else {
+            return;
+        }
+        let _ = self.stop(runner, Some((asset, n)));
+    }
+
     /// Stop the make going on: the agent's process group, or the run's. `only`: this version's make and no other, so one
     /// that began meanwhile is left alone.
     pub fn stop(&self, runner: &Runner, only: Option<(&Path, u32)>) -> crate::Result<()> {
@@ -985,6 +1105,16 @@ impl Maker {
     }
 }
 
+/// How make-asset is run for a version.
+enum How<'a> {
+    /// All of it, with what can be reused from another version's folder.
+    Whole(Option<&'a Path>),
+    /// Only drawings, to pick from: `--draw`'s argument.
+    Draws(String),
+    /// All of it from the drawing that lies in the version's folder, never drawn again.
+    Picked,
+}
+
 /// Passes run events on, tagged with the version, while keeping its run log, counting its checks and writing
 /// version.json when the run ends.
 struct VersionSink {
@@ -992,6 +1122,8 @@ struct VersionSink {
     maker: Maker,
     asset: PathBuf,
     n: u32,
+    /// This run draws several to pick from.
+    draws: bool,
     log: Mutex<Option<std::fs::File>>,
     checks: Mutex<Checks>,
     /// The first failed check, else the last line on stderr: the plain reason a run failed.
@@ -1020,7 +1152,7 @@ impl VersionSink {
         f(m);
         let was = m.info.done;
         m.info.done = m.bar.value();
-        m.info.long = m.bar.long();
+        m.info.long = m.bar.long() && !m.info.draws;
         Some((m.info.done, m.info.done > was))
     }
 }
@@ -1110,8 +1242,21 @@ impl Sink for VersionSink {
                     .clone()
                     .or_else(|| self.last_err.lock().unwrap().clone());
                 let full = self.full.lock().unwrap().clone();
+                let picked = self.draws
+                    && self
+                        .maker
+                        .making
+                        .lock()
+                        .unwrap()
+                        .as_ref()
+                        .is_some_and(|m| m.picked);
                 self.maker
                     .update(&self.asset, self.n, self.inner.as_ref(), |v| {
+                        if self.draws && (*ok || picked) {
+                            v.state = VersionState::WaitingForPick;
+                            v.message = None;
+                            return;
+                        }
                         v.state = if *ok {
                             VersionState::Done
                         } else if *cancelled {
@@ -1120,7 +1265,8 @@ impl Sink for VersionSink {
                             VersionState::Failed
                         };
                         v.made = ok.then(versions::now);
-                        v.checks = Some(checks);
+                        // the drawings' own checks are with each of them
+                        v.checks = (!self.draws).then_some(checks);
                         v.engine_files_at = (*ok && engine.is_dir()).then(versions::now);
                         v.message = if *cancelled {
                             Some(self.maker.stopped_message(trouble::STOPPED))

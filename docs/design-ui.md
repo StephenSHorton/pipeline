@@ -167,7 +167,7 @@ pieces are expected on the main path. The budget slider and map chips may return
 With no asset and no set to open, the window holds the Make field in its middle and nothing else to decide:
 
 - the heading "What do you want to make?" and one box (720px): words (Enter makes, Shift and Enter starts a new line),
-  "Choose a picture or model" (the Mac's file picker), the texture size, and **Make**, the only yellow button, off until
+  "Choose a picture or model" (the Mac's file picker), "Draw 4, I'll pick" (below), the texture size, and **Make**, the only yellow button, off until
   there are words or a file. The keyboard starts in the words;
 - under it "Or drop a picture or model anywhere in this window." A refused make says why in that place, with its link
   ("Open Settings", "Make again"), and what was typed stays;
@@ -189,6 +189,8 @@ screen: an app that has opened something opens the last asset, or its set when t
   asset below (D30). Drop a picture or a model file, or type words, then "Make new". No kind picker. Between the field and
   Make new stands the one choice, the new asset's **texture size** ("Texture 512 px", a list of 128, 256, 512 and 1024 px,
   D28). It is back at 512 px once a make starts; a refused make keeps it, like the words in the field.
+  **"Draw 4, I'll pick"** (D74) is a small checkbox before the texture size, here and on the start screen: off, and off again once a make starts. It is
+  gone while a model file is in the field. In a narrow bar, and with makes in line, its words are "Draw 4".
   The paperclip opens the Mac's file picker, and a file dropped anywhere on the window lands in the field ("Drop to make"
   shows there while it is held over the window). A file waits in the field, in place of the words, until Make; taking it
   out brings the words back. A file that was moved or deleted before Make is refused ("No such file: ..."), never read as
@@ -205,7 +207,7 @@ screen: an app that has opened something opens the last asset, or its set when t
   field's hint shortens last: only while something is made, in a window under about 1200 px, or 1320 px with other makes in
   line. There is no room for both there, and what is being made must never lie over Make new.
 - **"Needs you"** with a count, a menu of what waits on Stephen (a finished version to judge, an asset's newest
-  version that failed or was cut off by the app closing, a note nobody could read, makes held in line, an agent asking to
+  version that failed or was cut off by the app closing, a note nobody could read, drawings to pick from (D74), makes held in line, an agent asking to
   show him something, D19, D58). A failure counts until something newer is made of that asset. It is a menu, never a page; a long one
   stays in the window and scrolls.
 - **Settings.**
@@ -322,6 +324,19 @@ and when the make is still there 15 seconds later the message line says so and S
   until the note has words. It stops this make and makes the next version in its place, before anything that waits in line.
 - **The grey cut** is headed "Version 1 · not painted yet".
 
+**Drawings to pick from** (D74). A version made with "Draw 4, I'll pick" shows its drawings where the model will be, and the
+views, the what-changed line, the view controls and the decision bar are away until one is picked: there is no model to look at or judge yet.
+
+- **Two by two**, each sheet as large as the room gives (about 380px at 1440 x 900, 300px at 1200 x 760), with its words
+  beside it, not under it: "Drawing 2", what the checks found ("Left view is cut off at the edge of its picture"), and "Build
+  this one". The whole tile is the button. One whose front view is not usable says "Cannot be built".
+- **While they are drawn** the step line stands on top with its Stop. The one being drawn has the pixel grid; a finished one can be pressed at once.
+- **Waiting:** "Draw 4 more" and "Stop" under them, and nothing yellow. Four more come first in the list; it scrolls.
+- **Picked while something else is made:** that tile says "Waits in line", and so does the version's row. Another press changes
+  the pick.
+- **Stopped, failed or cut off:** the line under them says it, with Start again. What was drawn can still be picked.
+- Once the build starts it looks like any first make, the drawing on the left.
+
 **Makes wait in line** (D30). Make, Make new and Try again always work: while something is being made, what they ask for
 waits. Makes still run strictly one at a time.
 
@@ -380,7 +395,7 @@ what-changed line.
   tall as its words. Enter or leaving it saves.
 - **Pieces**, the first tab (D30): every piece as a card with a picture, its name in words and how it stands. A click opens
   its light table, on the version that waits if one does.
-  - What waits on him comes first, edged in ink: "Ready to judge · Version 6", "Version 3 failed", "Version 4 not started".
+  - What waits on him comes first, edged in ink: "Ready to judge · Version 6", "Version 3 failed", "Version 4 not started", "Pick a drawing · Version 1".
     Then the one being made ("Making · painting"), then the rest by name ("Version 8 · accepted"). These are the rules of
     Needs you. A version made by going back never waits for him: he chose it himself.
   - The picture is of the version there is to judge, else the accepted one, else the newest with a model. It is drawn like

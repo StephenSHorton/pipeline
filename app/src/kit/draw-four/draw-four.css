@@ -1,0 +1,43 @@
+/* Draw 4, I'll pick (kit/draw-four). */
+.drf {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  height: 30px;
+  padding: 0 6px;
+  border-radius: var(--r);
+  font: 400 12px/1 var(--font-ui);
+  white-space: nowrap;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.drf:hover,
+.drf[data-force~="hover"],
+.drf:has([aria-checked="true"]) {
+  color: var(--ink);
+}
+.drf-box {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 1px solid var(--ink-2);
+  border-radius: var(--r);
+  background: var(--body);
+  color: var(--on-accent);
+  cursor: pointer;
+}
+.drf-box[aria-checked="true"] {
+  border-color: var(--ink);
+  background: var(--ink);
+}
+.drf-check {
+  display: grid;
+}
+.drf[data-force~="focus"] .drf-box {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

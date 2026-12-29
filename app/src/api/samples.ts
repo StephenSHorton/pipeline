@@ -194,6 +194,13 @@ export const SAMPLE_LINE: Waiting[] = [
   waiting({ id: "3", asset: "sample/crate", name: "crate", size: 1024, from: 2 }),
 ];
 
+/** The same with a new asset that draws four to pick from, and a picked one (D74). */
+export const SAMPLE_PICKS: Waiting[] = [
+  waiting({ id: "1", name: "a tin milk churn with a dented lid", draws: true }),
+  waiting({ id: "2", asset: "sample/cart", name: "cart", again: 1, pick: 3 }),
+  waiting({ id: "3", asset: "sample/lamp", name: "lamp", again: 1, draws: true }),
+];
+
 /** Version 6 after going back to Version 2: a copy of it, marked. */
 export const SAMPLE_WENT_BACK: Version = {
   n: 6,

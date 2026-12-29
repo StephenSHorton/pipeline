@@ -38,6 +38,8 @@ pub struct Piece {
     /// even under newer failed or stopped versions. Going back is a judgement too: a version made by it is never the
     /// one to judge, and neither is anything older than it.
     pub to_judge: Option<u32>,
+    /// The newest version, when its drawings wait for the person to pick one (D74). Filled in by the service.
+    pub to_pick: Option<ToPick>,
     /// The newest version, when it failed or the app closed during it. Filled in by the service. One the person stopped
     /// is not here.
     pub failed: Option<Failed>,
@@ -53,6 +55,13 @@ pub struct Picture {
     pub n: u32,
     #[serde(flatten)]
     pub model: ShownModel,
+}
+
+/// A version whose drawings wait for a pick, and how many there are to pick from.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ToPick {
+    pub n: u32,
+    pub drawings: usize,
 }
 
 /// A newest version that did not finish, for "Needs you".
@@ -341,6 +350,7 @@ pub fn list_set(
                 stem,
                 waiting,
                 to_judge,
+                to_pick: None,
                 failed: None,
                 height: HeightView::default(),
                 picture,
@@ -383,6 +393,7 @@ mod tests {
                 from: None,
                 started: None,
                 went_back_to: None,
+                drawings: None,
             },
         )
         .unwrap();

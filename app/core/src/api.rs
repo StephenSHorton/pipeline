@@ -397,7 +397,7 @@ fn build() -> Vec<Command> {
             |svc, _, _, _| to(Ok(svc.last_place()))),
         // ---- versions ----
         row("list_versions", "Versions", "An asset's versions, oldest first, with the model and drawing each shows",
-            props(json!({"asset": asset()}), &["asset"]), "Version[] (version.json + dir, legacy, model, drawing, source, trouble, files)",
+            props(json!({"asset": asset()}), &["asset"]), "Version[] (version.json + dir, legacy, model, drawing, sheets, source, trouble, files)",
             json!({"asset": "/path/to/My set/dog"}), |svc, _, a, _| to(svc.list_versions(&s(a, "asset")))),
         row("read_version", "Versions", "One version with what its folder holds", asset_n(),
             "the version + outputs (an AssetState)", json!({"asset": "/path/to/My set/dog", "n": 2}),
@@ -432,16 +432,33 @@ fn build() -> Vec<Command> {
         row("try_again", "Make", "Make a version that did not finish again, the way its trouble says", asset_n(),
             "{n, asset, waits}", json!({"asset": "/path/to/My set/dog", "n": 3}),
             |svc, _, a, ctx| to(svc.try_again(&s(a, "asset"), n(a, "n")?, ctx.sink.clone()))),
-        row("waiting_makes", "Make", "The makes waiting in line", none(), "[{id, asset, name, note, from, again, reads, size, by, since, held, problem}]",
+        row("waiting_makes", "Make", "The makes waiting in line", none(), "[{id, asset, name, note, from, again, reads, draws, pick, size, by, since, held, problem}]",
             json!({}), |svc, _, _, _| to(Ok(svc.waiting_makes()))),
         row("remove_waiting", "Make", "Take a make out of the line", props(json!({"id": t("string", "its id in the line")}), &["id"]),
             "null", json!({"id": "1"}), |svc, _, a, ctx| to(svc.remove_waiting(&s(a, "id"), ctx.sink.clone()))),
         row("start_waiting", "Make", "Start a held make (or all of them)", props(json!({"id": t("string", "its id; none: all that are held")}), &[]),
             "null", json!({}), |svc, _, a, ctx| to(svc.start_waiting(a["id"].as_str(), ctx.sink.clone()))),
         row("start_make_from_file", "Make", "A new asset from a model file, a picture or words, and its Version 1",
-            props(json!({"path": t("string", "a .glb, a picture, or the words"), "set": set(), "size": t("integer", "texture size")}), &["path"]),
+            props(json!({"path": t("string", "a .glb, a picture, or the words"), "set": set(), "size": t("integer", "texture size"),
+                "pick": t("boolean", "draw four and wait for a pick, then build only that one (words or a picture)")}), &["path"]),
             "{ok, message, asset, n, waits, needs}", json!({"path": "a rusty lantern"}),
-            |svc, _, a, ctx| to(svc.start_make_from_file(&s(a, "path"), a["set"].as_str(), a.get("size").filter(|v| !v.is_null()), ctx.sink.clone()))),
+            |svc, _, a, ctx| to(svc.start_make(&s(a, "path"), a["set"].as_str(), a.get("size").filter(|v| !v.is_null()), a["pick"] == true, ctx.sink.clone())))
+            .help("With `pick` Version 1 draws four drawings from four seeds and then waits (state waiting_for_pick); other makes run meanwhile. \
+list_versions has them under `sheets`: `sheet` is the picture with the four views (read_file), `usable`, and `says`, what the checks found. pick_drawing builds \
+one, also before the others are finished; draw_more draws four more; stop_picking ends the wait. Refused for a model file: it has no drawing."),
+        row("pick_drawing", "Make", "Build a version from one of its drawings, exactly as it was drawn",
+            props(json!({"asset": asset(), "n": version_n(), "k": {"type": "integer", "minimum": 1, "description": "the drawing's number, as list_versions has it"}}), &["asset", "n", "k"]),
+            "{n, asset, waits}", json!({"asset": "/path/to/My set/lantern", "n": 1, "k": 3}),
+            |svc, _, a, ctx| to(svc.pick_drawing(&s(a, "asset"), n(a, "n")?, n(a, "k")?, ctx.sink.clone())))
+            .help("For a version made with `pick`. Nothing is drawn again: its seed, sheet and views are the ones you saw. The build takes its turn in line \
+(`waits`), and drawings still being made are stopped. Until the build starts another pick replaces this one. Refused: a drawing that is not finished, one whose \
+front view cannot be used, and a version that was built from a drawing already."),
+        row("draw_more", "Make", "Draw four more drawings to pick from, beside the ones a version has", asset_n(),
+            "{n, asset, waits}", json!({"asset": "/path/to/My set/lantern", "n": 1}),
+            |svc, _, a, ctx| to(svc.draw_more(&s(a, "asset"), n(a, "n")?, ctx.sink.clone()))),
+        row("stop_picking", "Make", "Stop waiting for a pick; the drawings stay and one can still be picked", asset_n(),
+            "null", json!({"asset": "/path/to/My set/lantern", "n": 1}),
+            |svc, _, a, ctx| to(svc.stop_picking(&s(a, "asset"), n(a, "n")?, ctx.sink.clone()))),
         // ---- heights and game files ----
         row("read_height", "Height", "An asset's real height (D31)", props(json!({"asset": asset()}), &["asset"]),
             "{metres, by, said_by, asking}", json!({"asset": "/path/to/My set/dog"}), |svc, _, a, _| to(svc.read_height(&s(a, "asset")))),
