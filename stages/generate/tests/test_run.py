@@ -29,6 +29,9 @@ def views_of(call: list[str]) -> list[str]:
 
 def test_four_views_exact_commands(tmp_path, fake_cli):
     cj = write_concept(tmp_path / "concept")
+    con = json.loads(cj.read_text())
+    next(v for v in con["views"] if v["id"] == "right")["angle"] = 45  # a side drawn three-quarter on (D63)
+    cj.write_text(json.dumps(con))
     out = tmp_path / "gen"
     p = run("--out", out, "--key", "abc", "--seed", 1418210377, "--concept", cj, "--views", "front,right,back,left")
     assert p.returncode == 0, p.stdout + p.stderr
@@ -44,6 +47,7 @@ def test_four_views_exact_commands(tmp_path, fake_cli):
     doc = json.loads((out / "generate.json").read_text())
     assert doc["key"] == "abc" and doc["seed"] == 1418210377 and doc["faces"] == 190000 and doc["res"] == 1024
     assert [(v["id"], v["azimuth"]) for v in doc["views"]] == [("front", 0), ("left", 90), ("back", 180), ("right", 270)]
+    assert [v.get("angle") for v in doc["views"]] == [None, None, None, 45]  # kept for the source step, not given to the model
     assert doc["peak_bytes"] > 0 and doc["triangles"] == 768 and doc["trellis_cli_sha256"]
     assert doc["generator"] == "trellis2" and doc["command"][-1] == str(out / "source.glb")
     assert (out / "trellis.log").read_text().count("+ ") == 2

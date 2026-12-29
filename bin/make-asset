@@ -76,7 +76,7 @@ sys.path.insert(0, str(ST / "common"))
 import kinds  # noqa: E402
 
 SCULTA_MAX_FACES = 200000  # sculta's import limit; the source check holds every source to it
-CONCEPT_V, GENERATE_V, DELIGHT_V = 5, 1, 1  # raise when a step's code changes its output (the reuse keys carry them)
+CONCEPT_V, GENERATE_V, DELIGHT_V = 6, 1, 1  # raise when a step's code changes its output (the reuse keys carry them)
 DELIGHT_CODE = ("delit.sh", "render.py", "infer.py", "fuse.py", "lane.py", "look_ok.py")  # what makes the light estimate
 FINISH_ONLY = {"STRENGTH", "OTHER", "TAME", "LIFT"}  # delight settings that only finish.py reads, after the estimate
 STEPS = ["concept", "generate", "source", "unspill", "delight", "match", "parts", "reduce", "unwrap", "bake", "inspect", "master", "sbox", "unreal", "roblox", "verify"]
@@ -155,6 +155,11 @@ def replay(step: str, doc: dict, name: str) -> None:
     elif rows is None:
         rows = [{"status": "warn", "tag": "clean", "text": f"{v['id']}: {v['clean']['warn']}"} for v in doc.get("views", []) if (v.get("clean") or {}).get("warn")]
         rows += [{"status": "ok", "text": f"built {doc['triangles']:,} triangles from {len(doc.get('views', []))} view(s)"}] if doc.get("triangles") else []
+    if step == "concept" and doc.get("kind") and "angles" not in doc:  # drawn before D63: the farm horse said "four views
+        # agree" with both sides drawn three-quarter on, so that line is not said again for a creature
+        rows = [{"status": "warn", "text": "the four views match each other, but this drawing is from before the angle of a creature's "
+                 "sides was checked: they may be three-quarter views. Look at them; a new seed draws them square-on"}
+                if r["text"] == "four views agree" else r for r in rows]
     for r in rows:
         if r["status"] in ("ok", "warn", "FAIL"):
             print(f"  {r['status']:<5} [{r.get('tag', step)}] {r['text']} (reused from {name})", flush=True)
@@ -192,7 +197,7 @@ def reuse(step: str, key: str, base: Path | None, dest: Path) -> bool:
 
 def same_drawing(old_key: str, *folders: Path | None) -> bool:
     """CONCEPT_V 3 to 5 changed only what is done when the two side views do not agree (and the pose of "a hen with cream
-    feathers", taken for a thing before 5). An older drawing keeps its key,
+    feathers", taken for a thing before 5); 6 changed the words for creatures (square-on sides, D63), which a new seed uses. An older drawing keeps its key,
     so a change to a later setting (delight, triangles, texture size) keeps the drawing and the mesh the person was looking
     at. One with the side flaw would be drawn differently now; that is said, and a new seed draws it again."""
     for d in folders:

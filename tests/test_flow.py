@@ -433,6 +433,18 @@ def test_records_from_before_rows_say_their_warnings_too(capsys):
     assert "left out back: empty:back" in out[2] and "[clean] front: fringe colour left: 376" in out[4]
 
 
+def test_an_older_creature_drawing_is_not_said_to_agree_again(capsys):
+    """The farm horse's record says "four views agree" and both its sides are three-quarter views (D63)."""
+    m = load_make()
+    rows = [{"status": "ok", "text": "four views agree"}, {"status": "ok", "text": "4 views for Generate"}]
+    m.replay("concept", {"kind": "quadruped", "rows": rows}, "Version 1")
+    out = capsys.readouterr().out
+    assert "four views agree" not in out and "warn  [concept] the four views match each other" in out and "4 views for Generate" in out
+    for doc in ({"kind": None, "rows": rows}, {"kind": "quadruped", "angles": {"right": 2, "left": 3}, "rows": rows}):
+        m.replay("concept", doc, "Version 1")
+        assert "ok    [concept] four views agree" in capsys.readouterr().out
+
+
 def test_seed_or_brief_change_draws_again(tmp_path, tools):
     a = gen_asset(tmp_path)
     version(a, tools, 1)
@@ -655,7 +667,7 @@ def test_only_a_model_run_waits_for_the_lock(lit, tmp_path, monkeypatch):
 
 
 # a drawing made before the side views were told apart -------------------------------------------------------------------------
-@pytest.mark.parametrize("old_v", (3, 4))
+@pytest.mark.parametrize("old_v", (3, 5))
 @pytest.mark.parametrize("flaws, told", [([], False), (["colour"], False), (["side"], True)])
 def test_an_older_drawing_is_kept_and_an_old_side_rule_is_named(tmp_path, tools, flaws, told, old_v):
     a = gen_asset(tmp_path)
@@ -663,8 +675,8 @@ def test_an_older_drawing_is_kept_and_an_old_side_rule_is_named(tmp_path, tools,
     version(a, tools, 1)
     con, gen = a / "takes/1/concept/concept.json", a / "takes/1/generate/generate.json"
     # rewrite Version 1 as the old code keyed it
-    src = MAKE.read_text().replace("CONCEPT_V, GENERATE_V, DELIGHT_V = 5, 1, 1", "CONCEPT_V, GENERATE_V, DELIGHT_V = %d, 1, 1" % old_v)
-    assert m.CONCEPT_V == 5 and src != MAKE.read_text()
+    src = MAKE.read_text().replace("CONCEPT_V, GENERATE_V, DELIGHT_V = 6, 1, 1", "CONCEPT_V, GENERATE_V, DELIGHT_V = %d, 1, 1" % old_v)
+    assert m.CONCEPT_V == 6 and src != MAKE.read_text()
     old = tmp_path / "bin" / "make-asset"
     old.parent.mkdir()
     old.write_text(src.replace("Path(__file__).resolve().parents[1]", f"Path({str(ROOT)!r})"))

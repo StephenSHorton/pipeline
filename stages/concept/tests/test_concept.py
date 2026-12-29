@@ -65,7 +65,8 @@ def test_prompt_creature_pose_and_picture_lead():
     assert kind == "avian"
     assert p.startswith("Redraw the subject of this picture")
     assert "Style:" not in p
-    assert "its head at the right and its tail at the left" in p
+    # another model draws from a picture; asked for elevations it drew two of five hens' backs from above (D63)
+    assert "its head at the right and its tail at the left" in p and "elevation" not in p and "Character turnaround sheet" in p
     assert "mid grey #8C8C8C" in p and "magenta" not in p.lower()
 
 
@@ -204,6 +205,120 @@ def test_side_iou_mirror():
     a[5:15, 50:70] = True
     assert S.side_iou(a, np.fliplr(a)) > 0.99
     assert S.side_iou(a, a) < 0.9
+
+
+# ---------------------------------------------------------------- the angle of a creature's sides (decisions.md D63)
+
+def test_creature_sides_are_asked_for_square_on():
+    """"Turned to face RIGHT" alone drew the farm horse, dog and pig from three-quarter on."""
+    for words, kind in (("Horse", "quadruped"), ("a hen", "avian")):
+        p, k = full_prompt(words, None, "#C8C8C8", False)
+        assert k == kind
+        assert "straight side elevation of its right side in strict profile, the whole creature turned to face RIGHT" in p
+        assert "straight side elevation of its left side in strict profile, the whole creature turned to face LEFT" in p
+        assert "never a three-quarter view" in p and "face in opposite directions" in p and "The head points straight along the body" in p
+
+
+def beast(turns: dict[str, float], size: int = 1152, floor: bool = True) -> Image.Image:
+    """A sheet of a boxy four-legged animal as a camera sees it. turns: degrees each side view is off square-on, above 0
+    with the front end toward the viewer."""
+    im = Image.fromarray(np.full((size, size, 3), 200, np.uint8))
+    d = ImageDraw.Draw(im)
+    c = size // 2
+    camera = {"front": 0, "right": 270 + turns.get("right", 0), "back": 180, "left": 90 - turns.get("left", 0)}
+
+    def box(centre, half):
+        x, y, z = (np.array([centre[i] - half[i], centre[i] + half[i]]) for i in range(3))
+        return np.array([(a, b, e) for a in x for b in y for e in z])
+    legs = [box((x, .25, z), (.06, .25, .06)) for x in (-.15, .15) for z in (-.38, .38)]
+    parts = legs + [box((0, .65, 0), (.2, .17, .5)), box((0, .95, .6), (.09, .12, .2))]
+    for i, p in enumerate(PANELS):
+        a = np.radians(camera[p])
+        toward, right = np.array([np.sin(a), 0, np.cos(a)]), np.array([np.cos(a), 0, -np.sin(a)])
+
+        def seen(P):
+            k = 4.5 / (4.5 - P @ toward) * c * .6  # a camera 4.5 heights away, at half the animal's height
+            return np.stack([(i % 2) * c + c / 2 + (P @ right) * k, (i // 2) * c + c * .53 - (P[:, 1] - .56) * k], 1)
+        if floor:  # a soft shadow under it, as the drawer paints one
+            u = seen(box((0, .0, 0), (.3, .001, .55)))
+            d.ellipse((*u.min(0), *u.max(0)), fill=(172, 172, 172))
+        for part in sorted(parts, key=lambda P: (P @ toward).mean()):
+            u = seen(part)
+            hull = [u[j] for j in hull_of(u)]
+            d.polygon([tuple(q) for q in hull], fill=(150, 80, 60))
+    return im
+
+
+def hull_of(u: np.ndarray) -> list[int]:
+    from scipy.spatial import ConvexHull
+    return list(ConvexHull(u).vertices)
+
+
+@pytest.mark.parametrize("floor", [False, True])
+def test_the_feet_say_from_which_angle_a_side_was_drawn(floor):
+    r = S.check_sheet(beast({}, floor=floor), creature=True, four_legs=True)
+    assert r["flaws"] == [] and all(abs(a) <= 5 for a in r["angles"].values()), (r["flaws"], r["angles"])
+    r = S.check_sheet(beast({"right": 40, "left": -35}, floor=floor), creature=True, four_legs=True)
+    assert 28 <= r["angles"]["right"] <= 55 and -50 <= r["angles"]["left"] <= -23, r["angles"]
+    assert {"angle:right", "angle:left"} <= set(r["flaws"])
+    assert not any(f.startswith("angle") for fs in r["view_flaws"].values() for f in fs)  # still used: the best there is
+    square, turned = S.check_sheet(beast({}), True, True), S.check_sheet(beast({"right": 40}), True, True)
+    assert S.score(square) < S.score(turned)
+    assert S.check_sheet(beast({"right": 40}), creature=True)["angles"] == {}  # two legs or a thing: the feet say nothing
+
+
+def test_a_three_quarter_side_is_said_and_drawn_again(tmp_path, capsys, monkeypatch):
+    sheets = [beast({"right": 40, "left": 40}), beast({})]
+    monkeypatch.setattr(drawers, "stub_draw", lambda *a: sheets[min(a[5], len(sheets) - 1)])
+    code, doc, text = run(tmp_path / "a", "--prompt", "a horse", "--redraws", "0", capsys=capsys)
+    assert code == 0 and doc["consistent"] is False and "views agree" not in text
+    assert "the right view is a three-quarter view, drawn about" in text and "front end toward the viewer" in text
+    assert [v["id"] for v in doc["views"]] == list(PANELS) and doc["left_out"] == []
+    assert next(v for v in doc["views"] if v["id"] == "right")["angle"] == doc["angles"]["right"] > 15
+    code, doc, text = run(tmp_path / "b", "--prompt", "a horse", "--redraws", "1", capsys=capsys)
+    assert len(doc["seeds_tried"]) == 2 and doc["flaws"] == [] and "angle" not in doc["not_checked"]
+    assert "ok    [concept] four views agree, both sides square-on" in text
+
+
+def test_a_side_turned_too_far_to_read_is_a_warning(tmp_path, capsys, monkeypatch):
+    """Past about 50 degrees the pairs of feet run together: that sheet must not pass as fine, nor win over a square one."""
+    lost = beast({"right": 65, "left": 65})
+    r = S.check_sheet(lost, True, True)
+    assert r["angles"] == {"right": None, "left": None}
+    assert S.score({**r, "flaws": []}) > S.score(S.check_sheet(beast({}), True, True))
+    monkeypatch.setattr(drawers, "stub_draw", lambda *a: lost)
+    _, doc, text = run(tmp_path, "--prompt", "a horse", "--redraws", "0", capsys=capsys)
+    assert "views agree" not in text and "warn  [concept] from which angle the right and left views were drawn could not be read" in text
+    assert "angle" in doc["not_checked"]
+
+
+def test_what_the_studio_floor_leaves_in_a_mask_does_not_part_two_sides_that_match():
+    """A true pair of horse sides was called different (0.47): the masks held the ground under the belly and a
+    bit of the horizon far out at an edge."""
+    im = beast({})
+    rgb, key = np.asarray(im), S.ground_key(im)
+    r = S.check_sheet(im, True, True)
+    cell = {v["id"]: rgb[v["cell"][1]:v["cell"][3], v["cell"][0]:v["cell"][2]] for v in r["views"]}
+    right, left = r["masks"]["right"].copy(), r["masks"]["left"].copy()
+    ys, xs = np.nonzero(right)
+    right[(ys.min() + ys.max()) // 2:ys.max() - 4, xs.min() + 60:xs.max() - 60] = True  # closed in by a shadow
+    for m in (right, left):  # out to the left in both, so they move apart when one is mirrored
+        bottom = np.nonzero(m)[0].max()
+        m[bottom - 3:bottom, :200] = True
+    assert S.side_iou(right, left) < S.SIDE_IOU
+    assert S.side_iou(S.body_only(cell["right"], right, key), S.body_only(cell["left"], left, key)) > 0.8
+    d = ImageDraw.Draw(im)  # and on a whole sheet: a strip of horizon to the left of both sides
+    for v in r["views"]:
+        if v["id"] in ("right", "left"):
+            x, y = v["cell"][0] + v["bbox"][0], v["cell"][1] + v["bbox"][3]
+            d.rectangle((x - 75, y - 7, x + 40, y - 5), fill=(90, 90, 90))
+    r = S.check_sheet(im, True, True)
+    assert r["flaws"] == [] and r["checks"]["side_iou"] > 0.9
+
+
+def test_a_birds_sides_are_not_said_to_be_square_on(tmp_path, capsys):
+    _, doc, text = run(tmp_path, "--prompt", "a hen", "--redraws", "0", capsys=capsys)
+    assert "four views agree" not in text and "could not be checked" in text and "angle" in doc["not_checked"]
 
 
 # ---------------------------------------------------------------- run.py end to end

@@ -747,7 +747,8 @@ Check lines (the run counts them, the app shows them):
   and block shapes.
 - **Proportions, generated sources:** the mesh's width and length over its height against the drawn ones, once the line
   is known. `ok [source] proportions as drawn: width 0.44 of the height (drawn 0.49), length 1.02 of the height (drawn
-  0.98)`, or `warn [source] proportions differ from the drawing: ...` when either is over 20% off (Version 3: length 1.31
+  0.98)`, or `warn [source] proportions differ from the drawing: ...` when either is over 20% off (length is left out, with a `note`, when concept
+  measured a side view more than 15 degrees from square-on; Version 3: length 1.31
   against 0.97). Nothing is rescaled.
 - **Facing, dropped models**: `note [source] facing not checked: longest axis Z`. Nothing turns them; `front` is as
   declared.
@@ -972,9 +973,11 @@ Port **by reading and re-writing** (CLAUDE.md section 7), citing each source as 
   8-bit copy is saved once into `PIPELINE_Q8/<folder>-q8/` and loaded from there afterwards. One drawer per
   process; the process exits before Generate starts (one big model at a time).
 - **Prompt:** for a creature, `Style: <brief>.` (when the set has one) + the words + the ported sheet prompt, with every
-  "magenta #FF00FF" replaced by the `sheet_background` colour named in words ("plain flat light grey #C8C8C8"). Side
-  panels: "View 2 (top right): the creature turned to face RIGHT, its head at the right and its tail at the left"; "View 4
-  (bottom right): ... LEFT". For a **thing** (measured on a milk cart from words, two seeds each):
+  "magenta #FF00FF" replaced by the `sheet_background` colour named in words ("plain flat light grey #C8C8C8"). The
+  views are asked for as elevations: "View 2 (top right): straight side elevation of its right side in strict profile, the whole creature turned to face
+  RIGHT, its head at the right edge and its tail at the left"; "View 4 (bottom right): ... LEFT", with a sentence that every view is square-on (`SHEET_SQUARE`).
+  The older words ("the creature turned to face RIGHT") drew three-quarter views of four-legged animals (decisions.md D63);
+  from a picture, where another model draws, they are kept, because there the new ones drew worse. For a **thing** (measured on a milk cart from words, two seeds each):
   - the words come first, then the brief, then the sheet wording;
   - clauses of the brief that name living things are left out, with a `note` (`brief_left_out` in `concept.json`): the set
     brief "Farmyard animals, chalky whites and barn reds, ..." put a cow in the cart both times, and without that clause
@@ -991,7 +994,18 @@ Port **by reading and re-writing** (CLAUDE.md section 7), citing each source as 
   runs right across (a cart's shafts fill such a row too). A good cart drawing was thrown away before both fixes. Hard flaws, redrawn up to `--redraws` times: `empty:<view>` (under 2% of the cell), `pieces:<view>`,
   `small:<view>` (subject box under **50%** of the cell height; aim 70%, architecture.md fill gate), `colour`
   (Lab distance over 18 from the median), `side` (right against mirrored left IoU under 0.6, or both facing one way), `repeat:<view>`
-  (a creature's side view that is its back or front again). Notes only: `height`, `quarters`, `cloudy`, `shadow`, `repeat` (the same, for a thing).
+  (a creature's side view that is its back or front again), `angle:right` and `angle:left` (a four-legged animal's side view drawn more than 15 degrees
+  from square-on). Notes only: `height`, `quarters`, `cloudy`, `shadow`, `repeat` (the same, for a thing).
+- **From which angle a side view was drawn** (`split.side_angle`, decisions.md D63): a four-legged animal's two nearer feet stand lower in the
+  picture than its two farther ones by the camera's small tilt, so when the front pair stands lower than the hind pair the front end is turned
+  toward the viewer. Rise over the distance between the pairs, over 0.125, is the tangent. `concept.json` keeps `angles` (`{"right": 45, "left": 46}`, `null` when it
+  could not be read, `{}` when it does not apply) and `angle` on the view; plus is the front end toward the viewer, minus the back end. The view is
+  redrawn like any other flaw; if the last sheet still has one it is used, with a `warn`, because a three-quarter view is still a picture of that side.
+  Generate copies `angle` into `generate.json`, and the source step (7.6) then does not compare the model's length with such a view. Not
+  measurable: two-legged creatures, a crocodile whose belly hides its feet, a side turned past 45 to 50 degrees. For a four-legged animal that is a `warn`, for
+  a two-legged one the `ok` line says it.
+- **What the floor leaves in a cut-out:** two true sides that matched were called different (IoU 0.47 and 0.49) for a strip of horizon and the ground under
+  the belly. A pair under 0.6 is now compared again without them (`split.body_only`): 0.93 for both.
 - **Both side views facing one way** (10 of 14 real hen sheets): the one drawn the right way round is kept and its mirror image
   replaces the other. The front and back views say which one that is (`split.which_way`), with no head or tail in it: what the
   front view shows at each height should be at the front end of a side view, and what the back view shows at the back end. The
@@ -1031,10 +1045,13 @@ Port **by reading and re-writing** (CLAUDE.md section 7), citing each source as 
  "model": {"id": "qwen-image-edit-2511", "lora": "Qwen-Image-Edit-2511-Lightning-8steps-V1.0-bf16.safetensors", "steps": 8},
  "seed": 123, "seeds_tried": [123], "size": [1152, 1152], "layout": "grid", "background": "#C8C8C8",
  "views": [{"id": "front", "file": "views/front.png", "azimuth": 0, "cell": [0, 0, 576, 576], "bbox": [...], "fill": 0.71, "area": 0.31}],
- "left_out": [], "mirrored": null, "sides_face": null, "repeats": {}, "rows": [{"status": "ok", "text": "four views agree"}], "flaws": [], "notes": [], "not_checked": ["facing", "likeness"], "consistent": true, "seconds": 74.2}
+ "left_out": [], "mirrored": null, "sides_face": null, "repeats": {}, "angles": {}, "rows": [{"status": "ok", "text": "four views agree"}], "flaws": [], "notes": [], "not_checked": ["facing", "likeness"], "consistent": true, "seconds": 74.2}
 ```
 
-- Check lines: `ok [concept] four views agree` or `warn [concept] <flaw>`; progress per sampler step as
+- Check lines: `ok [concept] four views agree` for a thing; for a creature `ok [concept] four views agree, both sides square-on (right 3 and left 7 degrees off)`, or
+  `ok [concept] the four views match each other; from which angle the sides were drawn could not be checked` (two legs), or `warn [concept] from which angle the
+  right view was drawn could not be read from the feet: ...` (four legs); or `warn [concept] <flaw>`. A drawing from
+  before the angle was measured gets a `warn` in place of its old "four views agree" when it is used again; progress per sampler step as
   `@progress` with `"image": "concept/sheet.png"` once the sheet is written.
 
 ## 9. The app

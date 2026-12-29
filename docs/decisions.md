@@ -1691,6 +1691,59 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   ticks 2.6 degrees at the join. Looking at why the trot first did showed a real slip: the head's nod held still for
   one key and made up for it at the join. That is fixed (`motion.py`).
 
+### D63. From words, an animal's sides are drawn square-on, and the angle of a side view is measured
+
+- **Decision:** from words, a creature's four views are asked for as square-on elevations. The angle a four-legged animal's side views were really
+  drawn from is measured on every sheet; more than 15 degrees is a flaw, drawn again once like any other and named in the log and the app.
+  "Four views agree" is only printed for a creature when both angles were measured and are small.
+- **Why:** the farm horse's sides were drawn 45 degrees off with the front toward the viewer, the dog's and pig's 40 to 51 degrees,
+  and each log said "four views agree". Generate was told they were true sides.
+- **The words:** "the creature turned to face RIGHT" became "straight side elevation of its right side in strict profile, the whole creature
+  turned to face RIGHT, its head at the right edge and its tail at the left", with a sentence on what a side view hides. Side views within 15 degrees, counted by
+  eye and measured, the same seeds for both:
+
+  | from words | old | new |
+  |---|---|---|
+  | horse, 6 seeds | 2 of 12 | 12 of 12 |
+  | dog, 2 seeds | 1 of 4 | 4 of 4 |
+  | pig, 1 seed | 0 of 2 | 2 of 2 |
+
+  One more dog and one more pig, new words only: 4 of 4. Three hens and a penguin (by eye, new words only) had true sides facing opposite ways. In
+  every four-legged sheet the head is in profile and the sides face opposite ways. The far front leg is mostly hidden behind the near one; the front view shows them apart.
+- **From a picture the old words stay.** Another model draws there. Five hens on the same seeds: with the new words two backs were seen
+  from above and all five had both sides facing one way (none and three with the old). So a four-legged animal from a picture can still be drawn
+  three-quarter; the check says so.
+- **The check** (`split.side_angle`, generator.md section 8): the drawer puts its animals on a floor seen slightly from above, so the pair of feet
+  nearer the viewer stands lower. It does not depend on how long the animal is, which the outline does. Square-on sides measured 9 degrees or less,
+  the angled ones 17 and up, and one old horse side 12. The scale (0.125) was set by eye and by the outlines of three farm models, and belongs to a camera
+  tilted about 7 degrees. The farm horse, dog and pig models seen from known angles with that tilt read within 8 degrees of the truth up to 45; a tilt of 4 reads
+  about half to four fifths of it and 11 a fifth to two fifths too much. No drawing says its tilt, so take an angle as rough.
+- **An angle that cannot be read is a warning** for a four-legged animal: past 45 to 50 degrees the two pairs of feet run together, so the worst
+  drawings read as nothing. It is not a flaw (a true side of a crocodile cannot be read either), so by itself it does not draw again.
+- **Also:** two true sides are no longer called different for a strip of horizon in one cut-out; the source step does not call a model too long against a
+  three-quarter drawing (today's horse got that warning, wrongly); `stages/judge/compare.py` puts any version's model beside each
+  view of its drawing, from the angle it was drawn from too.
+- **What it did for the horse** (one seed, all settings as before; today's mesh cut again with the present code came out the same, so the code between is not the cause; 1,106 triangles and 512 px each). Outline shared with the drawing, seen from where each was drawn:
+
+  | | front | left | right | back | length, built and drawn |
+  |---|---|---|---|---|---|
+  | farm horse | 75% | 77% | 76% | 89% | 1.38, not shown by its drawing |
+  | same drawing, real angles given to Generate | 76% | 79% | 78% | 89% | 1.36, not shown by its drawing |
+  | new drawing | 81% | 79% | 79% | 88% | 1.24 and 1.16 |
+
+  By eye the new one is **not better as a whole**. Better: a shorter body on longer, cleaner legs, no brown pit on the back, and all four views
+  colour the paint (both sides had no say before). Worse: a smaller, smeared eye, dark false lines at the mouth, a mane that hardly differs from
+  the coat and no forelock to be seen, and a black lump under the belly, which is the sheath the drawing shows. The tail is a stepped slab in all three.
+  Most of the face is lost after Generate: the dense new model has a clean eye, a forelock and a cream mane. The colour match turns the mane from cream to the
+  coat's pink, though the drawing's mane is cream, and the cut to 1,106 triangles smears the eye and flattens the forelock. That is not changed here.
+- **Giving Generate the real angles changed almost nothing.** The 3D model had already built a believable length from the wrong angles, so
+  `angle` is recorded and not passed on. That is the horse only. The farm dog's sides were turned opposite ways (47 degrees front first, 40 hind first), its tail up in
+  one and down in the other, and it was built short (length 1.07; new dog drawings show 1.23 to 1.32), without a tail and with a deep hollow in its rump. The
+  horse had the most forgiving of the three drawings, so a dog is the better next trial of the new words.
+- **Known limits:** two-legged creatures are not measured, and the log says so. A crocodile did badly both ways: three-quarter and curled with the old words; with the new
+  ones a true side cut off at the picture's edge, facing right in both. That was caught as sides that do not match, but nothing checks for a cut-off
+  subject. No dog or pig was built.
+
 ## Open (not decided)
 
 - **Triangle count per asset class.** Settled for six kinds by D34; a finer split (a small prop against a large one) is open.

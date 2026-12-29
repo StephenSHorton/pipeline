@@ -249,6 +249,10 @@ export type ConceptJson = {
   flaws?: string[];
   notes?: string[];
   not_checked?: string[];
+  /** The creature pose the words gave; null for a thing. */
+  kind?: string | null;
+  /** How far each side view was drawn from square-on, in degrees. Sheets from before it was measured lack it. */
+  angles?: Record<string, number | null>;
   consistent?: boolean;
   seed?: number;
 };
@@ -258,9 +262,10 @@ const VIEW_FLAW: Record<string, string> = {
   pieces: "is in pieces",
   small: "is too small in its panel",
   repeat: "shows the back or front again, not the side",
+  angle: "is drawn at an angle, not straight from the side",
 };
 
-const NOT_CHECKED: Record<string, string> = { facing: "which way it faces", likeness: "likeness to the picture" };
+const NOT_CHECKED: Record<string, string> = { facing: "which way it faces", likeness: "likeness to the picture", angle: "whether the sides are seen straight on" };
 
 /** One flaw code in words: "small:right" is "right view is too small in its panel", "side" the sides disagree. */
 export function flawWords(code: string): string {
@@ -297,7 +302,11 @@ export function sheetLines(c: ConceptJson | null): string[] {
       `${c.mirrored} view is the ${c.mirrored === "left" ? "right" : "left"} one mirrored${c.sides_face === null ? ", a guess: look which way the sides face" : ""}`,
     );
   for (const n of c.notes ?? []) out.push(`note: ${flawWords(n)}`);
-  if (!out.length) out.push(c.consistent === false ? "the views do not agree" : "four views agree");
-  if (c.not_checked?.length) out.push(`not checked: ${c.not_checked.map((n) => NOT_CHECKED[n] ?? n).join(", ")}`);
+  const angles = Object.values(c.angles ?? {});
+  const unmeasured = !!c.kind && (!angles.length || angles.includes(null)); // a creature's sides may be three-quarter views
+  if (!out.length) out.push(c.consistent === false ? "the views do not agree" : unmeasured ? "four views match each other" : "four views agree");
+  const open = [...(c.not_checked ?? [])];
+  if (unmeasured && !open.includes("angle")) open.push("angle");
+  if (open.length) out.push(`not checked: ${open.map((n) => NOT_CHECKED[n] ?? n).join(", ")}`);
   return out;
 }

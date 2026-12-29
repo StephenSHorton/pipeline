@@ -12,7 +12,8 @@ Pipeline does not (Generate cuts each view with BiRefNet, generator.md 7.5).
 
 Hard flaws (a new seed may fix them): empty:<view>, pieces:<view>, small:<view>, colour, side (the side views are
 not mirror images, or they face the same way), repeat:<view> (a creature's side view that is its back or front drawn
-again). For a thing a side that looks like its back is only a note: a box is drawn right that way.
+again), angle:<view> (a four-legged creature's side view drawn from an angle, side_angle; the view is still used). For a
+thing a side that looks like its back is only a note: a box is drawn right that way.
 When both side views face one way, the front and back views say which way that is (which_way).
 Notes only: height, quarters, cloudy, shadow.
 Not checked (no vision model in the registry): facing, likeness, caption.
@@ -47,6 +48,16 @@ ENDS_AGREE = 0.45  # both side views together must fit the front and back this w
 ENDS_APART = 8.0  # mean Lab distance between the front and back views' rows under which they cannot tell the ends apart.
 #                  Hens 18 to 28. A cart whose two ends are alike had 7, and one of its side views pointed the wrong way
 ENDS_SIDE = 4.0  # ... and the same between the two ends of a side view (hens 12 to 21)
+UNDER_SHARE = 0.03  # of a side view's box: a piece of floor in its lower half larger than this is ground, not a pale patch
+FEET_BAND = 0.12  # of the subject's height: a foot ends within this of the lowest one
+FEET_APART = 0.15  # ... and this much empty ground lies between the fore feet and the hind feet
+FEET_SHADE = 0.6  # near the feet, smooth ground-tinted pixels this bright (against the key) are floor in shade, not leg
+FEET_STEP = 22  # as SMOOTH_STEP, for a second look at a shadow with a steeper edge
+FEET_HOLE = 0.002  # of the height squared: a gap in a leg smaller than this is leg
+FEET_SLOPE = 0.125  # how steeply a line on the drawn floor climbs when it runs straight away from the viewer. Set by eye
+#                     and by the farm models' outlines on the farm horse, dog and pig (35 to 45 degrees): slopes 0.10 to 0.16
+ANGLE_MAX = 15.0  # degrees: a side view drawn further from square-on than this is an angle flaw. Square-on horse,
+#                   dog and pig sides measured 9 or less; the farm horse, dog and pig 40 to 51
 PIECE_SHARE = 0.15  # a second blob this big next to the largest is a second subject ...
 PIECE_GAP = 0.02  # ... unless it sits within this share of the cell height of the rest (one subject's parts)
 HEIGHT_SPREAD = 0.06  # note: views drawn at different heights (Generate frames each view on its own)
@@ -327,6 +338,78 @@ def repeated(panels: dict, creature: bool) -> dict[str, str]:
     return out
 
 
+def _floor(rgb: np.ndarray, key: dict, limit: float = SMOOTH_STEP) -> np.ndarray:
+    """Smooth pixels of the ground's tint, no darker than its shadows. A pale subject has some too."""
+    px = ndimage.gaussian_filter(rgb.astype(np.float32), (1, 1, 0))
+    step = sum(np.hypot(ndimage.sobel(px[..., c], 0), ndimage.sobel(px[..., c], 1)) for c in range(3)) / 8
+    k = np.asarray(key["rgb"], np.float32)
+    tint = np.abs((px - px.mean(-1, keepdims=True)) - (k - k.mean())).sum(-1) < SMOOTH_HUE
+    return (step < limit) & tint & (px.mean(-1) > FEET_SHADE * k.mean())
+
+
+def body_only(rgb: np.ndarray, mask: np.ndarray, key: dict) -> np.ndarray:
+    """The mask without what a studio floor leaves in it: the ground that a drawn shadow closes in under the belly, and
+    thin bits of a shadow's or the horizon's edge beside the subject. One side view has them and the other has not, and two
+    sides that match were called different."""
+    x0, y0, x1, y1 = bbox(mask)
+    labels, n = ndimage.label(mask & _floor(rgb, key))
+    under = np.zeros(n + 1, bool)
+    for i in np.nonzero(np.bincount(labels.ravel(), minlength=n + 1) > UNDER_SHARE * (y1 - y0) * (x1 - x0))[0]:
+        under[i] = i > 0 and np.nonzero(labels == i)[0].mean() > (y0 + y1) / 2
+    m = ndimage.binary_opening(mask & ~under[labels], np.ones((max(3, (y1 - y0) // 40), 1)))
+    labels, _ = ndimage.label(m)
+    size = np.bincount(labels.ravel(), minlength=2)
+    size[0] = 0
+    return labels == size.argmax() if m.any() else mask
+
+
+def feet(rgb: np.ndarray, mask: np.ndarray, key: dict, limit: float = SMOOTH_STEP) -> dict | None:
+    """Where a side view's two pairs of feet stand, as shares of the subject's height: {"rise": how much lower in the
+    picture the right-hand pair stands than the left-hand one, "apart": how far apart the pairs are}. None when there are
+    not two pairs with ground between them."""
+    if not mask.any():
+        return None
+    x0, y0, x1, y1 = bbox(mask)
+    m = mask[y0:y1, x0:x1] & ~_floor(rgb[y0:y1, x0:x1], key, limit)  # without a drawn shadow and the ground it closes in
+    h = m.shape[0]
+    t = max(3, h // 40)
+    m = ndimage.binary_closing(np.pad(m, t), np.ones((3, 3)), iterations=2)[t:-t, t:-t]
+    holes, n = ndimage.label(~m)
+    size = np.bincount(holes.ravel())
+    m |= (size < FEET_HOLE * h * h)[holes]  # a pale leg reads as floor in patches; the ground between the legs is larger
+    m = ndimage.binary_opening(m, np.ones((2 * t, max(2, h // 80))))  # what is left of a flat shadow is thin
+    labels, n = ndimage.label(m)
+    if not n:
+        return None
+    size = np.bincount(labels.ravel())
+    size[0] = 0
+    m = labels == size.argmax()
+    low = np.where(m.any(0), h - 1 - np.argmax(m[::-1], 0), 0)
+    at = np.nonzero(low >= low.max() - FEET_BAND * h)[0]
+    gaps = np.diff(at)
+    if not len(gaps) or gaps.max() < FEET_APART * h:
+        return None
+    k = int(gaps.argmax())
+    a, b = at[:k + 1], at[k + 1:]
+    return {"rise": float(low[b].max() - low[a].max()) / h,
+            "apart": float((b.min() + b.max()) - (a.min() + a.max())) / 2 / h}
+
+
+def side_angle(rgb: np.ndarray, mask: np.ndarray, key: dict, front_right: bool) -> int | None:
+    """How many degrees a four-legged creature's side view was drawn away from square-on: above 0 its front end is turned
+    to the viewer, below 0 its back end. None when the feet do not say.
+
+    The drawer paints a photograph's floor: what stands further away stands higher in the picture. Square-on, the fore and
+    the hind feet are equally far away and stand on one level line; turned, the nearer pair stands lower. How steeply the
+    line between the pairs falls against how far apart they are gives the turn, whatever the animal's length. An outline
+    cannot say it: a turned long animal and a square-on short one have the same."""
+    f = feet(rgb, mask, key) or feet(rgb, mask, key, FEET_STEP)  # a dark shadow strip joined a pig's feet at the first limit
+    if f is None:
+        return None
+    turn = float(np.degrees(np.arctan(f["rise"] / f["apart"] / FEET_SLOPE)))
+    return round(turn if front_right else -turn)
+
+
 def shadow_share(rgb: np.ndarray, key: dict, mask: np.ndarray) -> float:
     """Share of the sheet that is subject but coloured like the ground in shade: the key's own hue at 50 to 85% of
     its brightness. A drawn cast shadow lands in the mask (it is not the ground), so it is looked for inside it."""
@@ -337,8 +420,10 @@ def shadow_share(rgb: np.ndarray, key: dict, mask: np.ndarray) -> float:
     return float((shade & mask).mean())
 
 
-def check_sheet(image: Image.Image, creature: bool = False) -> dict:
-    """Split and check one sheet. creature: the words name an animal, whose side never looks like its back.
+def check_sheet(image: Image.Image, creature: bool = False, four_legs: bool = False) -> dict:
+    """Split and check one sheet. creature: the words name an animal, whose side never looks like its back. four_legs: it
+    stands on four, so its feet say from which angle its sides were drawn: "angles" {'right': degrees or None, 'left': ...}
+    (side_angle), empty for anything else.
     Returns {key, split, flaws, view_flaws, notes, checks, views, masks, side_same_way, faces, repeats}: views is a
     list in PANELS order of {id, cell, bbox, fill, area, height}; view_flaws maps each view to its own flaws
     (colour and side are given to the view they point at: the view farthest from the median colour, and for side the
@@ -396,6 +481,10 @@ def check_sheet(image: Image.Image, creature: bool = False) -> dict:
     # The second hen sheet drew both side views facing right: mirrored IoU 0.73 passed, the unmirrored one was 0.91.
     same = round(side_iou(masks["right"], np.fliplr(masks["left"])), 4)
     cells = {v["id"]: v["cell"] for v in views}
+    if iou < SIDE_IOU:
+        clear = {p: body_only(rgb[slice(*cells[p][1::2]), slice(*cells[p][0::2])], masks[p], key) for p in ("right", "left") if masks[p].any()}
+        if len(clear) == 2 and (again := round(side_iou(clear["right"], clear["left"]), 4)) > iou:
+            iou, same = again, round(side_iou(clear["right"], np.fliplr(clear["left"])), 4)
 
     def panel(p):
         x0, y0, x1, y1 = cells[p]
@@ -423,6 +512,17 @@ def check_sheet(image: Image.Image, creature: bool = False) -> dict:
             kept = "left" if wrong == "right" else "right"
             if not side_same_way and view_flaws[wrong] == ["side"] and not view_flaws[kept] and crossed(kept, ends[kept]):
                 turned = kept  # the one good side view sits in the other one's place (run.py puts it right)
+    angles = {}
+    if four_legs:
+        for p in ("right", "left"):
+            if view_flaws[p] and not (view_flaws[p] == ["side"] and masks[p].any()):
+                angles[p] = None  # no side view there to measure
+                continue
+            head_right = faces != "left" if side_same_way else (p == "right") != (turned == p)
+            angles[p] = side_angle(*panels[p], key, head_right)
+            # not in view_flaws: a side at an angle is still the best there is of that side, so it is not left out
+            if angles[p] is not None and abs(angles[p]) > ANGLE_MAX and not view_flaws[p]:
+                flaws.append(f"angle:{p}")
     spread = round(max(heights.values()) - min(heights.values()), 4)
     if spread > HEIGHT_SPREAD:
         notes.append("height")
@@ -435,13 +535,14 @@ def check_sheet(image: Image.Image, creature: bool = False) -> dict:
               "side_facing": {"as_drawn": round(face_same, 2), "mirrored": round(face_mirrored, 2)}, "side_ends": ends, "height_spread": spread, "shadow_share": round(shadow, 4),
               "areas": {v["id"]: v["area"] for v in views}, "fills": {v["id"]: v["fill"] for v in views}}
     return {"key": key, "split": split, "flaws": flaws, "view_flaws": view_flaws, "notes": notes, "checks": checks,
-            "views": views, "masks": masks, "side_same_way": side_same_way, "faces": faces, "turned": turned, "repeats": repeats}
+            "views": views, "masks": masks, "side_same_way": side_same_way, "faces": faces, "turned": turned, "repeats": repeats, "angles": angles}
 
 
 def score(result: dict) -> tuple:
     """Lower is better: front usable first, then fewer flaws, then no side view that repeats the back and no guess at which
-    way the sides face, then a flatter sheet."""
+    way the sides face, then a flatter sheet with squarer sides."""
     c = result["checks"]
     guess = bool(result["repeats"]) or (result["side_same_way"] and result["faces"] is None)
     return (bool(result["view_flaws"]["front"]), len(result["flaws"]), guess,
-            c["height_spread"] + c["colour_de"] / 100.0 - c["side_iou"])
+            c["height_spread"] + c["colour_de"] / 100.0 - c["side_iou"]
+            + max((45 if a is None else abs(a) for a in result["angles"].values()), default=0) / 45.0)  # unread is no better than turned
