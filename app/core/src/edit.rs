@@ -1409,6 +1409,10 @@ fn save_locked(svc: &Service, s: &mut Session, a: &Value, ctx: &Ctx) -> Result<V
         if let Some(i) = saved["inside"].as_str() {
             v["inside"] = json!(i);
         }
+        // and, kept, where a limb can come off (D64)
+        if saved["cuts"].is_object() {
+            v["cuts"] = saved["cuts"].clone();
+        }
         v
     };
     // the log goes with the version, its last entry the save itself

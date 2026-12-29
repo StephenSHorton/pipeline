@@ -30,10 +30,10 @@ from scipy.sparse.csgraph import connected_components
 from model import Model, Refused, good_name
 from raster import turn_to
 
-SHOWS = ("skin", "inside", "half")
+SHOWS = ("skin", "inside", "half", "cut")
 FILES = ("inside.json", "inside.npz", "inside.png")      # beside mesh.npz in model/, only while there are parts
 # how a material takes light in a file, (metallic, roughness); a name not here is OTHER. The colour is the picture's
-MATERIALS = {"flesh": (0.0, 0.45), "tendon": (0.0, 0.35), "bone": (0.0, 0.7), "horn": (0.0, 0.5), "metal": (1.0, 0.35),
+MATERIALS = {"flesh": (0.0, 0.45), "tendon": (0.0, 0.35), "bone": (0.0, 0.7), "horn": (0.0, 0.5), "wound": (0.0, 0.4), "metal": (1.0, 0.35),
              "wood": (0.0, 0.8)}
 OTHER = (0.0, 0.8)
 

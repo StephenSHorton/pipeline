@@ -195,9 +195,9 @@ def test_shown_as_skin_inside_or_half(w, tmp_path):
     assert np.array_equal(half[:, :62], skin[:, :62])
     assert not np.array_equal(half[:, 66:], skin[:, 66:]) and not np.array_equal(inside, half)
     assert not np.array_equal(inside, shot(show="inside", clip="Nod", time=0.25)), "they move with the clip"
-    assert not w.ask("look", show="half", colour_by="bone")["ok"] and w.ask("look", show="x")["valid"] == ["skin", "inside", "half"]
+    assert not w.ask("look", show="half", colour_by="bone")["ok"] and w.ask("look", show="x")["valid"] == ["skin", "inside", "half", "cut"]
     # the same from a session's folder as present asks for it
-    d, outs = w.session / "model", [tmp_path / f"{s}.glb" for s in IN.SHOWS]
+    d, outs = w.session / "model", [tmp_path / f"{s}.glb" for s in IN.SHOWS[:3]]
     assert pack.main(["--glb", *[str(x) for o in outs for x in (d, o)], "--show", "skin,inside,half"]) == 0
     assert outs[0].read_bytes() == pack.drawn(d)
     skin_, in_, half_ = (GLB.load(o) for o in outs)

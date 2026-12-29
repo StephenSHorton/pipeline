@@ -1420,13 +1420,13 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   does not count: make them again after adding one.
 - **Kept or left out:** `edit_save` takes `inside`, default false. The session closes with the save, so parts left out are gone;
   the answer says so. Kept, `with_inside.glb` stands beside the master: the same skin, bones and clips, and one named mesh a region
-  and material (`inside_front_l_lower_bone`), so a game can hide or drop one limb's. `check_master` compares the two files' skins byte
+  and material (`inside_front_l_lower_bone`), so a game can hide or drop one limb's (split at the cut places since D64). `check_master` compares the two files' skins byte
   for byte. The master and every model, texture and script file for an engine are the same bytes either way; `asset.json` and the engines'
   `manifest.json` gain an `inside` entry.
 - **Engines:** Unreal gets one skeletal mesh a region on the skin's skeleton (`SK_<stem>_inside_<region>.glb`), because its importer
   may join meshes of one file; Roblox gets `<stem>_with_inside.glb`, every mesh on the same bones. s&box still gets no rigs (D53).
 - **To look:** `show` in look, and on a session in present: the skin (default), inside, or half (the skin of the model's right side
-  only). Half cuts a copy for the picture. The session's skin is never cut, and there are no cut caps.
+  only). Half cuts a copy for the picture. The session's skin is never cut, and closed cut faces came with D64.
 - **Measured** through the worker, on the animals of D60 before D62 (since then the pig has 144 parts, the others as many as here;
   made again on a busier Mac they took 281, 427 and 323 s, and one of 715,000 places was outside the skin):
 
@@ -1455,7 +1455,7 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   - In poses it was not fitted to, parts come through: in D60's nine fixed poses at most 1.3% of places on the dog, 1.2% on the
     horse and 2.9% on the pig (all grazing), up to 5% of the body's length out (1.1, 1.1 and 2.7%, up to 5%, before D62).
   - Muscles do not bulge. They follow the skin; their widths and depths are picks guided by old dissection books.
-  - Parts overlap inside, and a cut limb has no cut face: a game has to cover the stump.
+  - Parts overlap inside. Where a limb comes off the cut is closed since D64.
   - It was not used to shape a model's skin. That idea is open.
 - **Known limits of the store:** a saved rigged version still cannot be opened again, so its inside parts cannot be changed later. Not
   tried in Unreal, Roblox Studio or any other engine; `import_unreal.py` does not import the Unreal ones, its manifest says how by
@@ -1509,6 +1509,64 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   - The hard fold as the leg starts its swing stays; there are 6 to 17 triangles a side in each part of the leg.
   - The horse is still the weakest under the skin (its right front bones bend 3.5% and 2.5%).
   - Settled on three animals from one maker; no fourth was tried. Animals skinned before this need `skin_auto` again, and their inside parts made again.
+
+### D64. A limb can come off: cut places, a closed cut face on both sides
+
+- **Problem:** the insides of D61 were for "gore and dismemberment", but a limb cut off left two hollow shells, and the game had to split
+  the skin itself.
+- **Decision:** a save that keeps the inside parts also puts the cuts in `with_inside.glb` (`stages/edit/wounds.py`). No new switch.
+  The whole skin stays the file's first mesh, byte for byte; everything below stands beside it, unused until a game cuts.
+  - **Places:** across the middle of each leg's two long bones clear of the body (`front_l_upper` is the forearm, `front_l_lower` the bone below
+    it; behind, the shin and the bone below the hock), and the root of the neck and tail (`neck`, `tail`). The plane stands square to the
+    bone and slides along it, the middle first, until it crosses the skin in one closed outline that parts it in two, away from the skin's corners.
+    It goes further along when the face would bend, or when bone fills less than 3% of it: a forearm's bone runs out to a needle at the elbow.
+    Of the places it could stand, up to nine, it takes the best of flat, bone in sight and near the middle.
+  - **Left out, with why:** a place where the cut would take another limb's joints too, where bone would fill more than 30% of the face, where
+    nothing but flesh would show, or where the face would bend more than 12% of its size out of flat in the clips. The shoulder blade, upper arm
+    and thigh are never tried: they lie in the trunk, where a flat cut went through the ribs and the other leg on all three animals, a slab of bone.
+  - **Pieces:** `skin_body`, `skin_front_l_middle`, `skin_front_l_end` ... with the skin's own material. The inside parts are split on the same
+    planes and closed (`inside_front_l_middle_bone` ...).
+  - **Caps:** `cap_front_l_upper_body` and `cap_front_l_upper_limb`, the outline filled using only its own corners, so a cap moves as the
+    skin's edge does. A new corner lies on an edge of the skin; its weights, at most four, are fitted to follow that edge in the clips.
+- **The cut face is a picture, not layers.** The plan was a flat piece per material, bone a hair in front of tendon in front of flesh. A cap bends with
+  the skin in the walk, so layers a hair apart would cut through each other and flicker at a distance. So each texel asks which parts' cross-sections go
+  round it, bone before tendon before flesh, and takes that colour, at twice the skin's own texel density, with fat and hide round the
+  edge and marrow in the bone. The tiles sit under the parts' own picture. The parts fill only a fifth to a half of a cut through muscle, so there the
+  room between is painted as the nearest muscle.
+- **sculta is not used for the cut.** Its caps would have to be matched back to the skin's edges for their weights, its strict check refuses
+  parts that pass through themselves, and one first try in 93 came out wrong. The cut, the outline and the fill are numpy, as D42's shape edits
+  are. So the fork's loss of very thin triangles at the GLB write is not on this path, and it is still there.
+- **To look:** `show: cut` in look and present draws the limbs off along their cuts. `edit_save` answers `cuts` (places, left out). `check_master`
+  checks that every corner of every cap is a corner of the skin beside it, with the same weights.
+- **How a game uses it** (also in `asset.json`, `inside.cuts.how`, and each engine's manifest, with `loose` and `caps` for every place):
+  1. Uncut: show the skin, hide every `skin_`, `cap_` and `inside_` mesh.
+  2. Cut at a place: hide the skin. On the animal show the `skin_` mesh of every piece not in the place's `loose`, and the place's body cap.
+  3. The piece that falls: a second copy in the same pose, showing only the `skin_` meshes in `loose` and the limb cap, its animation stopped, carried by a simple shape.
+     After a second cut further up the same limb, the old body cap goes from the animal to the lower end of the second piece.
+  4. `inside_` meshes stay hidden unless the skin comes off as well: the cap closes the skin.
+  - **Unreal:** a skeletal mesh for each piece and cap (`SK_<stem>_skin_...`, `SK_<stem>_cap_...`) on the skin's skeleton, each a component following the skin's
+    pose (Leader Pose). The falling piece copies the pose into a Poseable Mesh and hangs on that. `import_unreal.py` does not import them.
+  - **Roblox:** all are MeshParts in `<stem>_with_inside.glb`; hide with Transparency, `Clone` the model for the falling piece.
+- **Measured** on D61's three animals:
+
+  | | places | left out | made in | file, D61 and now | piece off the uncut skin | cap out of flat |
+  |---|---|---|---|---|---|---|
+  | horse | 8 legs, neck | tail (hair, no bone) | 9 s | 3.01 and 3.76 MB | 2.3 | 3.6 |
+  | dog | 8 legs, neck, tail | none | 9 s | 3.25 and 4.11 MB | 2.9 | 5.3 |
+  | pig | 8 legs, neck | tail (curled, no bone) | 11 s | 2.95 and 3.82 MB | 13.1 | 17.6 |
+
+  The times are on a Mac busy with other work. The last two are the worst corner in any frame of the walk, in thousandths of the body's length. In every frame the skin's edges and both caps
+  meet exactly. A save without the inside parts, and its Unreal and Roblox files, are the same bytes as D61's.
+- **Known limits:**
+  - At the moment of the cut the skin shifts by the "piece off the uncut skin" above, along the cut only.
+  - Where the skin's weights change fast the cap creases: the pig's neck and forelegs are the worst. A clip made after the save was not looked at.
+  - Left and right differ where the parts do (D61): the dog's left forearm shows a bone of under 1% of the face, a dot, because it is that thin
+    wherever the face stays flat; the right one shows 4%.
+  - The bone in a neck is small and square, because the spine is one rod there. A shank shows more tendon than a real one.
+  - glTF has no word for a hidden mesh, so `with_inside.glb` opened as it is shows the skin and its pieces on top of each other: a game that takes
+    it must do step 1 first. The master and the engines' plain files have none of it.
+  - One plane a place, chosen at the save. A game cannot cut anywhere it likes.
+  - Not tried in Unreal, Roblox Studio or any other engine; s&box gets no rigs (D53). No blood, and the paint of the skin beside the cut is untouched.
 
 ## Open (not decided)
 

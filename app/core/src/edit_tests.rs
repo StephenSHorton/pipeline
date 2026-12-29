@@ -72,6 +72,7 @@ for line in sys.stdin:
         out["result"] = {"files": ["master.glb", "asset.json"], "rigged": bool(rig), "clips": st["clips"], "summary": summary()}
         if a["inside"]:
             out["result"]["inside"] = "kept"
+            out["result"]["cuts"] = {"places": ["neck"], "left_out": []}
     elif cmd == "quit":
         print(json.dumps(out), flush=True); break
     print(json.dumps(out), flush=True)
@@ -531,7 +532,17 @@ fn save_passes_on_whether_the_inside_parts_stay() {
         a.as_object_mut()
             .unwrap()
             .extend(args.as_object().unwrap().clone());
-        assert_eq!(w.call("edit_save", a).unwrap()["inside"], says);
+        let v = w.call("edit_save", a).unwrap();
+        assert_eq!(v["inside"], says);
+        // where a limb can come off is said with them, and only then (D64)
+        assert_eq!(
+            v["cuts"]["places"],
+            if says.is_null() {
+                Value::Null
+            } else {
+                json!(["neck"])
+            }
+        );
     }
 }
 
@@ -995,8 +1006,11 @@ fn undo_after_a_paint_puts_the_maps_back() {
     let dir = w.asset.join("edits").join(&id);
     let tex = dir.join("model/tex/baseColor.png");
     let paint = |c: [u8; 3]| {
-        w.call("paint", json!({"session": id, "select": "legs", "colour": c}))
-            .unwrap()
+        w.call(
+            "paint",
+            json!({"session": id, "select": "legs", "colour": c}),
+        )
+        .unwrap()
     };
     paint([24, 24, 28]);
     assert_eq!(std::fs::read_to_string(&tex).unwrap(), "[24, 24, 28]");
@@ -1009,7 +1023,10 @@ fn undo_after_a_paint_puts_the_maps_back() {
         "undo puts the first paint's map back"
     );
     w.call("undo", json!({"session": id})).unwrap();
-    assert!(!tex.exists(), "undo past the first paint gives the opened maps");
+    assert!(
+        !tex.exists(),
+        "undo past the first paint gives the opened maps"
+    );
     let state: Value =
         serde_json::from_slice(&std::fs::read(dir.join("model/state.json")).unwrap()).unwrap();
     assert!(state.get("maps_changed").is_none());
