@@ -800,6 +800,15 @@ def test_a_subject_chopped_by_an_edge_is_a_flaw_and_its_shadow_is_not():
     assert not [f for f in S.check_sheet(near)["flaws"] if f.startswith("cut")]
 
 
+def test_a_black_leg_chopped_by_the_edge_is_not_taken_for_ground():
+    """The ground is grown in from the picture's border, and black iron is as smooth and grey as a floor: it was eaten from the foot up."""
+    im = boxes_on(four_studios())
+    ImageDraw.Draw(im).rectangle((900, 900, 940, 1151), fill=(34, 35, 34))
+    fg = S.subject_mask(im, S.ground_key(im))
+    assert fg[1110:1150, 905:935].all()
+    assert [f for f in S.check_sheet(im)["flaws"] if f.startswith("cut")] == ["cut:left"]
+
+
 def test_a_cut_off_subject_is_drawn_again_once_then_used_with_a_warning(tmp_path, capsys, monkeypatch):
     bad = sheet_of(cart)
     ImageDraw.Draw(bad).rectangle((490, 100, 511, 140), fill=WOOD)

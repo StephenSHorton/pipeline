@@ -1788,14 +1788,20 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   changed were all looked at, and each change is right: the dog (its line moved from x 506 to about 420, the tail whole, the scrap gone); a
   crocodile whose snout and tail tip had been left in its neighbours' pictures; a second crocodile (`cut` and `touch`, before only
   "sides do not match") and a cart with its shafts chopped off (`cut` twice, before no flaw), whose pictures stay as they were.
+- **Near-black is never ground.** On an uneven ground the mask is grown in from the picture's border, and took a black iron leg chopped there for
+  floor, so the chop was missed. Anything darker than 0.4 of the ground is now subject. The 91 sheets keep their pictures and flaws; at 0.5 a whole
+  house was called cut off.
+- **Tried on known answers:** the subjects of 11 saved sheets, set on two plain grounds and moved over the lines and off the edges (132 sheets, so
+  each pixel's owner is known). Wherever two did not touch, every view kept all of its own subject and none of another's, and no whole one was called cut off.
 - **Loose parts stay.** A piece changes view only when it is within 2% of a panel of the neighbour's subject and twice nearer to it than to its own.
 - **What it does not do:** a chop in the middle of a sheet with one even ground is not seen (there is no panel edge to find), nor is one of a
-  smooth part the colour of the ground, which looks like floor. Painted-out ground can keep a faint shadow. No new sheet was
+  smooth part the colour of the ground or of its shadow (grey, and brighter than 0.4 of the ground), which looks like floor. Painted-out ground can keep a faint shadow. No new sheet was
   drawn for this: the redraw is proven with the tests' stand-in for the drawing model only.
 - **The dog, built again** from the repaired views with the same settings and seed (1,106 triangles both times), judged from many sides, close up,
-  under four lights and turning: better than the one from the damaged views. The tail ends in a round white tip, not a squared-off stub, the eyes are
+  under four lights and turning: better than the one from the damaged views. The tail ends in a tapered white tip, not a squared-off stub, the eyes are
   open and clear, the ragged pixels by the ears are gone, and the white neck is as drawn. Its outline fits the drawn sides only a little better (84% and 84%
-  before, 85% and 86% now) and the front and back a point worse (88% and 89%, now 87% and 88%). It is one build of each: the tail follows from the repair, the better face may be luck.
+  before, 85% and 86% now) and the front and back a point worse (89% and 89%, now 87% and 88%), both dogs against the repaired views. New and not good: ginger
+  blotches on the white crown, seen from above and behind. It is one build of each: the tail follows from the repair, the better face may be luck.
   Against the accepted dog (another, older drawing) it is a trade: a clearer face, a tail with a marked tip and no pale scratches on the rump, but a duller
   coat than the accepted dog's and than its own drawing, and a near-black band on the tail that only the back view has.
 

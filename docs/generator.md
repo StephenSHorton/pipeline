@@ -1016,7 +1016,7 @@ Port **by reading and re-writing** (CLAUDE.md section 7), citing each source as 
   ground of its own rows, with an edge of its own). When a subject reaches over the line (`crossed` in `concept.json`, a note) the line
   moves into the gap; where no straight line parts the two, both pictures grow and the other's piece is painted out with ground. Otherwise nothing changes.
   - `cut:<view>`: the subject stands flat against the picture's edge, or in one straight line against the edge of the panel the drawer painted (found by the step in
-    the ground), for 2% of a panel or more. A shadow that runs off does not count, nor does a nose that only comes near the edge.
+    the ground), for 2% of a panel or more. A shadow that runs off does not count (anything darker than 0.4 of the ground is no shadow, and no ground), nor does a nose that only comes near the edge.
   - `touch:<view>`: one connected piece is the subject of two panels. They are parted along the line.
   - Both are redrawn like any other flaw. If the last sheet still has one, the view is used, with a `warn`.
 - **From which angle a side view was drawn** (`split.side_angle`, decisions.md D63): a four-legged animal's two nearer feet stand lower in the
