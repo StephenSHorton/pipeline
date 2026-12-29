@@ -126,7 +126,7 @@ The build spec is [generator.md](generator.md), section 8. Summary:
 
 **Checks, no model:** the sheet is split at the empty bands nearest the grid lines. Hard flaws (a view empty, in
 pieces, under 50% of the cell height, off in colour, cut off by an edge, run into the next view, or the right view not mirroring the left) are redrawn once
-with a new seed; a side view that still fails is left out of Generate with a warning; a failing front fails the
+with a new seed; a side view that still fails is left out of Generate with a warning (one that is only cut off, run into the next or drawn at an angle is used, with a warning); a failing front fails the
 step. When both side views are drawn facing the same way, the front and back views say which one is right, and it is
 mirrored into the other, with a warning: right for a subject that is the same on both sides, wrong for one that is not. Where they
 do not say, the warning calls it a guess (generator.md section 8). **Not checked, and said so in the log:** facing, likeness to the photo and captions. Legacy checked these

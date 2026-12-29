@@ -74,9 +74,9 @@ CLOUDY_TOL = 45  # a ground noisier than this is cloudy
 SMOOTH_STEP, SMOOTH_HUE = 10, 30  # uneven ground: levels a pixel, and how far from the key's tint, over three channels
 SHADOW_SHARE = 0.005  # share of the sheet that may be shadow-coloured subject before it is a note
 PALE = 18.0  # levels brighter than the ground beside it: a white tail tip, which grows into smooth grey ground and out of the mask
-PALE_ON, PALE_EDGE = 0.5, 1.5  # ... half its outline on the subject, and an edge where it is free: 2.2 and up on the tails
-#                               and ears measured, 0.2 to 0.9 on strips of floor along a panel's edge
-LEVEL_BLOCK, LEVEL_ROWS, LEVEL_COLS = 8, 1, 14  # local ground level: median of blocks this big, over a flat window (a floor changes by row)
+PALE_EDGE = 2.0  # ... beside the subject, with an edge (levels a pixel) where it is free: 2.2 and up on the tails measured,
+#                  0.2 to 0.9 on strips of floor along a panel's edge
+LEVEL_BLOCK, LEVEL_ROWS, LEVEL_COLS = 8, 1, 28  # local ground level: median of blocks this big, over a flat window (a floor changes by row)
 SHADE_HUE, SHADE_STEP = 60, 45  # as SMOOTH_HUE and SMOOTH_STEP, for a drawn shadow: bluer than the ground (a bench's 44), with a steep edge
 SCRAP = 0.001  # of a panel: a smaller piece never moves the line between two views (specks, a hair of horizon)
 REACH = 0.01  # of a panel's side: a subject this far over the line has crossed it
@@ -264,7 +264,7 @@ def whole_views(rgb: np.ndarray, fg: np.ndarray, boxes: dict, key: dict) -> dict
             piece = pale[at] == i
             rim = ndimage.binary_dilation(piece, iterations=2) & ~ndimage.binary_erosion(piece, iterations=2)
             free = rim & ~beside[at]
-            if (rim & beside[at]).sum() >= PALE_ON * rim.sum() and (not free.any() or np.median(step[at][free]) >= PALE_EDGE):
+            if (rim & beside[at]).any() and (not free.any() or np.median(step[at][free]) >= PALE_EDGE):
                 seen[at] |= piece
     # smooth and ground-coloured: floor or a shadow in the mask, never "cut off"; darker than the ground, it never moves a line
     floor = _floor(rgb, key, SHADE_STEP, dark=0.0, hue=SHADE_HUE)

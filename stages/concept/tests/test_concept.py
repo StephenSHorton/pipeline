@@ -682,7 +682,7 @@ def test_a_sheet_whose_sides_are_sure_beats_one_that_guesses():
 
 # ---------------------------------------------------------------- each view gets its whole subject (decisions.md D71)
 
-WHITE_TIP = (236, 233, 226)
+WHITE_TIP = (212, 210, 204)
 
 
 def has(picture: np.ndarray, colour) -> int:
@@ -706,16 +706,20 @@ def boxes_on(im: Image.Image, tail: str | None = None) -> Image.Image:
     brown = (140, 75, 40)
     lay = Image.new("RGBA", im.size)
     d = ImageDraw.Draw(lay)
-    for i, (x0, x1) in enumerate(((170, 350), (590, 1100), (180, 350), (500, 1040))):
+    for i, (x0, x1) in enumerate(((150, 310), (590, 1100), (180, 350), (500, 1040))):
         y = 576 * (i // 2)
         d.rectangle((x0, y + 90, x1, y + 380), fill=brown)
         for x in (x0, x1 - 50):
             d.rectangle((x, y + 380, x + 50, y + 530), fill=brown)
     if tail:
         d.polygon(((600, 230), (600, 300), (520, 330), (520, 260)), fill=brown)
-        d.ellipse((440, 265, 530, 325), fill=WHITE_TIP)
     out = im.copy()
-    lay = lay.filter(ImageFilter.GaussianBlur(4)) if tail else lay
+    if tail:  # soft enough that the grey ground grows into it
+        soft = Image.new("L", im.size)
+        ImageDraw.Draw(soft).ellipse((430, 258, 545, 328), fill=255)
+        out.paste(WHITE_TIP, (0, 0), soft.filter(ImageFilter.GaussianBlur(8)))
+    if tail:
+        d.rectangle((436, 285, 442, 300), fill=brown)  # a few dark hairs at its end: the first empty band is inside the tip
     out.paste(lay.convert("RGB"), (0, 0), lay.split()[3])
     return out
 
@@ -723,9 +727,13 @@ def boxes_on(im: Image.Image, tail: str | None = None) -> Image.Image:
 def test_a_pale_tail_over_the_line_goes_back_to_its_animal():
     """The dog: her white tail tip grew into the grey ground, the cut ran through it, and it was left in the front view."""
     im = boxes_on(four_studios(), "pale")
+    fg = S.subject_mask(im, S.ground_key(im))
+    line = S.split_sheet(fg)["boxes"]["front"][2]
+    assert 445 < line < 520 and not fg[293, 446:510].any()  # the mask does not see the tip, so the line runs through it
     r = S.check_sheet(im)
     assert has(np.asarray(im), WHITE_TIP) > 1000
     assert has(r["pictures"]["front"], WHITE_TIP) == 0
+    assert r["crossed"] == ["right"] and r["split"]["boxes"]["front"][2] < 425
     assert has(r["pictures"]["right"], WHITE_TIP) == has(np.asarray(im)[:576], WHITE_TIP)
     assert not [f for f in r["flaws"] if f.split(":")[0] in ("cut", "touch", "pieces")], r["flaws"]
 
@@ -763,13 +771,23 @@ def test_loose_parts_of_a_thing_stay_and_a_clean_sheet_is_cut_as_before():
     assert not [f for f in r["flaws"] if f.split(":")[0] in ("cut", "touch")]
 
 
+def test_a_loose_part_that_floats_nearer_to_the_next_view_is_still_its_own():
+    im = sheet_of(cart)
+    d = ImageDraw.Draw(im)
+    d.rectangle((0, 0, 255, 255), fill=GREY)
+    d.rectangle((110, 50, 146, 230), fill=WOOD)
+    d.rectangle((236, 100, 252, 130), fill=DARK)  # 90 px from its post, 44 from the next view's cart
+    r = S.check_sheet(im)
+    assert r["crossed"] == [] and has(r["pictures"]["front"], DARK) == has(np.asarray(im)[:240, :256], DARK) > 400
+
+
 def test_a_subject_chopped_by_an_edge_is_a_flaw_and_its_shadow_is_not():
     whole = boxes_on(four_studios())
     assert not [f for f in S.check_sheet(whole)["flaws"] if f.startswith("cut")]
     shadow = whole.copy()  # a cast shadow that runs off the picture and up to the panel's edge
     d = ImageDraw.Draw(shadow)
     d.rectangle((1040, 1060, 1151, 1100), fill=(120, 126, 138))
-    d.rectangle((350, 480, 487, 520), fill=(120, 126, 138))
+    d.rectangle((310, 480, 487, 520), fill=(120, 126, 138))
     assert not [f for f in S.check_sheet(shadow)["flaws"] if f.startswith("cut")]
     off = whole.copy()  # off the picture itself
     ImageDraw.Draw(off).rectangle((1000, 700, 1151, 800), fill=(140, 75, 40))
