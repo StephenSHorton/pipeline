@@ -36,8 +36,8 @@ case "$*" in
   *delight/fuse.py*) echo "light of run $(wc -l < "$FLOW_LOG")" > "$out"; echo "$out" > "$report"; for a; do [ "$prev" = --gain ] && echo g > "$a"; prev=$a; done;;
   *delight/finish.py*) echo "$*" > "$out"; echo "$*" > "$report";;
   *bends.py*) [ -n "${FAKE_NO_JOINTS:-}" ] && exit "$FAKE_NO_JOINTS"; echo '{"rings": []}' > "$out";;
-  *" --rings "*|"reduce "*) sides=0; crossing=0; case "$*" in *--rings*) sides="${FAKE_SIDES:-6}"; crossing="${FAKE_CROSSING:-0}"; [ -n "${FAKE_RINGS_FAIL:-}" ] && { echo half > "$out"; exit 1; };; esac
-    echo "cut $sides" > "$out"; [ -d "$(dirname "$report")" ] && echo '{"result": {"triangles": 1106, "reached": true, "pieces": 1, "open_edges": 0, "crowded_edges": 0, "crossing_triangles": '"$crossing"', "rings": [{"sides": '"$sides"'}]}}' > "$report";;
+  *" --rings "*|"reduce "*) sides=0; crossing=0; reached=true; case "$*" in *--rings*) sides="${FAKE_SIDES:-6}"; crossing="${FAKE_CROSSING:-0}"; reached="${FAKE_REACHED:-true}"; [ -n "${FAKE_RINGS_FAIL:-}" ] && { echo half > "$out"; exit 1; };; esac
+    echo "cut $sides" > "$out"; [ -d "$(dirname "$report")" ] && echo '{"result": {"triangles": 1106, "reached": '"$reached"', "pieces": 1, "open_edges": 0, "crowded_edges": 0, "crossing_triangles": '"$crossing"', "rings": [{"sides": '"$sides"'}]}}' > "$report";;
   *delit.sh*) set -- $*; w=$4; mkdir -p "$w"; echo '{}' > "$w/finish.json";;
 esac
 exit 0
@@ -736,6 +736,7 @@ def test_an_animal_is_cut_again_with_rings_where_it_bends(tmp_path, tools):
 
 @pytest.mark.parametrize("fault,said", [({"FAKE_NO_JOINTS": "3"}, None), ({"FAKE_NO_JOINTS": "1"}, "the joints could not be read"),
                                         ({"FAKE_SIDES": "0"}, "only 0 of 1 rings"), ({"FAKE_CROSSING": "2"}, "more crossing triangles"),
+                                        ({"FAKE_REACHED": "false"}, "too many triangles"),
                                         ({"FAKE_RINGS_FAIL": "1"}, "could not be made")])
 def test_with_no_certain_joints_or_a_worse_cut_the_first_cut_stays(tmp_path, tools, fault, said):
     a = asset(tmp_path, kind="animal", photo=None, unspill=0)

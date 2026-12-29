@@ -1755,25 +1755,33 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   never flipped, and it keeps at least six sides (`reduce.rs`, `rings`). The head weighs twice as much (`holds`), so it does not pay.
 - **When unsure, the first cut stays**, byte for byte, and a `[rings]` line says why: no four matching legs, a model that does not
   face +z, a quarter of the rings lost, or more open, crowded or crossing edges than before. Every other kind is cut once.
-- **Measured** on the dog, horse and pig, 1,106 triangles, the same texture size and paint, then today's rig, skin and Walk, against the old cut:
+- **The rig read some elbows wrong, and that is fixed too** (`limb_at_top` in `stages/edit/body.py`, used by `rig_auto` and `bends.py`). Where a leg
+  joins the body its middle was the mean of the few vertices near that height, some of them the chest's: on the ringed dog the right
+  elbow stood on the body's midline, and in two trial cuts an elbow flew up into the chest. The leg's middle and width there now come from the
+  loops in which level planes cut the leg, followed up from the free leg; the old mean may stray 0.6 of the half width from it. Elbows
+  and stifles of animals rigged from now on sit up to 5% of the height from where they did (the three animals' old cuts), other joints up to 3%. Rigs already saved do not change.
+- **Measured** on the dog, horse and pig, 1,106 triangles, the same texture size and paint, then the same rig (with that fix), skin and Walk, against the old cut:
 
   | | triangles near a wrist or hock | wrist's cut area kept in the bend (left, right) | outline off the source | head's outline | most stretch |
   |---|---|---|---|---|---|
-  | dog | 28 to 44, now 33 to 56 | 0.79, 0.75, now 0.99, 0.95 | 1.18%, now 1.32% | 0.82%, now 0.85% | 1.85x, now 2.16x |
-  | horse | 28 to 33, now 47 to 53 | 0.83, 0.81, now 0.79, 0.84 | 1.57%, now 1.71% | 1.11%, now 1.15% | 1.98x, now 1.86x |
-  | pig | 26 to 40, now 29 to 50 | 0.69, 0.72, now 0.78, 0.92 | 0.96%, now 1.09% | 0.67%, now 0.66% | 2.15x, now 2.23x |
+  | dog | 28 to 44, now 35 to 59 | 0.78, 0.76, now 0.97, 0.95 | 1.18%, now 1.32% | 0.82%, now 0.86% | 1.93x, now 1.87x |
+  | horse | 27 to 33, now 45 to 47 | 0.81, 0.80, now 0.88, 0.85 | 1.57%, now 1.80% | 1.11%, now 1.11% | 1.87x, now 1.83x |
+  | pig | 26 to 39, now 30 to 54 | 0.66, 0.72, now 0.85, 0.85 | 0.96%, now 1.12% | 0.67%, now 0.66% | 2.17x, now 2.12x |
 
-- **What it buys:** the dog's hocks bend in a curve instead of a corner and its stifles no longer crease; the dog's and pig's wrists stay
-  fuller. The horse gains least: its left hock creases a little more than before. At the size of the whole animal the walk looks nearly the same.
-- **What it costs:** the outline is 9% to 14% further from the source, mostly between the leg tops and the body. That is not chance: the old cut
-  at 1,100 and 1,104 triangles moved it by 3% at most. The most stretch does change by chance (1.72x to 2.10x for the dog's old cut at
-  those counts). The horse's face got a faint line across the muzzle. The reduce step takes about twice as long.
-- **Elbows are not solved.** They bend inside the body, where the leg's skin meets the trunk's, and came out better on some legs and worse
-  on others (the dog's right elbow creases more). A ring in the armpit itself, square or tilted, was tried and left out: it once
-  made a shelf, and short edges across that seam stretched up to 3.1x.
+- **What it buys, close up:** wrists stay fuller on all three, the dog's and horse's hocks bend in a curve instead of a corner, the dog's stifles no longer
+  crease. At the size of the whole animal the walk looks the same as before.
+- **What it costs:** the outline is 12% to 17% further from the source, mostly between the leg tops and the body. That is not chance: the old cut
+  at 1,100 and 1,104 triangles moved it by 3% at most. Twice the outline's weight won back about a third of it and took triangles from the
+  head, so it was left out. The pig's left hock gets a small pleat in front as it folds. The horse's face has a faint line across the muzzle. In the horse's
+  Walk one triangle turns over. The reduce step takes about twice as long.
+- **Elbows are not solved.** They bend inside the body, where the leg's skin meets the trunk's, and still crease, on some legs less than before and
+  on others more. A ring in the armpit itself, square or tilted, was tried and left out: it once made a shelf, and short edges across that seam stretched
+  up to 3.1x. Without the ring under the elbow the outline is a little better on the horse and pig, and the wrists keep less of their area.
 - **Tried and left out:** reading the joints on the dense mesh (still running after two minutes when it was stopped); rings closer
   together (they pinch the hock); two rings a joint instead of three; no second ring under the stifle (the crease came back).
-- **Untested:** any animal but these three, a budget other than 1,107, other clips than Walk, and a make through the running app.
+- **Other budgets:** the horse at 700 and the dog at 2,000 triangles kept all 18 rings at the same total. At 700 the rings take 60 more triangles to the legs and
+  15 from the head, so the case for them is weaker there. Neither was rigged or walked.
+- **Untested:** any animal but these three, other clips than Walk, and a make through the running app.
 
 ## Open (not decided)
 

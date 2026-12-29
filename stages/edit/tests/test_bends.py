@@ -14,6 +14,7 @@ import pytest
 EDIT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(EDIT), str(EDIT / "tests")]
 import bends as BD  # noqa: E402
+import body as B  # noqa: E402
 import mesh as M  # noqa: E402
 import quadruped as QD  # noqa: E402
 
@@ -35,7 +36,7 @@ def test_every_leg_gets_three_rings_at_its_lower_joint_and_its_own_at_its_top(an
     assert {"elbow_l", "elbow_r", "stifle_l", "stifle_r"} <= set(at)
     assert "stifle_l_below" in at and "elbow_l_below" not in at
     for r in doc["rings"]:
-        p, far = BD.loop(m, r["at"], r["normal"])
+        p, far = B.loop(m, r["at"], r["normal"])
         assert far <= r["reach"] and np.ptp(p[:, 0]) < 4 * QD.CELL, (r["name"], "goes round one leg, not the trunk or both legs")
     assert doc["hold"][0]["weight"] > 1 and doc["hold"][0]["b"][2] > doc["hold"][0]["a"][2], "the head is held, towards the nose"
 
@@ -62,6 +63,20 @@ def test_no_joints_says_so_and_leaves_no_file(tmp_path):
     p = subprocess.run([sys.executable, "-B", str(EDIT / "bends.py"), str(box), "--out", str(out)], capture_output=True, text=True)
     assert p.returncode == 3 and "no rings of edges at the joints" in p.stdout and "stays as it is" in p.stdout
     assert not out.exists()
+
+
+def test_a_leg_with_a_bit_of_chest_at_its_top_keeps_its_elbow_in_the_leg():
+    """A cut's few vertices near a leg's top may be the chest's: the elbow stays over its own leg, as the other one does
+    (the farm dog's right elbow once landed on the body's midline, D68)."""
+    g = QD.blocks()
+    g[5:8, 7:10, 29:32] = True             # a flap of chest hangs against the inside of the left leg (8 to 10)
+    m = M.from_arrays(*QD.surface(g))
+    b = B.read(m, "a dog")
+    l, r = b.legs["front_l"], b.legs["front_r"]
+    mid = 0.5 * (l.joints["toe"][0] + r.joints["toe"][0])
+    out = [abs(L.joints["knee"][0] - mid) for L in (l, r)]
+    assert abs(out[0] - out[1]) < 0.6 * QD.CELL, out
+    assert abs(l.joints["knee"][1] - r.joints["knee"][1]) < QD.CELL
 
 
 @pytest.mark.skipif(not os.environ.get("SCULTA"), reason="no built sculta: set SCULTA")

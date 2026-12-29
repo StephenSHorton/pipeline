@@ -721,10 +721,10 @@ fn asked_for_rings_stay_through_the_whole_reduction() {
     let dense = body_with_a_limb();
     let at = [-1.9, -2.1, -2.3];
     let (plain, before) = reduce_mesh(&dense, &opts(300), 1).unwrap();
-    let (cut, rep) = reduce_mesh(&dense, &ReduceOptions { rings: at.map(|z| ring(z, 0.6)).to_vec(), ..opts(300) }, 1).unwrap();
+    let (cut, rep) = reduce_mesh(&dense, &ReduceOptions { rings: at.map(|z| RingSpec { sides: 11, ..ring(z, 0.6) }).to_vec(), ..opts(300) }, 1).unwrap();
     assert!(at.iter().any(|&z| sides_at(&plain, z) == 0), "the plain cut has no ring at each place");
     for (r, z) in rep.rings.iter().zip(at) {
-        assert!(r.why.is_none() && r.sides >= 6, "{:?}", rep.rings);
+        assert!(r.why.is_none() && r.sides >= 11, "never thinned below its least sides: {:?}", rep.rings);
         assert_eq!(sides_at(&cut, z), r.sides, "the loop at {z} is a closed ring of edges in its plane");
     }
     assert!(before.rings.is_empty());

@@ -45,60 +45,16 @@ def unit(v):
     return v / max(float(np.linalg.norm(v)), 1e-12)
 
 
-def loop(m: M.Mesh, at, normal):
-    """The closed loop in which a plane cuts the surface round `at`: (its points, the furthest one's distance), or None.
-    The same rule as the reducer's own (reduce.rs, Loops::cut), without the reach."""
-    at, n = np.asarray(at, float), unit(normal)
-    h = (m.V - at) @ n
-    up = h >= 0
-    T = m.T[up[m.T].any(1) & ~up[m.T].all(1)]
-    step = {}
-    for t in T:
-        rise = fall = None
-        for a, b in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])):
-            if not up[a] and up[b]:
-                rise = (a, b)
-            elif up[a] and not up[b]:
-                fall = (b, a)
-        step[rise] = fall
-    e1 = unit(np.cross(n, [1, 0, 0] if abs(n[0]) < 0.6 else [0, 1, 0]))
-    e2 = np.cross(n, e1)
-    best = None
-    while step:
-        first, e = next(iter(step.items()))
-        path = [first]
-        del step[first]
-        while e in step:
-            path.append(e)
-            e = step.pop(e)
-        if e != first or len(path) < 3:
-            continue
-        p = np.array([m.V[a] + (m.V[b] - m.V[a]) * (h[a] / (h[a] - h[b])) for a, b in path])
-        x, y = (p - at) @ e1, (p - at) @ e2
-        x1, y1 = np.roll(x, -1), np.roll(y, -1)
-        if abs(np.arctan2(x * y1 - y * x1, x * x1 + y * y1).sum()) < np.pi:
-            continue
-        far = float(np.linalg.norm(p - at, axis=1).max())
-        if best is None or far > best[1]:
-            best = (p, far)
-    return best
-
-
-def half_width(p) -> float:
-    """Half the width of a loop, by its length."""
-    return float(np.linalg.norm(p - np.roll(p, 1, 0), axis=1).sum() / (2 * np.pi))
-
-
 def _ring(name, m, at, normal, most, sides=SIDES):
     """A ring there when the plane meets a loop no wider than `most`; it goes round the loop's own middle."""
-    got = loop(m, at, normal)
-    if got is None or half_width(got[0]) > most:
+    got = B.loop(m, at, normal)
+    if got is None or B.half_width(got[0]) > most:
         return None
     mid = got[0].mean(0)
-    again = loop(m, mid, normal)
+    again = B.loop(m, mid, normal)
     if again is None:
         mid, again = np.asarray(at, float), got
-    return {"name": name, "at": mid, "normal": unit(normal), "reach": ROOM * again[1], "sides": sides, "half": half_width(again[0])}
+    return {"name": name, "at": mid, "normal": unit(normal), "reach": ROOM * again[1], "sides": sides, "half": B.half_width(again[0])}
 
 
 def plan(m: M.Mesh, words: str | None = None) -> dict:
