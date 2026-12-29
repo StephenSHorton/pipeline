@@ -314,6 +314,12 @@ describe("Make field and sheets", () => {
   test("a sheet's checks in words", () => {
     expect(flawWords("small:right")).toBe("right view is too small in its panel");
     expect(flawWords("side")).toBe("the left and right views do not match");
+    // a subject over its panel's edge (D71)
+    expect(sheetLines({ flaws: ["cut:right", "touch:left"], notes: ["crossed"], consistent: false })).toEqual([
+      "right view is cut off at the edge of its picture",
+      "left view runs into the view beside it",
+      "note: a view reached over the line to the next one: each was cut out whole",
+    ]);
     expect(sheetLines({ flaws: [], left_out: [], not_checked: ["facing", "likeness"], consistent: true })).toEqual(["four views agree", "not checked: which way it faces, likeness to the picture"]);
     // a creature's sides may be three-quarter views: "agree" only when their angles were measured (D63)
     expect(sheetLines({ kind: "quadruped", angles: { right: 3, left: -5 }, flaws: [], consistent: true })).toEqual(["four views agree"]);

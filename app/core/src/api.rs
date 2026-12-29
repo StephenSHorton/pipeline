@@ -1330,6 +1330,12 @@ pub fn recipes() -> Value {
             {"name": "weather", "args": {"select": "all", "kind": "dust", "amount": 0.3}, "why": "last: it lies on top of the rest"},
             {"name": "look", "args": {"views": ["three_quarter", "back", "top"], "sheet": true}, "why": "rust on wood means `within` is too wide; blotches mean amount is too high: rollback and try again"}
         ]},
+        {"ask": "review a finished model before you show it", "calls": [
+            {"name": "measure", "args": {"what": "bounds"}, "why": "before the first edit, write 3 to 6 goals in the person's own words, and keep them as they are to the end"},
+            {"name": "look", "args": {"views": ["front", "right", "back", "three_quarter"], "sheet": true}, "why": "when you think it is done: the pictures for the reviewer"},
+            {"name": "frames", "args": {"clip": "Walk", "count": 8, "view": "right"}, "why": "only when it has a clip"},
+            {"name": "look", "args": {"views": ["front", "right", "back", "three_quarter"], "sheet": true}, "why": "a fresh agent that did not do the work gets only the goals, the drawing and these pictures, not your reasons. It names each fault by its place and says how to fix it; no score. Fix, then look again from the same views. The same fault twice: stop adjusting, and go back a stage or change the method. After 3 rounds, show the person what is left and say so"}
+        ]},
         {"ask": "save and show", "calls": [
             {"name": "edit_save", "args": {"why": "one line: what changed", "by": "your name"}},
             {"name": "show", "args": {"before": "the version opened", "now": "the saved one", "by": "your name"}}

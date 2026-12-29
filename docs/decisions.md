@@ -1561,8 +1561,8 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   one and down in the other, and it was built short (length 1.07; new dog drawings show 1.23 to 1.32), without a tail and with a deep hollow in its rump. The
   horse had the most forgiving of the three drawings, so a dog is the better next trial of the new words.
 - **Known limits:** two-legged creatures are not measured, and the log says so. A crocodile did badly both ways: three-quarter and curled with the old words; with the new
-  ones a true side cut off at the picture's edge, facing right in both. That was caught as sides that do not match, but nothing checks for a cut-off
-  subject. No dog or pig was built.
+  ones a true side cut off at the picture's edge, facing right in both. That was caught as sides that do not match; a cut-off
+  subject is a flaw of its own since D71. No dog or pig was built then.
 
 ### D64. A limb can come off: cut places, a closed cut face on both sides
 
@@ -1802,6 +1802,38 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   wants its cut's direction said. The new ends have half the skin's texels a metre when the texture is nearly full.
   A thin lip can be left where a cut runs along a crease. The sweep turns one joint at a time and took about a minute on a busy Mac. A pig cut up as a trial came out closed, with 12 of its joints left out. At walking angles the same golem with bending
   skin does not look broken: what is gained is blocks that stay blocks, seams between them, and soles that stay flat.
+
+### D71. Each drawn view gets its whole subject; one that is cut off or run into the next is a flaw
+
+- **Decision:** after the sheet is split at its empty bands, every connected piece of subject goes to the view it belongs to, and a line
+  that ran through a subject moves into the gap beside it (`split.whole_views`, generator.md section 8). Where no straight line
+  parts two subjects, both pictures grow and the neighbour's piece is painted out with ground. A subject chopped by the picture's edge, or
+  by the edge of the panel the drawer painted (`cut:<view>`), and two views run together (`touch:<view>`), are flaws: redrawn
+  once by the same rule as any other, then used, with a plain warning. A sheet on which nothing reaches over a line gives the
+  same four pictures as before, to the pixel.
+- **Reason:** a new dog's white tail tip was too like its smooth grey ground for the mask, so the split saw an empty band inside the
+  tail and cut there. The right view lost the tip, and the front view got it as a scrap floating beside the dog. The checks
+  passed the sheet: "four views agree".
+- **Measured:** old and new split on the 91 different sheets saved on this Mac. 87 gave the same pictures and the same flaws. The four that
+  changed were all looked at, and each change is right: the dog (its line moved from x 506 to about 420, the tail whole, the scrap gone); a
+  crocodile whose snout and tail tip had been left in its neighbours' pictures; a second crocodile (`cut` and `touch`, before only
+  "sides do not match") and a cart with its shafts chopped off (`cut` twice, before no flaw), whose pictures stay as they were.
+- **Near-black is never ground.** On an uneven ground the mask is grown in from the picture's border, and took a black iron leg chopped there for
+  floor, so the chop was missed. Anything darker than 0.4 of the ground is now subject. The 91 sheets keep their pictures and flaws; at 0.5 a whole
+  house was called cut off.
+- **Tried on known answers:** the subjects of 11 saved sheets, set on two plain grounds and moved over the lines and off the edges (132 sheets, so
+  each pixel's owner is known). Wherever two did not touch, every view kept all of its own subject and none of another's, and no whole one was called cut off.
+- **Loose parts stay.** A piece changes view only when it is within 2% of a panel of the neighbour's subject and twice nearer to it than to its own.
+- **What it does not do:** a chop in the middle of a sheet with one even ground is not seen (there is no panel edge to find), nor is one of a
+  smooth part the colour of the ground or of its shadow (grey, and brighter than 0.4 of the ground), which looks like floor. Painted-out ground can keep a faint shadow. No new sheet was
+  drawn for this: the redraw is proven with the tests' stand-in for the drawing model only.
+- **The dog, built again** from the repaired views with the same settings and seed (1,106 triangles both times), judged from many sides, close up,
+  under four lights and turning: better than the one from the damaged views. The tail ends in a tapered white tip, not a squared-off stub, the eyes are
+  open and clear, the ragged pixels by the ears are gone, and the white neck is as drawn. Its outline fits the drawn sides only a little better (84% and 84%
+  before, 85% and 86% now) and the front and back a point worse (89% and 89%, now 87% and 88%), both dogs against the repaired views. New and not good: ginger
+  blotches on the white crown, seen from above and behind. It is one build of each: the tail follows from the repair, the better face may be luck.
+  Against the accepted dog (another, older drawing) it is a trade: a clearer face, a tail with a marked tip and no pale scratches on the rump, but a duller
+  coat than the accepted dog's and than its own drawing, and a near-black band on the tail that only the back view has.
 
 ### D72. A leg's elbow and stifle are read from the leg's own cross-section, not from the few vertices near its top
 

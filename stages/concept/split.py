@@ -12,13 +12,19 @@ Pipeline does not (Generate cuts each view with BiRefNet, generator.md 7.5).
 
 Hard flaws (a new seed may fix them): empty:<view>, pieces:<view>, small:<view>, colour, side (the side views are
 not mirror images, or they face the same way), repeat:<view> (a creature's side view that is its back or front drawn
-again), angle:<view> (a four-legged creature's side view drawn from an angle, side_angle; the view is still used). For a
+again), angle:<view> (a four-legged creature's side view drawn from an angle, side_angle; the view is still used),
+cut:<view> (the subject runs off the picture, or off the edge of the panel the drawer painted, and is chopped there) and
+touch:<view> (it runs into the view beside it); both of these are still used. For a
 thing a side that looks like its back is only a note: a box is drawn right that way.
+Each view gets its whole subject (whole_views, decisions.md D71): a tail that reaches over the line between two views goes
+with its animal, and is painted out of the neighbour's picture where one straight line cannot part the two.
 When both side views face one way, the front and back views say which way that is (which_way).
-Notes only: height, quarters, cloudy, shadow.
+Notes only: height, quarters, crossed, cloudy, shadow.
 Not checked (no vision model in the registry): facing, likeness, caption.
 """
 from __future__ import annotations
+
+import heapq
 
 import numpy as np
 from PIL import Image
@@ -67,8 +73,25 @@ LINE_ALL, LINE_CLEAR = 0.97, 0.05  # ... but a cart's shafts and axle fill a row
 CLOUDY_TOL = 45  # a ground noisier than this is cloudy
 SMOOTH_STEP, SMOOTH_HUE = 10, 30  # uneven ground: levels a pixel, and how far from the key's tint, over three channels
 SHADOW_SHARE = 0.005  # share of the sheet that may be shadow-coloured subject before it is a note
+PALE = 18.0  # levels brighter than the ground beside it: a white tail tip, which grows into smooth grey ground and out of the mask
+PALE_EDGE = 2.0  # ... beside the subject, with an edge (levels a pixel) where it is free: 2.2 and up on the tails measured,
+#                  0.2 to 0.9 on strips of floor along a panel's edge
+LEVEL_BLOCK, LEVEL_ROWS, LEVEL_COLS = 8, 1, 28  # local ground level: median of blocks this big, over a flat window (a floor changes by row)
+SHADE_HUE, SHADE_STEP = 60, 45  # as SMOOTH_HUE and SMOOTH_STEP, for a drawn shadow: bluer than the ground (a bench's 44), with a steep edge
+SHADE_DARK = 0.4  # ... and no darker than this against the ground (that bench's 0.57): a black tail is no shadow, black iron no ground
+SCRAP = 0.001  # of a panel: a smaller piece never moves the line between two views (specks, a hair of horizon)
+REACH = 0.01  # of a panel's side: a subject this far over the line has crossed it
+LINK = 0.02  # ... and a loose piece this near a neighbour's subject, and twice nearer to it than to its own, is the neighbour's
+MARGIN = 0.03  # ... ground kept round a subject whose picture had to grow
+FRINGE = 0.015  # ... soft hair painted out round a neighbour's piece
+CUT_RUN = 0.02  # ... a subject flat against the picture's edge, or its panel's, for this long is cut off there
+CUT_STEP, CUT_STRAIGHT = 60, 0.7  # ... with a step this big (three channels summed) at the edge of a panel, in one column for this
+#                                   share of its rows: 0.81 and up where a subject is chopped, 0.32 where a horse's nose ends there
+SEAM_SKEW = 0.05  # of the picture: how far from the middle the edge between two rows may be (a floor's horizon lies further off)
+SEAM = 0.6  # levels between two drawn panels' grounds: 0 to 0.3 on a sheet of one ground, 0.7 and up between studio pictures
 
 NOTE_TEXT = {
+    "crossed": "a view reached over the line to the next one; each was cut out whole",
     "quarters": "no clear gaps between the views; cut in equal quarters",
     "height": "the views are drawn at different heights; Generate frames each one on its own",
     "cloudy": "the ground is uneven; the cut-out in Generate handles it",
@@ -130,6 +153,7 @@ def smooth_ground(rgb: np.ndarray, key: dict) -> np.ndarray:
     step = sum(np.hypot(ndimage.sobel(px[..., c], 0), ndimage.sobel(px[..., c], 1)) for c in range(3)) / 8
     k = np.asarray(key["rgb"], np.float32)
     tint = np.abs((px - px.mean(-1, keepdims=True)) - (k - k.mean())).sum(-1) < SMOOTH_HUE
+    tint &= px.mean(-1) > SHADE_DARK * k.mean()  # a black iron leg chopped by the picture's edge is not ground
     labels, _ = ndimage.label((step < SMOOTH_STEP) & tint)
     edge = np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]]))
     return ndimage.binary_dilation(np.isin(labels, edge[edge > 0]), iterations=2) & tint
@@ -170,6 +194,222 @@ def split_sheet(fg: np.ndarray) -> dict:
     (a0, a1, ac), (b0, b1, bc) = cells
     boxes = [[0, a0, ac, a1], [ac, a0, w, a1], [0, b0, bc, b1], [bc, b0, w, b1]]
     return {"how": "gaps" if found else "quarters", "boxes": {p: [int(v) for v in b] for p, b in zip(PANELS, boxes)}}
+
+
+def ground_level(grey: np.ndarray, fg: np.ndarray) -> np.ndarray:
+    """How bright the ground is beside each place: the median of the ground in a wide, low window (a studio floor is
+    level, so it changes from row to row but hardly along one)."""
+    h, w = grey.shape
+    b = max(1, min(LEVEL_BLOCK, h // 32, w // 32))
+    m, n = h // b, w // b
+    blocks = np.where(fg, np.nan, grey)[:m * b, :n * b].reshape(m, b, n, b).swapaxes(1, 2).reshape(m, n, -1)
+
+    def median(a: np.ndarray) -> np.ndarray:  # nanmedian without its warning about an empty row
+        a = np.sort(a, axis=-1)
+        c = np.isfinite(a).sum(-1)
+        return np.where(c > 0, np.take_along_axis(a, np.maximum((c - 1) // 2, 0)[..., None], -1)[..., 0], np.nan)
+    low = median(blocks)
+    pad = np.pad(low, ((LEVEL_ROWS,) * 2, (LEVEL_COLS,) * 2), constant_values=np.nan)
+    out = median(np.lib.stride_tricks.sliding_window_view(pad, (2 * LEVEL_ROWS + 1, 2 * LEVEL_COLS + 1)).reshape(m, n, -1))
+    seen = np.isfinite(out)
+    if not seen.any():
+        return np.full(grey.shape, float(np.median(grey)), np.float32)
+    out = np.where(seen, out, np.median(out[seen])).astype(np.float32)
+    return np.asarray(Image.fromarray(out).resize((w, h), Image.BILINEAR))
+
+
+def drawn_seams(grey: np.ndarray, ground: np.ndarray) -> list[tuple[int, int]]:
+    """The edges of the panels the drawer painted: (axis, place), axis 0 a line down, axis 1 a line across. It paints four
+    studio pictures side by side, each with its own ground, so between two of them the ground steps along one straight line,
+    at the same place in both halves of the sheet."""
+    out = []
+    for axis in (0, 1):
+        g, ok = (grey, ground) if axis == 0 else (grey.T, ground.T)
+        mid, n = g.shape[0] // 2, g.shape[1]
+        near = n // 4 if axis == 0 else int(SEAM_SKEW * n)  # the drawer often makes its left column narrower, never a row
+        steps = np.full((2, n), np.nan)
+        for half, rows in enumerate((slice(0, mid * 9 // 10), slice(mid * 11 // 10, None))):
+            d = g[rows, 2:] - g[rows, :-2]
+            both = ok[rows, 2:] & ok[rows, :-2]
+            share = both.mean(0)
+            for x in range(n // 2 - near, n // 2 + near):
+                if share[x - 1] > 0.2:
+                    steps[half, x] = abs(float(np.median(d[both[:, x - 1], x - 1])))
+        step = np.where(np.isfinite(steps).any(0), np.nan_to_num(steps, nan=np.inf).min(0), 0)
+        if step.max() >= SEAM:
+            out.append((axis, int(round(np.nonzero(step == step.max())[0].mean()))))
+    return out
+
+
+def whole_views(rgb: np.ndarray, fg: np.ndarray, boxes: dict, key: dict) -> dict:
+    """Give each view its whole subject. boxes: split_sheet's cells. Returns {"boxes", "masks", "pictures": the four crops as
+    arrays, "crossed": views that reached over a line, "touch": pairs of views run together, "cut": views chopped by an edge}.
+
+    Pieces first, lines second. Every piece of subject belongs to the panel most of it lies in; a loose piece close to a
+    neighbour's subject and far from its own (the tip of a tail whose middle was too pale to see) goes with the
+    neighbour. Only when a subject really reaches over a line does anything change: the line moves into the gap between the
+    two, and where there is no straight gap both pictures grow and the other's piece is painted out with ground."""
+    h, w = fg.shape
+    unit = min(h, w) / 2
+    names = list(PANELS)
+    px = ndimage.gaussian_filter(rgb.astype(np.float32), (1, 1, 0))
+    level = ground_level(rgb.astype(np.float32).mean(-1), fg)
+    seen = fg
+    if key["tol"] > CLOUDY_TOL:
+        pale, n = ndimage.label(ndimage.binary_opening((px.mean(-1) - level > PALE) & ~fg, np.ones((7, 7))))
+        grey = px.mean(-1)
+        step = np.hypot(ndimage.sobel(grey, 0), ndimage.sobel(grey, 1)) / 8
+        beside = ndimage.binary_dilation(fg, iterations=4)
+        seen = fg.copy()
+        for i, (ys, xs) in enumerate(ndimage.find_objects(pale), 1):
+            at = (slice(max(0, ys.start - 3), ys.stop + 3), slice(max(0, xs.start - 3), xs.stop + 3))
+            piece = pale[at] == i
+            rim = ndimage.binary_dilation(piece, iterations=2) & ~ndimage.binary_erosion(piece, iterations=2)
+            free = rim & ~beside[at]
+            if (rim & beside[at]).any() and (not free.any() or np.median(step[at][free]) >= PALE_EDGE):
+                seen[at] |= piece
+    # smooth and ground-coloured: floor or a shadow in the mask, never "cut off"; darker than the ground, it never moves a line
+    floor = _floor(rgb, key, SHADE_STEP, dark=SHADE_DARK, hue=SHADE_HUE)
+    shade = floor & (px.mean(-1) <= level + 2)
+
+    cell = np.zeros((h, w), np.int8)
+    for i, p in enumerate(names):
+        x0, y0, x1, y1 = boxes[p]
+        cell[y0:y1, x0:x1] = i
+    labels, n = ndimage.label(seen, np.ones((3, 3)))
+
+    def shares() -> np.ndarray:
+        return np.bincount((labels.astype(np.int64) * 4 + cell).ravel(), minlength=4 * (n + 1)).reshape(-1, 4)
+    big = AREA_MIN * unit * unit
+    per, touch = shares(), []
+    home = per.argmax(1)
+    for i in np.nonzero(per[1:].max(1) >= big)[0] + 1:
+        for v in np.nonzero(per[i] >= big)[0]:
+            others = per[1:, v][(home[1:] == v)]
+            if v != home[i] and (not len(others) or others.max() < big):  # that panel has no subject of its own: it is in this piece
+                touch.append(tuple(sorted((int(home[i]), int(v)))))
+                part = (labels == i) & (cell == v)
+                n += 1
+                labels[part] = n
+    per = shares()
+    home, size = per.argmax(1), per.sum(1)
+
+    # loose pieces, nearest first, from the four subjects outward
+    owner = home.copy()
+    queue: list = []
+    links: dict[int, list] = {}
+    d, (iy, ix) = ndimage.distance_transform_edt(labels == 0, return_indices=True)
+    nearest = labels[iy, ix]
+    for a, b, da, db in ((nearest[:, 1:], nearest[:, :-1], d[:, 1:], d[:, :-1]), (nearest[1:], nearest[:-1], d[1:], d[:-1])):
+        at = (a != b) & (a > 0) & (b > 0)
+        lo, hi, gap = np.minimum(a[at], b[at]), np.maximum(a[at], b[at]), da[at] + db[at]
+        order = np.lexsort((gap, hi, lo))
+        lo, hi, gap = lo[order], hi[order], gap[order]
+        first = np.ones(len(lo), bool)
+        first[1:] = (lo[1:] != lo[:-1]) | (hi[1:] != hi[:-1])
+        for i, j, g in zip(lo[first], hi[first], gap[first]):
+            links.setdefault(int(i), []).append((float(g), int(j)))
+            links.setdefault(int(j), []).append((float(g), int(i)))
+    done = np.zeros(n + 1, bool)
+    mains = {}
+    for v in range(4):
+        mine = np.where(home == v, size, 0)
+        mine[0] = 0
+        if mine.max() > 0:
+            mains[int(mine.argmax())] = v
+            heapq.heappush(queue, (0.0, int(mine.argmax()), v))
+    while queue:
+        _, i, v = heapq.heappop(queue)
+        if done[i]:
+            continue
+        done[i], owner[i] = True, v
+        for gap, j in links.get(i, []):
+            if not done[j] and j not in mains and (home[j] == v or gap <= LINK * unit):
+                heapq.heappush(queue, (gap if home[j] == v else 2 * gap, j, v))
+
+    whose = np.where(labels > 0, owner[labels], -1)
+    solid = size >= SCRAP * unit * unit
+    solid[0] = False
+    real = solid[labels] & ~shade
+    crossed = []
+    for v, p in enumerate(names):
+        x0, y0, x1, y1 = boxes[p]
+        over = ndimage.binary_opening(real & (whose == v) & (cell != v), np.ones((4, 4)))  # not a shadow's edge
+        ox0, oy0, ox1, oy1 = bbox(over)
+        if over.sum() >= SCRAP * unit * unit / 4 and max(x0 - ox0, ox1 - x1, y0 - oy0, oy1 - y1) >= REACH * unit:
+            crossed.append(p)
+
+    out = {p: list(b) for p, b in boxes.items()}
+    if crossed:
+        own = {p: bbox(real & (whose == v)) for v, p in enumerate(names)}
+        m = int(round(MARGIN * unit))
+        for one, two, lo, hi, end in (("front", "right", 0, 2, w), ("back", "left", 0, 2, w), ("front", "back", 1, 3, h), ("right", "left", 1, 3, h)):
+            if not (own[one][hi] and own[two][hi]):
+                continue
+            a, b, line = own[one][hi], own[two][lo], boxes[one][hi]
+            if a <= line <= b:
+                continue
+            if b - a >= 4:
+                out[one][hi] = out[two][lo] = (a + b) // 2
+                continue
+            if a > line:
+                out[one][hi] = min(end, a + m)
+            if b < line:
+                out[two][lo] = max(0, b - m)
+
+    pictures, masks = {}, {}
+    for v, p in enumerate(names):
+        x0, y0, x1, y1 = out[p]
+        at = (slice(y0, y1), slice(x0, x1))
+        pictures[p], masks[p] = rgb[at], fg[at]
+        other = (whose[at] >= 0) & (whose[at] != v)
+        if crossed and other.any():
+            mine = whose[at] == v
+            wipe = ndimage.distance_transform_edt(~other) <= FRINGE * unit
+            wipe &= ~ndimage.binary_dilation(mine, iterations=2) | other
+            pictures[p] = paint_ground(rgb[at], wipe, ~ndimage.binary_dilation(seen[at], iterations=4) & ~wipe)
+            masks[p] = fg[at] & mine
+
+    # chopped: flat against the picture's edge, or against the edge of its drawn panel, and not by its shadow
+    cut = []
+    seams = drawn_seams(rgb.astype(np.float32).mean(-1), ~ndimage.binary_dilation(seen, iterations=4))
+    pairs = {frozenset(names[i] for i in t) for t in touch}
+    deep = max(6, round(0.02 * unit))  # the chop itself is an edge: look for shadow a little inside
+    body, colour = solid[labels] & fg, rgb.astype(np.int32)
+
+    def stands(o: np.ndarray, dark: np.ndarray) -> np.ndarray:
+        """Rows of o (one side of an edge, the nearest column first) where the subject comes up to the edge and is no shadow."""
+        return o[:, 1:4].all(1) & (~dark[:, deep:2 * deep] & o[:, deep:2 * deep]).any(1)
+    for v, p in enumerate(names):
+        o = body & (whose == v)
+        flat = [stands(a, b) for a, b in ((o, floor), (o[:, ::-1], floor[:, ::-1]), (o.T, floor.T), (o.T[:, ::-1], floor.T[:, ::-1]))]
+        for axis, x in seams:
+            if frozenset((p, names[v ^ (1 if axis == 0 else 2)])) in pairs:
+                continue
+            g, dark, c = (o, floor, colour) if axis == 0 else (o.T, floor.T, colour.swapaxes(0, 1))
+            step = np.abs(np.diff(c[:, x - 4:x + 6], axis=1)).sum(-1)
+            for rows in (stands(g[:, x + 1:], dark[:, x + 1:]) & ~g[:, x - 3], stands(g[:, :x][:, ::-1], dark[:, :x][:, ::-1]) & ~g[:, x + 3]):
+                rows &= step.max(1) > CUT_STEP
+                # a chop is one straight line; a round nose that ends beside the edge is not
+                if rows.any() and np.bincount(step[rows].argmax(1)).max() >= CUT_STRAIGHT * rows.sum():
+                    flat.append(rows)
+        if any(b - a >= CUT_RUN * unit for f in flat for a, b in _runs(ndimage.binary_closing(np.pad(f, 3), iterations=2))):
+            cut.append(p)
+    return {"boxes": {p: [int(c) for c in b] for p, b in out.items()}, "masks": masks, "pictures": pictures, "crossed": crossed,
+            "touch": sorted({(names[a], names[b]) for a, b in touch}, key=lambda t: names.index(t[0])), "cut": cut}
+
+
+def paint_ground(rgb: np.ndarray, wipe: np.ndarray, ground: np.ndarray) -> np.ndarray:
+    """rgb with the wiped places filled from the ground round them (a blur that reads ground only, wider where none is near)."""
+    out, left = rgb.astype(np.float32), wipe.copy()
+    for sigma in (6, 20, 60, 200):
+        share = ndimage.gaussian_filter(ground.astype(np.float32), sigma)
+        ok = left & (share > 0.05)
+        if ok.any():
+            for c in range(3):
+                out[..., c][ok] = (ndimage.gaussian_filter(np.where(ground, rgb[..., c], 0).astype(np.float32), sigma)[ok] / share[ok])
+            left &= ~ok
+    return np.clip(np.round(out), 0, 255).astype(np.uint8)
 
 
 def blobs(mask: np.ndarray) -> list[int]:
@@ -338,13 +578,13 @@ def repeated(panels: dict, creature: bool) -> dict[str, str]:
     return out
 
 
-def _floor(rgb: np.ndarray, key: dict, limit: float = SMOOTH_STEP) -> np.ndarray:
+def _floor(rgb: np.ndarray, key: dict, limit: float = SMOOTH_STEP, dark: float = FEET_SHADE, hue: float = SMOOTH_HUE) -> np.ndarray:
     """Smooth pixels of the ground's tint, no darker than its shadows. A pale subject has some too."""
     px = ndimage.gaussian_filter(rgb.astype(np.float32), (1, 1, 0))
     step = sum(np.hypot(ndimage.sobel(px[..., c], 0), ndimage.sobel(px[..., c], 1)) for c in range(3)) / 8
     k = np.asarray(key["rgb"], np.float32)
-    tint = np.abs((px - px.mean(-1, keepdims=True)) - (k - k.mean())).sum(-1) < SMOOTH_HUE
-    return (step < limit) & tint & (px.mean(-1) > FEET_SHADE * k.mean())
+    tint = np.abs((px - px.mean(-1, keepdims=True)) - (k - k.mean())).sum(-1) < hue
+    return (step < limit) & tint & (px.mean(-1) > dark * k.mean())
 
 
 def body_only(rgb: np.ndarray, mask: np.ndarray, key: dict) -> np.ndarray:
@@ -424,7 +664,8 @@ def check_sheet(image: Image.Image, creature: bool = False, four_legs: bool = Fa
     """Split and check one sheet. creature: the words name an animal, whose side never looks like its back. four_legs: it
     stands on four, so its feet say from which angle its sides were drawn: "angles" {'right': degrees or None, 'left': ...}
     (side_angle), empty for anything else.
-    Returns {key, split, flaws, view_flaws, notes, checks, views, masks, side_same_way, faces, repeats}: views is a
+    Returns {key, split, flaws, view_flaws, notes, checks, views, masks, pictures, crossed, side_same_way, faces, repeats}: pictures
+    holds each view's crop, whole and without its neighbours' pieces (whole_views); views is a
     list in PANELS order of {id, cell, bbox, fill, area, height}; view_flaws maps each view to its own flaws
     (colour and side are given to the view they point at: the view farthest from the median colour, and for side the
     view that does not face the way its panel should, the left one when that cannot be told). side_same_way: both side
@@ -434,15 +675,19 @@ def check_sheet(image: Image.Image, creature: bool = False, four_legs: bool = Fa
     key = ground_key(image)
     fg = subject_mask(image, key)
     split = split_sheet(fg)
+    whole = whole_views(rgb, fg, split["boxes"], key)
+    if whole["boxes"] != split["boxes"]:
+        split = {"how": "subjects", "boxes": whole["boxes"]}
     nominal_h, nominal_w = image.size[1] / 2, image.size[0] / 2
     flaws: list[str] = []
     view_flaws: dict[str, list[str]] = {p: [] for p in PANELS}
     notes: list[str] = ["quarters"] if split["how"] == "quarters" else []
+    if whole["crossed"]:
+        notes.append("crossed")
     views, masks, labs, heights = [], {}, {}, {}
     for pid in PANELS:
         x0, y0, x1, y1 = split["boxes"][pid]
-        mask = fg[y0:y1, x0:x1]
-        masks[pid] = mask
+        mask = masks[pid] = whole["masks"][pid]
         area = float(mask.mean()) if mask.size else 0.0
         box = bbox(mask)
         hf = (box[3] - box[1]) / nominal_h
@@ -464,7 +709,7 @@ def check_sheet(image: Image.Image, creature: bool = False, four_legs: bool = Fa
             flaws.append(flaw)
             view_flaws[pid].append(flaw)
         if mask.any():
-            labs[pid] = to_lab(rgb[y0:y1, x0:x1][mask]).mean(0)
+            labs[pid] = to_lab(whole["pictures"][pid][mask]).mean(0)
         views.append({"id": pid, "cell": [x0, y0, x1, y1], "bbox": box, "fill": round(fill, 4),
                       "area": round(area, 4), "height": round(hf, 4)})
     de, des = 0.0, {}
@@ -480,16 +725,11 @@ def check_sheet(image: Image.Image, creature: bool = False, four_legs: bool = Fa
     iou = round(side_iou(masks["right"], masks["left"]), 4)
     # The second hen sheet drew both side views facing right: mirrored IoU 0.73 passed, the unmirrored one was 0.91.
     same = round(side_iou(masks["right"], np.fliplr(masks["left"])), 4)
-    cells = {v["id"]: v["cell"] for v in views}
     if iou < SIDE_IOU:
-        clear = {p: body_only(rgb[slice(*cells[p][1::2]), slice(*cells[p][0::2])], masks[p], key) for p in ("right", "left") if masks[p].any()}
+        clear = {p: body_only(whole["pictures"][p], masks[p], key) for p in ("right", "left") if masks[p].any()}
         if len(clear) == 2 and (again := round(side_iou(clear["right"], clear["left"]), 4)) > iou:
             iou, same = again, round(side_iou(clear["right"], np.fliplr(clear["left"])), 4)
-
-    def panel(p):
-        x0, y0, x1, y1 = cells[p]
-        return rgb[y0:y1, x0:x1]
-    panels = {p: (panel(p), masks[p]) for p in PANELS}
+    panels = {p: (whole["pictures"][p], masks[p]) for p in PANELS}
     face_same, face_mirrored = side_facing(*panels["right"], *panels["left"])
     same_way = same > iou + SIDE_SAME or face_same < SIDE_FACE * face_mirrored
     side_same_way, faces, turned = False, None, None
@@ -523,6 +763,10 @@ def check_sheet(image: Image.Image, creature: bool = False, four_legs: bool = Fa
             # not in view_flaws: a side at an angle is still the best there is of that side, so it is not left out
             if angles[p] is not None and abs(angles[p]) > ANGLE_MAX and not view_flaws[p]:
                 flaws.append(f"angle:{p}")
+    # not in view_flaws either: the rest of a chopped subject is still a picture of it
+    run_in = [p for p in PANELS if any(p in t for t in whole["touch"])]
+    flaws += [f"cut:{p}" for p in PANELS if p in whole["cut"] and f"empty:{p}" not in flaws]
+    flaws += [f"touch:{p}" for p in run_in]
     spread = round(max(heights.values()) - min(heights.values()), 4)
     if spread > HEIGHT_SPREAD:
         notes.append("height")
@@ -535,7 +779,7 @@ def check_sheet(image: Image.Image, creature: bool = False, four_legs: bool = Fa
               "side_facing": {"as_drawn": round(face_same, 2), "mirrored": round(face_mirrored, 2)}, "side_ends": ends, "height_spread": spread, "shadow_share": round(shadow, 4),
               "areas": {v["id"]: v["area"] for v in views}, "fills": {v["id"]: v["fill"] for v in views}}
     return {"key": key, "split": split, "flaws": flaws, "view_flaws": view_flaws, "notes": notes, "checks": checks,
-            "views": views, "masks": masks, "side_same_way": side_same_way, "faces": faces, "turned": turned, "repeats": repeats, "angles": angles}
+            "views": views, "masks": masks, "pictures": whole["pictures"], "crossed": whole["crossed"], "side_same_way": side_same_way, "faces": faces, "turned": turned, "repeats": repeats, "angles": angles}
 
 
 def score(result: dict) -> tuple:

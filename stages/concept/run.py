@@ -48,6 +48,8 @@ FLAW_TEXT = {
     "side": "the two side views are not mirror images",
     "repeat": "the {v} view is the {again} view again, not the side",
     "angle": "the {v} view is a three-quarter view, drawn about {angle} degrees from square-on ({end} end toward the viewer)",
+    "cut": "the {v} view is cut off at the edge of its picture, so part of the subject is missing",
+    "touch": "the {v} view runs into the view beside it; the two are parted by a straight line, which may cut a piece off",
 }
 
 
@@ -225,11 +227,11 @@ def main(argv: list[str] | None = None) -> int:
 
     views, left_out, mirrored = [], [], None
     cells = {v["id"]: v for v in result["views"]}
+    crops = {pid: Image.fromarray(a) for pid, a in result["pictures"].items()}  # whole, without a neighbour's pieces (D71)
     for v in result["views"]:
         pid = v["id"]
-        x0, y0, x1, y1 = v["cell"]
         rel = f"views/{pid}.png"
-        image.crop((x0, y0, x1, y1)).save(out / rel, format="PNG")
+        crops[pid].save(out / rel, format="PNG")
         entry = {"id": pid, "file": rel, "azimuth": AZIMUTH[pid], "cell": v["cell"], "bbox": v["bbox"],
                  "fill": v["fill"], "area": v["area"]}
         if pid in ("right", "left"):  # degrees from square-on, above 0 with the front end toward the viewer; null: not known
@@ -242,7 +244,7 @@ def main(argv: list[str] | None = None) -> int:
             # it lay, a hen's head met her tail and she was built with two tails. It is the other side's view, and its
             # mirror image is this one's.
             r = cells[turned]
-            crop = image.crop(tuple(r["cell"]))
+            crop = crops[turned]
             (crop.transpose(Image.Transpose.FLIP_LEFT_RIGHT) if pid == turned else crop).save(out / rel, format="PNG")
             entry.update({"cell": r["cell"], "bbox": r["bbox"], "fill": r["fill"], "area": r["area"], "angle": result["angles"].get(turned),
                           "mirrored_from" if pid == turned else "drawn_as": turned})
@@ -257,8 +259,7 @@ def main(argv: list[str] | None = None) -> int:
             # check_sheet blames the left one and the line below says it is a guess; generate/facing.py looks again
             # on the built mesh.
             r = cells[other]
-            rx0, ry0, rx1, ry1 = r["cell"]
-            image.crop((rx0, ry0, rx1, ry1)).transpose(Image.Transpose.FLIP_LEFT_RIGHT).save(out / rel, format="PNG")
+            crops[other].transpose(Image.Transpose.FLIP_LEFT_RIGHT).save(out / rel, format="PNG")
             entry.update({"cell": r["cell"], "bbox": r["bbox"], "fill": r["fill"], "area": r["area"], "angle": result["angles"].get(other),
                           "mirrored_from": other})
             mirrored = pid
@@ -276,7 +277,7 @@ def main(argv: list[str] | None = None) -> int:
         "kind": kind, "seed": best["seed"], "seeds_tried": [t["seed"] for t in attempts], "size": [size, size],
         "layout": "grid", "background": bg_hex, "ground_key": result["key"], "split": result["split"]["how"],
         "views": views, "left_out": left_out, "mirrored": mirrored,
-        "sides_face": result["faces"], "turned": result["turned"], "repeats": result["repeats"], "flaws": result["flaws"], "notes": result["notes"],
+        "sides_face": result["faces"], "turned": result["turned"], "crossed": result["crossed"], "repeats": result["repeats"], "flaws": result["flaws"], "notes": result["notes"],
         "angles": result["angles"],
         "not_checked": ["facing", "likeness"] + (["angle"] if kind and None in (result["angles"] or {"": None}).values() else []) + (["caption"] if picture and not words else []),
         "checks": result["checks"], "consistent": not result["flaws"],
@@ -288,7 +289,12 @@ def main(argv: list[str] | None = None) -> int:
         check("warn", flaw_words(flaw, result))
     if kind == "quadruped" and unread(views):
         check("warn", unread(views))
+    if result["crossed"]:
+        check("note", f"crossed: the {' and '.join(result['crossed'])} view{'s' if len(result['crossed']) > 1 else ''} reached over the line to the next "
+                      "one; each view was given its whole subject")
     for n in result["notes"]:
+        if n == "crossed":
+            continue
         check("note", f"{n}: {S.NOTE_TEXT.get(n, n)}")
     if result["turned"]:
         t = result["turned"]
