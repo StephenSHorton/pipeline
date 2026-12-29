@@ -602,10 +602,15 @@ Check lines (the run counts them, the app shows them):
   for a dropped model they print `warn` (the user chose that model). The face limit is always `FAIL`. A FAIL stops the make here: nothing is reduced or baked from a broken
   source.
 - **A missing end, generated sources** (`stages/generate/holes.py`): `ok [source] no end missing: 1.00 m long, a whole model
-  fills 1 m` or `FAIL [source] an end is missing: 0.82 m long where a whole model fills 1 m. Make it again: ...` (setting
-  hole_share, null turns it off). trellis.cpp fills a 1 m box: the longest side of 64 sources, along the world's axes and before
-  any turn, was 0.994 to 1.004, except a dog with no back end (0.817), a pig with no tail (0.913) and a whole hen with loose
-  specks around it (0.975). The limit is 0.95. Over 1.05 is not a mesh as built: a `note`, and neither check runs.
+  fills 1 m` or `FAIL [source] an end is missing: 0.82 m long where most models fill 1 m, and it stops 0.18 m short of its place at one end and 0.00 m at the other. Make it again: ...` (setting
+  hole_share, null turns it off). trellis.cpp builds in a centred 1 m box and nearly always fills it: the longest side of 58 of 63 sources, along the
+  world's axes and before any turn, was 0.993 to 1.004. The others: a dog with no back end (0.817), a pig with no tail (0.913), a whole hen
+  with loose specks around it (0.975), and two that are whole but were built small, a stone golem (0.936) and a street lamp (0.911). Nothing in
+  trellis.cpp scales a model to the box, so short alone is not enough (decisions.md D73). Under 0.95 m, along the longest side (or another side that comes as near a wall and whose two ends differ more), an end is
+  missing when one end is at the box's wall (within 0.005 m) or the two stop more than 0.065 m apart from it: what is left of a broken model
+  still stands in its place (dog 0.184 m short at one end, pig 0.089, both at the wall at the other), and a small whole one stands in the middle (golem 0.033 and
+  0.031, lamp 0.067 and 0.022). A small whole one reads `ok [source] no end cut off that can be seen: ...`, under 0.90 m a `warn`. Boxes of 61
+  sources cut at either end: of 122, the check catches 92 with 6% gone (96 by length alone), 94 with 8%, 95 with 15% (96); the rest are models with another side of 1 m. Over 1.05 is not a mesh as built: a `note`, and neither check runs.
 - **A big hole, generated sources** (`holes.py`, the same setting). The dense mesh is a thin double-walled shell, closed as a
   mesh, so counting open edges finds nothing. A ball is rolled over the model from outside; where it touches a piece of skin on
   both faces, it got into the hollow. Skin counts only when its opposite face is under 0.0065 m behind it (trellis.cpp's skin is
@@ -636,6 +641,7 @@ Check lines (the run counts them, the app shows them):
     - some wider ones: from 0.16 m on, only at the front or back end of an animal. Cut into five good animals at 8 places each, by the width of the ball
       cut away (the opening is often smaller): 0.30 m, 40 of 40 stopped (2 by length only); 0.20 m, 37; 0.16 m, 35; 0.12 m, 25;
       0.08 m, none stopped, 34 of 40 warned;
+    - both ends lost evenly, or an end lost from a model that was built small and stood clear of the wall: at most a `warn`;
     - an end lost without shortening the longest side. That includes every leg of a four-legged animal: with the lowest 15% of
       the height gone, two dogs, a horse and a pig all read ok; with 30% gone two of the four warned and none stopped;
     - an end lost but hidden by loose specks, which set the box; anything extra, such as a second snout.
@@ -664,7 +670,7 @@ Check lines (the run counts them, the app shows them):
   model's. In the views of the model's longest side also by width: as long as the model, its lowest point free to hang
   below the model's. The width lay is taken when its bulk overlaps clearly better (by 0.12): that is a model shorter
   than drawn, whose legs or wheels were lost evenly, which a lay by height would hide by shrinking the drawing onto the
-  stumps (the generator makes the longest side 1 m whatever is lost underneath). Then from each side of the picture
+  stumps (the generator nearly always makes the longest side 1 m, whatever is lost underneath). Then from each side of the picture
   (bottom, top, left, right), line by line, how far the drawing reaches and how far the model reaches on any line within
   0.3 of the height: a leg moved along the body still reaches the ground near where the drawn one does, a lost wheel
   leaves nothing near. Every stretch where the drawing reaches further by more than 0.025 of the height, as area over the
@@ -969,7 +975,7 @@ has a kind, the setting `kind`:
   teal out, but the legs stay grey, see 7.10);
   the street lamp's "end missing" (0.91 m): its mesh stops 0.067 m above the box's floor and 0.022 m under its top and is 5%
   to 18% wider for its height than drawn, so it is a shorter lamp, not one with an end cut off; the missing-part check finds
-  nothing missing (0). Whether a thin, tall thing is always built short is not known: one lamp.
+  nothing missing (0). Since D73 it passes.
 
 ## 8. Step `concept`: the drawing (owner: concept-stage)
 
@@ -998,6 +1004,9 @@ Port **by reading and re-writing** (CLAUDE.md section 7), citing each source as 
     it did not;
   - the panels are asked for as square-on elevations ("straight side elevation of its right side, its front pointing at
     the RIGHT edge of the picture"). Legacy's "turned so its front points to the RIGHT edge" drew three-quarter views.
+  For an **upright figure** (the asset's kind is character and its own name is no animal, `sheet_prompt.is_figure`; make-asset passes `--kind character`), from
+  words: the words, the brief as for a thing, then elevations "in strict profile, the whole figure turned to face RIGHT, its nose and its toes at the right edge and its
+  back at the left", what a side view hides (`FIGURE_SQUARE`), a standing pose and the head's (decisions.md D73). From a picture the words of a thing are kept.
   The words also pick the creature pose through
   `pose_for` (the core fills them from the picture's file name when none are typed, 9.1).
 - **Split and checks** (no model): ground key from the sheet's border median; split at the empty bands nearest
@@ -1008,8 +1017,8 @@ Port **by reading and re-writing** (CLAUDE.md section 7), citing each source as 
   runs right across (a cart's shafts fill such a row too). A good cart drawing was thrown away before both fixes. Hard flaws, redrawn up to `--redraws` times: `empty:<view>` (under 2% of the cell), `pieces:<view>`,
   `small:<view>` (subject box under **50%** of the cell height; aim 70%, architecture.md fill gate), `colour`
   (Lab distance over 18 from the median), `side` (right against mirrored left IoU under 0.6, or both facing one way), `repeat:<view>`
-  (a creature's side view that is its back or front again), `angle:right` and `angle:left` (a four-legged animal's side view drawn more than 15 degrees
-  from square-on), `cut:<view>` and `touch:<view>` (next point). Notes only: `height`, `quarters`, `crossed`, `cloudy`, `shadow`, `repeat` (the same, for a thing).
+  (a creature's side view that is its back or front again), `angle:right` and `angle:left` (a four-legged animal's or a figure's side view drawn more than 15 degrees
+  from square-on), `swapped` (a figure's side views each in the other one's place: they are exchanged), `cut:<view>` and `touch:<view>` (next point). Notes only: `height`, `quarters`, `crossed`, `cloudy`, `shadow`, `repeat` (the same, for a thing).
 - **Each view gets its whole subject** (`split.whole_views`, decisions.md D71). The empty bands give a first line between the views. Then every
   connected piece of subject goes to the panel most of it lies in, and a loose piece within 2% of a panel of a neighbour's subject, and twice nearer to it
   than to its own, goes to the neighbour. Pale fur that the mask lost to smooth ground is looked for beside the subject first (brighter than the
@@ -1025,8 +1034,16 @@ Port **by reading and re-writing** (CLAUDE.md section 7), citing each source as 
   could not be read, `{}` when it does not apply) and `angle` on the view; plus is the front end toward the viewer, minus the back end. The view is
   redrawn like any other flaw; if the last sheet still has one it is used, with a `warn`, because a three-quarter view is still a picture of that side.
   Generate copies `angle` into `generate.json`, and the source step (7.6) then does not compare the model's length with such a view. Not
-  measurable: two-legged creatures, a crocodile whose belly hides its feet, a side turned past 45 to 50 degrees. For a four-legged animal that is a `warn`, for
+  measurable: birds, a crocodile whose belly hides its feet, a side turned past 45 to 50 degrees. For a four-legged animal that is a `warn`, for
   a two-legged one the `ok` line says it.
+- **An upright figure's side views** (`stages/concept/figure.py`, decisions.md D73). Its outline is nearly the same both ways round and so are its colours,
+  so the measures below say nothing of it. On cut-outs without shadow or the ground between the legs (never lighter than the open floor at that height, so white clothes stay):
+  - one way or opposite ways: head, body and feet of the two side views, each stretched to its own box, overlaid as drawn and with one mirrored. The overlap as drawn less
+    the mirrored one, summed: over 0.30 they face one way, under -0.05 opposite ways, between them, or when the feet contradict it, it is not known. The feet alone never decide;
+  - which way: the foot reaches further past the shin in front than behind (0.02 of the height or more, 0.04 for the two views together). Feet are only read when two shins are seen from the front or from behind: a robe's hem is no toes;
+  - the angle: square-on, the far foot is hidden behind the near one. How far it sticks out, over the distance between the feet in the front view, is the sine. It reads low (a side that looks 25 to
+    30 degrees off read 20). Not read past 60 degrees, for a robe to the ground, a stride, or legs that touch in the front and back views.
+  The same flaws, redraws and mirroring follow. Sides that are opposite but whose feet do not say which is which get a `warn`, and `sides_placed` is `null`. `sides_opposite` in `concept.json` is `true`, `false` or `null` (not known, also a `warn`; `null` too for anything that is no figure).
 - **What the floor leaves in a cut-out:** two true sides that matched were called different (IoU 0.47 and 0.49) for a strip of horizon and the ground under
   the belly. A pair under 0.6 is now compared again without them (`split.body_only`): 0.93 for both.
 - **Both side views facing one way** (10 of 14 real hen sheets): the one drawn the right way round is kept and its mirror image
@@ -1068,12 +1085,13 @@ Port **by reading and re-writing** (CLAUDE.md section 7), citing each source as 
  "model": {"id": "qwen-image-edit-2511", "lora": "Qwen-Image-Edit-2511-Lightning-8steps-V1.0-bf16.safetensors", "steps": 8},
  "seed": 123, "seeds_tried": [123], "size": [1152, 1152], "layout": "grid", "background": "#C8C8C8",
  "views": [{"id": "front", "file": "views/front.png", "azimuth": 0, "cell": [0, 0, 576, 576], "bbox": [...], "fill": 0.71, "area": 0.31}],
- "left_out": [], "mirrored": null, "sides_face": null, "repeats": {}, "angles": {}, "rows": [{"status": "ok", "text": "four views agree"}], "flaws": [], "notes": [], "not_checked": ["facing", "likeness"], "consistent": true, "seconds": 74.2}
+ "left_out": [], "mirrored": null, "sides_face": null, "sides_opposite": null, "sides_placed": null, "repeats": {}, "angles": {}, "rows": [{"status": "ok", "text": "four views agree"}], "flaws": [], "notes": [], "not_checked": ["facing", "likeness"], "consistent": true, "seconds": 74.2}
 ```
 
-- Check lines: `ok [concept] four views agree` for a thing; for a creature `ok [concept] four views agree, both sides square-on (right 3 and left 7 degrees off)`, or
-  `ok [concept] the four views match each other; from which angle the sides were drawn could not be checked` (two legs), or `warn [concept] from which angle the
-  right view was drawn could not be read from the feet: ...` (four legs); or `warn [concept] <flaw>`. A drawing from
+- Check lines: `ok [concept] four views agree` for a thing; for a creature or a figure `ok [concept] four views agree, both sides square-on (right 3 and left 7 degrees off)`, or
+  `ok [concept] the four views match each other; from which angle the sides were drawn could not be checked` (a bird), or `warn [concept] from which angle the
+  right view was drawn could not be read from the feet: ...` (four legs, a figure); for a figure whose sides could not be told apart `ok [concept] the four drawings look like one subject` and
+  `warn [concept] whether the two side views face opposite ways could not be told from the head and the feet: ...`; or `warn [concept] <flaw>`. A drawing from
   before the angle was measured gets a `warn` in place of its old "four views agree" when it is used again; progress per sampler step as
   `@progress` with `"image": "concept/sheet.png"` once the sheet is written.
 

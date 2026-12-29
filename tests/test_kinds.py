@@ -20,7 +20,9 @@ import kinds  # noqa: E402
     ("an old five-bar wooden farm gate", "prop"), ("a horse", "animal"), ("a horse cart", "vehicle"),
     ("a dog house", "building"), ("a farmer with a pitchfork", "character"), ("a cat on a fence", "animal"),
     ("two pine trees", "plant"), ("Bushes", "plant"), ("", None), (None, None), ("Dog", "animal"),
-    ("a big red barn painted white", "building"),
+    ("a big red barn painted white", "building"), ("a rusty robot", "character"),
+    ("Stone golem, a sturdy humanoid figure carved from weathered grey granite blocks: a broad torso", "character"),
+    ("An old, rusty cart", "vehicle"),
     # a describing word is not the thing: the name decides, and an unknown name says nothing (2026-12-18 review)
     ("an oak table", None), ("a pine cabinet", None), ("a bamboo chair", None), ("a grass skirt", None),
     ("an office chair", None), ("a school desk", None), ("a hospital bed", None), ("a barn door", None),

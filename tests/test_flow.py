@@ -667,7 +667,7 @@ def test_only_a_model_run_waits_for_the_lock(lit, tmp_path, monkeypatch):
 
 
 # a drawing made before the side views were told apart -------------------------------------------------------------------------
-@pytest.mark.parametrize("old_v", (3, 5, 6))
+@pytest.mark.parametrize("old_v", (3, 5, 6, 7))
 @pytest.mark.parametrize("flaws, told", [([], False), (["colour"], False), (["side"], True)])
 def test_an_older_drawing_is_kept_and_an_old_side_rule_is_named(tmp_path, tools, flaws, told, old_v):
     a = gen_asset(tmp_path)
@@ -675,8 +675,8 @@ def test_an_older_drawing_is_kept_and_an_old_side_rule_is_named(tmp_path, tools,
     version(a, tools, 1)
     con, gen = a / "takes/1/concept/concept.json", a / "takes/1/generate/generate.json"
     # rewrite Version 1 as the old code keyed it
-    src = MAKE.read_text().replace("CONCEPT_V, GENERATE_V, DELIGHT_V = 7, 1, 1", "CONCEPT_V, GENERATE_V, DELIGHT_V = %d, 1, 1" % old_v)
-    assert m.CONCEPT_V == 7 and src != MAKE.read_text()
+    src = MAKE.read_text().replace("CONCEPT_V, GENERATE_V, DELIGHT_V = 8, 1, 1", "CONCEPT_V, GENERATE_V, DELIGHT_V = %d, 1, 1" % old_v)
+    assert m.CONCEPT_V == 8 and src != MAKE.read_text()
     old = tmp_path / "bin" / "make-asset"
     old.parent.mkdir()
     old.write_text(src.replace("Path(__file__).resolve().parents[1]", f"Path({str(ROOT)!r})"))
@@ -698,6 +698,26 @@ def test_an_older_drawing_is_kept_and_an_old_side_rule_is_named(tmp_path, tools,
     log.unlink()
     p, lines = version(a, tools, 4, base=3, seed=99)  # a new seed draws and builds again
     assert p.returncode == 0 and steps(lines) == ["run.py", "run.py", "source.py"], p.stdout + p.stderr
+
+
+def test_a_character_is_drawn_as_a_figure_and_a_late_guess_keeps_the_drawing(tmp_path, tools):
+    """D73. The app's guess of the kind may come after the first make: the drawing it was made from stays until a new seed."""
+    a = gen_asset(tmp_path)
+    _, lines = version(a, tools, 1)
+    assert steps(lines)[0] == "run.py" and "--kind" not in lines[0]
+    (a / "height.json").write_text('{"metres": 2.0, "by": "guess", "kind": "character"}')
+    (tmp_path / "log.txt").unlink()
+    con = a / "takes/1/concept/concept.json"
+    con.write_text(json.dumps({**json.loads(con.read_text()), "kind": None, "rows": [{"status": "ok", "text": "four views agree"}]}))
+    p, lines = version(a, tools, 2, base=1, relief=0.2)
+    assert p.returncode == 0 and steps(lines) == ["source.py"], p.stdout + p.stderr
+    assert "warn  [concept] this drawing is from before a figure's sides were checked" in p.stdout and "four views agree" not in p.stdout
+    (tmp_path / "log.txt").unlink()
+    p, lines = version(a, tools, 3, base=2, seed=99)
+    assert steps(lines) == ["run.py", "run.py", "source.py"] and lines[0].endswith("--kind character"), lines
+    (tmp_path / "log.txt").unlink()
+    p, lines = version(a, tools, 4, base=3, seed=99, relief=0.3)
+    assert steps(lines) == ["source.py"], p.stdout + p.stderr
 
 
 def test_the_real_height_reaches_only_the_exporters(tmp_path, tools):

@@ -121,7 +121,7 @@ def lay(D: np.ndarray, M: np.ndarray, long: bool = False) -> tuple[np.ndarray, f
 
     By height: the drawing as tall as the model, give or take SCALES, its lowest row within SLIP of the model's (both
     stand on the ground). That alone cannot see legs or wheels lost evenly: the drawing would shrink to the stumps. So
-    in a view of the model's longest side (`long`; the generator makes that side 1 m whatever is lost underneath), also
+    in a view of the model's longest side (`long`; the generator nearly always makes that side 1 m, whatever is lost underneath), also
     by width: the drawing as long as the model, its lowest row free to reach WIDE below the model's. That one is taken
     when its bulk overlaps clearly better (PREFER): the drawn body then sits on the model's body and what the model lacks
     underneath hangs below it."""

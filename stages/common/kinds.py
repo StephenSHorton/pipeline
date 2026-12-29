@@ -45,7 +45,8 @@ WORDS = {
         dinosaur spider beetle bee butterfly creature beast""",
     "character": """person man woman boy girl child kid baby farmer knight soldier guard king queen prince princess wizard
         witch villager merchant pirate ninja samurai zombie skeleton ghost robot cowboy sheriff chef doctor nurse
-        police policeman firefighter worker miner character hero villain elf dwarf orc goblin troll figure""",
+        police policeman firefighter worker miner character hero villain elf dwarf orc goblin troll ogre giant
+        golem humanoid android astronaut monk priest viking warrior archer gladiator mummy vampire figure""",
     "vehicle": """car truck pickup van bus lorry tractor trailer jeep taxi limousine motorcycle motorbike scooter bicycle
         bike tricycle cart wagon carriage wheelbarrow boat ship canoe kayak raft yacht train locomotive tram plane
         airplane aeroplane helicopter forklift bulldozer excavator vehicle sled sleigh""",
@@ -68,13 +69,19 @@ _STYLE = {"a", "an", "the", "ps1", "psx", "low", "poly", "style", "graphic", "gr
 
 
 def by_words(words: str | None) -> str | None:
+    """The kind the words say, or None: read whole, and when that says nothing, up to the first comma, colon or full stop ("Stone golem,
+    a sturdy figure carved from granite")."""
+    if not words:
+        return None
+    return _by_name(words) or _by_name(re.split(r"[,.:;]", words.strip())[0])
+
+
+def _by_name(words: str) -> str | None:
     """The kind the thing's own name says, or None. The name is the last word before a "with", "on", "in"... (numbers
     left out): a "horse cart" is a cart, a "dog house" a house, "a ps1 style graphics of a chicken 2" a chicken, "a trash
     can with a lid" a can. When the list does not know that word, the words say nothing: the words before it only
     describe the thing ("an oak table", "an office chair", "a dog collar", "a car tyre" are not a plant, a building, an
     animal or a vehicle)."""
-    if not words:
-        return None
     w = re.sub(r"[^a-z0-9 ]+", " ", words.lower().replace("-", " ")).split()
     if "of" in w and all(x in _STYLE for x in w[:w.index("of")]):
         w = w[w.index("of") + 1:]

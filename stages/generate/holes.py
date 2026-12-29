@@ -4,9 +4,13 @@ The fault: a dog came out with no tail and its whole back end open, and every ot
 meshes are thin double-walled shells, closed in the mesh sense (no open edges), so a hole into the hollow is no hole to
 a check of edges. Two measures, on the mesh exactly as it was built, before any turn or move:
 
-  length  trellis.cpp fills a 1 m box: the longest side of 64 sources was 0.994 to 1.004, but for a dog with no back end
-          (0.817), a pig with no tail (0.913) and a whole hen with loose specks around it (0.975). Under SHORT an end is
-          missing. World axes: it is the box that is 1 m, not the model.
+  length  trellis.cpp builds in a 1 m box, centred, and nearly always fills it: the longest side of 58 of 63 sources was 0.993 to
+          1.004 (one more, a whole hen with loose specks, 0.975). Nothing in it scales a model to the box, though: how big it comes out is what the model learned, and two
+          whole ones came out short, a stone golem (0.936) and a street lamp (0.911). So short is not enough. A short one with
+          an end gone still stands where the whole one would: one end is at the box's wall and the other stops short of its
+          own (a dog with no back end 0.001 past and 0.184 short, a pig with no tail 0.002 past and 0.089 short). A small whole
+          one is in the middle (golem 0.033 and 0.031 short, lamp 0.067 and 0.022). Under SHORT, with one end at
+          the wall (WALL) or more than UNEVEN between the two, an end is missing. World axes: it is the box that is 1 m, not the model.
   hole    a ball is rolled over the model from outside. Where it touches a piece of skin on both faces it got into the
           hollow, so the hole is wider than the ball. The share of the surface touched so is the measure.
 
@@ -21,7 +25,7 @@ pig's torn cheek (0.765), but is too near a good hen's pocket under the tail (en
 It only finds a way into a closed hollow body. A part that is open by design, or with no hollow as wide as the ball (the
 wall of a cart's barrel, the boards of a gate), is not judged: holes up to 0.30 m wide through one read as nothing, and "ok" says
 nothing about it. Also not caught: a hole narrower than about 0.056 m, however long; an end lost without shortening the
-longest side (all four legs of an animal) or hidden by loose specks; anything extra, such as a second snout. The share is of
+longest side (all four legs of an animal), hidden by loose specks, or lost at both ends evenly (a warn under SMALL); anything extra, such as a second snout. The share is of
 the whole model, so a broken body beside other parts reads lower. What it gets wrong: a real thin open thing (a bowl, a
 lampshade, a house with a doorway) is the same shape as the fault and fails. The limits come from three sources with holes, all
 seen before the limits were set, and the skin was only measured at --res 1024.
@@ -32,7 +36,12 @@ import numpy as np
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
-SHORT = 0.95  # metres: a longest side under this has lost an end
+SHORT = 0.95  # metres: a longest side under this has lost an end ...
+WALL = 0.005  # ... when its other end is this near the box's wall: at most 0.002 off it in the two broken ones, 0.015, 0.022 and
+#               0.031 in the three whole ones
+UNEVEN = 0.065  # ... or, for one that was built small as well, when one end stops this much further from the wall than the other:
+#                 0.091 and 0.185 in the broken ones, 0.045, 0.029 and 0.003 in the whole ones
+SMALL = 0.90  # metres: shorter than any whole one seen (0.911): in the middle or not, look at it
 BOX = 1.05  # metres: longer than this is not a mesh as trellis.cpp builds it, and none of these sizes mean anything
 FAIL_BALL, WARN_BALL = 0.050, 0.028  # radius, metres. A dog with a big hole is lost at 0.060, the pig at 0.031
 KNOWN = 0.25  # of the surface must be the thin skin, or nothing was looked at. 1024 sources: 0.51 and up; coarse ones: to 0.087
@@ -47,6 +56,19 @@ SAMPLES, POINTS = 6000, 500_000
 def longest(T: np.ndarray) -> float:
     """The longest side of the box round the triangles (F, 3, 3), along the world's axes."""
     return float(np.ptp(T.reshape(-1, 3), axis=0).max()) if len(T) else 0.0
+
+
+def stops_short(T: np.ndarray) -> tuple[float, float]:
+    """How far the model's two ends stop from the walls of the generator's box (it runs from -0.5 to 0.5 m on every axis), the
+    nearer one first, along its longest side, or along another that reaches as near a wall at one end and stops more than UNEVEN further off at the
+    other: with a third of a long body gone, another side is the longest. A model is built in the middle of the box, so a whole one stops about as
+    far from both; but along a side that comes near no wall even whole ones stand off the middle (two dogs 0.075), and that says nothing."""
+    V = T.reshape(-1, 3)
+    ends = np.sort(np.stack([V.min(0) + 0.5, 0.5 - V.max(0)]), axis=0)
+    long = int(np.argmin(ends.sum(0)))
+    apart = np.where(ends[0] <= ends[0, long] + WALL, ends[1] - ends[0], 0)
+    i = int(np.argmax(apart)) if apart.max() > UNEVEN else long
+    return float(ends[0, i]), float(ends[1, i])
 
 
 def solid_faces(T: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -152,15 +174,21 @@ def look(T: np.ndarray, limit: float, ground: float = 0.0, worst: str = "FAIL") 
     (stages/common/kinds.py): ground, metres over the lowest point the ball does not go below (a building stands on
     the ground, open underneath); worst, the most a hole may be ("warn" for a plant, whose canopy is all gaps)."""
     size = longest(T)
-    m = {"longest": round(size, 4), "open_share": None, "open_share_big": None}
+    m = {"longest": round(size, 4), "stops_short": None, "open_share": None, "open_share_big": None}
     off = "setting hole_share, null turns it off"
     if size > BOX:
         return m, [("note", f"length and holes not checked: {size:.2f} m long, and a model as the generator builds it fits in 1 m")]
-    if size < SHORT:
-        rows = [("FAIL", f"an end is missing: {size:.2f} m long where a whole model fills 1 m. Make it again: a new random start "
-                         f"often comes out whole ({off})")]
-    else:
+    near, far = stops_short(T)
+    m["stops_short"] = [round(near, 4), round(far, 4)]
+    if size >= SHORT:
         rows = [("ok", f"no end missing: {size:.2f} m long, a whole model fills 1 m ({off})")]
+    elif near < WALL or far - near > UNEVEN:
+        rows = [("FAIL", f"an end is missing: {size:.2f} m long where most models fill 1 m, and it stops {far:.2f} m short of its place at one end "
+                         f"and {max(near, 0):.2f} m at the other. Make it again: a new random start often comes out whole ({off})")]
+    else:
+        rows = [("warn" if size < SMALL else "ok",
+                 f"no end cut off that can be seen: {size:.2f} m long where most fill 1 m, but it stops short at both ends ({near:.2f} and {far:.2f} m), "
+                 "so it was built small" + (". Smaller than any whole one so far: look all round it before you use it" if size < SMALL else "") + f" ({off})")]
     if limit >= 1:  # a share is never over 1. A number, as a note in the app may not turn a number setting into null
         return m, rows + [("note", "holes not checked (setting hole_share is 1)")]
     small = open_share(T, WARN_BALL, ground)

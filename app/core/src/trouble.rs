@@ -491,7 +491,7 @@ mod tests {
                 "The 3D shape came out with a flat sheet through its middle.",
             ),
             (
-                "FAIL  [source] an end is missing: 0.82 m long where a whole model fills 1 m. Make it again: a new random start often comes out whole (setting hole_share, null turns it off)",
+                "FAIL  [source] an end is missing: 0.82 m long where most models fill 1 m, and it stops 0.18 m short of its place at one end and 0.00 m at the other. Make it again: a new random start often comes out whole (setting hole_share, null turns it off)",
                 source,
                 "The 3D shape came out with an end missing.",
             ),
@@ -603,7 +603,7 @@ mod tests {
         let log = "concept: reused from Version 1\ngenerate: reused from Version 1\n+ py /p/stages/generate/source.py x\n";
         for (m, hint) in [
             (
-                "FAIL  [source] an end is missing: 0.82 m long where a whole model fills 1 m",
+                "FAIL  [source] an end is missing: 0.82 m long where most models fill 1 m",
                 "Try again keeps the drawing and builds the 3D shape again. Or say below what to change.",
             ),
             (
@@ -655,7 +655,7 @@ mod tests {
     fn a_sheet_with_a_missing_end_still_gets_a_new_drawing() {
         let log = "+ py /p/stages/generate/source.py x\n\
 FAIL  [source] a sheet through the middle: it runs through the body\n\
-FAIL  [source] an end is missing: 0.82 m long where a whole model fills 1 m\n\
+FAIL  [source] an end is missing: 0.82 m long where most models fill 1 m\n\
 FAIL  [source] a big hole into the hollow body: a ball 0.10 m wide gets in\n";
         for (m, say) in [
             (
