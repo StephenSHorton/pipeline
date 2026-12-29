@@ -1773,6 +1773,20 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
 - **What the cut-back is worth:** little on most models, since a place's own shift is seldom wrong: without it 3 areas instead of 2 end
   further off on the horse, 37 instead of 35 on a new dog. It is kept for a small part that already is as drawn, beside a large one that is not.
 
+### D72. A leg's elbow and stifle are read from the leg's own cross-section, not from the few vertices near its top
+
+- **Decision:** `rig_auto` follows a leg upwards with level cuts, from the free leg to where it joins the body, and takes the
+  leg's middle and width there from the last cut that is still the leg's own. The elbow or stifle stays near that middle.
+- **Reason:** the leg's line was the mean of the vertices near each height. A low-poly leg has few, and near its top some belong to
+  the chest. On a trial cut of the farm dog one elbow landed on the body's midline, and the farm horse and pig had one elbow well inside
+  the other.
+- **Measured:** elbow's distance from the body's middle, left and right, as a share of height, on the same cut. Horse 0.036 and
+  0.089 before, 0.074 and 0.082 now; pig 0.070 and 0.121, now 0.104 and 0.129; dog 0.145 and 0.134, now 0.130 and 0.125. The
+  walk looks much the same: by eye no bend got worse on any of the three, and none got clearly better.
+- **What it changes:** a rig already saved stays as it is. Running `rig_auto` again puts elbows and stifles a little elsewhere.
+- **Costs:** on that horse, `check` now warns that the hips change speed slightly at the Walk's join, which it did not before.
+- **Not tried:** clips other than Walk, and animals other than these three and the made-up one in the tests.
+
 ## Open (not decided)
 
 - **Triangle count per asset class.** Settled for six kinds by D34; a finer split (a small prop against a large one) is open.

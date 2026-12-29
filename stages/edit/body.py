@@ -148,6 +148,7 @@ class Leg:
     spots: np.ndarray           # the free leg, below where it joins the body
     top: float                  # height where it joins the body
     line: np.ndarray            # (k, 3) the leg's centre line, foot to top
+    limb: tuple | None = None   # its middle and half its width where it joins the body (limb_at_top)
     joints: dict = field(default_factory=dict)  # root, knee, ankle, toe, tip -> (3,)
     found: dict = field(default_factory=dict)   # which joint came from what: "mesh", "drawing", "plan"
 
@@ -181,6 +182,68 @@ def _centre_line(V, spots, top, step):
 def _at(line, y):
     """The centre line's x and z at height y (clamped to its ends)."""
     return np.array([np.interp(y, line[:, 1], line[:, 0]), y, np.interp(y, line[:, 1], line[:, 2])])
+
+
+def loop(m: Mesh, at, normal):
+    """The closed loop in which a plane cuts the surface round `at`: (its points, the furthest one's distance), or None."""
+    at, n = np.asarray(at, float), np.asarray(normal, float) / np.linalg.norm(normal)
+    h = (m.V - at) @ n
+    up = h >= 0
+    T = m.T[up[m.T].any(1) & ~up[m.T].all(1)]
+    step = {}
+    for t in T:
+        rise = fall = None
+        for a, b in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])):
+            if not up[a] and up[b]:
+                rise = (a, b)
+            elif up[a] and not up[b]:
+                fall = (b, a)
+        step[rise] = fall
+    e1 = np.cross(n, [1, 0, 0] if abs(n[0]) < 0.6 else [0, 1, 0])
+    e1 = e1 / np.linalg.norm(e1)
+    e2 = np.cross(n, e1)
+    best = None
+    while step:
+        first, e = next(iter(step.items()))
+        path = [first]
+        del step[first]
+        while e in step:
+            path.append(e)
+            e = step.pop(e)
+        if e != first or len(path) < 3:
+            continue
+        p = np.array([m.V[a] + (m.V[b] - m.V[a]) * (h[a] / (h[a] - h[b])) for a, b in path])
+        x, y = (p - at) @ e1, (p - at) @ e2
+        x1, y1 = np.roll(x, -1), np.roll(y, -1)
+        if abs(np.arctan2(x * y1 - y * x1, x * x1 + y * y1).sum()) < np.pi:
+            continue
+        far = float(np.linalg.norm(p - at, axis=1).max())
+        if best is None or far > best[1]:
+            best = (p, far)
+    return best
+
+
+def half_width(p) -> float:
+    """Half the width of a loop, by its length."""
+    return float(np.linalg.norm(p - np.roll(p, 1, 0), axis=1).sum() / (2 * np.pi))
+
+
+def limb_at_top(m: Mesh, L: Leg):
+    """(the middle, half the width) of the leg where it joins the body, from the loops in which level planes cut it: they
+    hardly change with where a cut's few vertices lie. Followed up from the free leg, and carried on from the last loop that
+    is still the leg's own: higher up the plane cuts the trunk too, or no closed loop. None when the leg has no such loop."""
+    mid = free = None
+    for y in np.linspace(0.6, 1.0, 9) * L.top:
+        got = loop(m, _at(L.line, y) if mid is None else [mid[0], y, mid[2]], [0, 1, 0])
+        if got is None:
+            continue
+        half, c = half_width(got[0]), (got[0].min(0) + got[0].max(0)) / 2
+        if free is None:
+            free = half
+        elif half > 1.6 * free or np.linalg.norm((c - mid)[[0, 2]]) > 0.5 * free:
+            break
+        mid, width = c, half
+    return None if mid is None else (np.array([mid[0], L.top, mid[2]]), width)
 
 
 def find_feet(m: Mesh):
@@ -290,6 +353,7 @@ def bend_at(a: np.ndarray, c: np.ndarray, ratio: float, angle: float) -> np.ndar
     return np.array([0.0, q[0], q[1]])
 
 
+STRAY = 0.6         # of the leg's half width: how far from the leg's middle its line may be where it joins the body
 HIP_BACK = 0.12     # of the thigh's length: the hip joint sits this much behind where the leg leaves the body
 ELBOW_UP = 0.12     # of the upper fore leg's length: the elbow is this much above where the leg leaves the body
 ELBOW_BACK = 0.12   # of the same: and this much further back
@@ -304,6 +368,7 @@ def upper_joints(m: Mesh, legs: dict, J: dict, plan: Plan) -> None:
         j = L.joints
         ring = V[L.spots[V[L.spots, 1] > 0.75 * L.top]]
         half = float(np.ptp(ring[:, 0])) / 2 if len(ring) > 3 else 0.1 * L.top
+        half = min(half, L.limb[1]) if L.limb else half     # its highest vertices may be the chest's
         deep, reach = FLESH * half, 1.6 * half
         long = float(np.linalg.norm(j["root"] - j["knee"]))
         if leg.startswith("front"):
@@ -392,6 +457,11 @@ def read(m: Mesh, words: str | None = None, drawing: dict | None = None) -> Body
         kz = _at(L.line, knee_y)
         leglen = knee_y
         # knee: elbow behind the line, stifle in front of it, both inside the leg
+        own = L.limb = limb_at_top(m, L)
+        if own is not None:
+            # the line is a mean of the few vertices near a height. At the top some are the chest's, or all lie on one side
+            off = (kz - own[0]) * [1, 0, 1]
+            kz = own[0] + off * min(1.0, STRAY * own[1] / max(float(np.linalg.norm(off)), 1e-12))
         knee = kz + np.array([0, 0, (-0.06 if front else 0.06) * leglen])
         ankle_y = knee_y * (plan.wrist if front else plan.hock)
         how = "plan"
@@ -619,7 +689,10 @@ def read(m: Mesh, words: str | None = None, drawing: dict | None = None) -> Body
         for k in ("root", "knee", "ankle", "toe"):
             p = L.joints[k]
             sl = L.spots[np.abs(V[L.spots, 1] - p[1]) <= 0.03 * H]
-            to = V[sl].mean(0) if len(sl) else (J["chest"] if leg.startswith("front") else J["hips"])
+            if k == "knee" and L.limb:
+                to = L.limb[0]
+            else:
+                to = V[sl].mean(0) if len(sl) else (J["chest"] if leg.startswith("front") else J["hips"])
             if k != "root":
                 # a knee or an ankle a little off the leg's middle leaves the skin as the leg bends: half way in
                 p = p + 0.5 * (to - p) * [1, 0, 1]
