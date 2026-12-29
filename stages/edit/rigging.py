@@ -131,6 +131,8 @@ def bone_set(m: Model, args: dict) -> dict:
             p = m.bones[names.index(p)]["parent"]
         if parent is None and any(x["parent"] is None for x in m.bones if x["name"] != name):
             raise Refused("the skeleton has a root already: give a parent", names)
+    if name in [j["bone"] for j in (m.rig.get("stiff") or {}).get("joints", [])] and (parent != b["parent"] or np.linalg.norm(head - b["head"]) > 1e-6):
+        raise Refused(f"{name} turns in a joint cut for it (stiff): moved, it would turn about another place than its ball. undo stiff, move the bone, then stiff again")
     b.update(head=head.tolist(), tail=tail.tolist(), parent=parent)
     return {"bone": joints(m)[names.index(name)]}
 

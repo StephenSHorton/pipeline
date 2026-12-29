@@ -750,8 +750,12 @@ class Worker:
         row("tear", round(tear / H, 5), "ok" if tear < 1e-4 else "fail",
             f"corners joined at rest stay together (largest gap {tear * 1000:.3f} mm, {tear / H:.2%} of height)" if tear < 1e-4 else
             f"the surface tears: corners joined at rest come {tear * 1000:.1f} mm apart ({tear / H:.2%} of height): weight a spot's corners alike")
-        if m.rig.get("stiff"):
-            hits = SW.in_clip(m, c)
+        try:
+            hits = SW.in_clip(m, c) if m.rig.get("stiff") else None
+        except Refused:             # weights blended them again
+            hits = None
+            row("parts", None, "warn", "some corners hang on more than one bone, so a part that was stiff bends: undo the weights that did it")
+        if hits is not None:
             bad = [h for h in hits if h["share"] is None or h["share"] > SW.SINK]
             say = lambda h: f"{h['parts'][0]} and {h['parts'][1]} {h['depth'] * 100:.1f} cm" + (f" ({h['share']:.0%} of the joint's width)" if h["share"] else "") + f" at {h['time']:.2f} s"
             row("parts", round(hits[0]["depth"], 4) if hits else 0.0, "warn" if bad else "ok",

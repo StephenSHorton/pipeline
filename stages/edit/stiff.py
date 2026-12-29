@@ -14,6 +14,8 @@ machine). The model is cut in two at each joint, both ends are closed, and every
 The cut is wounds.py's (D64), its Surface and fill. The weights skin_auto gave are replaced. No model, CPU only."""
 from __future__ import annotations
 
+import copy
+
 import numpy as np
 
 import paint as PT
@@ -21,15 +23,18 @@ import tangents as TG
 import wounds as WO
 from model import Model, Refused
 
-SWING = 15.0           # degrees a joint turns either way before its two ends touch, unless said: more eats into a short limb until it hangs on a spindle
+SWING = 5.0            # degrees a joint turns either way before its two ends touch, unless said: more opens the seam, and a wide limb loses its shape first
 MOST_SWING = 120.0
 BALL = 0.92            # of the narrowest half width at the joint
 SEEK = 0.12            # of the bone: how far along it the thinnest place is looked for
 STEPS = 13             # places looked at there
 WIDER = 1.35           # an end's outline this much larger than the joint's, or reaching this much further, belongs to something wider
 SMALLER = 0.45         # and this much smaller has run off the limb
+LEANS, TRIES = (20.0, 40.0, 60.0), 12     # degrees a cut may lean from square to the bone when a square one is wrong, and how many are tried
+OTHERS = 0.25          # of a part's skin: the most that may lie nearer to bones that do not hang from the joint's
 LONG = 0.33            # of a bone: the most one end takes of it
 THIN = 1e-4            # of the model's height: a cut that leaves triangles thinner than this is moved by a hair
+SLIM = 2e-3            # of the outline's reach: the least width of a cone's triangle. One of 0.006 mm had no tangent, and the saved model failed its check
 LEAST = 0.004          # of the model's height: the least each end stands back from the joint
 CORE = 0.45            # an end's cone goes this near the joint (a share of the way in), inside the ball, and is flat there
 SEGMENTS, RINGS = 8, (-90.0, -48.0, 0.0, 48.0, 90.0)     # the ball
@@ -82,13 +87,11 @@ def direction(m: Model, b: dict, given) -> np.ndarray:
     """The way the limb runs at the joint, away from the body: between the two bones' where they are nearly in line, else the bone's own."""
     if given is not None:
         n = np.asarray(given, float)
-        if n.shape != (3,) or not np.isfinite(n).all() or np.linalg.norm(n) < 1e-9:
-            raise Refused("normal is a direction [x, y, z]: the way the limb runs at the joint")
         n = n / np.linalg.norm(n)
         d = np.asarray(b["tail"], float) - b["head"]
         return n if n @ d >= 0 else -n
     d = np.asarray(b["tail"], float) - b["head"]
-    d = d / np.linalg.norm(d)
+    d = d / max(np.linalg.norm(d), 1e-12)
     p = next(x for x in m.bones if x["name"] == b["parent"])
     u = np.asarray(b["head"], float) - p["head"]
     if np.linalg.norm(u) > 1e-9:
@@ -131,9 +134,6 @@ class Ring:
         self.shells = [S.points(r[0], at, n)[0] for r in self.more]
         self.reach = float(np.linalg.norm(self.p, axis=1).max())
         self.room = float(WO.edge_distance(self.p, np.zeros((1, 2)))[0])
-        a, b = self.p, np.roll(self.p, -1, 0)
-        c = a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]
-        self.star = bool((c * np.sign(WO.area(self.p)) > 0).all())      # every corner is seen from the joint
 
     def middle(self) -> np.ndarray:
         p, q = self.p, np.roll(self.p, -1, 0)
@@ -141,6 +141,15 @@ class Ring:
         m = ((p + q) * c[:, None]).sum(0) / (3 * c.sum())
         x, y = WO.axes(self.n)
         return self.at + m[0] * x + m[1] * y
+
+
+def star(p: np.ndarray) -> bool:
+    """Whether every corner of the outline p (k, 2) is seen from the joint, and no side points so nearly at it that the cone's triangles there would
+    have no width."""
+    a, b = p, np.roll(p, -1, 0)
+    c = (a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]) * np.sign(WO.area(p))
+    long = np.maximum(np.linalg.norm(a, axis=1), np.linalg.norm(b, axis=1))
+    return bool((c / np.maximum(long, 1e-12) > SLIM * long.max()).all())
 
 
 def near(S, at, n, size) -> Ring:
@@ -160,29 +169,64 @@ def near(S, at, n, size) -> Ring:
     return first
 
 
-def find(S, m: Model, b: dict, given: dict, tall: float) -> dict | str:
-    """Where to cut for one joint: {at, n, up, down (Ring of each end), ...}, or why not."""
-    d = direction(m, b, given.get("normal"))
+def find(S, m: Model, b: dict, given: dict, tall: float):
+    """Where to cut for one joint, the best first, one at a time: {at, n, up, down (Ring of each end), ...}, or why there is none (a string)."""
     head = np.asarray(given.get("at") if given.get("at") is not None else b["head"], float)
     long = float(np.linalg.norm(np.asarray(b["tail"], float) - b["head"]))
-    n, places, why = -d, [], None
+    if long < 1e-6 and given.get("normal") is None:
+        yield "the bone has no length, so it does not say which way the limb runs"
+        return
+    d = direction(m, b, given.get("normal"))
+
+    def look(places):
+        """The places where both ends are the limb's own, in order; after them, those where they can be made at all."""
+        wide = []
+        for _, at, n in places:
+            got = _at(S, m, b, given, tall, near(S, at, n, tall), long)
+            if isinstance(got, str) or not got["wide"]:
+                yield got
+            else:
+                wide.append(got)
+        yield from wide
+
+    # square to the bone, where the limb is thinnest
+    places = []
     for t in ([0.0] if given.get("at") is not None else np.linspace(-SEEK, SEEK, STEPS)):
-        r = near(S, head + d * t * long, n, tall)
+        r = near(S, head + d * t * long, -d, tall)
         if r.why:
-            why = why or r.why
+            yield r.why
         else:
-            places.append((np.sqrt(r.area) * (1 + abs(t)), r.middle()))
-    # the thinnest place where both ends are the limb's own; failing that, the thinnest where they can be made at all
-    best = None
-    for _, at in sorted(places, key=lambda x: x[0]):
-        got = _at(S, m, b, given, tall, near(S, at, n, tall), long)
-        if isinstance(got, str):
-            why = got
-        elif not got["wide"]:
-            return got
-        else:
-            best = best or got
-    return best or why
+            places.append((np.sqrt(r.area) * (1 + abs(t)), r.middle(), -d))
+    yield from look(sorted(places, key=lambda x: x[0]))
+    if given.get("normal") is not None:
+        return
+    # the bone does not run as the limb leaves the body (an arm that hangs from a shoulder): the smallest cuts through its head that lean from it
+    places = []
+    x, y = WO.axes(d)
+    for lean in LEANS:
+        for f in np.arange(8) * np.pi / 4:
+            n = -(np.cos(np.radians(lean)) * d + np.sin(np.radians(lean)) * (np.cos(f) * x + np.sin(f) * y))
+            r = near(S, head, n, tall)
+            if not r.why:
+                places.append((np.sqrt(r.area) * (1 + lean / 180), r.middle(), n))
+    yield from look(sorted(places, key=lambda x: x[0])[:TRIES])
+
+
+def _others(m: Model, bone: str, tri: np.ndarray) -> tuple[float, list[str]]:
+    """How much of the skin `tri` (n, 3, 3) that a cut gives to `bone` lies nearer to bones that do not hang from it, and which."""
+    names, par = tree(m)
+    kids = [par[n] for n in names]
+    own = under(m, bone)
+    look = [b for b in m.bones if b["parent"] is not None or kids.count(b["name"]) != 1]       # not a bare holder of the rest
+    C, area = tri.mean(1), np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1)
+    far = []
+    for b in look:
+        a, d = np.asarray(b["head"], float), np.asarray(b["tail"], float) - b["head"]
+        t = np.clip((C - a) @ d / max(d @ d, 1e-18), 0, 1)
+        far.append(np.linalg.norm(C - a - t[:, None] * d, axis=1))
+    near_ = np.argmin(far, 0)
+    part = {b["name"]: float(area[near_ == i].sum() / area.sum()) for i, b in enumerate(look) if b["name"] not in own}
+    return sum(part.values()), sorted((n for n, v in part.items() if v > 0.02), key=lambda n: -part[n])
 
 
 def _at(S, m: Model, b: dict, given: dict, tall: float, mid: Ring, long: float) -> dict | str:
@@ -281,7 +325,7 @@ class End:
         Q = r.Q if shell is None else shell
         k = len(Q)
         flat = lambda Q: np.c_[(Q - at) @ x, (Q - at) @ y]
-        self.cone = shell is None and r.star
+        self.cone = shell is None and star(flat(Q))
         if self.cone:
             inner = at + CORE * (Q - at)
             self.V = np.concatenate([Q, inner])
@@ -357,6 +401,10 @@ class End:
 
 
 # ---- the command --------------------------------------------------------------------------------------------------------
+def _three(v) -> bool:
+    return isinstance(v, (list, tuple)) and len(v) == 3 and all(isinstance(x, (int, float)) and np.isfinite(x) for x in v)
+
+
 def _asked(m: Model, a: dict) -> tuple[list[dict], bool]:
     names, par = tree(m)
 
@@ -372,13 +420,15 @@ def _asked(m: Model, a: dict) -> tuple[list[dict], bool]:
         return [{"bone": n, "swing": swing, "ball": ball} for n in usual(m)], False
     out = []
     for j in given:
-        j = {"bone": j} if isinstance(j, str) else dict(j)
+        j = dict(j) if isinstance(j, dict) else {"bone": j}
         if set(j) - {"bone", "at", "normal", "swing", "ball"} or j.get("bone") not in names:
             raise Refused(f"a joint is a bone's name or {{bone, at, normal, swing, ball}}, not {j}", names)
         if par[j["bone"]] is None:
             raise Refused(f"{j['bone']} hangs from nothing: a joint is between a bone and its parent", [n for n in names if par[n]])
-        if j.get("at") is not None and (np.shape(j["at"]) != (3,) or not np.isfinite(np.asarray(j["at"], float)).all()):
+        if j.get("at") is not None and not _three(j["at"]):
             raise Refused("at is a place [x, y, z] in metres")
+        if j.get("normal") is not None and not (_three(j["normal"]) and np.linalg.norm(j["normal"]) > 1e-9):
+            raise Refused("normal is a direction [x, y, z]: the way the limb runs at the joint")
         out.append({**j, "swing": number(j.get("swing", swing), "swing", 0, MOST_SWING), "ball": number(j.get("ball", ball), "ball", 0.3, 1.2)})
     if len({j["bone"] for j in out}) != len(out):
         raise Refused("a bone is named twice in joints")
@@ -396,15 +446,12 @@ def make(m: Model, a: dict) -> tuple[dict, str]:
     if not asked:
         raise Refused("no bone to turn on: a joint is between a bone and its parent, and this skeleton has only one part")
     tall = float(np.ptp(m.P[np.unique(m.F)], axis=0).max())
-    deep = {}
     names, par = tree(m)
-    for n in names:
-        deep[n] = 0 if par[n] is None else deep[par[n]] + 1 if par[n] in deep else None
-    for _ in names:
-        for n in names:
-            if deep[n] is None and deep.get(par[n]) is not None:
-                deep[n] = deep[par[n]] + 1
-    asked.sort(key=lambda j: -deep[j["bone"]])               # the furthest out first: what is cut off stays the part it is
+
+    def deep(n):
+        return 0 if par[n] is None else deep(par[n]) + 1
+
+    asked.sort(key=lambda j: -deep(j["bone"]))               # the furthest out first: what is cut off stays the part it is
     n_was = len(m.F)
     S = WO.Surface(m.P, m.F, np.zeros((len(m.P), 1)), {"UV": m.A["TEXCOORD_0"], "N": m.A["NORMAL"], "TANGENT": m.A["TANGENT"]})
     ok = np.zeros(n_was, bool)
@@ -418,23 +465,36 @@ def make(m: Model, a: dict) -> tuple[dict, str]:
     bones = {b["name"]: b for b in m.bones}
     joints, left, GONE = [], [], -1
     for j in asked:
-        before = dict(vars(S))
-        got = find(S, m, bones[j["bone"]], j, tall)
-        if not isinstance(got, str):
-            i = len(joints) + 1
-            zero = lambda Q: np.zeros((len(Q), 1))
-            # the limb's end first, then the body's; what lies between the two is taken out
-            if not S.split([got["down"].ring, *got["down"].more], got["down"].at, got["n"], i, zero):
-                got = "the skin past the joint joins up with the body again"
-            else:
-                up = near(S, got["up"].at, got["n"], 0.0)       # the same outline on the skin as it now is
-                if up.why or not S.split([up.ring, *up.more], up.at, got["n"], GONE, zero):
+        before, i, why = dict(vars(S)), len(joints) + 1, []
+        zero = lambda Q: np.zeros((len(Q), 1))
+        for got in find(S, m, bones[j["bone"]], j, tall):
+            if not isinstance(got, str):
+                # the limb's end first, then the body's; what lies between the two is taken out
+                if not S.split([got["down"].ring, *got["down"].more], got["down"].at, got["n"], i, zero):
                     got = "the skin past the joint joins up with the body again"
                 else:
-                    up.off = got["up"].off
-                    got["up"] = up
-        if isinstance(got, str):
+                    share, whose = _others(m, j["bone"], S.X[S.T[S.past]])
+                    up = near(S, got["up"].at, got["n"], 0.0)       # the same outline on the skin as it now is
+                    first = len(S.X)                                # the spots of that outline are the next ones the cut adds
+                    if share > OTHERS:
+                        got = f"the cut would take {share:.0%} of its part from skin that lies nearer to {', '.join(whose[:3])}"
+                    elif up.why or not S.split([up.ring, *up.more], up.at, got["n"], GONE, zero):
+                        got = "the skin past the joint joins up with the body again"
+                    else:
+                        up.off, up.spots = got["up"].off, np.arange(first, first + len(up.ring))
+                        got["up"] = up
+                        torn = _torn(m, S, [*joints, got])
+                        if torn is not None:
+                            got = f"the cut would part {torn} from what it turns on"
+                        elif _slim(got, tall):
+                            got = "the outline there is so jagged that an end over it would have triangles of no area"
+                        else:
+                            break
+            why.append(got)
             vars(S).clear(), vars(S).update(before)
+        else:
+            # what was wrong at the most places
+            got = max(dict.fromkeys(why), key=why.count)
             if named:
                 raise Refused(f"no joint can be made at {j['bone']}: {got}. Move the bone's head into the middle of the limb, or give the joint its "
                               "`at` (a place inside the limb) and `normal` (the way the limb runs there)")
@@ -485,6 +545,47 @@ def make(m: Model, a: dict) -> tuple[dict, str]:
                  + f"; look at them with joint_sweep; {len(m.F):,} triangles ({len(m.F) - n_was:+,})")
 
 
+def _slim(joint: dict, tall: float) -> bool:
+    """Whether an end made at this joint would have a triangle too thin to give a tangent."""
+    for side in ("up", "down"):
+        r = copy.copy(joint[side])
+        r.Q = r.Q[_apart(r.Q, THIN * 5 * tall)[0]]
+        e = End({**joint, side: r}, side, joint["bone"])
+        P = e.V[e.F]
+        long = np.linalg.norm(P - np.roll(P, -1, 1), axis=2).max(1)
+        if (np.linalg.norm(np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]), axis=1) < THIN / 4 * tall * long).any():
+            return True
+    return False
+
+
+def _apart(Q: np.ndarray, near_: float) -> tuple[list[int], dict[int, int]]:
+    """The corners of an outline (k, 3) left when those closer than `near_` to the one before are taken out, and the one each of those becomes."""
+    keep, to = [0], {}
+    for i in range(1, len(Q)):
+        if np.linalg.norm(Q[i] - Q[keep[-1]]) < near_:
+            to[i] = keep[-1]
+        else:
+            keep.append(i)
+    while len(keep) > 3 and np.linalg.norm(Q[keep[-1]] - Q[0]) < near_:
+        last = keep.pop()
+        to = {a: 0 if b == last else b for a, b in to.items()} | {last: 0}
+    return keep, to
+
+
+def _torn(m: Model, S: WO.Surface, joints: list[dict]) -> str | None:
+    """The first joint whose end on the body's side is not on the skin of the part it hangs from (a later cut ran past it, or took that skin away)."""
+    _, par = tree(m)
+    piece = {j["bone"]: i + 1 for i, j in enumerate(joints)}
+    for j in joints:
+        b = par[j["bone"]]
+        while b is not None and b not in piece:
+            b = par[b]
+        round_ = S.piece[np.isin(S.T, j["up"].spots).sum(1) >= 2]
+        if set(round_[round_ != -1]) != {piece.get(b, 0)}:
+            return j["bone"]
+    return None
+
+
 def _nearest(p: np.ndarray, T: np.ndarray) -> float:
     """How far the place p is from the nearest of the triangles T (n, 3, 3)."""
     A, B, C = T[:, 0], T[:, 1], T[:, 2]
@@ -507,19 +608,11 @@ def _tidy(S: WO.Surface, Q: np.ndarray, near_: float) -> np.ndarray:
     corners there become one with it, so the end still closes it."""
     of = {tuple(x): i for i, x in enumerate(np.round(S.X, 9).tolist())}
     ids = [of[tuple(x)] for x in np.round(Q, 9).tolist()]
-    keep, to = [0], {}
-    for i in range(1, len(Q)):
-        if np.linalg.norm(Q[i] - Q[keep[-1]]) < near_:
-            to[ids[i]] = ids[keep[-1]]
-        else:
-            keep.append(i)
-    while len(keep) > 3 and np.linalg.norm(Q[keep[-1]] - Q[0]) < near_:
-        last = keep.pop()
-        to = {a: ids[0] if b == ids[last] else b for a, b in to.items()} | {ids[last]: ids[0]}
+    keep, to = _apart(Q, near_)
     if to:
         T = S.T.copy()
         for a, b in to.items():
-            T[S.T == a] = b
+            T[S.T == ids[a]] = ids[b]
         ok = (T[:, 0] != T[:, 1]) & (T[:, 1] != T[:, 2]) & (T[:, 2] != T[:, 0])
         S.T, S.piece, S.C = T[ok], S.piece[ok], {k: v[ok] for k, v in S.C.items()}
     return Q[keep]

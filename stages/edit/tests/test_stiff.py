@@ -194,6 +194,21 @@ def test_an_outline_with_corners_in_one_line_leaves_no_empty_triangle():
     assert len(F) == len(p) - 2 and min(a) > 0.05 and sum(a) / 2 == pytest.approx(abs(area(p)))
 
 
+def test_an_outline_side_that_points_at_the_joint_gets_no_cone():
+    """Its cone would have a triangle of no width there, which has no tangent: a golem's saved master failed its check on one."""
+    star = lambda x: ST.star(np.array([[-2, -2], [2, -2], [2, 1], [1, 0.5 + x], [-2, 2]], float))      # the side from (2, 1) to (1, 0.5) runs at the joint
+    assert star(0.5) and not star(1e-4) and not star(-0.5)
+
+
+def test_an_end_with_a_triangle_of_no_width_is_told():
+    from types import SimpleNamespace as NS
+    def slim(p):
+        r = NS(Q=np.c_[np.array(p, float), np.zeros(len(p))])
+        return ST._slim({"bone": "b", "at": np.zeros(3), "n": np.array([0, 0, 1.0]), "up": r, "down": r}, 4.0)
+    assert not slim([[-1, -1], [1, -1], [1, 1], [-1, 1]])
+    assert slim([[-1, -1], [1, -1], [1, 0], [3, 0], [1, 1e-6], [1, 1], [-1, 1]])       # a spike with no width
+
+
 def test_refusals_change_nothing(made, tmp_path):
     w = Worker(tmp_path / "robot/edits/s")
     w.ok("open", master=str(made / "master.glb"), asset_json=str(made / "asset.json"), stem="robot", kind="character")
@@ -209,6 +224,69 @@ def test_refusals_change_nothing(made, tmp_path):
     assert "bends" in w.ask("joint_sweep")["error"]
     w.ok("stiff", joints=["head"])                      # takes the place of the skin's weights
     assert "stiff already" in w.ask("stiff")["error"] and "bend" in w.ask("skin_auto")["error"]
+    w.close()
+
+
+def test_the_seams_are_thin_enough_to_keep_the_models_outline(done):
+    """Unless more swing is asked for: a seam as wide as 15 degrees asks cut a golem's round shoulders into spikes with the sky between."""
+    before, m, _, _ = done
+    tall = np.ptp(before.P[:, 1])
+    for j in m.rig["stiff"]["joints"]:
+        assert 0 < j["up"] + j["down"] < 0.012 * tall, j
+
+
+def test_a_stiff_joint_is_not_moved_or_blended_unseen(made, tmp_path):
+    w = begin(made, tmp_path)
+    w.ok("stiff", joints=["head", "forearm_l"])
+    assert "undo stiff" in w.ask("bone_set", name="forearm_l", head=[0.4, 1.0, 0])["error"]
+    assert "undo stiff" in w.ask("bone_set", name="forearm_l", parent="head")["error"]
+    w.ok("bone_set", name="forearm_l", tail=[0.6, 0.82, 0])          # where it ends is free
+    w.ok("clip", name="Nod", seconds=1.0)
+    w.ok("keys", clip="Nod", bone="head", channel="rx", keys=[[0, 0], [1, 10]])
+    parts = lambda: next(x for x in w.ok("check_motion", clip="Nod")["rows"] if x["check"] == "parts")
+    assert parts()["status"] == "ok"
+    w.ok("weights", bone="torso", select="head", value=0.5)
+    assert parts()["status"] == "warn" and "bends" in parts()["text"]      # and the other rows are still answered
+    w.close()
+
+
+def test_an_arm_that_leaves_its_bone_at_a_slant_is_cut_off_and_not_the_body(made, tmp_path):
+    """The bone runs down from the shoulder, the arm straight out: square to the bone the cut goes through the chest. It once gave the arm the lower
+    half of the body, legs and all."""
+    w = begin(made, tmp_path)
+    C = robot.C
+    w.ok("bone_set", name="upper_arm_l", tail=[11 * C, 26 * C, 0])
+    got = w.ask("stiff", joints=[{"bone": "upper_arm_l", "normal": [0.5, -0.87, 0]}])
+    assert not got["ok"] and "nearer to" in got["error"], got           # asked for in so many words, it is refused with why
+    r = w.ok("stiff")
+    m = Model.load(w.session / "model")
+    w.close()
+    arm = m.P[m.F[m.sel["upper_arm_l"]["tris"]]]
+    assert not r["left_out"] and arm[..., 0].min() > 4 * C and arm[..., 1].min() > 28 * C
+
+
+def test_no_end_is_left_on_another_parts_skin(made, tmp_path):
+    """A bone hung from one its limb does not grow from: the end was closed on one part and the hole left in another. Seen on a pig: 27 open edges."""
+    w = begin(made, tmp_path)
+    w.ok("bone_set", name="forearm_l", parent="head")
+    r = w.ok("stiff")
+    m = Model.load(w.session / "model")
+    w.close()
+    assert "part forearm_l" in {x["bone"]: x["why"] for x in r["left_out"]}["head"], r["left_out"]
+    who = m.W.argmax(1)[m.F[:, 0]]
+    assert all(closed(m.P[m.F[who == j]]) for j in np.unique(who))
+
+
+def test_bones_in_any_order_and_words_for_numbers(made, tmp_path):
+    """A child listed long before its parent once stopped the command with a Python error, as did a word for a number."""
+    w = begin(made, tmp_path)
+    for i, n in enumerate(("low", "high")):
+        w.ok("bone_add", name=n, parent="torso", head=[0, 1.1 + i / 10, 0], tail=[0, 1.2 + i / 10, 0])
+    w.ok("bone_set", name="low", parent="high")
+    w.ok("bone_set", name="upper_arm_l", parent="low")
+    assert "direction" in w.ask("stiff", joints=[{"bone": "head", "normal": ["a", 1, 2]}])["error"]
+    assert "a joint is" in w.ask("stiff", joints=[None])["error"]
+    assert len(w.ok("stiff", joints=["forearm_l", "head"])["parts"]) == 3
     w.close()
 
 

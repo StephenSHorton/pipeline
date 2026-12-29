@@ -23,7 +23,7 @@ from muscle_geom import winding
 STEP = 5.0             # degrees
 FAR = 120.0            # degrees: no further, whatever is asked
 TOUCH = 0.004          # of the model's height: less than this is no hit (the points are this far apart or so)
-SINK = 0.2             # of the joint's width: how far its two ends may go into each other. Our pick, by eye on one golem: there an
+SINK = 0.25            # of the joint's width: how far its two ends may go into each other. Our pick, by eye on one golem: there an
                        # elbow, a shoulder and a neck still look like stone on stone; at one and a half times the angle a face is buried in the chest
 POINTS = 110           # points along the model's height, on every part
 AXES = ("rx", "ry", "rz")
@@ -36,6 +36,9 @@ class Part:
         self.lo, self.hi = tri.reshape(-1, 3).min(0), tri.reshape(-1, 3).max(0)
         from scipy.spatial import cKDTree
         self.tree = cKDTree(self.X)
+        # the places held against other parts: every corner, and one place to each cube of the gap (long thin triangles hold far more points than that)
+        cube = np.unique(np.floor(self.X / gap).astype(np.int64), axis=0, return_index=True)[1]
+        self.Q = np.unique(np.round(np.concatenate([tri.reshape(-1, 3), self.X[cube]]), 7), axis=0)
 
 
 def _spread(tri, gap):
@@ -82,8 +85,8 @@ class Poses:
         return (w - self.P[f, j]) @ self.R[f, j] + self.heads[j]
 
 
-def depth(a: Part, b: Part, X, skip, least: float) -> float:
-    """How deep a's points X (where b's part sees them) go into b. skip: balls [(place, radius)] that do not count."""
+def depth(a: Part, b: Part, X, skip, least: float, over: float = 0.0) -> float:
+    """How deep a's points X (where b's part sees them) go into b. skip: balls [(place, radius)] that do not count; over: see hit."""
     k = ((X > b.lo + least) & (X < b.hi - least)).all(1)
     X = X[k]
     for c, r in skip:
@@ -91,7 +94,7 @@ def depth(a: Part, b: Part, X, skip, least: float) -> float:
     if not len(X):
         return 0.0
     d = b.tree.query(X)[0]
-    k = d > least
+    k = d > max(least, over)
     if not k.any():
         return 0.0
     X, d = X[k], d[k]
@@ -103,9 +106,11 @@ def depth(a: Part, b: Part, X, skip, least: float) -> float:
     return 0.0
 
 
-def hit(poses: Poses, f: int, a: Part, b: Part, skip, least: float) -> float:
-    """How deep the parts a and b go into each other, whichever way is deeper; skip's places are where the model stands."""
-    return max(depth(a, b, poses.into(f, a.bone, b.bone, a.X), skip, least), depth(b, a, poses.into(f, b.bone, a.bone, b.X), skip, least))
+def hit(poses: Poses, f: int, a: Part, b: Part, skip, least: float, over: float = 0.0) -> float:
+    """How deep the parts a and b go into each other, whichever way is deeper; skip's places are where the model stands. over: 0 is answered for
+    anything less deep than this, which is quicker."""
+    one = depth(a, b, poses.into(f, a.bone, b.bone, a.Q), skip, least, over)
+    return max(one, depth(b, a, poses.into(f, b.bone, a.bone, b.Q), skip, least, max(over, one)))
 
 
 def record(m: Model) -> dict[str, dict]:
@@ -169,7 +174,7 @@ def sweep(m: Model, a: dict) -> dict:
                 for f, ang in enumerate(angles):
                     worst = 0.0
                     for (x, y), d0 in rest.items():
-                        d = hit(poses, f, parts[x], parts[y], _balls(rec, x, y), least)
+                        d = hit(poses, f, parts[x], parts[y], _balls(rec, x, y), least, max(d0 * 1.1, least))
                         if d <= max(d0 * 1.1, least):
                             continue
                         clear = min(clear, ang - STEP)
@@ -213,10 +218,13 @@ def in_clip(m: Model, c: dict) -> list[dict]:
         for y in names[i + 1:]:
             skip = _balls(rec, x, y)
             d0 = hit(rest, 0, parts[x], parts[y], skip, least)
-            d = np.array([hit(poses, f, parts[x], parts[y], skip, least) for f in range(len(keep))])
-            f = int(d.argmax())
-            if d[f] <= max(1.1 * d0, least):
+            deep, f = max(1.1 * d0, least), None
+            for i_ in range(len(keep)):
+                d = hit(poses, i_, parts[x], parts[y], skip, least, deep)
+                if d > deep:
+                    deep, f = d, i_
+            if f is None:
                 continue
             j = rec.get(x) if skip and rec.get(x, {}).get("above") == y else rec.get(y) if skip else None
-            out.append({"parts": [x, y], "depth": float(d[f]), "share": float(d[f] / (2 * j["half_width"])) if j else None, "time": round(float(times[keep[f]]), 3)})
+            out.append({"parts": [x, y], "depth": float(deep), "share": float(deep / (2 * j["half_width"])) if j else None, "time": round(float(times[keep[f]]), 3)})
     return sorted(out, key=lambda r: -r["depth"])

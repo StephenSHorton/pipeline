@@ -1781,21 +1781,26 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   horse and a pig, from the opened model to the three game exports, came out byte for byte the same.
 - **The joint:** each end runs as a blunt cone towards the joint, and a ball on the turning part fills the middle. A ball looks the same however far it
   turns. Where one side belongs to something wider (a shoulder in a chest, a head on a neck), that side stays nearly flat.
-- **Little clearance on purpose:** the ends touch after 15 degrees, and past that they sink into each other, inside the stone where nobody
-  sees it. Tried on a golem: 40 degrees of clearance ate up its short limbs until the fists hung on spindles.
+- **Little clearance on purpose:** the ends touch after 5 degrees, and past that they sink into each other, inside the stone where nobody
+  sees it. Tried on a golem at 4, 5, 8, 15 and 40 degrees: 40 ate up its short limbs until the fists hung on spindles, and at 15 the seam at a wide
+  shoulder was 3 cm of a 94 cm figure, with the sky through it and a spike on either side. At 5 it keeps its outline.
 - **The paint of an end is its own part's,** copied from the skin next to the cut in all four maps and darker towards the joint, with texels of its own. It is not the flesh of D64,
   whose cutting it shares.
-- **Where it cuts:** where the limb is thinnest within an eighth of the bone from the bone's head, and where both ends come out whole. A cut never runs across another joint's: it is
-  refused, or left out with the reason when nobody named the joint. The bone's head moves to the middle of the cut.
-- **Usable** is our pick by eye: the two ends sink in by at most a fifth of the joint's width and no other part is touched. `check_motion` has a
-  `parts` row for the same thing in a clip.
+- **Where it cuts:** where the limb is thinnest within an eighth of the bone from the bone's head, and where both ends come out whole. Where a square cut is
+  wrong, cuts that lean up to 60 degrees from the bone are tried, the smallest first (an arm that hangs from a shoulder). The bone's head moves to the middle of the cut.
+- **What makes a cut wrong:** more than a quarter of the skin it takes lies nearer to bones that do not hang from the joint (right cuts had 13% at most, wrong ones 50% and
+  more: square to the arm's bone a golem was cut across the chest, and the arm got both legs); it runs across another joint's; it takes the skin another joint's end sits on, which left
+  a part open; or its end would have a triangle too thin for a tangent, which failed the master's check. Such a joint is refused, or left out with the reason when nobody named it.
+- **Usable** is our pick by eye: the two ends sink in by at most a quarter of the joint's width and no other part is touched. A gap that opens is told, not held
+  against it. `check_motion` has a `parts` row for the same thing in a clip. Moving a stiff joint's bone is refused: it would no longer turn about its ball.
 - **Two legs:** the bones thigh, shin and foot, left and right. The feet stay flat and still while down, the body leans over the one that is
   down, the arms swing against the legs. The step is worked out from the leg's length and the real height; the rest of the numbers are picks by eye on one golem. No clip was read.
-- **Measured on one golem** (made from words, 1,106 triangles, 13 joints): 14 closed parts and 13 balls, no open edge, 4,098 triangles, no part bends. In the walk the
-  deepest two ends sink into each other is 18% of the joint's width, at a knee. Saved, it passes the master's check and the Unreal and s&box checks.
+- **Measured on one golem** (made from words, 1,106 triangles, 13 joints): 14 closed parts and 13 balls, no open edge, 4,144 triangles, no part bends. In the walk the
+  deepest two ends sink into each other is 20% of the joint's width, at a knee. Saved, it passes the master's check and the Unreal and s&box checks.
 - **Known limits:** the triangles go up nearly four times, most of them balls and ends. The joints are placed by hand: there is no `rig_auto` for a figure. With bones
-  alone, 10 of the golem's 13 joints could be cut; the others needed the cut's direction said. The new ends have half the skin's texels a metre when the texture is nearly full.
-  A thin lip can be left where a cut runs along a crease. The sweep turns one joint at a time and took 4 minutes on a busy Mac. At walking angles the same golem with bending
+  alone all 13 of the golem's joints are cut, but the ankles slant, and a heel then dips 1.6 cm into the ground in the walk: a foot, whose bone does not run as the shin does, still
+  wants its cut's direction said. The new ends have half the skin's texels a metre when the texture is nearly full.
+  A thin lip can be left where a cut runs along a crease. The sweep turns one joint at a time and took about a minute on a busy Mac. A pig cut up as a trial came out closed, with 12 of its joints left out. At walking angles the same golem with bending
   skin does not look broken: what is gained is blocks that stay blocks, seams between them, and soles that stay flat.
 
 ## Open (not decided)

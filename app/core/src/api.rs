@@ -974,7 +974,7 @@ unless inside is true.")
                     "items": {"anyOf": [t("string", "a bone"), props(json!({"bone": t("string", ""), "at": point("the middle of the limb there, when the bone's head is not"),
                         "normal": point("the way the limb runs there, when its bone does not run along it (a foot)"),
                         "swing": {"type": "number", "minimum": 0, "maximum": 120}, "ball": {"type": "number", "minimum": 0.3, "maximum": 1.2}}), &["bone"])]}},
-                "swing": {"type": "number", "minimum": 0, "maximum": 120, "description": "degrees each joint turns any way before its two ends touch (default 15). It turns further, the ends sinking into each other out of sight; more swing cuts the ends to longer cones and thins a short limb"},
+                "swing": {"type": "number", "minimum": 0, "maximum": 120, "description": "degrees each joint turns any way before its two ends touch (default 5). It turns further, the ends sinking into each other out of sight; more swing cuts the ends to longer cones and thins a short limb"},
                 "ball": {"type": "number", "minimum": 0.3, "maximum": 1.2, "description": "the joint's ball against its usual size (default 1)"}}), &["session"]),
             "{parts, joints: [{bone, turns_on, at, moved, width, ends}], left_out, density, free_after, pictures, summary}", json!({"session": "golem-1a2b3c", "swing": 20}), worker)
             .help("Place the bones first (bone_add): each bone's head at its joint, its tail at the far end of its part, so that it runs the way the part does. One bone \
@@ -987,7 +987,7 @@ Then joint_sweep, for how far each joint may turn; then clip and keys, or walk. 
             props(json!({"session": session(), "joints": {"type": "array", "minItems": 1, "items": t("string", ""), "description": "these bones only (default all)"},
                 "most": {"type": "number", "minimum": 5, "maximum": 120, "description": "degrees each way (default 120)"}}), &["session"]),
             "{joints: [{joint, width, crack_at_rest, rx+: {clear, usable, stops, sinks, opens}, rx-, ry+, ...}], step, most, touch_m, note}", json!({"session": "golem-1a2b3c"}), worker)
-            .help("One joint and one axis at a time from standing, 5 degrees a step. `clear`: nothing touches. `usable`: the joint's two ends sink into each other by no more than a fifth \
+            .help("One joint and one axis at a time from standing, 5 degrees a step. `clear`: nothing touches. `usable`: the joint's two ends sink into each other by no more than a quarter \
 of its width and no other part is touched. `stops`: what ends it. `sinks` and `opens`: metres, the most within usable. Keep a clip's keys inside usable, and check the clip itself with check_motion, whose \
 `parts` row looks at all parts in every pose.").by_worker(),
         row("clip", "Animate", "Add a clip (the clips already there are kept)",
