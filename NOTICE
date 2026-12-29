@@ -22,13 +22,13 @@ Rules (see CLAUDE.md):
 
 The previous implementation (MIT) is archived at https://github.com/StephenSHorton/pipeline-legacy.
 Its forma/ folder is an MIT fork of Forma v0.4.1 (commit 53bfeb4; Forma is now sculta,
-https://github.com/wrong-nebula/sculta, GPL-3.0-or-later since v0.4.2). Any forma/ code re-applied here keeps
+https://github.com/wrong-nebula/sculta, GPL-3.0-or-later from v0.4.2 to v0.5.1, MIT since v0.6.0). Any forma/ code re-applied here keeps
 its MIT notice (pipeline-legacy:forma/LICENSE), and is listed here when it lands. None has landed yet: the sculta/
 fork below is upstream sculta plus new code. Checked 2026-12-13: of the 3,280 distinct long lines the fork adds,
 11 also appear in pipeline-legacy:forma/src, and all 11 are already in upstream sculta at the pinned commit.
 
 == sculta (sculta/) ==
-https://github.com/wrong-nebula/sculta, GPL-3.0-or-later (sculta/LICENSE). Brought in with its history (git
+https://github.com/wrong-nebula/sculta, GPL-3.0-or-later at the commit below (sculta/LICENSE). Brought in with its history (git
 subtree) at upstream main commit 95595b230ef6bb223917a02a04266bb3a67c9d21, plus the fork's own commits (bake,
 reduce, unwrap; fork head 3362128). Its own third-party notices are in sculta/NOTICE and apply here:
   - Hullyeah (https://github.com/wrong-nebula/hullyeah, commit da43dee73d5c20b9f2c15b2b71158d02223973be),

@@ -30,8 +30,8 @@ Terms used below:
 
 - **Decision:** the repo's code is GPL-3.0-or-later. Assets that Pipeline outputs are not GPL. Model weights
   keep their own licences.
-- **Reason:** so upstream sculta, which is GPL-3.0-or-later since v0.4.2 (its v0.4.1 tag is still MIT), can be
-  used and merged freely.
+- **Reason:** so upstream sculta, which was GPL-3.0-or-later when this was decided (MIT again since v0.6.0, see the
+  supporting fact under Corrections), can be used and merged freely.
 - **Rules out:** a permissive (MIT/Apache) licence for this repo; any code under a GPL-incompatible licence;
   any non-commercial (for example CC BY-NC) code in the build.
 
@@ -1828,7 +1828,8 @@ these win.
 - **C10. Nearest filtering may not carry through every engine.** Check Roblox SurfaceAppearance especially; an
   exporter may need to write a nearest-upscaled texture. **Untested.**
 
-Supporting fact (from the sculta research, not a correction): upstream sculta is GPL-3.0-or-later since
-v0.4.2; the v0.4.1 tag is MIT. Issue [#362](https://github.com/wrong-nebula/sculta/issues/362) proposes
-MIT OR Apache-2.0 but is not agreed. Scripts can't yet assign image textures to materials
+Supporting fact (from the sculta research, not a correction): upstream sculta is MIT up to v0.4.1,
+GPL-3.0-or-later from v0.4.2 to v0.5.1, and MIT again from v0.6.0 (commit 45f7851, 2026-12-28; checked 2026-12-29).
+Issue [#362](https://github.com/wrong-nebula/sculta/issues/362), asking contributors to agree, was still open
+then. Our copy (95595b2) is from the GPL time and stays GPL. D2 stands: a GPL repo can take either. Scripts can't yet assign image textures to materials
 ([#471](https://github.com/wrong-nebula/sculta/issues/471), open).

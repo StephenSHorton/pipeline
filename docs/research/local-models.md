@@ -56,7 +56,7 @@ This note is a curated copy of a raw research report. Where the decisions in [..
   - **RGB<->X**: Adobe Research License, **non-commercial only** [S](https://huggingface.co/zheng95z/rgb-to-x/raw/main/LICENSE). Not allowed in the build.
   - **IntrinsicAnything**: licence not found.
 - **Delighting.** Hunyuan3D-Delight-v2-0 (1.3B, Tencent licence) [S](https://huggingface.co/tencent/Hunyuan3D-2/tree/main/hunyuan3d-delight-v2-0). Diffusers-based, so MPS should work; untested.
-- **Normal maps.** No generator checked confirms a tangent-space normal map. **Normals come from Pipeline's own high-to-low bake.** For detail from a picture: Marigold-Normals v1.1 (Apache-2.0) [S](https://github.com/prs-eth/marigold); StableNormal (licence unconfirmed) [S](https://arxiv.org/html/2406.16864v1).
+- **Normal maps.** No generator checked confirms a tangent-space normal map. **Normals come from Pipeline's own high-to-low bake.** For detail from a picture: Marigold-Normals v1.1 (weights Open RAIL++-M [P](https://huggingface.co/prs-eth/marigold-normals-v1-1), so opt-in only; code Apache-2.0 [S](https://github.com/prs-eth/marigold)); StableNormal (licence unconfirmed) [S](https://arxiv.org/html/2406.16864v1).
 - **IOR / specular:** none needed. **Corrected by decision:** lean PBR has no IOR or specular map.
 
 ---

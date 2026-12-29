@@ -20,7 +20,7 @@ Related docs:
 | **Pipeline** | This product: a local tool that turns a picture or a prompt into a game-ready 3D asset. This repo (github.com/StephenSHorton/pipeline, GPL-3.0-or-later) rebuilds it from scratch. |
 | **pipeline-legacy** | The old Pipeline repo (github.com/StephenSHorton/pipeline-legacy, formerly `ai-asset-pipeline`; archived, read-only). Paths written `pipeline-legacy:<path>` point into its `main` branch. Its own code was MIT. |
 | **The hen** | The first proof asset: pipeline-legacy `out/a-ps1-style-graphics-of-a-chicken-2/`. `out/` is gitignored, so the files exist only on Stephen's Mac. |
-| **sculta** | A headless polygon-modelling engine written in Rust (github.com/wrong-nebula/sculta). It is **Forma** renamed. pipeline-legacy's `forma/` folder is an MIT fork of Forma v0.4.1 (commit 53bfeb4). Upstream has been GPL-3.0-or-later since v0.4.2. |
+| **sculta** | A headless polygon-modelling engine written in Rust (github.com/wrong-nebula/sculta). It is **Forma** renamed. pipeline-legacy's `forma/` folder is an MIT fork of Forma v0.4.1 (commit 53bfeb4). Upstream was GPL-3.0-or-later from v0.4.2 to v0.5.1 and is MIT again since v0.6.0; our copy is from the GPL time. |
 | **Hullyeah, Jolteon, BoneDry** | Tools by sculta's author: a mesh baker and UV tool, a renderer, and a skinned-glTF exporter. All are **untested** here. |
 | **Marso / Sensei** | Marso Studio is a hosted asset-generation service. Sensei (`UnrealSensei/sensei-environment-workflow`, MIT) is an agent workflow built on Marso. We copy some of their working methods, not their code. |
 | **PSX look** | The visual target: PlayStation 1 style low-poly meshes with small pixel textures, lit by modern lighting. |
@@ -250,7 +250,7 @@ bake will use and turns each chart so that painted lines, such as the gaps betwe
 | Tool | sculta fork: QEM `decimate`, plus LSCM unwrap and the MaxRects packer (`crates/sculta-core/src/uv.rs` upstream) |
 | Alternatives | xatlas (MIT, C++, no GPU; already used by trellis.cpp and by legacy reduce); QuadriFlow (MIT); Instant Meshes (reported BSD-3, LICENSE not read); trellis.cpp's all-quad path |
 | Mac status | sculta builds with cargo on macOS. Release binaries are Linux-only, and upstream CI runs only on Ubuntu, so the Mac build is **untested** by upstream. |
-| Licence | sculta upstream GPL-3.0-or-later; xatlas MIT |
+| Licence | our sculta copy GPL-3.0-or-later (upstream MIT since v0.6.0); xatlas MIT |
 
 **Carry over from pipeline-legacy:**
 
@@ -452,15 +452,15 @@ ordered here bake first, per decision D6, to match `CLAUDE.md` section 4 and the
 
 Pin the fork to a known upstream commit and rebase on purpose.
 
-**GPL note.** This repo is GPL-3.0-or-later from its first commit, so upstream sculta (GPL-3.0-or-later since v0.4.2,
-licence change at commit 2d6fa78) can be merged and compiled in.
+**GPL note.** This repo is GPL-3.0-or-later from its first commit, so upstream sculta (GPL-3.0-or-later from v0.4.2 to v0.5.1,
+MIT since v0.6.0) can be merged and compiled in.
 
 - pipeline-legacy's MIT `forma/` (v0.4.1) keeps its MIT notice wherever its code is reused.
 - Old MIT releases of pipeline-legacy stay MIT.
 - **Assets the pipeline outputs are not GPL.**
 - Model weights keep their own licences and are never committed.
-- Upstream issue #362 (https://github.com/wrong-nebula/sculta/issues/362) proposes MIT OR Apache-2.0. That would not
-  change anything for us.
+- Upstream issue #362 (https://github.com/wrong-nebula/sculta/issues/362), asking contributors to agree to the licence
+  change, was still open on 2026-12-29. It does not change anything for us.
 
 **Same-author candidates, all untested.** Each has about 18 to 27 commits. Trial each before relying on it:
 
