@@ -7,8 +7,8 @@ Ported by reading and re-writing:
 
 Changes from legacy: the ground is a neutral grey named in words (never magenta); the creature pose is chosen from
 the words alone (legacy also read an intent record, which Pipeline does not have, so a humanoid pose is never
-picked); a prop's panels are asked for as square-on elevations that say which way its front points, its words come
-before the brief, and the brief's clauses about living things are left out (generator.md section 8).
+picked); from words a creature's panels too are asked for as square-on elevations, from a picture legacy's wording is
+kept (decisions.md D63); a prop's say which way its front points, its words come before the brief, and the brief's clauses about living things are left out (generator.md section 8).
 """
 from __future__ import annotations
 
@@ -111,35 +111,51 @@ SHEET_TAIL = ("Exactly four views, no more, one in each quarter of the picture, 
               "size, with wide empty gaps between them. {ground} background with no gradient, no "
               "vignette and no floor. Flat even lighting, every view lit the same, no highlights and no shading. No "
               "shadow, no text, no labels, no borders.")
+# "Turned to face RIGHT" alone drew creatures' sides as three-quarter views: 10 of 12 horse sides over six seeds, and 0 of
+# 12 with this and the elevations of sheet_views (decisions.md D63).
+SHEET_SQUARE = ("Every view is seen square-on from eye level with no perspective: in a side view the body lies flat along the "
+                "picture, the near side hides the far side, and neither the chest nor the rump can be seen; never a "
+                "three-quarter view.")
 CELLS = (" (top left)", " (top right)", " (bottom left)", " (bottom right)")
 
 
-def sheet_views(kind: str | None) -> dict[str, str]:
-    """What each panel shows. Legacy's creature wording ("turned to face RIGHT, its head at the right and its tail
-    at the left") is the one that made the two profiles face opposite ways (its comment on SHEET_WHERE), so it is
-    kept for creatures; a prop's side panels say which way its front points (generator.md section 8)."""
-    if kind:
+def sheet_views(kind: str | None, picture: bool = False) -> dict[str, str]:
+    """What each panel shows, as square-on elevations. A creature's side panels keep the part of legacy's wording that
+    made the two profiles face opposite ways ("turned to face RIGHT, its head at the right and its tail at the left", its
+    comment on SHEET_WHERE); a prop's say which way its front points (generator.md section 8). From a picture another model
+    draws, and there "elevation" made things worse (five hens on the same seeds: backs seen from above in two, both sides
+    facing one way in all five and not in three), so it keeps legacy's words."""
+    if kind and picture:
         return {"front": "front, facing the viewer",
                 "right": "the creature turned to face RIGHT, its head at the right and its tail at the left",
                 "back": "back, facing away from the viewer",
                 "left": "the creature turned to face LEFT, its head at the left and its tail at the right"}
+    if kind:
+        side = ("straight side elevation of its {0} side in strict profile, the whole creature turned to face {1}, its head "
+                "at the {0} edge and its tail at the {2}")
+        return {"front": "straight front elevation, facing the viewer",
+                "right": side.format("right", "RIGHT", "left"),
+                "back": "straight back elevation, facing away from the viewer",
+                "left": side.format("left", "LEFT", "right")}
     return {"front": "straight front elevation, facing the viewer",
             "right": "straight side elevation of its right side, its front pointing at the RIGHT edge of the picture",
             "back": "straight back elevation, facing away from the viewer",
             "left": "straight side elevation of its left side, its front pointing at the LEFT edge of the picture"}
 
 
-def sheet_prompt(text: str, kind: str | None, background: str, look: str = "") -> str:
+def sheet_prompt(text: str, kind: str | None, background: str, look: str = "", picture: bool = False) -> str:
     """One picture holding four orthographic views of the subject in PANELS order, row by row in a 2 x 2 grid, on a
-    plain neutral grey ground. kind is pose_for's answer (the pose clause) or None (a thing: square-on elevations). look is said
+    plain neutral grey ground. kind is pose_for's answer (the pose clause) or None (a thing). look is said
     right after the words."""
-    v = sheet_views(kind)
+    v = sheet_views(kind, picture)
     listing = " ".join(f"View {i + 1}{CELLS[i]}: {v[pid]}." for i, pid in enumerate(PANELS))
     if kind:
         head = ("Character turnaround sheet in a 2 by 2 grid, read row by row, the same creature turning in place, "
-                "four orthographic full-body views.")
+                "four orthographic full-body views." if picture else
+                "Orthographic model sheet in a 2 by 2 grid, read row by row, the same creature turning in place by a "
+                "quarter turn, four flat full-body elevations.")
         same = ("The two side views are mirror images of each other and face in opposite directions. "
-                + SHEET_POSE[kind] + " " + SHEET_HEAD)
+                + ("" if picture else SHEET_SQUARE + " ") + SHEET_POSE[kind] + " " + SHEET_HEAD)
     else:
         # "Turned so its front points to the right" drew both sides of a cart as three-quarter views. Asked for as
         # elevations, seen square-on, both seeds tried gave straight sides.
@@ -195,7 +211,7 @@ def full_prompt(words: str | None, brief: str | None, background: str, picture: 
     kind = pose_for(text)
     look = look_for(brief, kind)[0]
     if kind:
-        body = styled(look, sheet_prompt(text, kind, background))
+        body = styled(look, sheet_prompt(text, kind, background, picture=picture))
     else:  # a thing: what it is comes first (the cart's four views agreed best that way round)
         body = sheet_prompt(text, kind, background, styled(look, "") if look else "")
     return (PHOTO_LEAD + body if picture else body), kind

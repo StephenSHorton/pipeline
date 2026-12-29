@@ -315,6 +315,10 @@ describe("Make field and sheets", () => {
     expect(flawWords("small:right")).toBe("right view is too small in its panel");
     expect(flawWords("side")).toBe("the left and right views do not match");
     expect(sheetLines({ flaws: [], left_out: [], not_checked: ["facing", "likeness"], consistent: true })).toEqual(["four views agree", "not checked: which way it faces, likeness to the picture"]);
+    // a creature's sides may be three-quarter views: "agree" only when their angles were measured (D63)
+    expect(sheetLines({ kind: "quadruped", angles: { right: 3, left: -5 }, flaws: [], consistent: true })).toEqual(["four views agree"]);
+    expect(sheetLines({ kind: "quadruped", flaws: [], not_checked: ["facing"], consistent: true })).toEqual(["four views match each other", "not checked: which way it faces, whether the sides are seen straight on"]);
+    expect(sheetLines({ kind: "quadruped", angles: { right: 45, left: 3 }, flaws: ["angle:right"], consistent: false })).toEqual(["right view is drawn at an angle, not straight from the side"]);
     // the shape stages/concept/run.py writes: a left-out view keeps its record and its own list of flaws
     const back = { id: "back", file: "views/back.png", azimuth: 180, cell: [0, 574, 522, 1152], bbox: [0, 0, 0, 0], fill: 0, area: 0, flaws: ["empty:back"] };
     expect(sheetLines({ views: [{ id: "front" }], flaws: ["empty:back", "colour"], left_out: [back], mirrored: null, notes: [], consistent: false })).toEqual([

@@ -523,6 +523,19 @@ def test_proportions_against_the_drawing(tmp_path, stretch, off):
     assert (source.facing.off(rep["facing"]["proportions"]) or [None])[-1] == off
 
 
+def test_a_three_quarter_side_does_not_blame_the_models_length(tmp_path):
+    """The farm horse was called 38% too long against sides drawn 45 degrees off; from there it is as drawn (D63)."""
+    V, F = meshes.long_animal()
+    made = meshes.glb(TURNED[90](V * (1, 1, 1.35)), F, paint=meshes.animal_paint(V))
+    rec = views(tmp_path)
+    doc = json.loads(rec.read_text())
+    next(v for v in doc["views"] if v["azimuth"] == 90)["angle"] = 45
+    rec.write_text(json.dumps(doc))
+    p, rep, _ = check(tmp_path, made, *GEN, "--views", str(rec))
+    assert status(rep, "length not compared") == "note" and "45 degrees from square-on" in p.stdout
+    assert status(rep, "proportions") == "ok" and "length" not in rep["facing"]["proportions"]
+
+
 @pytest.mark.parametrize("ids, says", [(("front", "back"), "a drawn side view"), (("front",), "one picture")])
 def test_unclear_without_a_side_view_warns(tmp_path, ids, says):
     V, made = animal(90)

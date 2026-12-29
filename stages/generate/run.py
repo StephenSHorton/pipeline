@@ -163,7 +163,7 @@ def views_from_concept(path: Path, wanted: list[str]) -> tuple[list[dict], tuple
         if vid not in have:
             print(f"  note  [generate] {vid} is not in the sheet's views (left out by concept)", flush=True)
             continue
-        out.append({"id": vid, "src": (base / have[vid]["file"]).resolve()})
+        out.append({"id": vid, "src": (base / have[vid]["file"]).resolve(), "angle": have[vid].get("angle")})
     # the grey the model really painted, not the one it was asked for (a cart's sheet came back 45 levels darker, and its
     # chalky paint was then reported as ground left on the edge)
     key, bg = (doc.get("ground_key") or {}).get("rgb"), doc.get("background")
@@ -272,7 +272,7 @@ def main(argv=None) -> int:
         if info["warn"]:
             check("warn", "clean", f"{v['id']}: {info['warn']}")
         cleaned.append({"id": v["id"], "file": f"in/{v['id']}.png", "azimuth": AZIMUTH[v["id"]], "clean": info,
-                        "cut": "birefnet" if v["premultiplied"] else "own alpha"})
+                        "cut": "birefnet" if v["premultiplied"] else "own alpha", **({"angle": v["angle"]} if v.get("angle") is not None else {})})
         if not info["opaque"]:
             log.close()
             raise SystemExit(f"generate: nothing left of the {v['id']} view after the cut")
@@ -297,7 +297,7 @@ def main(argv=None) -> int:
     check("ok", "generate", (f"built {n:,} triangles from {len(cleaned)} view(s)" if n is not None else "built source.glb") + f" in {build['seconds']:.0f} s"
           + (f", after waiting {build['waited_seconds']:.0f} s for another model run" if (build["waited_seconds"] or 0) >= 1 else ""))
     doc = {"version": VERSION, "key": a.key, "generator": "trellis2", "seed": a.seed, "faces": a.faces, "res": a.res,
-           "views": [{k: c[k] for k in ("id", "file", "azimuth", "cut", "clean")} for c in cleaned],
+           "views": [{k: c[k] for k in ("id", "file", "azimuth", "angle", "cut", "clean") if k in c} for c in cleaned],
            "ground": cleaning.hex_colour(ground) if ground else None, "ground_from": ground_from,
            "input": str(a.concept) if a.concept else str(a.picture),
            "command": build["command"], "seconds": build["seconds"], "waited_seconds": build["waited_seconds"], "peak_bytes": build["peak_bytes"],

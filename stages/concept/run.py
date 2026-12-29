@@ -47,6 +47,7 @@ FLAW_TEXT = {
     "colour": "the views' colours disagree",
     "side": "the two side views are not mirror images",
     "repeat": "the {v} view is the {again} view again, not the side",
+    "angle": "the {v} view is a three-quarter view, drawn about {angle} degrees from square-on ({end} end toward the viewer)",
 }
 
 
@@ -97,7 +98,18 @@ def flaw_words(flaw: str, result: dict | None = None) -> str:
     if kind == "side" and result and result["side_same_way"]:
         return f"{flaw}: the two side views face the same way"
     again = (result or {}).get("repeats", {}).get(view, "back or front")
-    return f"{flaw}: " + FLAW_TEXT.get(kind, kind).format(v=view or "?", again=again)
+    angle = (result or {}).get("angles", {}).get(view) or 0
+    return f"{flaw}: " + FLAW_TEXT.get(kind, kind).format(v=view or "?", again=again, angle=abs(angle), end="front" if angle > 0 else "back")
+
+
+def agree_words(kind: str | None, angles: dict) -> str:
+    """The line for a sheet without a flaw. It never says more than was checked: only a four-legged creature's feet tell
+    from which angle its sides were drawn."""
+    if not kind:
+        return "four views agree"
+    if angles and all(a is not None for a in angles.values()):
+        return "four views agree, both sides square-on (" + " and ".join(f"{p} {abs(a)}" for p, a in angles.items()) + " degrees off)"
+    return "the four views match each other; from which angle the sides were drawn could not be checked"
 
 
 def clear(out: Path) -> None:
@@ -185,7 +197,7 @@ def main(argv: list[str] | None = None) -> int:
         seed = attempt_seed(a.seed, i)
         image = d.draw(prompt, seed, size, background, out / "reference_in.png" if picture else None, i,
                        progress_for(i))
-        result = S.check_sheet(image, creature=kind is not None)
+        result = S.check_sheet(image, creature=kind is not None, four_legs=kind == "quadruped")
         attempts.append({"seed": seed, "image": image, "result": result})
         if i == 0:
             image.save(out / "sheet.png", format="PNG")  # D17: the drawing shows as soon as it exists
@@ -208,6 +220,8 @@ def main(argv: list[str] | None = None) -> int:
         image.crop((x0, y0, x1, y1)).save(out / rel, format="PNG")
         entry = {"id": pid, "file": rel, "azimuth": AZIMUTH[pid], "cell": v["cell"], "bbox": v["bbox"],
                  "fill": v["fill"], "area": v["area"]}
+        if pid in ("right", "left"):  # degrees from square-on, above 0 with the front end toward the viewer; null: not known
+            entry["angle"] = result["angles"].get(pid)
         own = result["view_flaws"][pid]
         other = {"left": "right", "right": "left"}.get(pid)
         turned = result["turned"]
@@ -218,7 +232,7 @@ def main(argv: list[str] | None = None) -> int:
             r = cells[turned]
             crop = image.crop(tuple(r["cell"]))
             (crop.transpose(Image.Transpose.FLIP_LEFT_RIGHT) if pid == turned else crop).save(out / rel, format="PNG")
-            entry.update({"cell": r["cell"], "bbox": r["bbox"], "fill": r["fill"], "area": r["area"],
+            entry.update({"cell": r["cell"], "bbox": r["bbox"], "fill": r["fill"], "area": r["area"], "angle": result["angles"].get(turned),
                           "mirrored_from" if pid == turned else "drawn_as": turned})
             mirrored = turned
             views.append(entry)
@@ -233,7 +247,7 @@ def main(argv: list[str] | None = None) -> int:
             r = cells[other]
             rx0, ry0, rx1, ry1 = r["cell"]
             image.crop((rx0, ry0, rx1, ry1)).transpose(Image.Transpose.FLIP_LEFT_RIGHT).save(out / rel, format="PNG")
-            entry.update({"cell": r["cell"], "bbox": r["bbox"], "fill": r["fill"], "area": r["area"],
+            entry.update({"cell": r["cell"], "bbox": r["bbox"], "fill": r["fill"], "area": r["area"], "angle": result["angles"].get(other),
                           "mirrored_from": other})
             mirrored = pid
             views.append(entry)
@@ -251,12 +265,13 @@ def main(argv: list[str] | None = None) -> int:
         "layout": "grid", "background": bg_hex, "ground_key": result["key"], "split": result["split"]["how"],
         "views": views, "left_out": left_out, "mirrored": mirrored,
         "sides_face": result["faces"], "turned": result["turned"], "repeats": result["repeats"], "flaws": result["flaws"], "notes": result["notes"],
-        "not_checked": ["facing", "likeness"] + (["caption"] if picture and not words else []),
+        "angles": result["angles"],
+        "not_checked": ["facing", "likeness"] + (["angle"] if kind and None in (result["angles"] or {"": None}).values() else []) + (["caption"] if picture and not words else []),
         "checks": result["checks"], "consistent": not result["flaws"],
         "load_seconds": d.load_seconds, "seconds": round(time.monotonic() - t0, 1),
     }
     if not result["flaws"]:
-        check("ok", "four views agree")
+        check("ok", agree_words(kind, result["angles"]))
     for flaw in result["flaws"]:
         check("warn", flaw_words(flaw, result))
     for n in result["notes"]:

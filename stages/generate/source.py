@@ -245,6 +245,14 @@ def drawn_views(record: Path) -> tuple[dict[int, Path], bool]:
     return views, len(doc.get("views", [])) > 1
 
 
+ASKEW = 15  # degrees: a side view drawn further than this from square-on (split.ANGLE_MAX) does not show the length
+
+
+def askew_views(record: Path) -> dict[str, int]:
+    """{view: degrees} of the side views that concept measured as three-quarter ones (decisions.md D63)."""
+    return {v["id"]: abs(v["angle"]) for v in json.loads(record.read_text()).get("views", []) if abs(v.get("angle") or 0) > ASKEW}
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--shape", type=Path, required=True)
@@ -359,6 +367,9 @@ def main(argv=None) -> int:
                      + f". Check that it faces {a.front}")
             else:
                 line("ok", f"faces {a.front}" + (f": turned {turn} degrees to match the drawn views" if turn else ", as the drawn views do"))
+        askew = askew_views(a.views) if drawn else {}
+        if askew and (seen["proportions"] or {}).pop("length", None):
+            line("note", "length not compared with the drawing: " + " and ".join(f"the {k} view was drawn {d} degrees from square-on" for k, d in askew.items()))
         if seen["proportions"]:
             wrong = facing.off(seen["proportions"])
             line("warn" if wrong else "ok", ("proportions differ from the drawing: " if wrong else "proportions as drawn: ")
