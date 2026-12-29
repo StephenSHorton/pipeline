@@ -451,8 +451,8 @@ one, also before the others are finished; draw_more draws four more; stop_pickin
             "{n, asset, waits}", json!({"asset": "/path/to/My set/lantern", "n": 1, "k": 3}),
             |svc, _, a, ctx| to(svc.pick_drawing(&s(a, "asset"), n(a, "n")?, n(a, "k")?, ctx.sink.clone())))
             .help("For a version made with `pick`. Nothing is drawn again: its seed, sheet and views are the ones you saw. The build takes its turn in line \
-(`waits`), and drawings still being made are stopped. Until the build starts another pick replaces this one. Refused: a drawing that is not finished, one whose \
-front view cannot be used, and a version that was built from a drawing already."),
+(`waits`), and drawings still being made are stopped. Until the build starts another pick replaces this one. After a build that was stopped or failed you can pick again, the same one or another. Refused: a \
+drawing that is not finished, one whose front view cannot be used, a version being built now (stop_make first), and a finished one."),
         row("draw_more", "Make", "Draw four more drawings to pick from, beside the ones a version has", asset_n(),
             "{n, asset, waits}", json!({"asset": "/path/to/My set/lantern", "n": 1}),
             |svc, _, a, ctx| to(svc.draw_more(&s(a, "asset"), n(a, "n")?, ctx.sink.clone()))),

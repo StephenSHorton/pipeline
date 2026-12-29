@@ -439,6 +439,15 @@ try {
   await page.keyboard.press("Enter");
   await wait(50);
   check((await text(".lab-state:first-child .lab-readout")) === "make an old cart at 512 px", "start: Enter makes");
+  // Draw 4, I'll pick: a click gives the words the keyboard back, and Enter on the box makes too
+  await page.click("[data-live] .drf > span:last-child");
+  await wait(300);
+  check(await page.evaluate(() => !!document.activeElement?.matches(".stm-words")), "start: a click on Draw 4, I'll pick gives the words the keyboard back");
+  await page.keyboard.type("s");
+  await tabTo(page, "[data-live] .drf-box", 3);
+  await page.keyboard.press("Enter");
+  await wait(50);
+  check((await text(".lab-state:first-child .lab-readout")) === "make an old carts at 512 px" && (await page.$eval("[data-live] .drf-box", (e) => e.getAttribute("aria-checked"))) === "true", "start: Enter on Draw 4, I'll pick makes, and does not untick it");
 
   // Step line
   await open("step-line");
@@ -718,6 +727,8 @@ try {
   await page.keyboard.press("Enter");
   await wait(200);
   check((await page.$$eval(".pkd-shot[data-state=picked]", (l) => l.length)) >= 1 && (await text("[data-live] .pkd-shot[data-state=picked]")).includes("Waits in line"), "drawings to pick from: Enter picks it");
+  const kept = await page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+  check(kept === "Drawing 4. Waits in line", `drawings to pick from: the picked one keeps the focus (on "${kept}")`);
 
   check(asked.length === 0, `lab pages: nothing asked of the dev bridge (${asked.join(", ") || "none"})`);
 

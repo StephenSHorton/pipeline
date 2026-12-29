@@ -190,7 +190,9 @@ screen: an app that has opened something opens the last asset, or its set when t
   Make new stands the one choice, the new asset's **texture size** ("Texture 512 px", a list of 128, 256, 512 and 1024 px,
   D28). It is back at 512 px once a make starts; a refused make keeps it, like the words in the field.
   **"Draw 4, I'll pick"** (D74) is a small checkbox before the texture size, here and on the start screen: off, and off again once a make starts. It is
-  gone while a model file is in the field. In a narrow bar, and with makes in line, its words are "Draw 4".
+  gone while a model file is in the field. In a narrow bar, and with makes in line, its words are "Draw 4". While something is made
+  in a bar under 1600px it is there only once the field is in use or has something in it, so the field and the running make keep their room.
+  A click on it gives the words the keyboard back; Enter on it makes.
   The paperclip opens the Mac's file picker, and a file dropped anywhere on the window lands in the field ("Drop to make"
   shows there while it is held over the window). A file waits in the field, in place of the words, until Make; taking it
   out brings the words back. A file that was moved or deleted before Make is refused ("No such file: ..."), never read as
@@ -331,10 +333,15 @@ views, the what-changed line, the view controls and the decision bar are away un
   beside it, not under it: "Drawing 2", what the checks found ("Left view is cut off at the edge of its picture"), and "Build
   this one". The whole tile is the button. One whose front view is not usable says "Cannot be built".
 - **While they are drawn** the step line stands on top with its Stop. The one being drawn has the pixel grid; a finished one can be pressed at once.
-- **Waiting:** "Draw 4 more" and "Stop" under them, and nothing yellow. Four more come first in the list; it scrolls.
-- **Picked while something else is made:** that tile says "Waits in line", and so does the version's row. Another press changes
-  the pick.
-- **Stopped, failed or cut off:** the line under them says it, with Start again. What was drawn can still be picked.
+- **Waiting:** "Draw 4 more" and "Stop" in one row on top, as high as the step line whose place it takes, so no drawing moves when the
+  last one is finished. Nothing is yellow. Four more come first in the list; it scrolls.
+- **Picked while something else is made:** that tile has a double ink edge and "Waits in line" under its name, and the version's row says
+  "Drawing 2 waits in line". Another press changes the pick; "Draw 4 more" is away.
+- **Stopped, failed or cut off:** the row on top says it, with Start again. What was drawn can still be picked.
+- **A build that was stopped or failed** brings the drawings back: the one that was built says "Tried" and "Build it again",
+  the row on top has Try again or Start again and "Draw 4 more", and the decision bar stays for a note.
+- **Many flaws in a small window:** the ones that do not fit are left out whole (the tooltip has all); the name and "Build
+  this one" always show.
 - Once the build starts it looks like any first make, the drawing on the left.
 
 **Makes wait in line** (D30). Make, Make new and Try again always work: while something is being made, what they ask for

@@ -51,7 +51,9 @@ describe("the drawings to pick from (D74)", () => {
     expect(l.map((s) => shotState(s, l, { drawing: true }).state)).toEqual(["ready", "drawing", "next", "next"]);
     expect(l.map((s) => shotState(s, l, {}).state)).toEqual(["ready", "missing", "missing", "missing"]);
     expect(shotState(shot(1, { usable: false }), l, {}).state).toBe("useless");
-    expect(shotState(shot(1), l, { picked: 1 })).toEqual({ state: "picked", say: "Waits in line" });
+    expect(shotState(shot(1), l, { picked: 1 })).toEqual({ state: "picked", mark: "Waits in line", say: null });
+    // after a build that was stopped or failed
+    expect(shotState(shot(1, { tried: true }), l, {})).toEqual({ state: "ready", mark: "Tried", say: "Build it again" });
   });
   test("each says its flaws, only the good ones can be pressed, and none is yellow", () => {
     const h = renderToStaticMarkup(
@@ -69,7 +71,17 @@ describe("the drawings to pick from (D74)", () => {
     const t = { say: "You stopped it.", hint: null, again: "same" as const, get_claude: false, details: null };
     const stopped = renderToStaticMarkup(<PickDrawing shots={[shot(1)]} onPick={noop} onMore={noop} trouble={<Trouble under stopped trouble={t} onAgain={noop} />} />);
     expect(stopped).toContain("Start again");
-    expect(stopped).not.toContain("Draw 4 more");
+    expect(stopped).toContain("Draw 4 more");
+    // the row stands where the step line stood, so no drawing moves when the last is done
+    expect(stopped.indexOf("pkd-head")).toBeLessThan(stopped.indexOf("pkd-list"));
+    expect(drawing).not.toContain("pkd-head");
+  });
+  test("the one that waits in line says so beside its name and keeps the keyboard's place", () => {
+    const h = renderToStaticMarkup(<PickDrawing shots={[shot(1), shot(2, { flaws: ["the views' colours disagree"] })]} picked={2} onPick={noop} onStop={noop} />);
+    expect(h).toContain(`aria-label="Drawing 2. Waits in line. the views&#x27; colours disagree"`);
+    expect(h).toContain(`aria-disabled="true"`);
+    expect(count(h, " disabled=")).toBe(0);
+    expect(h).not.toContain("Draw 4 more");
   });
   test("the words elsewhere: the versions list, the set, the line", () => {
     expect(stateWord({ state: "waiting_for_pick" })).toBe("Pick a drawing");
@@ -81,15 +93,22 @@ describe("the drawings to pick from (D74)", () => {
   });
   test("the versions list stops asking once the pick waits in line", () => {
     const v = { n: 1, state: "waiting_for_pick", made: null, started: null, why: { kind: "first", text: "", by: "you" }, pins: [] } as unknown as Version;
-    const list = (picked?: number[]) => renderToStaticMarkup(<VersionsColumn versions={[v]} thumbs={{}} before={null} now={1} onPut={noop} picked={picked} />);
+    const list = (picked?: Record<number, number>) => renderToStaticMarkup(<VersionsColumn versions={[v]} thumbs={{}} before={null} now={1} onPut={noop} picked={picked} />);
     expect(list()).toContain("Pick a drawing");
-    expect(list([1])).toContain("Waits in line");
-    expect(list([1])).not.toContain("Pick a drawing");
+    expect(list({ 1: 2 })).toContain("Drawing 2 waits in line");
+    expect(list({ 1: 2 })).not.toContain("Pick a drawing");
+    const stopped = renderToStaticMarkup(<VersionsColumn versions={[{ ...v, state: "stopped" }]} thumbs={{ 1: null }} before={null} now={1} onPut={noop} picked={{ 1: 2 }} />);
+    expect(stopped).toContain("Drawing 2 waits in line");
+    expect(stopped).not.toContain("No model");
   });
   test("a drawing with nothing wrong has no flaw lines, and the Sheets tab still says so", () => {
     expect(flawLines({ consistent: true, notes: ["shadow"] })).toEqual([]);
     expect(sheetLines({ consistent: true })).toEqual(["four views agree"]);
     expect(pickLines({ flaws: ["side"], left_out: [{ id: "left", flaws: ["side"] }] })).toEqual(["left view is not used: the left and right views do not match"]);
+    expect(pickLines({ flaws: ["angle:right", "colour"], left_out: [{ id: "right", flaws: ["angle:right", "touch:right"] }] })).toEqual([
+      "right view is not used: drawn at an angle, not straight from the side, runs into the view beside it",
+      "the views' colours disagree",
+    ]);
     expect(flawLines({ flaws: ["side"], mirrored: "left", sides_face: "right" })).toEqual(["the left and right views do not match", "left view is the right one mirrored"]);
   });
 });

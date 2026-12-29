@@ -41,7 +41,7 @@ export type Version = {
   started?: string | null;
   /** This version is a copy of that one: Stephen went back to it. Absent on every other version. */
   went_back_to?: number | null;
-  /** Made with "Draw 4, I'll pick" (D74): the drawings asked for, and the one it was built from. Absent on every other version. */
+  /** Made with "Draw 4, I'll pick" (D74): the drawings asked for, and the one last built from. Absent on every other version. */
   drawings?: { asked: { k: number; seed: number }[]; picked: number | null } | null;
 };
 
@@ -58,6 +58,8 @@ export type PickSheet = {
   /** The checks' flaw codes, and what they warned of in the tools' words (for agents; the app reads its concept.json). */
   flaws: string[];
   says: string[];
+  /** It was built from, and that build did not finish. */
+  tried: boolean;
 };
 
 /**
@@ -165,7 +167,7 @@ export type SetPiece = {
   to_judge: number | null;
   /** The newest version, when it failed or the app closed during it (not one the person stopped). */
   failed?: { n: number; say: string; closed: boolean } | null;
-  /** The newest version, when its drawings wait for a pick, and how many of them can be built. */
+  /** The newest version whose drawings wait for a pick, and how many of them can be built. */
   to_pick?: { n: number; drawings: number } | null;
   /** Its real height, shared by all its versions (D31). */
   height?: Height;

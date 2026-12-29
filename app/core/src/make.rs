@@ -248,6 +248,9 @@ fn read_obj(p: &Path) -> crate::Result<Value> {
     }
 }
 
+/// At the end of a picked version's why, before the drawing's number.
+const BUILT_FROM: &str = ". Built from drawing ";
+
 /// Tell the sink how a version stands now.
 pub(crate) fn tell(asset: &Path, v: &Version, sink: &dyn Sink) {
     sink.version(VersionEvent {
@@ -515,6 +518,11 @@ impl Maker {
                 // the build runs with the seed the picked drawing was made with
                 Some(Draw::Pick { k, .. }) => {
                     own["seed"] = draws::pickable(asset, &e.version, k)?.seed.into();
+                    let shape = draws::shape_seed(asset, &e.version, k, &own);
+                    if let Some(o) = own.as_object_mut() {
+                        o.remove("shape_seed");
+                        o.extend(shape.map(|s| ("shape_seed".to_string(), s)));
+                    }
                 }
                 _ => {
                     draws::next(asset, Some(&e.version), 1, false)?;
@@ -642,11 +650,15 @@ impl Maker {
         let pins = resumed
             .as_ref()
             .map_or_else(|| req.pins.clone(), |v| v.pins.clone());
-        let reuse_from = base
-            .as_ref()
-            .map(|e| asset.join(&e.dir))
-            .filter(|d| d.is_dir());
         let n = at.unwrap_or_else(|| versions::next_n(&asset));
+        // a drawing built before keeps its 3D shape
+        let reuse_from = match req.more.draw {
+            Some(Draw::Pick { k, .. }) => Some(draws::beside(&asset, n, k)),
+            _ => base
+                .as_ref()
+                .map(|e| asset.join(&e.dir))
+                .filter(|d| d.is_dir()),
+        };
         let dir = versions::dir_of(&asset, n);
         let fresh = |r: crate::Result<()>| {
             if r.is_err() && at.is_none() {
@@ -749,14 +761,20 @@ impl Maker {
                     ..old
                 };
                 if let Some(d) = req.more.draw {
+                    let was = v.drawings.as_ref().and_then(|d| d.picked);
                     v.state = VersionState::Running;
                     v.checks = None;
                     v.drawings = drawings.or(v.drawings);
+                    if let Some((first, _)) = v.why.text.rsplit_once(BUILT_FROM) {
+                        v.why.text = first.to_string();
+                    }
                     if let (Draw::Pick { k, .. }, Some(of)) = (d, v.drawings.as_mut()) {
                         of.picked = Some(k);
-                        v.why.text = format!("{}. Built from drawing {k}", v.why.text);
-                        draws::put_in_place(&asset, n, k)?;
+                        v.why.text = format!("{}{BUILT_FROM}{k}", v.why.text);
+                        draws::put_in_place(&asset, n, was, k)?;
                         versions::write_json(&dir.join("settings.json"), &own)?;
+                    } else {
+                        draws::make_room(&asset, n, was, &sheets)?;
                     }
                 }
                 v
@@ -805,7 +823,7 @@ impl Maker {
         let Some(note) = note.filter(|_| ask_agent) else {
             let how = match req.more.draw {
                 None => How::Whole(reuse_from.as_deref()),
-                Some(Draw::Pick { .. }) => How::Picked,
+                Some(Draw::Pick { .. }) => How::Picked(reuse_from.as_deref()),
                 Some(_) => How::Draws(draws::argument(&sheets)),
             };
             self.start_run(gate, runner, &asset, n, how, sink)?;
@@ -998,8 +1016,8 @@ impl Maker {
             &dir,
             &dir.join("settings.json"),
             match how {
-                How::Whole(reuse_from) => reuse_from,
-                _ => None,
+                How::Whole(reuse_from) | How::Picked(reuse_from) => reuse_from,
+                How::Draws(_) => None,
             },
             &gate.env(),
         );
@@ -1007,7 +1025,7 @@ impl Maker {
         match how {
             How::Whole(_) => {}
             How::Draws(sheets) => spec.args.extend(["--draw".into(), sheets]),
-            How::Picked => spec.args.push("--as-drawn".into()),
+            How::Picked(_) => spec.args.push("--as-drawn".into()),
         }
         let log = dir.join("run.log");
         let vs = Arc::new(VersionSink {
@@ -1065,19 +1083,21 @@ impl Maker {
         });
     }
 
-    /// Stop version `n`'s drawing run, if that is what runs, because one of its drawings was picked. Its build is never
-    /// stopped by this.
+    /// Stop version `n`'s drawing run, if that is what runs, because one of its drawings was picked. That very run is ended and
+    /// no other: its build may start the moment the drawing is over.
     pub fn stop_drawing(&self, runner: &Runner, asset: &Path, n: u32) {
-        if let Some(m) = self.making.lock().unwrap().as_mut()
-            && m.asset == asset
-            && m.info.n == n
-            && m.info.draws
-        {
-            m.picked = true;
-        } else {
-            return;
+        let run = match self.making.lock().unwrap().as_mut() {
+            Some(m) if m.asset == asset && m.info.n == n && m.info.draws => {
+                m.picked = true;
+                m.info.stopping = true;
+                m.stop.store(true, Ordering::SeqCst); // for a run that has not started yet
+                m.info.run
+            }
+            _ => None,
+        };
+        if let Some(run) = run {
+            let _ = runner.cancel(run);
         }
-        let _ = self.stop(runner, Some((asset, n)));
     }
 
     /// Stop the make going on: the agent's process group, or the run's. `only`: this version's make and no other, so one
@@ -1111,8 +1131,8 @@ enum How<'a> {
     Whole(Option<&'a Path>),
     /// Only drawings, to pick from: `--draw`'s argument.
     Draws(String),
-    /// All of it from the drawing that lies in the version's folder, never drawn again.
-    Picked,
+    /// All of it from the drawing that lies in the version's folder, never drawn again; the rest as `Whole`.
+    Picked(Option<&'a Path>),
 }
 
 /// Passes run events on, tagged with the version, while keeping its run log, counting its checks and writing

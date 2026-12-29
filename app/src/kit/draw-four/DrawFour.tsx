@@ -9,14 +9,28 @@ import "./draw-four.css";
 type Props = {
   checked: boolean;
   onCheckedChange: (on: boolean) => void;
+  /** Enter on the box: make it, as in the words field. */
+  onEnter?: () => unknown;
+  /** After a click, not Space: the words get the keyboard back. */
+  onClicked?: () => void;
   /** Lab only. */
   force?: string;
 };
 
-export function DrawFour({ checked, onCheckedChange, force }: Props) {
+export function DrawFour({ checked, onCheckedChange, onEnter, onClicked, force }: Props) {
   return (
-    <label className="drf" data-force={force}>
-      <Checkbox className="drf-box" aria-label="Draw 4, I'll pick" checked={checked} onCheckedChange={(on) => onCheckedChange(on === true)}>
+    <label className="drf" data-force={force} onClick={(e) => e.detail > 0 && requestAnimationFrame(() => onClicked?.())}>
+      <Checkbox
+        className="drf-box"
+        aria-label="Draw 4, I'll pick"
+        checked={checked}
+        onCheckedChange={(on) => onCheckedChange(on === true)}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter") return;
+          e.preventDefault();
+          if (!e.repeat) void onEnter?.();
+        }}
+      >
         <CheckboxIndicator className="drf-check">
           <Check size={11} strokeWidth={3.5} aria-hidden="true" />
         </CheckboxIndicator>

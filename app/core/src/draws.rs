@@ -3,10 +3,13 @@
 //! `concept/` would be; the picked one is copied to `takes/<n>/concept/` when its build starts and the rest stay where they
 //! are. While it waits nothing is held: the gate is open and other makes run.
 //!
-//! What the state says is how the drawing run ended (`waiting_for_pick`, `stopped`, `failed`). A finished drawing can be picked
-//! in each of them, so a crash or a failure never loses the ones that came out.
+//! What the state says is how the last run ended (`waiting_for_pick`, `stopped`, `failed`). A finished drawing can be picked
+//! in each of them, so a crash or a failure never loses the ones that came out, and a build that was stopped or failed leaves
+//! every drawing to pick from. What such a build made is put beside its drawing, in `drawings/<k>/`, when the next run starts:
+//! building that drawing again takes its 3D shape from there.
 use crate::make::random_seed;
-use crate::versions::{self, Version};
+use crate::trouble;
+use crate::versions::{self, Version, VersionState};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -68,17 +71,24 @@ pub struct Drawing {
     pub flaws: Vec<String>,
     /// What the checks warned of, in words.
     pub says: Vec<String>,
+    /// It was built from, and that build did not finish.
+    pub tried: bool,
+}
+
+/// Drawing `k`'s own folder: `concept/`, and what a build of it that did not finish left.
+pub fn beside(asset: &Path, n: u32, k: u32) -> PathBuf {
+    versions::dir_of(asset, n).join(FOLDER).join(k.to_string())
 }
 
 pub fn folder(asset: &Path, n: u32, k: u32) -> PathBuf {
-    versions::dir_of(asset, n)
-        .join(FOLDER)
-        .join(k.to_string())
-        .join("concept")
+    beside(asset, n, k).join("concept")
 }
 
 /// How one drawing stands on disk. concept.json is written last, so one that reads is a whole drawing.
-fn look(asset: &Path, n: u32, s: Sheet) -> Drawing {
+fn look(asset: &Path, v: &Version, s: Sheet) -> Drawing {
+    let n = v.n;
+    let ended = !matches!(v.state, VersionState::Running | VersionState::Done);
+    let picked = v.drawings.as_ref().and_then(|d| d.picked);
     let dir = folder(asset, n, s.k);
     let doc: Value = std::fs::read_to_string(dir.join("concept.json"))
         .ok()
@@ -103,29 +113,37 @@ fn look(asset: &Path, n: u32, s: Sheet) -> Drawing {
             .filter(|r| r["status"] == "warn" || r["status"] == "FAIL")
             .filter_map(|r| r["text"].as_str().map(str::to_string))
             .collect(),
+        tried: (ended && picked == Some(s.k)) || beside(asset, n, s.k).join("run.log").is_file(),
     }
 }
 
 /// Every drawing asked for, in order; none for a version made the ordinary way.
 pub fn list(asset: &Path, v: &Version) -> Vec<Drawing> {
     let asked = v.drawings.iter().flat_map(|d| &d.asked);
-    asked.map(|s| look(asset, v.n, *s)).collect()
+    asked.map(|s| look(asset, v, *s)).collect()
 }
 
-/// It has drawings and none was picked yet.
+/// Its drawings are there to pick from: none was picked, or the build of the picked one did not finish.
 pub fn open(v: &Version) -> bool {
-    v.drawings.as_ref().is_some_and(|d| d.picked.is_none())
+    v.drawings.as_ref().is_some_and(|d| match v.state {
+        VersionState::Done => false,
+        VersionState::Running => d.picked.is_none(),
+        _ => true,
+    })
 }
 
-/// The version's drawings, when one can still be picked or added.
+/// The version's drawings, when one can still be picked or added. Whether one is being built now is the caller's to look at
+/// (service.rs): a version.json left `running` by a crash says so too.
 fn still_open(v: &Version) -> crate::Result<&Drawings> {
     let d = v
         .drawings
         .as_ref()
         .ok_or_else(|| format!("Version {} has no drawings to pick from", v.n))?;
     match d.picked {
-        Some(k) => Err(format!("Version {} is made from drawing {k} already", v.n)),
-        None => Ok(d),
+        Some(k) if v.state == VersionState::Done => {
+            Err(format!("Version {} is made from drawing {k} already", v.n))
+        }
+        _ => Ok(d),
     }
 }
 
@@ -140,7 +158,7 @@ pub fn pickable(asset: &Path, v: &Version, k: u32) -> crate::Result<Sheet> {
             all.join(", ")
         )
     })?;
-    let l = look(asset, v.n, *s);
+    let l = look(asset, v, *s);
     if !l.done {
         return Err(format!("Drawing {k} is not finished"));
     }
@@ -163,6 +181,7 @@ pub fn next(
         Some(v) => still_open(v)?.clone(),
         None => Drawings::default(),
     };
+    d.picked = None;
     if let Some(v) = v {
         let left: Vec<Sheet> = list(asset, v)
             .iter()
@@ -204,9 +223,76 @@ pub fn argument(sheets: &[Sheet]) -> String {
     each.join(",")
 }
 
-/// Put drawing `k` where the build reads it, whole or not at all, and the drawings' log beside them (the build writes its
-/// own). A copy, so nothing a later run writes reaches the drawing he picked from; on APFS it costs no space.
-pub fn put_in_place(asset: &Path, n: u32, k: u32) -> crate::Result<()> {
+/// The 3D build's own random start (`shape_seed`) for drawing `k`: what its last build had, or a new one when that shape came
+/// out unusable, which the same start would only build again. None: the drawing's seed. `own`: the version's settings.
+pub fn shape_seed(asset: &Path, v: &Version, k: u32, own: &Value) -> Option<Value> {
+    let text = |p: PathBuf| std::fs::read(p).ok().map(|b| String::from_utf8_lossy(&b).into_owned());
+    let last = v.drawings.as_ref().and_then(|d| d.picked) == Some(k);
+    let here = last
+        .then(|| text(versions::dir_of(asset, v.n).join("run.log")))
+        .flatten()
+        .map(|log| (log, own["shape_seed"].clone()));
+    let (log, had) = here.or_else(|| {
+        let dir = beside(asset, v.n, k);
+        let old: Value = serde_json::from_str(&text(dir.join("settings.json"))?).ok()?;
+        Some((text(dir.join("run.log"))?, old["shape_seed"].clone()))
+    })?;
+    if trouble::broken_shape(&log) {
+        return Some(random_seed().into());
+    }
+    (!had.is_null()).then_some(had)
+}
+
+/// Before a new run in version `n`: what the last one left goes where it belongs. The drawings' log goes beside them; a build
+/// of drawing `was` that did not finish goes into that drawing's folder.
+fn set_aside(asset: &Path, n: u32, was: Option<u32>) -> crate::Result<()> {
+    let dir = versions::dir_of(asset, n);
+    let Some(k) = was else {
+        let _ = std::fs::rename(dir.join("run.log"), dir.join(FOLDER).join("run.log"));
+        return Ok(());
+    };
+    let to = beside(asset, n, k);
+    // the copy it was built from; the drawing itself is in `to`
+    let _ = std::fs::remove_dir_all(dir.join("concept"));
+    let moved = || -> std::io::Result<()> {
+        std::fs::create_dir_all(&to)?;
+        for e in std::fs::read_dir(&dir)? {
+            let e = e?;
+            let name = e.file_name();
+            if ["version.json", "settings.json", FOLDER, ".concept"].iter().any(|k| name == *k) {
+                continue;
+            }
+            let at = to.join(&name);
+            if at.is_dir() {
+                std::fs::remove_dir_all(&at)?;
+            }
+            std::fs::rename(e.path(), &at)?;
+        }
+        std::fs::copy(dir.join("settings.json"), to.join("settings.json")).map(|_| ())
+    };
+    moved().map_err(|e| format!("{}: {e}", to.display()))
+}
+
+/// Before `sheets` are drawn for version `n`, whose last build was of drawing `was`: nothing half made is left in their
+/// places, and the drawings' log goes on.
+pub fn make_room(asset: &Path, n: u32, was: Option<u32>, sheets: &[Sheet]) -> crate::Result<()> {
+    let dir = versions::dir_of(asset, n);
+    if was.is_some() {
+        set_aside(asset, n, was)?;
+    }
+    if !dir.join("run.log").exists() {
+        let _ = std::fs::rename(dir.join(FOLDER).join("run.log"), dir.join("run.log"));
+    }
+    for s in sheets {
+        let _ = std::fs::remove_dir_all(beside(asset, n, s.k));
+    }
+    Ok(())
+}
+
+/// Put drawing `k` where the build reads it, whole or not at all, after what the last run left (`was`: the drawing it built)
+/// is set aside. A copy, so nothing a later run writes reaches the drawing he picked from; on APFS it costs no space.
+pub fn put_in_place(asset: &Path, n: u32, was: Option<u32>, k: u32) -> crate::Result<()> {
+    set_aside(asset, n, was)?;
     let dir = versions::dir_of(asset, n);
     let (tmp, to) = (dir.join(".concept"), dir.join("concept"));
     let _ = std::fs::remove_dir_all(&tmp);
@@ -216,7 +302,5 @@ pub fn put_in_place(asset: &Path, n: u32, k: u32) -> crate::Result<()> {
         .map_err(|e| {
             let _ = std::fs::remove_dir_all(&tmp);
             format!("{}: {e}", to.display())
-        })?;
-    let _ = std::fs::rename(dir.join("run.log"), dir.join(FOLDER).join("run.log"));
-    Ok(())
+        })
 }

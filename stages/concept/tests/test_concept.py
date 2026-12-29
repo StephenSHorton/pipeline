@@ -486,7 +486,16 @@ def test_several_sheets_to_pick_from(tmp_path, capsys, monkeypatch):
     assert said[0]["what"] == "Loading the drawing model" and said[-1]["what"] == "Drawing 4 of 4"
     assert [s["image"] for s in said if "image" in s][::2] == [f"drawings/{k}/concept/sheet.png" for k in (1, 2, 3, 4)]
     assert not R.PLACE
-    # one bad front does not end the others; four do
+    # one bad front does not end the others or fail the run; four do
+    real_main, bad = R.main, {"22"}
+
+    def one_bad(av):
+        monkeypatch.setenv("CONCEPT_STUB_FLAW", "empty:front" if av[av.index("--seed") + 1] in bad else "empty:left")
+        return real_main(av)
+    monkeypatch.setattr(R, "main", one_bad)
+    assert R.several("1:11:ka,2:22:kb,3:33:kc,4:44:kd", argv[:-2]) == 0
+    assert [v["id"] for v in json.loads((out / "2/concept/concept.json").read_text())["views"]][:1] != ["front"]
+    monkeypatch.setattr(R, "main", real_main)
     monkeypatch.setenv("CONCEPT_STUB_FLAW", "empty:front")
     assert R.main(argv) == 1
     assert (out / "4/concept/concept.json").is_file()

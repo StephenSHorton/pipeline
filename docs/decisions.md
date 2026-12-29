@@ -1863,11 +1863,19 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   second try, and he sees the flaw in words. Each goes through every other check there is.
 - **The model is loaded once** for all four. Each shows as it is finished and can be pressed at once; then the rest stop.
 - **Nothing is drawn again after the pick.** The build gets the picked drawing's folder as it is (`--as-drawn`), also when the
-  set's style or a drawing rule changed since. The version records its seed, and a later version made from it keeps the drawing.
+  set's style or a drawing rule changed since. The version records its seed. A later version made from it keeps the drawing by the same
+  rule as any other: until the words, the picture or the set's style change.
 - **All of it is one version.** The drawings lie in `takes/<n>/drawings/<k>/concept/`, the picked one is copied to
   `takes/<n>/concept/`, and version.json has `drawings: {asked: [{k, seed}], picked}`. Those not picked stay there.
+- **A wrong press can be taken back.** When the build of the picked drawing is stopped, fails or is cut off, the drawings show again, the
+  one that was tried marked "Tried", and any of them can be pressed, or four more drawn. Only a finished version is closed: it has a
+  model to protect. Start again and Try again build the same drawing, in the same version, never a new one nobody saw; after
+  a 3D shape that came out unusable they only give the shape a new random start.
+- **What such a build made is kept beside its drawing** (`drawings/<k>/`), so building that drawing again does not repeat a
+  finished 3D shape.
 - **Waiting holds nothing.** The version's state is `waiting_for_pick`, the line goes on, and Needs you says "Hen has 4
   drawings to pick from". A pick goes to the end of the line like any other make; until its turn another pick replaces it.
+  Draw 4 more is not offered then, as it would drop the pick.
 - **If none will do:** "Draw 4 more" (beside the first four, in the same version) or "Stop". Nothing beyond that. After Stop, a failure or a
   crash the finished ones can still be picked, and Start again draws only what is missing.
 - **Older copies of the app** do not know the new state and leave such a version out of their list until it is built.

@@ -170,6 +170,12 @@ def replay(step: str, doc: dict, name: str) -> None:
             print(f"  {r['status']:<5} [{r.get('tag', step)}] {r['text']} (reused from {name})", flush=True)
 
 
+def called(base: Path) -> str:
+    if not base.name.isdigit():
+        return str(base)
+    return f"{'the last build of drawing' if base.parent.name == 'drawings' else 'Version'} {base.name}"
+
+
 def reuse(step: str, key: str, base: Path | None, dest: Path) -> bool:
     """Hard-link base/<step> into dest when its record has the same key and every file it lists is there."""
     if base is None:
@@ -194,7 +200,7 @@ def reuse(step: str, key: str, base: Path | None, dest: Path) -> bool:
                 os.link(f, t)
             except OSError:
                 shutil.copy2(f, t)
-    name = f"Version {base.name}" if base.name.isdigit() else str(base)
+    name = called(base)
     print(f"{step}: reused from {name}", flush=True)
     replay(step, doc, name)
     return True
@@ -285,7 +291,7 @@ def estimate_light(paint: Path, out: Path, work: Path, strength: str, extra: dic
             if (src / f).is_file():
                 shutil.copy2(src / f, work / f)
         have = True
-        name = f"Version {base.name}" if base.name.isdigit() else str(base)
+        name = called(base)
         print(f"delight: light estimate reused from {name}", flush=True)
     env = {"STRENGTH": strength, "PY": py, **{k: num(v) for k, v in extra.items()}}
     cmd = ["sh", ST / "bake/delight/delit.sh", paint, out, work]

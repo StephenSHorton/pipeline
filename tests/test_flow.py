@@ -7,6 +7,7 @@ from __future__ import annotations
 import importlib.machinery
 import importlib.util
 import json
+import shutil
 import os
 import stat
 import subprocess
@@ -486,6 +487,22 @@ def test_draw_several_then_build_the_picked_one_as_it_was_drawn(tmp_path, tools)
     assert p.returncode == 0, p.stdout + p.stderr
     assert len(lines) == 2 and "generate/run.py" in lines[1] and "--seed 22" in lines[1]  # the first is the draw run's
     assert "warn  [concept] side: x (reused from the drawing that was picked)" in p.stdout
+    # the 3D build's own key is the picked drawing's, not the new brief's; a build of it kept beside the drawing is taken
+    # from there, and is not when another shape is asked for
+    gkey = lines[1].split("--key ")[1].split()[0]
+    kept = v / "drawings" / "2" / "generate"
+    kept.mkdir(parents=True)
+    (kept / "source.glb").write_bytes(b"glb")
+    (kept / "generate.json").write_text(json.dumps({"key": gkey, "files": ["source.glb"]}))
+    p, lines = gen_run(a, tools, *at, "--as-drawn", "--reuse-from", str(kept.parent), "--stop-after", "generate")
+    assert p.returncode == 0 and len(lines) == 2, p.stdout + p.stderr
+    assert "generate: reused from the last build of drawing 2" in p.stdout
+    p, lines = gen_run(a, tools, *at, "--as-drawn", "--reuse-from", str(kept.parent), "--stop-after", "generate", "--set", "shape_seed=5")
+    assert len(lines) == 3 and "--seed 5" in lines[2] and lines[2].split("--key ")[1].split()[0] != gkey
+    (tmp_path / "set.json").write_text(json.dumps({"brief": "a third brief"}))
+    p, lines = gen_run(a, tools, *at, "--as-drawn", "--stop-after", "generate")
+    assert lines[-1].split("--key ")[1].split()[0] == gkey, "the drawing's key counts, whatever the brief says"
+    shutil.rmtree(v / "generate", ignore_errors=True)
     # with the brief as it was, a later version of these settings keeps the drawing
     (tmp_path / "set.json").write_text(json.dumps({"brief": "chunky PS1 farm"}))
     p, lines = version(a, tools, 2, 1, seed=22, size=512)

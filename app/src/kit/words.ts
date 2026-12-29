@@ -310,8 +310,14 @@ export function flawLines(c: ConceptJson | null): string[] {
   return out;
 }
 
-/** The same beside a drawing to pick from (D74), where a view he can see is not built from. */
-export const pickLines = (c: ConceptJson | null): string[] => flawLines(c).map((l) => l.replace(/^left out (\w+)/, "$1 view is not used"));
+/** The same beside a drawing to pick from (D74), short: a view that is not built from says its name once. */
+export function pickLines(c: ConceptJson | null): string[] {
+  const out = (c?.left_out ?? []).map(({ id, flaws = [] }) => {
+    const why = flaws.map((f) => flawWords(f).replace(new RegExp(`^${id} view (is )?`), ""));
+    return `${id} view is not used${why.length ? `: ${why.join(", ")}` : ""}`;
+  });
+  return [...out, ...flawLines(c).filter((l) => !l.startsWith("left out "))];
+}
 
 /** The Sheets tab's lines for one drawing: what is wrong with it, or that the four views agree. */
 export function sheetLines(c: ConceptJson | null): string[] {

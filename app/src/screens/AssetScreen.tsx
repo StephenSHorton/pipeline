@@ -112,7 +112,7 @@ function useShots(asset: string, sheets: PickSheet[]): Shot[] {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asset, want]);
-  return sheets.map(({ k, sheet, done, usable }) => ({ k, src: sheet ? (got[k]?.src ?? null) : null, done, usable, flaws: got[k]?.flaws ?? [] }));
+  return sheets.map(({ k, sheet, done, usable, tried }) => ({ k, tried, src: sheet ? (got[k]?.src ?? null) : null, done, usable, flaws: got[k]?.flaws ?? [] }));
 }
 
 /**
@@ -435,8 +435,10 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
   const lone = versions?.length === 1 ? nowV : undefined;
   const nowSheet = usePicture(asset, drawingOf(nowV), mk?.n === now ? sheetTick : 0);
   const beforeSheet = usePicture(asset, beforeV?.model ? null : drawingOf(beforeV));
-  // its drawings wait for a pick, or are being drawn for one (D74): they stand where the model will be
-  const picking = !!nowV?.drawings && nowV.drawings.picked == null;
+  // its drawings wait for a pick, or are being drawn for one (D74): they stand where the model will be. So they do again when
+  // the build of the picked one was stopped or failed (app/core/src/draws.rs, `open`)
+  const tried = nowV?.drawings?.picked != null;
+  const picking = !!nowV?.drawings && nowV.state !== "done" && !(tried && nowV.state === "running");
   const shots = useShots(asset, picking ? (nowV.sheets ?? NO_SHEETS) : NO_SHEETS);
   const sourceGlb = useModel(asset, lone?.source && !lone.drawing ? { rel: lone.source, bytes: 0, modified: null, outline: [] } : null);
 
@@ -586,16 +588,17 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
         setRev((r) => r + 1);
       });
     const waits = nowV.state === "waiting_for_pick";
+    const inLine = mine.find((w) => w.pick != null)?.pick ?? null;
     return (
       <PickDrawing
         shots={shots}
         drawing={mk?.n === n}
-        picked={mine.find((w) => w.pick != null)?.pick}
+        picked={inLine}
         onPick={(k) => press(() => a.pick_drawing(asset, n, k))()}
-        onMore={waits ? press(() => a.draw_more(asset, n)) : undefined}
+        onMore={(waits || tried) && inLine == null ? press(() => a.draw_more(asset, n)) : undefined}
         onStop={waits ? press(() => a.stop_picking(asset, n)) : undefined}
         moreInLine={mine.some((w) => w.draws)}
-        trouble={troubleOf(nowV, true)}
+        trouble={inLine == null ? troubleOf(nowV, true) : null}
       />
     );
   };
@@ -642,7 +645,7 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
             go(p.before, p.now);
           }}
           reference={photo ? { src: photo, alt: "Reference picture" } : null}
-          picked={here.flatMap((w) => (w.pick != null && w.again != null ? [w.again] : []))}
+          picked={Object.fromEntries(here.flatMap((w) => (w.pick != null && w.again != null ? [[w.again, w.pick]] : [])))}
           editing={editing.map((e) => ({
             ...e,
             onStop: () =>
@@ -680,13 +683,13 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
           )}
         </div>
       </div>
-      {now != null && !picking && (
+      {now != null && (!picking || tried) && (
         <DecisionBar
           now={now}
           // a note being read is a make going on; one nobody can read has not started
           nowState={nowV?.state === "waiting_for_agent" && !nowV.trouble ? "running" : (nowV?.state ?? null)}
           nowAccepted={!!nowV?.accepted}
-          next={nextNumber(versions, here.filter((w) => !w.held && !w.reads).length)}
+          next={nextNumber(versions, here.filter((w) => !w.held && !w.reads && w.pick == null && !w.draws).length)}
           note={note}
           onNoteChange={(t) => setDraft({ note: t })}
           pins={pins}

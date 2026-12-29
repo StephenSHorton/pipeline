@@ -105,7 +105,7 @@ function Field({ make: f, sizeOpen, force }: { make: MakeField; sizeOpen?: boole
   const words = useRef<HTMLInputElement>(null);
   const ready = canStart(f);
   return (
-    <div className="tpb-make">
+    <div className="tpb-make" data-filled={!!f.words || !!f.file || f.four || undefined}>
       <div className="tpb-drop" data-dragging={f.dragging || undefined}>
         <div className="tpb-field" data-force={force}>
           <span className="tpb-new" aria-hidden="true">
@@ -143,7 +143,7 @@ function Field({ make: f, sizeOpen, force }: { make: MakeField; sizeOpen?: boole
           Drop to make
         </span>
       </div>
-      {canDraw(f) && <DrawFour checked={f.four} onCheckedChange={f.onFourChange} />}
+      {canDraw(f) && <DrawFour checked={f.four} onCheckedChange={f.onFourChange} onEnter={() => ready && f.onMake()} onClicked={() => words.current?.focus()} />}
       <SizePicker value={f.size} onValueChange={f.onSizeChange} target="the new asset" open={sizeOpen} />
       <Button className="tpb-go" disabled={!ready} onClick={f.onMake}>
         Make new

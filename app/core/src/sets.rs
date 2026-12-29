@@ -38,7 +38,8 @@ pub struct Piece {
     /// even under newer failed or stopped versions. Going back is a judgement too: a version made by it is never the
     /// one to judge, and neither is anything older than it.
     pub to_judge: Option<u32>,
-    /// The newest version, when its drawings wait for the person to pick one (D74). Filled in by the service.
+    /// The newest version whose drawings wait for the person to pick one (D74), also under newer ones: only a pick or a Stop
+    /// ends the wait. How many there are is filled in by the service.
     pub to_pick: Option<ToPick>,
     /// The newest version, when it failed or the app closed during it. Filled in by the service. One the person stopped
     /// is not here.
@@ -319,6 +320,14 @@ pub fn list_set(
                 .take_while(|e| !e.version.accepted && e.version.went_back_to.is_none())
                 .map(|e| e.version.n)
                 .next();
+            let to_pick = all
+                .iter()
+                .rev()
+                .find(|e| e.version.state == VersionState::WaitingForPick)
+                .map(|e| ToPick {
+                    n: e.version.n,
+                    drawings: 0,
+                });
             // the one to judge, the accepted one, the newest finished one, else the newest that got as far as a model
             let mut shown: Vec<&versions::VersionEntry> = vec![];
             shown.extend(all.iter().find(|e| Some(e.version.n) == to_judge));
@@ -350,7 +359,7 @@ pub fn list_set(
                 stem,
                 waiting,
                 to_judge,
-                to_pick: None,
+                to_pick,
                 failed: None,
                 height: HeightView::default(),
                 picture,

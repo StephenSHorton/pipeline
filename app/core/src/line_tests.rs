@@ -42,7 +42,7 @@ struct World {
 }
 
 /// A make waits until `go/<asset>` or `go/all` is there, and writes "start" and "end" to one file, so two at once would
-/// show. A seed of 7 comes out flat; a seed of 8 with no shape_seed comes out with an end missing; "fail" in the settings
+/// show. `go/built` holds it once the 3D shape is there, and with `go/flat` that shape is flat until a shape_seed is set. A seed of 7 comes out flat; a seed of 8 with no shape_seed comes out with an end missing; "fail" in the settings
 /// fails at the cut.
 const FAKE: &str = r#"#!/bin/sh
 here=$(dirname "$0"); asset=$1; shift; draw=; as=; ok=
@@ -69,7 +69,10 @@ fi
 [ -n "$as" ] || { mkdir -p "$out/concept"; echo '{}' > "$out/concept/concept.json"; echo png > "$out/concept/sheet.png"; }
 while [ ! -e "$here/go/$name" ] && [ ! -e "$here/go/all" ]; do sleep 0.02; done
 echo '+ py stages/generate/run.py x'
+mkdir -p "$out/generate"; cat "$out/concept/sheet.png" > "$out/generate/source.glb"
+while [ -e "$here/go/built" ]; do sleep 0.02; done
 echo '+ py stages/generate/source.py x'
+[ -e "$here/go/flat" ] && ! grep -Eq '"shape_seed": [0-9]' "$set" && { echo '  FAIL  [source] flat card: thinnest side 0.004'; exit 1; }
 grep -Eq '"seed": 7(,|$)' "$set" && { echo '  FAIL  [source] flat card: thinnest side 0.004'; exit 1; }
 grep -Eq '"seed": 8(,|$)' "$set" && ! grep -Eq '"shape_seed": [0-9]' "$set" && { echo '  FAIL  [source] an end is missing: 0.82 m long where a whole model fills 1 m'; exit 1; }
 echo '+ sculta reduce --in x'

@@ -58,13 +58,17 @@
   color: var(--ink);
   font-weight: 500;
 }
+/* --four: what "Draw 4, I'll pick" takes with its gap */
+.tpb > * {
+  --four: 72px;
+}
 .tpb-make {
   display: flex;
   align-items: center;
   gap: 6px;
   /* wide enough for the hint in full, also at the smallest window (but while something is made there, below) */
-  flex: 1 0 684px;
-  max-width: 732px;
+  flex: 1 0 calc(612px + var(--four));
+  max-width: calc(660px + var(--four));
 }
 /* "Draw 4, I'll pick" in full where there is room for it beside a running make and its line */
 .tpb .drf-pick {
@@ -74,25 +78,27 @@
   .tpb .drf-pick {
     display: inline;
   }
-  .tpb .tpb-make {
-    flex-basis: 732px;
-    max-width: 780px;
+  .tpb > * {
+    --four: 120px;
   }
 }
-/* with makes in line the short words, and the field gives way before Make new goes under the make going on */
+/* with makes in line the short words, and while it is there (last rule below) the field gives way before Make new goes under the make going on */
 @container (1300px <= width < 1600px) {
   .tpb:has(.mkl) .drf-pick {
     display: none;
   }
-  .tpb:has(.mkl) .tpb-make {
-    flex: 1 1 684px;
-    min-width: 560px;
+  .tpb:has(.mkl) > * {
+    --four: 72px;
   }
-  .tpb:has(.mkl) .tpb-mid {
+  .tpb:has(.mkl):has(.tpb-make[data-filled], .tpb-words:focus, .drf-box:focus, .drf:active) .tpb-make {
+    flex-shrink: 1;
+    min-width: calc(488px + var(--four));
+  }
+  .tpb:has(.mkl):has(.tpb-make[data-filled], .tpb-words:focus, .drf-box:focus, .drf:active) .tpb-mid {
     flex-shrink: 0;
   }
-  .tpb:has(.mkl) .tpb-status {
-    max-width: 200px;
+  .tpb:has(.mkl):has(.tpb-make[data-filled], .tpb-words:focus, .drf-box:focus, .drf:active) .tpb-status {
+    max-width: calc(280px - var(--four));
   }
 }
 /* the smallest windows while something is made: the size alone, and the running make keeps its place beside Make new */
@@ -101,14 +107,14 @@
     display: none;
   }
   .tpb:has(.tpb-status) .tpb-make {
-    flex: 1 1 628px;
+    flex: 1 1 calc(556px + var(--four));
     min-width: 0;
   }
   .tpb:has(.tpb-status) .tpb-mid {
     flex-shrink: 0;
   }
   .tpb:has(.tpb-status) .tpb-status {
-    max-width: clamp(104px, 100cqw - 1054px, 280px);
+    max-width: clamp(104px, 100cqw - 982px - var(--four), 280px);
   }
 }
 /* a small window with makes in line: the size alone, so what is being made can still be read */
@@ -125,15 +131,25 @@
   }
   /* both buttons of the make going on keep their place; the field's hint gives way, so Make new is never under them */
   .tpb:has(.mkl) .tpb-make {
-    flex: 1 1 628px;
+    flex: 1 1 calc(556px + var(--four));
     /* words can still be typed under a long asset name */
-    min-width: 460px;
+    min-width: calc(388px + var(--four));
   }
   .tpb:has(.mkl) .tpb-mid {
     flex-shrink: 0;
   }
   .tpb:has(.mkl) .tpb-status {
-    max-width: clamp(104px, 100cqw - 1143px, 280px);
+    max-width: clamp(104px, 100cqw - 1071px - var(--four), 280px);
+  }
+}
+/* while something is made the option takes no room until a new asset is begun: the field is in use, or something is in it.
+   :active, because a press on it takes the focus from the words before it counts as a click */
+@container (width < 1600px) {
+  .tpb:has(.tpb-status, .mkl):not(:has(.tpb-make[data-filled], .tpb-words:focus, .drf-box:focus, .drf:active)) > * {
+    --four: 0px;
+  }
+  .tpb:has(.tpb-status, .mkl):not(:has(.tpb-make[data-filled], .tpb-words:focus, .drf-box:focus, .drf:active)) .drf {
+    display: none;
   }
 }
 .tpb-drop {

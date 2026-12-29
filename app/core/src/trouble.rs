@@ -74,6 +74,8 @@ pub struct Made {
     /// It draws several to pick from, and none was picked yet (D74): Try again draws. True inside when some that were asked
     /// for never came out.
     pub drawing: Option<bool>,
+    /// It was built from this one of its drawings: Try again builds it again, and the others are still there.
+    pub picked: Option<u32>,
 }
 
 fn step_words(step: Option<&str>) -> &'static str {
@@ -138,6 +140,21 @@ fn details(message: &str, log: Option<&str>) -> Option<String> {
     (!out.is_empty()).then(|| out.join("\n\n"))
 }
 
+/// A build's log says its 3D shape could not be used, or could not be cut or painted: the same random start would build the
+/// same one. A full disk is not the shape's fault.
+pub fn broken_shape(log: &str) -> bool {
+    let built = log
+        .lines()
+        .rev()
+        .find_map(crate::flow::step_from_line)
+        .is_some_and(|s| s != "concept" && s != "generate");
+    built
+        && !disk_full(log)
+        && log.lines().map(str::trim).any(|l| {
+            l.starts_with("step failed (1)") || (l.starts_with("FAIL") && !l.contains("(reused from "))
+        })
+}
+
 /// A version that failed, stopped or waits for a reader. None: nothing is wrong. `log`: its run.log, when its run
 /// started.
 pub fn of(v: &Version, log: Option<&str>, made: Made, reader: &Reader) -> Option<Trouble> {
@@ -197,6 +214,7 @@ pub fn of(v: &Version, log: Option<&str>, made: Made, reader: &Reader) -> Option
             let hint = match (unread, made.has_drawing) {
                 _ if made.drawing == Some(true) => "Start again draws the ones that are missing.",
                 _ if made.drawing == Some(false) => "Start again draws 4 more.",
+                _ if made.picked.is_some() => "Start again builds the same drawing.",
                 (true, _) => "Start again has your note read again.",
                 (_, true) => "Start again keeps the drawing it already made.",
                 _ => "",
@@ -415,7 +433,7 @@ fn failed(
             );
         }
         // from the person's own picture (concept 0) a new seed is only a new 3D shape, and shape_seed is not read there
-        let (new, again) = match (broken, made.draws) {
+        let (new, again) = match (broken || made.picked.is_some(), made.draws) {
             (true, true) => (
                 "Try again keeps the drawing and builds the 3D shape again.",
                 Again::Shape,
@@ -481,6 +499,7 @@ mod tests {
         from_finished: None,
         has_drawing: false,
         drawing: None,
+        picked: None,
     };
     fn claude() -> Reader {
         Reader::Here(AgentConfig {

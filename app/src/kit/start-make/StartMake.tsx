@@ -66,7 +66,7 @@ export function StartMake({ field: f, message, onOpenSet, force }: Props) {
             Choose a picture or model
           </Button>
           <span className="stm-gap" />
-          {canDraw(f) && <DrawFour checked={f.four} onCheckedChange={f.onFourChange} />}
+          {canDraw(f) && <DrawFour checked={f.four} onCheckedChange={f.onFourChange} onEnter={() => ready && f.onMake()} onClicked={() => words.current?.focus()} />}
           <SizePicker value={f.size} onValueChange={f.onSizeChange} target="the new asset" />
           <Button variant="primary" disabled={!ready} force={force?.make} onClick={f.onMake}>
             Make

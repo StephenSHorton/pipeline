@@ -9,7 +9,7 @@ use crate::hardware::{self, ModelNeed, Pretend};
 use crate::height::{self, Files, FilesSize, Guesser, HeightView, Rewrite};
 use crate::install::{self, Installer, ModelState, Readiness};
 use crate::licences::{self, AcceptRecord, Agreed};
-use crate::line::{Line, Waiting, Want};
+use crate::line::{Item, Line, Waiting, Want};
 use crate::make::{self, MakeFromFile, MakeRequest, Maker, MakingInfo, More, Route};
 use crate::models;
 use crate::present::Presents;
@@ -715,6 +715,13 @@ impl Service {
             v.map(|v| e.version = v).is_some()
         };
         kept(&mut e);
+        if e.version.state == VersionState::WaitingForPick
+            && !draws::list(asset, &e.version).iter().any(|d| d.usable)
+        {
+            // its drawings were deleted: there is nothing to wait for
+            e.version.state = VersionState::Stopped;
+            e.version.message = Some(trouble::STOPPED.into());
+        }
         if !open(&e.version) || self.maker.is_making(asset, e.version.n) {
             return e;
         }
@@ -761,6 +768,7 @@ impl Service {
         let log = std::fs::read(dir.join("run.log"))
             .ok()
             .map(|b| String::from_utf8_lossy(&b).into_owned());
+        let picked = v.drawings.as_ref().and_then(|d| d.picked);
         let made = Made {
             generated: models::generator(&s).is_some(),
             draws: models::concept_on(&s),
@@ -768,7 +776,9 @@ impl Service {
                 versions::read(a, *f).is_ok_and(|b| b.version.state == VersionState::Done)
             }),
             has_drawing: dir.join("concept/concept.json").is_file(),
-            drawing: draws::open(v).then(|| draws::list(a, v).iter().any(|d| !d.done)),
+            drawing: (draws::open(v) && picked.is_none())
+                .then(|| draws::list(a, v).iter().any(|d| !d.done)),
+            picked,
         };
         trouble::of(v, log.as_deref(), made, &agent::reader(&st))
     }
@@ -866,8 +876,11 @@ impl Service {
             why: Some(format!("Version {n} did not finish.{}", note_of(&a, v))),
             ..Default::default()
         };
-        if draws::open(v) {
-            return self.draw_again(&a, n, true, sink);
+        if let Some(d) = v.drawings.as_ref() {
+            return match d.picked {
+                Some(k) => self.pick_drawing(asset, n, k, sink),
+                None => self.draw_again(&a, n, true, sink),
+            };
         }
         let mut request = MakeRequest {
             asset: a.display().to_string(),
@@ -931,21 +944,25 @@ impl Service {
 
     // ---- drawings to pick from (D74) ----
 
-    /// Take what waits in line for this version's drawings out: the newest press counts.
-    fn drop_draws(&self, a: &Path, n: u32, sink: &Arc<dyn Sink>) {
-        let mut l = self.line.lock().unwrap();
-        let was = l.items.len();
-        l.items.retain(|i| {
-            !matches!(&i.want, Want::Version { request, more }
-                if Path::new(&request.asset) == a && more.draw.is_some_and(|d| d.at() == Some(n)))
-        });
-        if l.items.len() != was {
-            l.save();
-            sink.line(&l.views());
+    /// What waits in line for version `n`'s drawings.
+    fn draw_of(i: &Item, a: &Path, n: u32) -> Option<Draw> {
+        match &i.want {
+            Want::Version { request, more } if Path::new(&request.asset) == a => {
+                more.draw.filter(|d| d.at() == Some(n))
+            }
+            _ => None,
         }
     }
 
-    fn submit_draw(&self, a: &Path, draw: Draw, sink: Arc<dyn Sink>) -> crate::Result<Asked> {
+    /// Put `draw` in line, or start it, in place of what waits there for the same version: the newest press counts. Under one
+    /// hold of the line, so of two at once only one stays.
+    fn submit_draw(
+        &self,
+        a: &Path,
+        n: u32,
+        draw: Draw,
+        sink: Arc<dyn Sink>,
+    ) -> crate::Result<Asked> {
         let request = MakeRequest {
             asset: a.display().to_string(),
             ..Default::default()
@@ -954,10 +971,40 @@ impl Service {
             draw: Some(draw),
             ..Default::default()
         };
-        self.submit(Want::Version { request, more }, false, sink)
+        let mut l = self.line.lock().unwrap();
+        let was = l.items.clone();
+        l.items.retain(|i| Self::draw_of(i, a, n).is_none());
+        let fewer = l.items.len() != was.len();
+        let asked = match self.submit_in(&mut l, Want::Version { request, more }, false, &sink) {
+            Ok(asked) => asked,
+            Err(e) => {
+                l.items = was;
+                return Err(trouble::in_words(e));
+            }
+        };
+        if fewer {
+            l.save();
+            sink.line(&l.views());
+        }
+        drop(l);
+        self.pump();
+        Ok(asked)
     }
 
-    /// Build version `n` from its drawing `k`: now, or when its turn comes. The rest stop being drawn.
+    /// The version as it stands, when its drawings can be picked from or added to; not while one of them is being built.
+    fn not_building(&self, a: &Path, n: u32) -> crate::Result<Version> {
+        self.saved(a, n)?;
+        let v = self.fix_stale(a, versions::read(a, n)?).version;
+        match v.drawings.as_ref().and_then(|d| d.picked) {
+            Some(k) if v.state == VersionState::Running => Err(format!(
+                "Version {n} is being built from drawing {k}: stop it to pick another"
+            )),
+            _ => Ok(v),
+        }
+    }
+
+    /// Build version `n` from its drawing `k`: now, or when its turn comes. The rest stop being drawn. After a build that was
+    /// stopped or failed, the same one again or another.
     pub fn pick_drawing(
         &self,
         asset: &str,
@@ -966,10 +1013,8 @@ impl Service {
         sink: Arc<dyn Sink>,
     ) -> crate::Result<Asked> {
         let a = Self::asset_dir(asset)?;
-        self.saved(&a, n)?;
-        draws::pickable(&a, &versions::read(&a, n)?.version, k)?;
-        self.drop_draws(&a, n, &sink);
-        let asked = self.submit_draw(&a, Draw::Pick { n, k }, sink)?;
+        draws::pickable(&a, &self.not_building(&a, n)?, k)?;
+        let asked = self.submit_draw(&a, n, Draw::Pick { n, k }, sink)?;
         if asked.waits.is_some() {
             self.maker.stop_drawing(&self.runner, &a, n);
         }
@@ -989,13 +1034,22 @@ impl Service {
         rest: bool,
         sink: Arc<dyn Sink>,
     ) -> crate::Result<Asked> {
-        self.saved(a, n)?;
-        draws::next(a, Some(&versions::read(a, n)?.version), 1, false)?;
+        draws::next(a, Some(&self.not_building(a, n)?), 1, false)?;
         if self.maker.is_making(a, n) {
             return Err(format!("Version {n} is being drawn already"));
         }
-        self.drop_draws(a, n, &sink);
-        self.submit_draw(a, Draw::More { n, rest }, sink)
+        let picked = self.line.lock().unwrap().items.iter().find_map(|i| {
+            match Self::draw_of(i, a, n) {
+                Some(Draw::Pick { k, .. }) => Some(k),
+                _ => None,
+            }
+        });
+        if let Some(k) = picked {
+            return Err(format!(
+                "Version {n} waits in line to be built from drawing {k}: take that out of the line first"
+            ));
+        }
+        self.submit_draw(a, n, Draw::More { n, rest }, sink)
     }
 
     /// None of version `n`'s drawings will do: it stops waiting for a pick. They stay, and one can still be picked.
@@ -1006,7 +1060,12 @@ impl Service {
         if e.version.state != VersionState::WaitingForPick {
             return Err(format!("Version {n} is not waiting for you to pick a drawing"));
         }
-        self.drop_draws(&a, n, &sink);
+        {
+            let mut l = self.line.lock().unwrap();
+            l.items.retain(|i| Self::draw_of(i, &a, n).is_none());
+            l.save();
+            sink.line(&l.views());
+        }
         self.maker.stop_waiting(&a, n, sink.as_ref());
         Ok(())
     }
@@ -1020,9 +1079,26 @@ impl Service {
 
     fn submit_raw(&self, want: Want, first: bool, sink: Arc<dyn Sink>) -> crate::Result<Asked> {
         let mut l = self.line.lock().unwrap();
+        let asked = self.submit_in(&mut l, want, first, &sink)?;
+        drop(l);
+        if asked.waits.is_some() {
+            // the one that ran may have ended just now
+            self.pump();
+        }
+        Ok(asked)
+    }
+
+    /// The same, with the line held by the caller, who lets go of it and calls `pump`.
+    fn submit_in(
+        &self,
+        l: &mut Line,
+        want: Want,
+        first: bool,
+        sink: &Arc<dyn Sink>,
+    ) -> crate::Result<Asked> {
         let free = self.maker.check_free(&self.runner).is_ok();
         if free && (first || l.turn().is_none()) {
-            return self.begin(&want, sink);
+            return self.begin(&want, sink.clone());
         }
         if let Want::Version { request, more } = &want {
             let req = MakeRequest {
@@ -1036,13 +1112,10 @@ impl Service {
                     ..Default::default()
                 });
             }
-            self.maker.check(&self.gate_rechecking(&sink), &req)?;
+            self.maker.check(&self.gate_rechecking(sink), &req)?;
         }
         let id = l.add(want, first, sink.clone())?;
         sink.line(&l.views());
-        drop(l);
-        // the one that ran may have ended just now
-        self.pump();
         Ok(Asked {
             waits: Some(id),
             ..Default::default()
@@ -1398,14 +1471,17 @@ impl Service {
             };
             let e = self.fix_stale(&a, e);
             p.state = Some(e.version.state);
-            // the newest version only: one made after it is the answer to it
-            if e.version.state == VersionState::WaitingForPick {
-                let usable = draws::list(&a, &e.version).iter().filter(|d| d.usable).count();
-                p.to_pick = Some(sets::ToPick {
+            let older = p.to_pick.take().filter(|t| t.n != e.version.n);
+            let older = older.and_then(|t| versions::read(&a, t.n).ok());
+            p.to_pick = [Some(e.clone()), older.map(|o| self.fix_stale(&a, o))]
+                .into_iter()
+                .flatten()
+                .find(|e| e.version.state == VersionState::WaitingForPick)
+                .map(|e| sets::ToPick {
                     n: e.version.n,
-                    drawings: usable,
+                    drawings: draws::list(&a, &e.version).iter().filter(|d| d.usable).count(),
                 });
-            }
+            // the newest version only: one made after it is the answer to it
             let closed = e.version.message.as_deref() == Some(trouble::CLOSED);
             if e.version.state == VersionState::Failed || closed {
                 p.failed = self.trouble(&a, &e).map(|t| sets::Failed {
