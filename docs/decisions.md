@@ -1893,7 +1893,7 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
 - **Why a whole model can be short:** nothing in trellis.cpp scales a model to its 1 m box; filling it is a habit of the model. Of 63 sources 58 did (0.993 to 1.004). Two whole ones did not:
   the golem (0.936) and a street lamp (0.911); the golem built below (0.94) is a third. A length limit cannot part them from the pig without a tail (0.913). Their place can: what is left of a broken model stays where it was, against the wall at
   one end. Over all 63 only those two change, from refused to passed; the dog and the pig are still refused. Of 122 cuts across 61 sources it catches 92 with 6% gone where length alone caught 96, and 95 from 15%.
-  Another side than the longest is only asked when it comes as near a wall: along one that does not, whole models stand off the middle too (two dogs, 0.075 and 0.078), and a small whole figure that leans forward was refused.
+  Another side than the longest is only asked when it comes as near a wall: along one that does not, whole models stand off the middle too (two dogs, 0.075 and 0.078), and a small whole figure that leans forward (a made-up one, in the tests) was refused.
   The nearest call is the golem built below: one end 0.015 m from the wall, the other 0.044 (limits 0.005, and 0.065 between the two).
 - **What it gives up:** a model that lost both ends evenly, or was built small and then lost an end without reaching a wall, now passes, with a `warn` under 0.90 m.
 - **What it did for the golem:** the same words and seed 22 through the whole flow, no hand work, no check switched off or changed. Its new drawing passed first time (sides opposite, 0 and 4 degrees); the whole model came out
