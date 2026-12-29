@@ -734,6 +734,26 @@ off again and leaves the roughness unless you give one (undo brings the old one 
 coat of paint call this with `on: false`. Refused, changing nothing: an unknown selection, a clip or bare that holds no texel of \
 it, no room in the texture for the border triangles.")
             .changes().by_worker(),
+        row("weather", "Paint", "Age a selection: rust, chipped edges, grime in the hollows or dust on the tops, in patches that follow the shape",
+            props(json!({"session": session(), "select": t("string", "a selection"),
+                "kind": one_of(&["rust", "chips", "grime", "dust"], "one a call: call again for the next"),
+                "amount": {"type": "number", "minimum": 0, "maximum": 1, "description": "0.25 light, 0.5 medium, 0.85 heavy"},
+                "seed": {"type": "integer", "minimum": 0, "maximum": 1000000, "description": "another number puts the patches elsewhere (default 0)"},
+                "on": {"type": "object", "properties": {"colour": colour(), "within": {"type": "number", "minimum": 0, "maximum": 765}}, "required": ["colour"], "additionalProperties": false,
+                    "description": "only where the paint is near this colour (sum of the R, G and B differences, default 90), texel by texel: rust on the iron and not on the wood beside it"},
+                "clip": clip()}), &["session", "select", "kind", "amount"]),
+            "{kind, amount, seed, triangles, texels_worn, worn, could, roughness, moved: {triangles, texels, turned}, in_place, free_after, clip: {triangles_touched}, pictures, summary}",
+            json!({"session": "cart-1a2b3c", "select": "hoops", "kind": "rust", "amount": 0.5, "on": {"colour": [62, 62, 58], "within": 42}}), worker)
+            .help("Paints wear into the colour and roughness texels the selection shows, over the drawn paint, which still shows through. \
+`rust` starts at edges and grooves; `chips` are pale spots on edges that stand out; `grime` gathers in hollows, corners and the dark \
+gaps the paint draws; `dust` lies on what faces up (+Y), so give the model its standing pose first. Nothing knows what is metal: rust \
+goes where you say, so select the iron, or give its colour as `on` (read it with paint_at). The shape is read from the model's \
+own surface, normal map and occlusion map. `worn` is the share of the selection now worn, `could` the share this kind can take. Good \
+order: rust, chips, grime, dust, each once; the same call again only lays it thicker on much the same places. \
+Edges are a texel or two wide at 512 px, so `chips` stays faint on soft or painted edges. It takes 5 to 30 seconds. On a part said to be `metal`, \
+rust, grime and dust hide the metal where they lie; chips leave it. Border triangles get their own texels as in `paint`, and `clip` works as there. \
+Refused, changing nothing: amount 0, no place that kind can lie on, no paint near `on`, and what paint refuses.")
+            .changes().by_worker(),
         row("pick", "Paint", "What lies under one pixel of a view: triangle, point, normal, colour, selections",
             props(json!({"session": session(), "view": view_one(), "at": pixel(), "size": pic_size()}), &["session", "view", "at"]),
             "{triangle, point, normal, colour, piece, selections, depth_m} or {triangle: null}",
@@ -1269,6 +1289,15 @@ pub fn recipes() -> Value {
             {"name": "look", "args": {"views": ["front", "right", "three_quarter"], "sheet": true}, "why": "compare from the same views; rollback before-paint if it is wrong"},
             {"name": "edit_save", "args": {"why": "one line: what changed", "by": "your name"}}
         ]},
+        {"ask": "make it look old (rust, grime, dust)", "calls": [
+            {"name": "select", "args": {"name": "all", "where": "a box round the whole model"}},
+            {"name": "paint_at", "args": {"box": "on the iron"}, "why": "its colour, for `on`"},
+            {"name": "checkpoint", "args": {"tag": "before-wear"}},
+            {"name": "weather", "args": {"select": "all", "kind": "rust", "amount": 0.5, "on": {"colour": "[r, g, b] of the iron", "within": 45}}, "why": "only on metal parts; one call for each colour of metal"},
+            {"name": "weather", "args": {"select": "all", "kind": "grime", "amount": 0.5}},
+            {"name": "weather", "args": {"select": "all", "kind": "dust", "amount": 0.3}, "why": "last: it lies on top of the rest"},
+            {"name": "look", "args": {"views": ["three_quarter", "back", "top"], "sheet": true}, "why": "rust on wood means `within` is too wide; blotches mean amount is too high: rollback and try again"}
+        ]},
         {"ask": "save and show", "calls": [
             {"name": "edit_save", "args": {"why": "one line: what changed", "by": "your name"}},
             {"name": "show", "args": {"before": "the version opened", "now": "the saved one", "by": "your name"}}
@@ -1485,6 +1514,7 @@ mod tests {
             "paint",
             "recolour",
             "metal",
+            "weather",
             "pick",
             "list_sets",
             "list_set",
@@ -1582,6 +1612,14 @@ mod tests {
         assert!(check(mt, &json!({"session": "s", "select": "hoops", "roughness": 2}), "").is_err());
         assert!(check(mt, &json!({"session": "s", "select": "hoops", "bare": {"within": 70}}), "").is_err());
         assert!(find("metal").unwrap().changes_model);
+        // weather (D66)
+        let we = &find("weather").unwrap().args;
+        check(we, &json!({"session": "s", "select": "hoops", "kind": "rust", "amount": 0.5, "seed": 3, "on": {"colour": [62, 62, 58], "within": 42}, "clip": {"sphere": {"centre": [0, 0, 0], "radius": 1}}}), "").unwrap();
+        let r = check(we, &json!({"session": "s", "select": "hoops", "kind": "moss", "amount": 0.5}), "").unwrap_err();
+        assert!(r.valid.contains(&"grime".to_string()), "{r:?}");
+        assert!(check(we, &json!({"session": "s", "select": "hoops", "kind": "rust", "amount": 2}), "").is_err());
+        assert!(check(we, &json!({"session": "s", "select": "hoops", "kind": "rust"}), "").is_err());
+        assert!(find("weather").unwrap().changes_model);
         let pk = &find("pick").unwrap().args;
         assert!(check(pk, &json!({"session": "s", "view": "front"}), "").is_err());
         assert!(find("paint").unwrap().changes_model && find("recolour").unwrap().changes_model && !find("pick").unwrap().changes_model);

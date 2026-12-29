@@ -26,7 +26,9 @@ WORKER = ["look", "measure", "slice", "paint_at", "select", "selections", "cut",
           # Slice 3: shape edits that keep the paint
           "transform", "smooth", "thicken", "extrude", "inset", "delete", "add", "subdivide", "weld", "symmetrize", "fill", "reduce",
           # Slice 4: new colours
-          "paint", "recolour", "metal", "pick"]
+          "paint", "recolour", "metal", "pick",
+          # wear (D66)
+          "weather"]
 SESSION = ["edit_open", "edit_list", "undo", "checkpoint", "rollback", "edit_close", "edit_save"]
 
 
