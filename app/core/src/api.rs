@@ -739,15 +739,16 @@ it, no room in the texture for the border triangles.")
                 "kind": one_of(&["rust", "chips", "grime", "dust"], "one a call: call again for the next"),
                 "amount": {"type": "number", "minimum": 0, "maximum": 1, "description": "0.25 light, 0.5 medium, 0.85 heavy"},
                 "seed": {"type": "integer", "minimum": 0, "maximum": 1000000, "description": "another number puts the patches elsewhere (default 0)"},
-                "on": {"type": "object", "properties": {"colour": colour(), "within": {"type": "number", "minimum": 0, "maximum": 765}}, "required": ["colour"], "additionalProperties": false,
-                    "description": "only where the paint is near this colour (sum of the R, G and B differences, default 90), texel by texel: rust on the iron and not on the wood beside it"},
+                "on": {"type": "object", "properties": {"metal": {"type": "boolean", "enum": [true]}, "colour": colour(), "within": {"type": "number", "minimum": 0, "maximum": 765}}, "additionalProperties": false,
+                    "description": "{metal: true}: only what is metal (said with `metal`). {colour, within}: only where the paint is near this colour (sum of the R, G and B differences, default 90), texel by texel: rust on the iron and not on the wood beside it"},
                 "clip": clip()}), &["session", "select", "kind", "amount"]),
             "{kind, amount, seed, triangles, texels_worn, worn, could, roughness, moved: {triangles, texels, turned}, in_place, free_after, clip: {triangles_touched}, pictures, summary}",
             json!({"session": "cart-1a2b3c", "select": "hoops", "kind": "rust", "amount": 0.5, "on": {"colour": [62, 62, 58], "within": 42}}), worker)
             .help("Paints wear into the colour and roughness texels the selection shows, over the drawn paint, which still shows through. \
 `rust` starts at edges and grooves; `chips` are pale spots on edges that stand out; `grime` gathers in hollows, corners and the dark \
-gaps the paint draws; `dust` lies on what faces up (+Y), so give the model its standing pose first. Nothing knows what is metal: rust \
-goes where you say, so select the iron, or give its colour as `on` (read it with paint_at). The shape is read from the model's \
+gaps the paint draws; `dust` lies on what faces up (+Y), so give the model its standing pose first. Rust goes where \
+you say. Surest: say what is metal first (`metal`), then `on` {metal: true}. Else select the iron, or give its colour as `on` (read it with \
+paint_at): wood of a like colour rusts too. The shape is read from the model's \
 own surface, normal map and occlusion map. `worn` is the share of the selection now worn, `could` the share this kind can take. Good \
 order: rust, chips, grime, dust, each once; the same call again only lays it thicker on much the same places. \
 Edges are a texel or two wide at 512 px, so `chips` stays faint on soft or painted edges. It takes 5 to 30 seconds. On a part said to be `metal`, \
@@ -1619,6 +1620,8 @@ mod tests {
         assert!(r.valid.contains(&"grime".to_string()), "{r:?}");
         assert!(check(we, &json!({"session": "s", "select": "hoops", "kind": "rust", "amount": 2}), "").is_err());
         assert!(check(we, &json!({"session": "s", "select": "hoops", "kind": "rust"}), "").is_err());
+        check(we, &json!({"session": "s", "select": "all", "kind": "rust", "amount": 0.5, "on": {"metal": true}}), "").unwrap();
+        assert!(check(we, &json!({"session": "s", "select": "all", "kind": "rust", "amount": 0.5, "on": {"metal": false}}), "").is_err());
         assert!(find("weather").unwrap().changes_model);
         let pk = &find("pick").unwrap().args;
         assert!(check(pk, &json!({"session": "s", "view": "front"}), "").is_err());

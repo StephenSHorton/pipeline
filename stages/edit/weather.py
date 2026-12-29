@@ -185,15 +185,16 @@ def _surface(m: Model, texels: np.ndarray, kind: str) -> bool:
 
 
 def weather(m: Model, mask: np.ndarray, kind: str, amount: float, seed: int = 0, clip=None, on=None) -> dict:
-    """Wear on the selection. clip: places in space, texel by texel (D51). on: {colour, within}: only the texels whose
+    """Wear on the selection. clip: places in space, texel by texel (D51). on: {metal: true}: only the texels
+    that are metal (D65); {colour, within}: only the texels whose
     paint, averaged with the texels round them, is within `within` (sum of R, G and B differences) of the colour."""
     if kind not in KINDS:
         raise Refused(f"kind {kind!r} is not one of {', '.join(KINDS)}", KINDS)
     amount, seed = float(amount), int(seed)
     if not 0 < amount <= 1:
         raise Refused("amount is above 0 and at most 1: nothing to do at 0" if amount == 0 else "amount is from 0 to 1")
-    if on is not None and (not isinstance(on, dict) or np.shape(on.get("colour")) != (3,)):
-        raise Refused("on takes {colour: [r, g, b], within}", ["colour", "within"])
+    if on is not None and (not isinstance(on, dict) or (np.shape(on.get("colour")) != (3,) and on.get("metal") is not True)):
+        raise Refused("on takes {metal: true} or {colour: [r, g, b], within}", ["metal", "colour", "within"])
     if not mask.any():
         raise Refused("the selection holds no triangle")
     picked = int(mask.sum())
@@ -208,7 +209,13 @@ def weather(m: Model, mask: np.ndarray, kind: str, amount: float, seed: int = 0,
     lab = PT.oklab(flat[S.idx, :3].astype(float))
     mean = S.mean(lab, REACH)
     may = np.isin(S.idx, refs)
-    if on is not None:
+    if on is not None and on.get("metal"):
+        if PT.metal_share(m) == 0:
+            raise Refused("nothing on the model is metal: say what is with metal, or give a colour as on")
+        may &= m.tex["metallicRoughness"].reshape(-1, m.tex["metallicRoughness"].shape[2])[S.idx, 2] > 0
+        if not may.any():
+            raise Refused("no texel of the selection is metal")
+    if on is not None and on.get("colour") is not None:
         off = np.abs(PT.from_oklab(mean) - np.asarray(on["colour"], float)).sum(1) <= float(on.get("within", 90))
         may &= S.mean(off.astype(float), SPECK) > 0.5       # whole patches of that paint, not flecks of it
         if not may.any():

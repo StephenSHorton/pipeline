@@ -1621,8 +1621,9 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   paint and snapped to its colour steps. One mask writes colour and roughness.
 - **Dust and grime move the lightness only so far** (0.10 and 0.18 in OKLab). Dust that went most of the way to its own colour made
   the dark hoops as pale as the planks, so they looked broken; now a dusty hoop is still a dark hoop.
-- **Nothing knows what is metal.** Rust goes where the caller says. `on` {colour, within} takes only the texels painted near a colour, so
-  the cart's hoops rust and the planks between them do not, though they share triangles.
+- **Rust goes where the caller says.** `on` {metal: true} takes only what is metal (D65), texel by texel: the surest way. Without a metal part, `on` {colour, within}
+  takes only the texels painted near a colour, so the cart's dark hoops rust and the planks between them do not, though they share triangles. By colour alone,
+  the cart with its hoops lightened to worn iron rusted on its planks, which are as pale; {metal: true} was added for that when the two pieces were joined.
 - **Metal joins in one place:** `_surface()` writes what worn texels are made of. It writes roughness, and rust, grime and dust take the metal
   of D65 away where they lie; a chip leaves what is there.
 - **From elsewhere:** the methods (edges against hollows, noise in space, one mask for every map) are common practice, met

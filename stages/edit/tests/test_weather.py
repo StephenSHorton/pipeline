@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -248,3 +249,18 @@ def test_wear_lies_over_metal_and_a_chip_leaves_it(tmp_path):
         assert on.any() and not on.all()
         assert (blue[~on] == 255).all(), kind
         assert (blue[on] == (255 if kind == "chips" else 0)).all(), kind
+
+
+def test_rust_on_metal_stays_on_what_is_metal(tmp_path):
+    """on {metal: true}: metal of the wood's own colour rusts, the wood beside it does not."""
+    m = slab(tmp_path)
+    m.g = SimpleNamespace(J={})     # no material said: the factors are 1, as in a file
+    with pytest.raises(Refused, match="is metal"):
+        go(m, "rust", 0.9, on={"metal": True})
+    m.tex["baseColor"][2:2 + N, 2 + N // 2:2 + N, :3] = WOOD
+    m._tex["metallicRoughness"][2:2 + N, 2 + N // 2:2 + N, 2] = 255
+    c, _ = go(m, "rust", 0.9, on={"metal": True})
+    P, _, w = worn(m, c)
+    assert w.sum() > 100 and (P[w, 1] < 0.01).all() and P[w, 2].min() > 0.45
+    with pytest.raises(Refused, match="on takes"):
+        go(m, "rust", 0.9, on={"metal": False})
