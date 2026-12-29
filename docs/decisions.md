@@ -1906,10 +1906,20 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
 
   The first one's low side numbers are mostly its three-quarter drawings. By eye the new one is **as good, not clearly better**. Better: a deeper body and head, straighter blocks, and no warning about proportions or a missing part. Worse:
   a sharp false fold across the cheek and smaller eyes at the cut to 1,106 triangles, and fewer cracks in the stone.
-- **Not fixed here, in both golems:** the drawing's green moss came out purple-brown. `clean.py`'s key lean takes the ground's hue out of the views, and the ground here, #B5B6B3, is a grey with a
+- **Not fixed here, in both golems (fixed by D75):** the drawing's green moss came out purple-brown. `clean.py`'s key lean takes the ground's hue out of the views, and the ground here, #B5B6B3, is a grey with a
   trace of green in it, so all real green goes. It hits any green subject on such a ground.
 - **Not tried:** a figure from a picture (another model draws; it keeps a thing's words, and only the check is new), a figure with one arm different, a figure
   that crouches or strides. Mirroring is only right for a figure that is the same on both sides.
+
+### D75. A grey ground with a trace of a tint takes no colour out of the subject
+
+- **Decision:** `clean.py`'s key lean, which takes the ground's hue out of a cut-out view, runs only when the ground has a hue of its own: a chroma
+  of at least 12, the same measure by which a pixel counts as coloured. Before, any ground that was not exactly neutral counted as a key.
+- **Why:** it was made for photos on magenta. A drawn sheet's grey is seldom exactly neutral: a stone golem on #B5B6B3 (chroma 2.2) lost all its
+  green moss, 30 to 35% of its pixels were changed, and the moss was built purple-brown. A saved oak tree on #C2C4C2 (1.6) had 25 to 28% changed.
+- **Measured on the builds saved on this Mac:** every drawn grey ground has a chroma of 8.3 or less, the one magenta ground 159. The golem's views again: 0 pixels
+  changed, the moss green, and no more ground-coloured edge pixels than before.
+- **Not covered:** a photo on a pale but clearly tinted wall (a chroma of 12 and up) still has that hue taken out of the subject.
 
 ## Open (not decided)
 

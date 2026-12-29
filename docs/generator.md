@@ -530,7 +530,7 @@ Inside, in order:
    - edge decontamination: every opaque pixel within 3 px of a transparent one takes the colour of the nearest
      opaque pixel at least 4 px inside (distance transform with indices);
    - key lean: port `pipeline-legacy:scripts/key_spill.py` and apply it against the ground colour (the sheet's
-     background, or the picture's border median for the escape hatch). It does nothing on a neutral grey ground
+     background, or the picture's border median for the escape hatch). It does nothing on a grey ground, also one with a trace of a tint (D75)
      and removes magenta lean on a keyed photo (the comb speck);
    - check: no opaque pixel within 3 px of the edge is within Lab distance 12 of the ground colour unless the
      same colour covers at least 5% of the inside; otherwise `warn [clean] fringe colour left on <view>`.

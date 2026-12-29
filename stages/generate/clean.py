@@ -10,8 +10,8 @@ In order:
   2. edge decontamination: every opaque pixel within 3 px of a transparent one takes the colour of the nearest opaque
      pixel at least 4 px inside.
   3. key lean: the ground colour's hue is taken out of pixels that lean toward it (ported from
-     pipeline-legacy:scripts/key_spill.py). It does nothing on a neutral grey ground and removes magenta lean on a
-     keyed photo (the comb speck).
+     pipeline-legacy:scripts/key_spill.py). It does nothing on a grey ground, also one with a trace of a tint, and
+     removes magenta lean on a keyed photo (the comb speck).
   4. check: no opaque pixel within 3 px of the edge may be within Lab distance 12 of the ground colour, unless that
      colour covers at least 5% of the inside (then it is the subject's own colour).
 
@@ -117,8 +117,9 @@ def key_lean(rgba: np.ndarray, key) -> tuple[np.ndarray, dict]:
     k = np.asarray(key, dtype=np.float64)
     kc = k - k.mean()
     norm = float(np.linalg.norm(kc))
-    if norm < 1e-6 or not solid.any():
-        return out, {"pixels": 0, "share": 0.0, "skipped": "no key hue" if norm < 1e-6 else "empty"}
+    # a ground is grey by the same measure as a pixel: a trace of green in a studio grey took all the moss and leaves (D75)
+    if norm < MIN_CHROMA or not solid.any():
+        return out, {"pixels": 0, "share": 0.0, "skipped": "no key hue" if norm < MIN_CHROMA else "empty"}
     kc /= norm
     px = rgba[..., :3].astype(np.float64)
     c = px - px.mean(-1, keepdims=True)
