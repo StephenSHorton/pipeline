@@ -210,6 +210,8 @@ def _muscled(m: Model, mesh: M.Mesh, body: B.Body, sk: SK.Skeleton, Ws: np.ndarr
 def skin_auto(m: Model, args: dict, muscle: bool = True) -> dict:
     if not m.bones:
         raise Refused("no skeleton to weight to: rig_auto or bone_add first")
+    if m.rig.get("stiff"):
+        raise Refused("the parts are stiff, each on one bone: skin_auto would make them bend. undo stiff first")
     mesh = surface(m)
     sk = _skeleton(m)
     how = "heat diffusion, every bone allowed"

@@ -180,16 +180,19 @@ def check(path) -> dict:
         else f"outside the mesh at rest: {', '.join(out_names)}")
     # which leg each corner belongs to: its strongest bone's name
     dom = np.array([pl.names[pl.joints[pl.Jn[i, pl.Wt[i].argmax()]]] for i in range(len(P))])
-    legs = sorted({n.split("_")[0] + "_" + n.split("_")[-1] for n in dom if n.startswith(("front_", "back_"))})
+    # a two-legged figure's legs (two_legs.py, D70) are thigh_, shin_ and foot_, each with _l and _r: here leg_l and leg_r
+    two = {f"{b}_{s}": f"leg_{b}_{s}" for b in ("thigh", "shin", "foot") for s in "lr"}
+    limb = np.array([two.get(n, n) for n in dom]) if set(two) <= set(names.values()) else dom
+    legs = sorted({n.split("_")[0] + "_" + n.split("_")[-1] for n in limb if n.startswith(("front_", "back_", "leg_"))})
     paws = {}
     for leg in legs:
         e, s = leg.split("_")
-        m = np.array([n.startswith(e + "_") and n.endswith("_" + s) and ("toe" in n or "foot" in n) for n in dom])
+        m = np.array([n.startswith(e + "_") and n.endswith("_" + s) and ("toe" in n or "foot" in n) for n in limb])
         m &= P[:, 1] < P[m, 1].min() + 0.03 * H if m.any() else m
         paws[leg] = np.where(m)[0]
     # a paw is down when its lowest point is within TOUCH of where it stood at rest (a PSX paw may stand a few mm up)
     rest_low = {leg: float(P[ix, 1].min()) if len(ix) else 0.0 for leg, ix in paws.items()}
-    is_leg = np.array([n.startswith(("front_", "back_")) for n in dom])
+    is_leg = np.array([n.startswith(("front_", "back_", "leg_")) for n in limb])
     is_tail = np.array([n.startswith("tail") for n in dom])
     edges = np.unique(np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1), axis=0)
     edges = edges[edges[:, 0] != edges[:, 1]]

@@ -152,6 +152,10 @@ fn timeout_of(cmd: &str) -> Duration {
         "look" | "frames" | "select" | "pick" => 120,
         // our pick (D49): the footprints loop over triangles in Python; a subdivided model of 90,000 takes tens of seconds
         "paint" | "recolour" | "metal" | "weather" => 180,
+        // stiff (D70) paints its new ends; joint_sweep holds every part against every other at each step: 13 joints of a 4,100
+        // triangle golem took 250 s on a busy Mac
+        "stiff" | "check_motion" => 180,
+        "joint_sweep" => 600,
         "open" | "save" | "load" | "subdivide" => 180,
         // folding a large mesh down runs in Python: 149 s for 90,000 triangles to 2,000 on this Mac (2026-12-18)
         "reduce" => 600,

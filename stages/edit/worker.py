@@ -33,6 +33,8 @@ import paint as PT  # noqa: E402
 import raster as RA  # noqa: E402
 import rigging as RG  # noqa: E402
 import shape as SH  # noqa: E402
+import stiff as ST  # noqa: E402
+import sweep as SW  # noqa: E402
 import weather as WT  # noqa: E402
 import where as WH  # noqa: E402
 from model import Model, Refused, good_name  # noqa: E402
@@ -64,8 +66,10 @@ class Worker:
                          # wear painted from the surface's own edges and hollows (weather.py, D66)
                          "weather",
                          # the inside parts (inside.py, D61)
-                         "inside_make", "inside_remove"}
-        self.reading = {"look", "measure", "slice", "paint_at", "selections", "frames", "check_motion", "summary", "pick"}
+                         "inside_make", "inside_remove",
+                         # solid parts that turn on joints (stiff.py, D70)
+                         "stiff"}
+        self.reading = {"look", "measure", "slice", "paint_at", "selections", "frames", "check_motion", "summary", "pick", "joint_sweep"}
 
     @property
     def commands(self) -> list[str]:
@@ -537,6 +541,21 @@ class Worker:
         return res, (f"{a['bone']} weight {a['value']:g} on {a['select']}: {n} spots set, {c} corners changed" +
                      (" (they already had that weight)" if n and not c else ""))
 
+    def c_stiff(self, m, a):
+        flat = self._flat(m)
+        res, line = ST.make(m, a)
+        self._no_flat_faces(m, "stiff", flat)
+        lo, hi = m.bounds()
+        parts = {n: s["tris"] for n, s in m.sel.items() if n in m.bone_names()}
+        sheet = Image.new("RGB", (512 * 2, 512))
+        for k, (view, by) in enumerate((("three_quarter", "part"), ("three_quarter", "paint"))):
+            sheet.paste(RA.picture(m, m.P, RA.named(view, lo, hi, m.front()), 512, by, None, False, f"stiff: {by}", parts=parts if by == "part" else None), (512 * k, 0))
+        res["pictures"] = [self.pic("stiff", sheet)]
+        return res, line
+
+    def r_joint_sweep(self, a):
+        return SW.sweep(self.model(), a), False
+
     def c_inside_make(self, m, a):
         r = IN.make(m, a)
         return r, f"put in {r['parts']} inside parts ({', '.join(r['materials'])}), {r['triangles']} triangles"
@@ -568,8 +587,12 @@ class Worker:
         name = a.get("name") or "Walk"
         if m.W is None or not m.bones:
             raise Refused("walk moves a skinned model: rig_auto and skin_auto first")
+        import two_legs as TL
+        if not m.rig.get("legs") and TL.fits(m):
+            return self._walk_on_two(m, a, name)
         if set(m.rig.get("legs") or {}) != {"front_l", "front_r", "back_l", "back_r"}:
-            raise Refused("walk is for four-legged animals rigged by rig_auto")
+            raise Refused("walk is for four-legged animals rigged by rig_auto, and for two-legged figures whose legs are the bones thigh_l, shin_l and foot_l "
+                          "(and _r), each hung from the one before and both thighs from one body bone")
         lost = sorted(set(WK.NEEDS) - set(m.bone_names()))
         if lost:
             raise Refused(f"walk needs the bones rig_auto makes; missing: {', '.join(lost)}")
@@ -587,6 +610,18 @@ class Worker:
                  "clips": m.clip_names()},
                 f"{'remade' if again else 'made'} {name}: {info['stride_m'] * 100:.0f} cm a stride, {c['speed_m_per_s']:.2f} m/s, "
                 f"back bends {info['back_bend_degrees']:g} degrees" + "".join("; " + n for n in info["notes"]))
+
+    def _walk_on_two(self, m: Model, a, name: str):
+        import two_legs as TL
+        if not good_name(name):
+            raise Refused(f"{name!r} is not a clip name: use letters, digits, _ and -")
+        if a.get("back_bend") is not None:
+            raise Refused("back_bend is for four-legged animals: leave it out")
+        c, info = TL.walk(m, name)
+        again = name in m.clip_names()
+        m.clips = [x for x in m.clips if x["name"] != name] + [c]
+        return ({"clip": {k: c[k] for k in ("name", "seconds", "fps", "loop", "locomotion", "speed_m_per_s")}, **info, "clips": m.clip_names()},
+                f"{'remade' if again else 'made'} {name} on two legs: {info['stride_m'] * 100:.0f} cm a stride, {c['speed_m_per_s']:.2f} m/s" + "".join("; " + x for x in info["notes"]))
 
     def c_keys(self, m: Model, a):
         c = CL.clip_of(m, a["clip"])
@@ -688,8 +723,8 @@ class Worker:
         low = cc["lowest_cm"] / 100
         row("ground", round(low, 4), "ok" if low > -CK.UNDER * H else "fail",
             f"lowest point {low * 100:.2f} cm (ground at 0; {CK.UNDER * H * 100:.2f} cm under it is allowed)")
-        legs = bool(m.rig.get("legs"))
-        if legs:
+        import two_legs as TL
+        if m.rig.get("legs") or TL.fits(m):
             body = cc["body_lowest_cm"] / 100
             row("body_off_ground", round(body, 4), "ok" if body > 0 else "fail", f"the body's lowest point (all but legs and tail) {body * 100:.2f} cm")
         for leg, f in cc["feet"].items():
@@ -715,6 +750,13 @@ class Worker:
         row("tear", round(tear / H, 5), "ok" if tear < 1e-4 else "fail",
             f"corners joined at rest stay together (largest gap {tear * 1000:.3f} mm, {tear / H:.2%} of height)" if tear < 1e-4 else
             f"the surface tears: corners joined at rest come {tear * 1000:.1f} mm apart ({tear / H:.2%} of height): weight a spot's corners alike")
+        if m.rig.get("stiff"):
+            hits = SW.in_clip(m, c)
+            bad = [h for h in hits if h["share"] is None or h["share"] > SW.SINK]
+            say = lambda h: f"{h['parts'][0]} and {h['parts'][1]} {h['depth'] * 100:.1f} cm" + (f" ({h['share']:.0%} of the joint's width)" if h["share"] else "") + f" at {h['time']:.2f} s"
+            row("parts", round(hits[0]["depth"], 4) if hits else 0.0, "warn" if bad else "ok",
+                "no part goes into another" if not hits else ("parts go into each other: " if bad else "only the ends at a joint sink into each other, within its use: ")
+                + "; ".join(say(h) for h in (bad or hits)[:4]) + (f"; and {len(bad or hits) - 4} more" if len(bad or hits) > 4 else ""))
         _, rot, _ = CL.sample(m, c)
         for j, b in enumerate(m.bones):
             if not any(k in c["channels"].get(b["name"], {}) for k in ("rx", "ry", "rz")):
