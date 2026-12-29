@@ -239,12 +239,35 @@ def test_a_cut_off_end_fails(tmp_path):
     assert p.returncode == 1 and status(rep, "an end is missing") == "FAIL" and rep["longest"] == pytest.approx(0.9, abs=0.01), p.stdout
     assert status(rep, "a big hole") == "FAIL" and not out.exists(), "both are said, and nothing goes on from it"
     assert "Make it again" in p.stdout and "facing not checked" in p.stdout
-    assert look(meshes.shell(size=(0.5, 0.9, 0.5)))[1] == ["FAIL", "ok"]
+    assert max(rep["stops_short"]) == pytest.approx(0.1, abs=0.01) and "stops 0.10 m short of its place at one end and 0.00 m at the other" in p.stdout
 
 
-@pytest.mark.parametrize("size, said", ((0.94, "FAIL"), (0.96, "ok"), (1.04, "ok"), (1.06, "note")))
+def test_a_whole_model_built_small_is_not_missing_an_end(tmp_path):
+    """A whole stone golem came out 0.936 m tall and was refused. How big a model comes out is the generator's habit, not a rule: a
+    whole one stands in the middle of the box, one that lost an end does not."""
+    p, rep, out = check(tmp_path, meshes.glb(*meshes.shell(size=(0.5, 0.936, 0.5))), "--generated", "--ground", *HOLES)
+    assert p.returncode == 0 and status(rep, "no end cut off that can be seen: 0.94 m long") == "ok" and out.exists(), p.stdout
+    assert rep["stops_short"] == [pytest.approx(0.032, abs=1e-3)] * 2
+    # smaller than any whole one seen: used, but said
+    assert look(meshes.shell(size=(0.5, 0.85, 0.5)))[1] == ["warn", "ok"]
+    # a long body with a third gone: another side, in the middle, is the longest now
+    assert look(meshes.box((0.3, 0.8, 0.7), (0, 0, -0.15)), limit=1)[1][0] == "FAIL"
+    # the same small body with its top gone is still caught
+    V, F = meshes.shell(lambda D: D[:, 1] > 0.8, (0.5, 0.936, 0.5))
+    assert look((V, F))[1][0] == "FAIL"
+
+
+@pytest.mark.parametrize("ends, said", (((0.001, 0.184), "FAIL"), ((0.089, -0.002), "FAIL"), ((0.067, 0.022), "ok"), ((0.033, 0.031), "ok"), ((0.001, 0.024), "ok")))
+def test_the_sources_the_limits_came_from(ends, said):
+    """How far each stopped from the box's two walls: a dog with no back end, a pig with no tail; a whole lamp, golem and hen."""
+    long = 1 - sum(ends)
+    m, rows = look(meshes.box((0.4, long, 0.4), (0, ends[0] - 0.5 + long / 2, 0)), limit=1)
+    assert rows[0] == said and m["stops_short"] == pytest.approx(sorted(ends), abs=1e-3)
+
+
+@pytest.mark.parametrize("size, said", ((0.92, "FAIL"), (0.94, "FAIL"), (0.96, "ok"), (1.04, "ok"), (1.06, "note")))
 def test_how_short_is_too_short(size, said):
-    m, rows = look(meshes.box((size, 0.5, 0.5)), limit=1)  # 1: no ball is rolled
+    m, rows = look(meshes.box((size, 0.5, 0.5), ((size - 1) / 2, 0, 0)), limit=1)  # one end at the wall; 1: no ball is rolled
     assert rows[0] == said and m["longest"] == pytest.approx(size)
 
 
@@ -334,7 +357,8 @@ def test_another_size(tmp_path):
 
 
 def test_a_dropped_model_is_not_held_to_them_and_null_turns_them_off(tmp_path):
-    broken = meshes.glb(*meshes.one_metre(meshes.shell(mouth(0.15), LONG), 0.8))
+    V, F = meshes.one_metre(meshes.shell(mouth(0.15), LONG), 0.8)
+    broken = meshes.glb(V - [0.1, 0, 0], F)  # its other end at the wall of the generator's box
     p, rep, _ = check(tmp_path, broken, "--generated", *HOLES)
     assert p.returncode == 1 and [s for s, _ in levels(rep)] == ["FAIL", "FAIL"]
     p, rep, _ = check(tmp_path, broken, *HOLES)

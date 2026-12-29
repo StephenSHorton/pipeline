@@ -59,7 +59,7 @@ while [ ! -e "$here/go/$name" ] && [ ! -e "$here/go/all" ]; do sleep 0.02; done
 echo '+ py stages/generate/run.py x'
 echo '+ py stages/generate/source.py x'
 grep -Eq '"seed": 7(,|$)' "$set" && { echo '  FAIL  [source] flat card: thinnest side 0.004'; exit 1; }
-grep -Eq '"seed": 8(,|$)' "$set" && ! grep -Eq '"shape_seed": [0-9]' "$set" && { echo '  FAIL  [source] an end is missing: 0.82 m long where a whole model fills 1 m'; exit 1; }
+grep -Eq '"seed": 8(,|$)' "$set" && ! grep -Eq '"shape_seed": [0-9]' "$set" && { echo '  FAIL  [source] an end is missing: 0.82 m long where most models fill 1 m'; exit 1; }
 echo '+ sculta reduce --in x'
 grep -q '"fail"' "$set" && { echo 'ERR: no' >&2; exit 1; }
 echo glb > "$out/$name.glb"

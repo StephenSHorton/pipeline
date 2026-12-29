@@ -12,7 +12,7 @@ Pipeline does not (Generate cuts each view with BiRefNet, generator.md 7.5).
 
 Hard flaws (a new seed may fix them): empty:<view>, pieces:<view>, small:<view>, colour, side (the side views are
 not mirror images, or they face the same way), repeat:<view> (a creature's side view that is its back or front drawn
-again), angle:<view> (a four-legged creature's side view drawn from an angle, side_angle; the view is still used),
+again), angle:<view> (a four-legged creature's or a figure's side view drawn from an angle, side_angle and figure.turn; the view is still used),
 cut:<view> (the subject runs off the picture, or off the edge of the panel the drawer painted, and is chopped there) and
 touch:<view> (it runs into the view beside it); both of these are still used. For a
 thing a side that looks like its back is only a note: a box is drawn right that way.
@@ -660,17 +660,19 @@ def shadow_share(rgb: np.ndarray, key: dict, mask: np.ndarray) -> float:
     return float((shade & mask).mean())
 
 
-def check_sheet(image: Image.Image, creature: bool = False, four_legs: bool = False) -> dict:
+def check_sheet(image: Image.Image, creature: bool = False, four_legs: bool = False, figure: bool = False) -> dict:
     """Split and check one sheet. creature: the words name an animal, whose side never looks like its back. four_legs: it
     stands on four, so its feet say from which angle its sides were drawn: "angles" {'right': degrees or None, 'left': ...}
-    (side_angle), empty for anything else.
+    (side_angle), empty for anything else. figure: a person, a robot, a golem: which way its side views face and from which angle
+    they were drawn is read from the head and the feet instead (figure.py, decisions.md D73).
     Returns {key, split, flaws, view_flaws, notes, checks, views, masks, pictures, crossed, side_same_way, faces, repeats}: pictures
     holds each view's crop, whole and without its neighbours' pieces (whole_views); views is a
     list in PANELS order of {id, cell, bbox, fill, area, height}; view_flaws maps each view to its own flaws
     (colour and side are given to the view they point at: the view farthest from the median colour, and for side the
     view that does not face the way its panel should, the left one when that cannot be told). side_same_way: both side
     views show the same subject facing one way; faces: which way that is ('right', 'left'), or None when the front and
-    back views do not say; turned: the side view that is kept alone but was drawn facing the other one's way; repeats: side views that are the back or front again."""
+    back views do not say; opposite: for a figure, whether the two side views were seen to face opposite ways (None: could not be
+    told); swapped: a figure's side views are each in the other one's place; turned: the side view that is kept alone but was drawn facing the other one's way; repeats: side views that are the back or front again."""
     rgb = np.asarray(image.convert("RGB"))
     key = ground_key(image)
     fg = subject_mask(image, key)
@@ -735,6 +737,10 @@ def check_sheet(image: Image.Image, creature: bool = False, four_legs: bool = Fa
     side_same_way, faces, turned = False, None, None
     repeats = repeated(panels, creature)
     ends = {p: points_right(panels["front"], panels["back"], panels[p]) for p in ("right", "left")}
+    seen = FIG.look(whole["pictures"], masks, key) if figure else None
+    if seen:  # its outline and colours are too alike both ways round: go by the head and the feet
+        iou, same, same_way = seen["iou"], seen["iou_same_way"], seen["way"] == "one"
+        repeats = {p: o for p, o in repeats.items() if FIG.alike(seen["bodies"][p], seen["bodies"][o])}  # steel all over: every view's colours are alike
     if repeats and creature:
         for p in repeats:
             flaws.append(f"repeat:{p}")
@@ -746,20 +752,28 @@ def check_sheet(image: Image.Image, creature: bool = False, four_legs: bool = Fa
             flaws.append("side")
             # both sides drawn, one facing the wrong way, but the same subject: the right one mirrored can stand in
             side_same_way = same_way and max(iou, same) >= SIDE_IOU
-            faces = which_way(ends["right"], ends["left"]) if side_same_way else None
+            faces = None if not side_same_way else seen["faces"] if seen else which_way(ends["right"], ends["left"])
             wrong = "right" if faces == "left" or (not side_same_way and set(repeats) == {"right"}) else "left"
             view_flaws[wrong].append("side")
             kept = "left" if wrong == "right" else "right"
             if not side_same_way and view_flaws[wrong] == ["side"] and not view_flaws[kept] and crossed(kept, ends[kept]):
                 turned = kept  # the one good side view sits in the other one's place (run.py puts it right)
+    swapped = bool(seen and seen["swapped"])
+    if swapped and (view_flaws["right"] or view_flaws["left"]):  # one is spoiled and the other faces the wrong way: neither can be used
+        swapped = False
+        for p in ("right", "left"):
+            view_flaws[p] = view_flaws[p] or ["side"]
+        flaws.append("side")
+    if swapped:  # each is a good view of the other side: not in view_flaws, run.py exchanges them
+        flaws.append("swapped")
     angles = {}
-    if four_legs:
+    if four_legs or seen:
         for p in ("right", "left"):
             if view_flaws[p] and not (view_flaws[p] == ["side"] and masks[p].any()):
                 angles[p] = None  # no side view there to measure
                 continue
-            head_right = faces != "left" if side_same_way else (p == "right") != (turned == p)
-            angles[p] = side_angle(*panels[p], key, head_right)
+            head_right = faces != "left" if side_same_way else (p == "right") != (turned == p or swapped)
+            angles[p] = FIG.turn(seen["bodies"][p], seen["apart"], head_right) if seen else side_angle(*panels[p], key, head_right)
             # not in view_flaws: a side at an angle is still the best there is of that side, so it is not left out
             if angles[p] is not None and abs(angles[p]) > ANGLE_MAX and not view_flaws[p]:
                 flaws.append(f"angle:{p}")
@@ -778,15 +792,21 @@ def check_sheet(image: Image.Image, creature: bool = False, four_legs: bool = Fa
     checks = {"colour_de": de, "side_iou": iou, "side_iou_same_way": same,
               "side_facing": {"as_drawn": round(face_same, 2), "mirrored": round(face_mirrored, 2)}, "side_ends": ends, "height_spread": spread, "shadow_share": round(shadow, 4),
               "areas": {v["id"]: v["area"] for v in views}, "fills": {v["id"]: v["fill"] for v in views}}
+    if seen:
+        checks["figure"] = {k: seen[k] for k in ("same_way", "toes", "apart")}
     return {"key": key, "split": split, "flaws": flaws, "view_flaws": view_flaws, "notes": notes, "checks": checks,
-            "views": views, "masks": masks, "pictures": whole["pictures"], "crossed": whole["crossed"], "side_same_way": side_same_way, "faces": faces, "turned": turned, "repeats": repeats, "angles": angles}
+            "views": views, "masks": masks, "pictures": whole["pictures"], "crossed": whole["crossed"], "side_same_way": side_same_way, "faces": faces, "turned": turned,
+            "figure": figure, "swapped": swapped, "opposite": seen and {"one": False, "opposite": True}.get(seen["way"]), "repeats": repeats, "angles": angles}
 
 
 def score(result: dict) -> tuple:
     """Lower is better: front usable first, then fewer flaws, then no side view that repeats the back and no guess at which
     way the sides face, then a flatter sheet with squarer sides."""
     c = result["checks"]
-    guess = bool(result["repeats"]) or (result["side_same_way"] and result["faces"] is None)
+    guess = bool(result["repeats"]) or (result["side_same_way"] and result["faces"] is None) or bool(result["figure"] and result["opposite"] is None)
     return (bool(result["view_flaws"]["front"]), len(result["flaws"]), guess,
             c["height_spread"] + c["colour_de"] / 100.0 - c["side_iou"]
             + max((45 if a is None else abs(a) for a in result["angles"].values()), default=0) / 45.0)  # unread is no better than turned
+
+
+import figure as FIG  # noqa: E402  (last: figure.py uses the functions above)
