@@ -140,7 +140,10 @@ export function versionsApi(call: Call = inTauri() ? tauriCall : bridgeCall()): 
     dismiss_presentation: (id) => call<void>("dismiss_presentation", { id }),
     read_presented: (id, file) => (tauri ? call<ArrayBuffer>("read_file", { rel: file, presentation: id }) : bridgeFile(file, { presentation: id })),
     // an older core answers without `needs`
-    start_make_from_file: (path, set, size) => call<MakeFromFile>("start_make_from_file", { path, set: set ?? null, size: size ?? null }).then((r) => ({ ...r, needs: r.needs ?? [] })),
+    start_make_from_file: (path, set, size, pick) => call<MakeFromFile>("start_make_from_file", { path, set: set ?? null, size: size ?? null, ...(pick && { pick }) }).then((r) => ({ ...r, needs: r.needs ?? [] })),
+    pick_drawing: (asset, n, k) => call<Asked>("pick_drawing", { asset, n, k }),
+    draw_more: (asset, n) => call<Asked>("draw_more", { asset, n }),
+    stop_picking: (asset, n) => call<void>("stop_picking", { asset, n }),
     set_typing: (typing) => call<void>("set_typing", { typing }),
     read_file: (rel, asset) => (tauri ? call<ArrayBuffer>("read_file", { rel, asset: asset ?? null }) : bridgeFile(rel, { asset })),
     get_settings: () => call<{ last_asset?: string | null }>("get_settings"),

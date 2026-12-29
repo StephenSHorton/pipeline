@@ -190,6 +190,7 @@ pub(crate) fn world() -> World {
         from: None,
         started: None,
         went_back_to: None,
+        drawings: None,
     };
     versions::write(&asset, &v).unwrap();
     let settings = root.join("cfg/settings.json");

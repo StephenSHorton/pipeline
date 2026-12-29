@@ -198,6 +198,7 @@ export function tileState(v: Pick<VersionEntry, "state" | "model" | "trouble">):
   if (v.state === "failed") return { state: "failed", bad: true };
   if (v.state === "stopped") return { state: "stopped", bad: false };
   if (v.state === "waiting_for_agent" && v.trouble) return { state: "not started", bad: false };
+  if (v.state === "waiting_for_pick") return { state: "pick a drawing", bad: false };
   return { state: unpainted(v.model) ? "not painted yet" : null, bad: false };
 }
 
@@ -226,7 +227,7 @@ export const LINE_NEED = "line";
 
 /**
  * What waits on Stephen: makes held in the line; then in the open set agents' shows, finished versions to judge, notes
- * nobody could read, and the newest version of an asset when it failed.
+ * nobody could read, drawings to pick from, and the newest version of an asset when it failed.
  */
 export function needsList(pieces: SetPiece[], shows: PendingShow[], line: Waiting[] = [], presents: Presentation[] = []): NeedItem[] {
   const out: NeedItem[] = [];
@@ -241,6 +242,10 @@ export function needsList(pieces: SetPiece[], shows: PendingShow[], line: Waitin
     const busy = p.making ? p.latest : null;
     if (p.to_judge != null && p.to_judge !== busy)
       out.push({ id: `judge:${p.asset}:${p.to_judge}`, text: `${assetWords(p.name)} Version ${p.to_judge} is finished`, sub: "ready to judge", asset: p.asset, before: p.accepted, now: p.to_judge });
+    if (p.to_pick && !p.making && !line.some((w) => samePath(w.asset, p.asset) && w.again === p.to_pick!.n)) {
+      const { n, drawings: d } = p.to_pick;
+      out.push({ id: `pick:${p.asset}:${n}`, text: `${assetWords(p.name)} has ${d} ${d === 1 ? "drawing" : "drawings"} to pick from`, sub: "one of them gets built", asset: p.asset, before: null, now: n });
+    }
     for (const n of p.waiting ?? [])
       if (n !== busy && !line.some((w) => samePath(w.asset, p.asset) && w.again === n))
         out.push({ id: `agent:${p.asset}:${n}`, text: `${assetWords(p.name)} Version ${n} has not started`, sub: "nobody read your note", asset: p.asset, before: null, now: n });

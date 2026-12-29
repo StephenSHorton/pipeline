@@ -14,7 +14,7 @@ export type Thumb = string | null | undefined;
 export type ThumbVersion = Pick<Version, "n" | "state"> & { model?: VersionModel | null };
 
 /** A version still being made or waiting shows its state, not a picture. */
-export const unfinished = (v: Pick<Version, "state">) => v.state === "running" || v.state === "waiting_for_agent";
+export const unfinished = (v: Pick<Version, "state">) => v.state === "running" || v.state === "waiting_for_agent" || v.state === "waiting_for_pick";
 
 /** The versions that get a picture. */
 export const pictured = (vs: ThumbVersion[]) => vs.filter((v) => v.model && !unfinished(v));

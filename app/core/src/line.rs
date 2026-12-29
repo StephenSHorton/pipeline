@@ -9,6 +9,7 @@
 //!   be started or removed; the one after it starts instead;
 //! - the line is written beside the app settings (`line.json`), so nothing is lost when the app closes. After a restart
 //!   nothing starts by itself: what was waiting is kept and waits for the person to start it or remove it.
+use crate::draws::Draw;
 use crate::make::{MakeRequest, More};
 use crate::runner::Sink;
 use crate::versions;
@@ -32,6 +33,9 @@ pub enum Want {
         input: String,
         set: Option<String>,
         size: Option<Value>,
+        /// Draw four and wait for a pick (D74).
+        #[serde(default)]
+        draw_four: bool,
     },
     /// A new version of an asset.
     Version {
@@ -76,6 +80,10 @@ pub struct Waiting {
     pub again: Option<u32>,
     /// `again` has its note read into itself: no new version comes of it.
     pub reads: bool,
+    /// It draws four drawings to pick from (D74).
+    pub draws: bool,
+    /// It builds version `again` from this drawing.
+    pub pick: Option<u32>,
     pub size: Option<Value>,
     pub by: String,
     pub since: String,
@@ -100,6 +108,8 @@ impl Item {
             from: None,
             again: None,
             reads: false,
+            draws: false,
+            pick: None,
             size: None,
             by: "you".into(),
             since: self.since.clone(),
@@ -107,7 +117,13 @@ impl Item {
             problem: self.problem.clone(),
         };
         match &self.want {
-            Want::Asset { input, size, .. } => Waiting {
+            Want::Asset {
+                input,
+                size,
+                draw_four,
+                ..
+            } => Waiting {
+                draws: *draw_four,
                 name: if Path::new(input).is_absolute() {
                     last(input)
                 } else {
@@ -121,8 +137,13 @@ impl Item {
                 name: last(&r.asset),
                 note: r.note.clone().filter(|n| !n.trim().is_empty()),
                 from: r.from,
-                again: more.again.or(more.resume),
+                again: more.again.or(more.at()),
                 reads: more.resume.is_some(),
+                draws: matches!(more.draw, Some(Draw::More { .. })),
+                pick: match more.draw {
+                    Some(Draw::Pick { k, .. }) => Some(k),
+                    _ => None,
+                },
                 size: r.size.clone(),
                 by: r.by.clone().unwrap_or(w.by.clone()),
                 ..w
@@ -235,10 +256,16 @@ impl Line {
         self.next += 1;
         let id = self.next.to_string();
         let want = match want {
-            Want::Asset { input, set, size } => Want::Asset {
+            Want::Asset {
+                input,
+                set,
+                size,
+                draw_four,
+            } => Want::Asset {
                 input: self.keep(&id, &input)?,
                 set,
                 size,
+                draw_four,
             },
             w => w,
         };

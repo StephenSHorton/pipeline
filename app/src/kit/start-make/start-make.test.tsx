@@ -5,7 +5,7 @@ import { canStart, type MakeField } from "./field";
 import { StartMake } from "./StartMake";
 
 const noop = () => undefined;
-const field: MakeField = { words: "", onWordsChange: noop, file: null, onRemoveFile: noop, onPick: noop, size: 512, onSizeChange: noop, onMake: noop };
+const field: MakeField = { words: "", onWordsChange: noop, file: null, onRemoveFile: noop, onPick: noop, size: 512, onSizeChange: noop, four: false, onFourChange: noop, onMake: noop };
 const start = (f: Partial<MakeField>, message?: Parameters<typeof StartMake>[0]["message"]) =>
   renderToStaticMarkup(<StartMake field={{ ...field, ...f }} message={message} onOpenSet={noop} />);
 

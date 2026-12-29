@@ -1455,6 +1455,7 @@ fn save_locked(svc: &Service, s: &mut Session, a: &Value, ctx: &Ctx) -> Result<V
             from: Some(meta.from),
             started: Some(meta.opened.clone()),
             went_back_to: None,
+            drawings: None,
         };
         versions::write_json(&tmp_dir.join("version.json"), &v)
     });

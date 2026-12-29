@@ -37,6 +37,8 @@ import { SizePickerLab } from "./pages/SizePickerLab";
 import { MakeLineLab } from "./pages/MakeLineLab";
 import { TroubleLab } from "./pages/TroubleLab";
 import { SheetTileLab } from "./pages/SheetTileLab";
+import { DrawFourLab } from "./pages/DrawFourLab";
+import { PickDrawingLab } from "./pages/PickDrawingLab";
 import "./lab.css";
 
 export const PAGES: { id: string; name: string; block: string; Page: ComponentType }[] = [
@@ -70,6 +72,8 @@ export const PAGES: { id: string; name: string; block: string; Page: ComponentTy
   { id: "presentation", name: "Presentation", block: "hand-rolled (three.js)", Page: PresentationLab },
   { id: "light-table", name: "Light table, together", block: "all of the above", Page: LightTableLab },
   { id: "sheet-tile", name: "Generating, with the drawing", block: "image-gen (ref)", Page: SheetTileLab },
+  { id: "draw-four", name: "Draw 4, I'll pick", block: "hand-rolled", Page: DrawFourLab },
+  { id: "pick-drawing", name: "Drawings to pick from", block: "hand-rolled", Page: PickDrawingLab },
   { id: "model-list", name: "Models list", block: "hand-rolled", Page: ModelListLab },
   { id: "soft-scroll", name: "Soft scroll", block: "hand-rolled", Page: SoftScrollLab },
   { id: "licence-panel", name: "Licence panel", block: "hand-rolled", Page: LicencePanelLab },

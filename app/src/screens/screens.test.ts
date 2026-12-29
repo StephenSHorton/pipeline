@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { RunDetail, SetPiece } from "../api/contract";
-import { SAMPLE_FILES, SAMPLE_LINE, SAMPLE_PRESENTATION, SAMPLE_TROUBLE } from "../api/samples";
+import { SAMPLE_FILES, SAMPLE_LINE, SAMPLE_PICKS, SAMPLE_PRESENTATION, SAMPLE_TROUBLE } from "../api/samples";
 import { READING } from "../kit/words";
 import { asksForFiles, assetHash, attempt, backHash, backWords, baseName, besideRetry, canRedraw, checkItems, doingWords, goBackTo, heard, leadsToSettings, makingStep, modelsRefusal, needsList, nextNumber, offTrail, onTrail, parentDir, parseRoute, pickPair, presentHash, putOn, robloxNote, samePath, saying, sboxNote, setHash, settingsHash, stepLine, stepsDone, tileState, toOpen, type Trail, unpainted } from "./logic";
 
@@ -144,6 +144,14 @@ describe("Needs you", () => {
     const l = needsList([p({ name: "hen", latest: 11, state: "failed", accepted: 1, to_judge: 3, waiting: [9, 10] })], []);
     expect(l.map((x) => x.text)).toEqual(["Hen Version 3 is finished", "Hen Version 9 has not started", "Hen Version 10 has not started"]);
     expect(l[0]).toMatchObject({ before: 1, now: 3 });
+  });
+  test("drawings to pick from wait for the person, until the pick waits in line (D74)", () => {
+    const cart = p({ asset: "/s/cart", name: "cart", state: "waiting_for_pick", to_pick: { n: 1, drawings: 4 } });
+    expect(needsList([cart], [])).toMatchObject([{ id: "pick:/s/cart:1", text: "Cart has 4 drawings to pick from", now: 1 }]);
+    expect(needsList([{ ...cart, to_pick: { n: 1, drawings: 1 } }], [])[0]!.text).toBe("Cart has 1 drawing to pick from");
+    expect(needsList([cart], [], [{ ...SAMPLE_PICKS[1]!, asset: "/s/cart" }])).toEqual([]);
+    expect(needsList([cart], [], [{ ...SAMPLE_PICKS[1]!, asset: "/s/other" }])).toHaveLength(1);
+    expect(tileState({ state: "waiting_for_pick" })).toEqual({ state: "pick a drawing", bad: false });
   });
   test("a failed newest version counts until something is done about it", () => {
     const hen = p({ asset: "/s/hen", name: "hen", latest: 7, state: "failed", failed: { n: 7, say: "The 3D shape came out flat, like a card.", closed: false } });

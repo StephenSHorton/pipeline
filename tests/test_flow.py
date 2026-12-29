@@ -7,6 +7,7 @@ from __future__ import annotations
 import importlib.machinery
 import importlib.util
 import json
+import shutil
 import os
 import stat
 import subprocess
@@ -459,6 +460,69 @@ def test_seed_or_brief_change_draws_again(tmp_path, tools):
     log.unlink()
     p, lines = version(a, tools, 4, base=3, gen_faces=150000)
     assert "concept: reused" in p.stdout and steps(lines) == ["run.py", "source.py"], "only generate runs again"
+
+
+def test_draw_several_then_build_the_picked_one_as_it_was_drawn(tmp_path, tools):
+    """D74: --draw only draws, each under the key an ordinary make with that seed has; --as-drawn never draws again, whatever
+    changed since, and says the drawing's own warnings; a later version keeps the drawing."""
+    a = gen_asset(tmp_path)
+    v = a / "takes" / "1"
+    v.mkdir(parents=True)
+    (v / "settings.json").write_text((a / "settings.json").read_text())
+    at = ["--out", str(v), "--settings", str(v / "settings.json")]
+    p, lines = gen_run(a, tools, *at, "--draw", "1:11,2:22")
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert steps(lines) == ["run.py"]
+    sheets = lines[0].split("--sheets ")[1].split()[0].split(",")
+    assert [s.rsplit(":", 1)[0] for s in sheets] == ["1:11", "2:22"] and f"--out {v}/drawings --sheets" in lines[0]
+    key = sheets[1].rsplit(":", 1)[1]
+    # picked: the drawing in place, its seed in the settings
+    (v / "concept").mkdir()
+    (v / "concept/sheet.png").write_bytes(b"png")
+    (v / "concept/concept.json").write_text(json.dumps({"key": key, "views": [], "rows": [{"status": "warn", "text": "side: x"}]}))
+    s = json.loads((v / "settings.json").read_text())
+    (v / "settings.json").write_text(json.dumps({**s, "seed": 22}))
+    (tmp_path / "set.json").write_text(json.dumps({"brief": "another brief"}))
+    p, lines = gen_run(a, tools, *at, "--as-drawn", "--stop-after", "generate")
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert len(lines) == 2 and "generate/run.py" in lines[1] and "--seed 22" in lines[1]  # the first is the draw run's
+    assert "warn  [concept] side: x (reused from the drawing that was picked)" in p.stdout
+    # the 3D build's own key is the picked drawing's, not the new brief's; a build of it kept beside the drawing is taken
+    # from there, and is not when another shape is asked for
+    gkey = lines[1].split("--key ")[1].split()[0]
+    kept = v / "drawings" / "2" / "generate"
+    kept.mkdir(parents=True)
+    (kept / "source.glb").write_bytes(b"glb")
+    (kept / "generate.json").write_text(json.dumps({"key": gkey, "files": ["source.glb"]}))
+    p, lines = gen_run(a, tools, *at, "--as-drawn", "--reuse-from", str(kept.parent), "--stop-after", "generate")
+    assert p.returncode == 0 and len(lines) == 2, p.stdout + p.stderr
+    assert "generate: reused from the last build of drawing 2" in p.stdout
+    p, lines = gen_run(a, tools, *at, "--as-drawn", "--reuse-from", str(kept.parent), "--stop-after", "generate", "--set", "shape_seed=5")
+    assert len(lines) == 3 and "--seed 5" in lines[2] and lines[2].split("--key ")[1].split()[0] != gkey
+    (tmp_path / "set.json").write_text(json.dumps({"brief": "a third brief"}))
+    p, lines = gen_run(a, tools, *at, "--as-drawn", "--stop-after", "generate")
+    assert lines[-1].split("--key ")[1].split()[0] == gkey, "the drawing's key counts, whatever the brief says"
+    shutil.rmtree(v / "generate", ignore_errors=True)
+    # with the brief as it was, a later version of these settings keeps the drawing
+    (tmp_path / "set.json").write_text(json.dumps({"brief": "chunky PS1 farm"}))
+    p, lines = version(a, tools, 2, 1, seed=22, size=512)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert "concept: reused from Version 1" in p.stdout
+
+
+def test_several_drawings_of_a_figure_are_drawn_as_figures_and_kept(tmp_path, tools):
+    """D74 with D73: each of the four is asked for as an upright figure, under the key a make with that seed has."""
+    a = gen_asset(tmp_path)
+    (a / "height.json").write_text('{"metres": 2.0, "by": "guess", "kind": "character"}')
+    p, lines = gen_run(a, tools, "--out", str(a / "takes/1"), "--draw", "1:11,2:22")
+    assert p.returncode == 0 and "--kind character" in lines[0], p.stdout + p.stderr
+    key = lines[0].split("--sheets ")[1].split()[0].split(",")[1].rsplit(":", 1)[1]
+    c = a / "takes/1/concept"
+    c.mkdir(parents=True)
+    (c / "sheet.png").write_bytes(b"png")
+    (c / "concept.json").write_text(json.dumps({"key": key, "kind": "character", "views": [], "rows": []}))
+    p, lines = version(a, tools, 2, 1, seed=22)
+    assert p.returncode == 0 and "concept: reused from Version 1" in p.stdout, p.stdout + p.stderr
 
 
 def test_a_new_shape_seed_keeps_the_drawing_and_builds_again(tmp_path, tools):

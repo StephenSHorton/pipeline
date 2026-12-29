@@ -66,6 +66,13 @@ body,
 .asc-main[data-running] {
   grid-template-rows: auto minmax(0, 1fr) auto auto;
 }
+.asc[data-picking],
+.asc-main[data-picking] {
+  grid-template-rows: minmax(0, 1fr);
+}
+.asc-main[data-picking][data-running] {
+  grid-template-rows: auto minmax(0, 1fr);
+}
 .ssc {
   display: grid;
   min-height: 0;

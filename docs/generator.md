@@ -390,7 +390,7 @@ Commands (same names over Tauri and the dev bridge `POST /api/<name>`):
 | `open_licence_page` | `{id}` | `null`; opens that licence's source page in the person's browser (Tauri only: the window opens no second window, so a plain outside link does nothing in it) |
 | `install_models` | `{ids: string[]}` | `null`; progress comes as `model-event` |
 | `cancel_install` | `{id}` | `null` |
-| `start_make_from_file` | `{path, set, size}` (unchanged name; `path` is a file path or typed words) | `MakeFromFile` with new `needs` |
+| `start_make_from_file` | `{path, set, size, pick}` (unchanged name; `path` is a file path or typed words) | `MakeFromFile` with new `needs` |
 | `make_version` | as today plus `by`, `changes`, `size` (section 9.4) and `instead` (D30) | `{n, asset, waits}`: the version number, or its place in the line |
 
 ```ts
@@ -1099,7 +1099,7 @@ Port **by reading and re-writing** (CLAUDE.md section 7), citing each source as 
 
 ### 9.1 Make field: picture or words (core and ui)
 
-`start_make_from_file(path, set, size)`. `size` is the texture size picked beside Make (decisions.md D28): one of
+`start_make_from_file(path, set, size, pick)`. `pick` draws four and waits for the person's pick (decisions.md D74). `size` is the texture size picked beside Make (decisions.md D28): one of
 `app/texture-size.json`'s `choices`, its `new_asset` (512) when left out, and anything else is refused ("Texture size must be
 128, 256, 512 or 1024 px, not 300") with nothing created. It goes into the first settings of all three routes.
 
