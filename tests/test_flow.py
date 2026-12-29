@@ -667,7 +667,7 @@ def test_only_a_model_run_waits_for_the_lock(lit, tmp_path, monkeypatch):
 
 
 # a drawing made before the side views were told apart -------------------------------------------------------------------------
-@pytest.mark.parametrize("old_v", (3, 5))
+@pytest.mark.parametrize("old_v", (3, 5, 6))
 @pytest.mark.parametrize("flaws, told", [([], False), (["colour"], False), (["side"], True)])
 def test_an_older_drawing_is_kept_and_an_old_side_rule_is_named(tmp_path, tools, flaws, told, old_v):
     a = gen_asset(tmp_path)
@@ -675,8 +675,8 @@ def test_an_older_drawing_is_kept_and_an_old_side_rule_is_named(tmp_path, tools,
     version(a, tools, 1)
     con, gen = a / "takes/1/concept/concept.json", a / "takes/1/generate/generate.json"
     # rewrite Version 1 as the old code keyed it
-    src = MAKE.read_text().replace("CONCEPT_V, GENERATE_V, DELIGHT_V = 6, 1, 1", "CONCEPT_V, GENERATE_V, DELIGHT_V = %d, 1, 1" % old_v)
-    assert m.CONCEPT_V == 6 and src != MAKE.read_text()
+    src = MAKE.read_text().replace("CONCEPT_V, GENERATE_V, DELIGHT_V = 7, 1, 1", "CONCEPT_V, GENERATE_V, DELIGHT_V = %d, 1, 1" % old_v)
+    assert m.CONCEPT_V == 7 and src != MAKE.read_text()
     old = tmp_path / "bin" / "make-asset"
     old.parent.mkdir()
     old.write_text(src.replace("Path(__file__).resolve().parents[1]", f"Path({str(ROOT)!r})"))

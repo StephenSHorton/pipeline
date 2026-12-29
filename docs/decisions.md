@@ -1773,6 +1773,32 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
 - **What the cut-back is worth:** little on most models, since a place's own shift is seldom wrong: without it 3 areas instead of 2 end
   further off on the horse, 37 instead of 35 on a new dog. It is kept for a small part that already is as drawn, beside a large one that is not.
 
+### D71. Each drawn view gets its whole subject; one that is cut off or run into the next is a flaw
+
+- **Decision:** after the sheet is split at its empty bands, every connected piece of subject goes to the view it belongs to, and a line
+  that ran through a subject moves into the gap beside it (`split.whole_views`, generator.md section 8). Where no straight line
+  parts two subjects, both pictures grow and the neighbour's piece is painted out with ground. A subject chopped by the picture's edge, or
+  by the edge of the panel the drawer painted (`cut:<view>`), and two views run together (`touch:<view>`), are flaws: redrawn
+  once by the same rule as any other, then used, with a plain warning. A sheet on which nothing reaches over a line gives the
+  same four pictures as before, to the pixel.
+- **Reason:** a new dog's white tail tip was too like its smooth grey ground for the mask, so the split saw an empty band inside the
+  tail and cut there. The right view lost the tip, and the front view got it as a scrap floating beside the dog. The checks
+  passed the sheet: "four views agree".
+- **Measured:** old and new split on the 91 different sheets saved on this Mac. 87 gave the same pictures and the same flaws. The four that
+  changed were all looked at, and each change is right: the dog (its line moved from x 506 to about 420, the tail whole, the scrap gone); a
+  crocodile whose snout and tail tip had been left in its neighbours' pictures; a second crocodile (`cut` and `touch`, before only
+  "sides do not match") and a cart with its shafts chopped off (`cut` twice, before no flaw), whose pictures stay as they were.
+- **Loose parts stay.** A piece changes view only when it is within 2% of a panel of the neighbour's subject and twice nearer to it than to its own.
+- **What it does not do:** a chop in the middle of a sheet with one even ground is not seen (there is no panel edge to find), nor is one of a
+  smooth part the colour of the ground, which looks like floor. Painted-out ground can keep a faint shadow. No new sheet was
+  drawn for this: the redraw is proven with the tests' stand-in for the drawing model only.
+- **The dog, built again** from the repaired views with the same settings and seed (1,106 triangles both times), judged from many sides, close up,
+  under four lights and turning: better than the one from the damaged views. The tail ends in a round white tip, not a squared-off stub, the eyes are
+  open and clear, the ragged pixels by the ears are gone, and the white neck is as drawn. Its outline fits the drawn sides only a little better (84% and 84%
+  before, 85% and 86% now) and the front and back a point worse (88% and 89%, now 87% and 88%). It is one build of each: the tail follows from the repair, the better face may be luck.
+  Against the accepted dog (another, older drawing) it is a trade: a clearer face, a tail with a marked tip and no pale scratches on the rump, but a duller
+  coat than the accepted dog's and than its own drawing, and a near-black band on the tail that only the back view has.
+
 ## Open (not decided)
 
 - **Triangle count per asset class.** Settled for six kinds by D34; a finer split (a small prop against a large one) is open.

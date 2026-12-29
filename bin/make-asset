@@ -197,7 +197,8 @@ def reuse(step: str, key: str, base: Path | None, dest: Path) -> bool:
 
 def same_drawing(old_key: str, *folders: Path | None) -> bool:
     """CONCEPT_V 3 to 5 changed only what is done when the two side views do not agree (and the pose of "a hen with cream
-    feathers", taken for a thing before 5); 6 changed the words for creatures (square-on sides, D63), 7 gave each view its whole subject (D71); a new seed uses both. An older drawing keeps its key,
+    feathers", taken for a thing before 5); 6 changed the words for creatures (square-on
+    sides, D63), 7 gave each view its whole subject (D71); a new seed uses both. An older drawing keeps its key,
     so a change to a later setting (delight, triangles, texture size) keeps the drawing and the mesh the person was looking
     at. One with the side flaw would be drawn differently now; that is said, and a new seed draws it again."""
     for d in folders:
