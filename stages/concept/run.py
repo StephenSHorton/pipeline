@@ -102,6 +102,16 @@ def flaw_words(flaw: str, result: dict | None = None) -> str:
     return f"{flaw}: " + FLAW_TEXT.get(kind, kind).format(v=view or "?", again=again, angle=abs(angle), end="front" if angle > 0 else "back")
 
 
+def unread(views: list[dict]) -> str:
+    """The line for a four-legged animal's side views whose feet did not say their angle. Every square-on horse, dog and pig drawn
+    so far could be read; past 45 to 50 degrees the two pairs of feet run together and cannot."""
+    lost = [v["id"] for v in views if v["id"] in ("right", "left") and v.get("angle") is None]
+    if not lost:
+        return ""
+    return ("from which angle the " + " and ".join(lost) + (" views were" if len(lost) > 1 else " view was")
+            + " drawn could not be read from the feet: look whether it is a true side")
+
+
 def agree_words(kind: str | None, angles: dict) -> str:
     """The line for a sheet without a flaw. It never says more than was checked: only a four-legged creature's feet tell
     from which angle its sides were drawn."""
@@ -109,6 +119,8 @@ def agree_words(kind: str | None, angles: dict) -> str:
         return "four views agree"
     if angles and all(a is not None for a in angles.values()):
         return "four views agree, both sides square-on (" + " and ".join(f"{p} {abs(a)}" for p, a in angles.items()) + " degrees off)"
+    if angles:
+        return "the four views match each other"  # and unread() says the rest
     return "the four views match each other; from which angle the sides were drawn could not be checked"
 
 
@@ -274,6 +286,8 @@ def main(argv: list[str] | None = None) -> int:
         check("ok", agree_words(kind, result["angles"]))
     for flaw in result["flaws"]:
         check("warn", flaw_words(flaw, result))
+    if kind == "quadruped" and unread(views):
+        check("warn", unread(views))
     for n in result["notes"]:
         check("note", f"{n}: {S.NOTE_TEXT.get(n, n)}")
     if result["turned"]:

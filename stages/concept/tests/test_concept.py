@@ -280,6 +280,18 @@ def test_a_three_quarter_side_is_said_and_drawn_again(tmp_path, capsys, monkeypa
     assert "ok    [concept] four views agree, both sides square-on" in text
 
 
+def test_a_side_turned_too_far_to_read_is_a_warning(tmp_path, capsys, monkeypatch):
+    """Past about 50 degrees the pairs of feet run together: that sheet must not pass as fine, nor win over a square one."""
+    lost = beast({"right": 65, "left": 65})
+    r = S.check_sheet(lost, True, True)
+    assert r["angles"] == {"right": None, "left": None}
+    assert S.score({**r, "flaws": []}) > S.score(S.check_sheet(beast({}), True, True))
+    monkeypatch.setattr(drawers, "stub_draw", lambda *a: lost)
+    _, doc, text = run(tmp_path, "--prompt", "a horse", "--redraws", "0", capsys=capsys)
+    assert "views agree" not in text and "warn  [concept] from which angle the right and left views were drawn could not be read" in text
+    assert "angle" in doc["not_checked"]
+
+
 def test_what_the_studio_floor_leaves_in_a_mask_does_not_part_two_sides_that_match():
     """A true pair of horse sides was called different (0.47): the masks held the ground under the belly and a
     bit of the horizon far out at an edge."""
@@ -295,6 +307,13 @@ def test_what_the_studio_floor_leaves_in_a_mask_does_not_part_two_sides_that_mat
         m[bottom - 3:bottom, :200] = True
     assert S.side_iou(right, left) < S.SIDE_IOU
     assert S.side_iou(S.body_only(cell["right"], right, key), S.body_only(cell["left"], left, key)) > 0.8
+    d = ImageDraw.Draw(im)  # and on a whole sheet: a strip of horizon to the left of both sides
+    for v in r["views"]:
+        if v["id"] in ("right", "left"):
+            x, y = v["cell"][0] + v["bbox"][0], v["cell"][1] + v["bbox"][3]
+            d.rectangle((x - 75, y - 7, x + 40, y - 5), fill=(90, 90, 90))
+    r = S.check_sheet(im, True, True)
+    assert r["flaws"] == [] and r["checks"]["side_iou"] > 0.9
 
 
 def test_a_birds_sides_are_not_said_to_be_square_on(tmp_path, capsys):

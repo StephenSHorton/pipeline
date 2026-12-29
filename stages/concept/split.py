@@ -545,4 +545,4 @@ def score(result: dict) -> tuple:
     guess = bool(result["repeats"]) or (result["side_same_way"] and result["faces"] is None)
     return (bool(result["view_flaws"]["front"]), len(result["flaws"]), guess,
             c["height_spread"] + c["colour_de"] / 100.0 - c["side_iou"]
-            + max((abs(a) for a in result["angles"].values() if a is not None), default=0) / 45.0)
+            + max((45 if a is None else abs(a) for a in result["angles"].values()), default=0) / 45.0)  # unread is no better than turned

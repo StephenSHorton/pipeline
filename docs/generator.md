@@ -1002,7 +1002,8 @@ Port **by reading and re-writing** (CLAUDE.md section 7), citing each source as 
   could not be read, `{}` when it does not apply) and `angle` on the view; plus is the front end toward the viewer, minus the back end. The view is
   redrawn like any other flaw; if the last sheet still has one it is used, with a `warn`, because a three-quarter view is still a picture of that side.
   Generate copies `angle` into `generate.json`, and the source step (7.6) then does not compare the model's length with such a view. Not
-  measurable: two-legged creatures, a crocodile whose belly hides its feet, a sheet without a drawn floor. The log then says so.
+  measurable: two-legged creatures, a crocodile whose belly hides its feet, a side turned past 45 to 50 degrees. For a four-legged animal that is a `warn`, for
+  a two-legged one the `ok` line says it.
 - **What the floor leaves in a cut-out:** two true sides that matched were called different (IoU 0.47 and 0.49) for a strip of horizon and the ground under
   the belly. A pair under 0.6 is now compared again without them (`split.body_only`): 0.93 for both.
 - **Both side views facing one way** (10 of 14 real hen sheets): the one drawn the right way round is kept and its mirror image
@@ -1048,7 +1049,8 @@ Port **by reading and re-writing** (CLAUDE.md section 7), citing each source as 
 ```
 
 - Check lines: `ok [concept] four views agree` for a thing; for a creature `ok [concept] four views agree, both sides square-on (right 3 and left 7 degrees off)`, or
-  `ok [concept] the four views match each other; from which angle the sides were drawn could not be checked`; or `warn [concept] <flaw>`. A drawing from
+  `ok [concept] the four views match each other; from which angle the sides were drawn could not be checked` (two legs), or `warn [concept] from which angle the
+  right view was drawn could not be read from the feet: ...` (four legs); or `warn [concept] <flaw>`. A drawing from
   before the angle was measured gets a `warn` in place of its old "four views agree" when it is used again; progress per sampler step as
   `@progress` with `"image": "concept/sheet.png"` once the sheet is written.
 
