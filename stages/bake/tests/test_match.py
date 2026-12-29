@@ -6,7 +6,7 @@ from PIL import Image
 HERE = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(HERE), str(HERE / "delight")]
 from lane import Mesh  # noqa: E402
-from match import CLOSE, FIT, NEAR, apply, fit, fits, lab, linear, render  # noqa: E402
+from match import CLOSE, FIT, NEAR, apply, fit, fits, lab, linear, no_scraps, render  # noqa: E402
 from lane import srgb  # noqa: E402
 
 
@@ -44,7 +44,7 @@ def run(tmp, shade=1., black=False):
     true, paint = picture([88, 1, 12], [45, 50, 30]), picture([84, -5, 12], [44, 38, 25])
     block(tmp / "true.glb", true); block(tmp / "paint.glb", paint); m = Mesh(tmp / "true.glb"); V = []
     for i, az in (("front", 0), ("left", 90), ("back", 180), ("right", 270)):
-        c, h = render(m, az, 300)
+        c, h, _ = render(m, az, 300)
         c = c * np.linspace(1, shade, 300)[:, None, None]
         if black:
             c[:60] = 0
@@ -97,6 +97,59 @@ def test_views_turn_with_the_front(tmp_path):
     assert "warn" not in match(tmp_path, "--front=-x")[0]
 
 
+def two_areas(tmp, drawn, paint):
+    """the same block painted and drawn from the four sides: one Lab picture each (128 x 128 x 3)"""
+    byte = lambda L: np.rint(srgb(linear(L).clip(0, 1)) * 255).astype(np.uint8)
+    block(tmp / "true.glb", byte(drawn)); block(tmp / "paint.glb", byte(paint)); m = Mesh(tmp / "true.glb"); V = []
+    for i, az in (("front", 0), ("left", 90), ("back", 180), ("right", 270)):
+        c, h, _ = render(m, az, 300)
+        Image.fromarray((np.dstack([c, h * 1.]) * 255).astype(np.uint8)).save(tmp / f"{i}.png"); V.append(dict(id=i, azimuth=az, file=f"{i}.png"))
+    (tmp / "g.json").write_text(json.dumps(dict(views=V)))
+    _, rep = match(tmp)
+    return lab(Mesh(tmp / "out.glb").img / 255.), rep
+
+
+def test_two_areas_painted_alike_each_get_their_own_colour(tmp_path):
+    """a horse's cream mane and its pink body, painted one cream (D69): the body's pink outvoted the mane's cream"""
+    drawn = np.empty((128, 128, 3)); drawn[:] = [76, 9, 6]; drawn[:36] = [76, 1, 11]
+    o, rep = two_areas(tmp_path, drawn, np.full((128, 128, 3), [78., 3, 14]))
+    mane, body = np.median(o[4:22], (0, 1)), np.median(o[60:120], (0, 1))
+    assert np.abs(mane[1:] - [1, 11]).max() < 1.5 and np.abs(body[1:] - [9, 6]).max() < 1.5
+    assert rep["areas"]["further"] == 0 and rep["areas"]["off_after"] < .4 * rep["areas"]["off_before"]
+
+
+def test_a_part_built_beside_where_it_was_drawn_keeps_its_colour(tmp_path):
+    """a pink ear painted 6% of the model off its drawn place is not given the white drawn behind it"""
+    drawn = np.empty((128, 128, 3)); drawn[:] = [75, 1, 8]; drawn[36:66, 36:66] = [66, 28, 12]
+    paint = np.empty((128, 128, 3)); paint[:] = [73, 4, 12]; paint[44:74, 44:74] = [66, 32, 10]
+    o, _ = two_areas(tmp_path, drawn, paint)
+    ear = o[46:72, 46:72, 1:]
+    assert np.abs(ear - [28, 12]).max(2).mean() < 2 and np.percentile(ear[..., 0], 5) > 23   # on its drawn place alone: 3.4 and 18.5
+
+
+def test_right_colours_are_left_alone(tmp_path):
+    """paint that already is as drawn does not move, though another area of about its colour is far off"""
+    drawn = np.empty((128, 128, 3)); drawn[:] = [70, 10, 4]; drawn[:36] = [70, 0, 14]
+    paint = np.empty((128, 128, 3)); paint[:] = [70, 0, 14]
+    o, _ = two_areas(tmp_path, drawn, paint)
+    assert np.abs(np.median(o[4:20], (0, 1))[1:] - [0, 14]).max() < 1
+
+
+def test_a_hole_drawn_black_gives_no_hue(tmp_path):
+    """planks painted where the drawing has an open barrel's dark take the planks' hue, not the dark's blue-grey"""
+    drawn = np.empty((128, 128, 3)); drawn[:] = [72, 4, 14]; drawn[:50] = [6, -1, -4]
+    o, _ = two_areas(tmp_path, drawn, np.full((128, 128, 3), [74., 0, 20]))
+    assert np.abs(o[4:40, :, 1:] - [4, 14]).max(2).mean() < 1.5 and np.abs(np.median(o[70:120], (0, 1))[1:] - [4, 14]).max() < 1.5
+
+
+def test_a_scrap_of_the_next_panel_is_not_part_of_the_outline():
+    m = np.zeros((200, 200), bool); m[20:180, 40:100] = True
+    both = m.copy(); both[120:130, 180:190] = True
+    assert (no_scraps(both) == m).all()
+    pair = m.copy(); pair[20:180, 120:140] = True                              # a second part of the thing stays
+    assert (no_scraps(pair) == pair).all() and not no_scraps(np.zeros((9, 9), bool)).any()
+
+
 def test_strength(tmp_path):
     run(tmp_path); match(tmp_path, "--strength", "0.5")
     o = lab(Mesh(tmp_path / "out.glb").img / 255.)
@@ -106,8 +159,8 @@ def test_strength(tmp_path):
 def test_only_the_light_end_is_raised():
     """a gain lifts white paint and leaves dark and mid grey paint where it is"""
     grey = np.rint(srgb(linear(np.array([[[20., 0, 0], [50, 0, 0], [70, 0, 0], [85, 0, 0]]]))) * 255).astype(np.uint8)
-    still = lambda L: np.zeros((len(L), 2))
-    before, after = lab(grey / 255.)[0, :, 0], lab(apply(grey, still, 1.3, 1.) / 255.)[0, :, 0]
+    still = lambda L, at: np.zeros((len(L), 2))
+    before, after = lab(grey / 255.)[0, :, 0], lab(apply(grey, still, 1.3, 1., np.zeros((1, 4, 3))) / 255.)[0, :, 0]
     assert np.abs(after[:2] - before[:2]).max() < .6 and after[3] > before[3] + 6 and np.all(np.diff(after) > 0)
 
 

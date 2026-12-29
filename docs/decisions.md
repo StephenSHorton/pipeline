@@ -991,7 +991,7 @@ These follow from the decisions above and the corrections below.
   kind is not told apart.
 - **Not done by this: the legs are not black.** The match moves hue only, so the second bench's iron is a plain grey at
   the lightness the generator painted (Lab 31 to 36 in the paint; drawn 14 to 25), not near-black; the first bench's
-  paint gave iron and wood one olive, so its legs turn brown with the wood. A rule taking a colour the drawing has
+  paint gave iron and wood one olive, so its legs turned brown with the wood (one shift a colour, until D69). A rule taking a colour the drawing has
   near-black down to the drawing's lightness was tried and not kept. From the fitting views (front and back, where the
   legs are a few pixels wide) it took the iron only to a median lightness of 28 (24 when learnt at 1 px of blur instead
   of 3), and it also lowered the paint it touched elsewhere, by a median of 8 on 49% of the cart's texels, 7 on 78% of the
@@ -1743,6 +1743,32 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   dog, horse and pig do not trip it. The made-up dog of the tests does, in its trot: its tail hangs to the floor and the tip
   ticks 2.6 degrees at the join. Looking at why the trot first did showed a real slip: the head's nod held still for
   one key and made up for it at the join. That is fixed (`motion.py`).
+
+### D69. Colour matching goes place by place: each area gets the drawing's colour for that same area
+
+- **Decision:** the colour match (generator.md 7.10) gives a paint colour one shift per place on the model (0.05 of its diagonal
+  wide), not one for the whole model. Each patch of the paint is first laid on the patch of the drawing at most 8 px of 160
+  away that is most like it; a pixel drawn far darker or lighter than the paint hardly counts; and a shift is cut back where it
+  would take that colour there further from the drawing than the paint was. A colour no drawn view shows at a place still takes its
+  shift over the whole model. The setting, `match`, is the same. A version's paint changes only when it is made again.
+- **Reason:** the owner's horse from true side drawings was drawn with a cream mane, was painted with one, and came out of the
+  match with a pink one. The generator had painted the mane and the body nearly the same cream (Lab 78 / 2.5 / 13.7 and 80 / 2.4 /
+  14.6), though the drawing has them apart. One shift a colour can only send both the same way, and the body, being larger,
+  won. It was the rule itself, not a slip in it.
+- **Measured:** hue distance (Lab a, b) between an area and the same part of its drawing. The horse's mane: 4.8 as painted, 2.8 after
+  the old match, 0.5 now; its barrel 8.5, 2.7, 0.2; its haunch 12.9, 7.0, 2.6. Old and new were run on 18 saved models (12 of the
+  farm, 6 of the town): the average area is nearer its drawing on all 18 (pig 4.6 to 2.4, cart 3.1 to 2.1, hen 3.5 to 2.0, accepted
+  dog 3.9 to 2.4). Areas left more than 1 further off than the paint fell on 14, stayed level on 2 and rose on 2 (a truck 22 to 27 of
+  726, a hen 0 to 4 of 499). The pairing that says which part is the same is the new rule's own.
+- **Tried on the way:** places alone, without laying patches on each other: a pig's ear, built beside where it was drawn, turned
+  grey from the white body drawn there. And without passing over what is drawn far darker: a cart's planks, drawn as an open
+  barrel's dark, turned blue. And a second cut-back judging all of a place's colours together: a bench's
+  iron stayed blue, because the wood beside it had less to move.
+- **What it does not do:** lightness still stays as painted (D47), so the horse's tail, drawn dark brown and painted pale, has the
+  drawn hue at a pale lightness and reads pinkish beige, and its drawn red cheek stays paler than drawn. A side drawn at an angle still has no say.
+  Never further is the aim, not a promise: the cut-back is worked out for each place before places are blended, and where two parts meet the paint is
+  sometimes paired with the wrong one (worst area 9 further, on the truck). And a hue the drawing's own light throws on one side now
+  comes through faintly: a grey can drawn with one side in blue shade is a little bluer there.
 
 ## Open (not decided)
 

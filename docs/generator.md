@@ -873,16 +873,29 @@ median Lab) the body went from 95 / -0.8 / 10 in the drawing to 84 / -4.1 / 9 in
 The cart and the gate lean the same way; another hen, from another drawing, came out pinkish instead. Delight, the bake, its size and its colour bits each move it by 0.5 at most. Why the
 generator does it is not known; the port's texture constants match Microsoft's published ones.
 
-**What it does.** The paint is drawn from the four quarter views and laid on the drawn views by outline. For each paint
-colour, the hue the drawing most often has there gives one shift; every texel moves by its own colour's shift. It is a
-rule from colour to colour, so nothing of the drawing's light, lines or outline can be copied. The light end is raised to
-the drawing's, never lowered, and dark paint stays as dark as it is.
+**What it does.** The paint is drawn from the four quarter views and laid on the drawn views by outline; each patch of it is
+then laid on the patch of the drawing, at most 8 px of 160 away, that is most like it, because an ear or a mane is seldom
+built just where it was drawn. For each place on the model (0.05 of its diagonal wide) and each paint colour there, the hue
+the drawing most often has gives one shift; every texel moves by the shift of its own colour at its own place. A pixel drawn
+far darker or lighter than the paint (Lab 15) hardly counts: a dark's hue is not a pale paint's. The shift is
+cut back where it would take that colour there further from the drawing than the paint was. A colour no drawn view shows at a place
+takes the shift of that colour over the whole model. The light end is raised to the drawing's, never lowered, and dark paint
+stays as dark as it is.
+
+A hue the drawing's light throws on one whole side can now come through faintly, which one shift a colour did not let it.
+
+Until 2026-12-28 a colour had one shift for the whole model. The generator paints areas alike that were drawn differently: a
+horse's cream mane and pink body came out one cream, and the body, being larger, turned the mane pink (D69).
 
 - Setting `match`, 0 to 1, **0 in `flow.json`**: every asset made before it keeps its colours. The app writes 1 into a new asset
   made from a picture or words.
 - It runs only for a generated asset with its drawing. With `concept` 0 the view is the person's own picture, which never
   colours the paint, so the step does not run.
-- No model, no licence, no lock: about a minute on a busy Mac. Unwrap's lines, the parts and the bake read its paint.
+- `maps/match.json` has `areas`: how far the paint's hue was from the drawing's before and after, averaged over places, how many
+  ended more than 1 further off (`further`) and by how much the worst did.
+- No model, no licence, no lock: one to two minutes on a busy Mac. Unwrap's lines, the parts and the bake read its paint.
+- Loose scraps of a cut-out (under 0.02 of it) are left out of its outline: the tip of the next panel's tail made a dog's front
+  view look twice as wide, so it fitted nothing and had no say.
 - A drawn view fits when it shares 0.75 of its outline's area with the mesh, or when the gap between the two outlines is at
   most 4 px (in 160) and 0.85 of both lies within 2 px of the other. The gap is the area between the outlines over their
   length: a solid shape moved d pixels gives about d/2 (a square) to 0.8 d (a tall bar), so it reads less than how far
@@ -897,8 +910,8 @@ the drawing's, never lowered, and dark paint stays as dark as it is.
   `gap` holds the same number.
 - **Hue only, so dark stays as light as it was painted: the second bench's legs are grey, not black.** Its iron, drawn
   near-black (Lab lightness 14 to 25), was painted teal at 31 to 36; matched, it turns a plain grey at the same lightness.
-  The first bench's paint gave its iron and its wood one olive, so both turn the drawing's greige brown together, legs
-  included: a rule from colour to colour cannot part them. A rule taking near-black-drawn colours down was tried and not
+  The first bench's paint gave its iron and its wood one olive, and before D69 both turned the drawing's greige brown together,
+  legs included. A rule taking near-black-drawn colours down was tried and not
   kept (D47): it reached the bench's iron only to 24 to 28 and darkened the cart, the street lamp, the truck and the oak's
   shade with it.
 - **What it cannot bring back:** detail the generator never painted (an eye's rim, feather stripes, a patch of red).
