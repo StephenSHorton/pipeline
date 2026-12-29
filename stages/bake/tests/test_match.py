@@ -6,19 +6,19 @@ from PIL import Image
 HERE = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(HERE), str(HERE / "delight")]
 from lane import Mesh  # noqa: E402
-from match import CLOSE, FIT, NEAR, apply, fit, fits, lab, linear, no_scraps, render  # noqa: E402
+from match import AREA, CLOSE, FIT, NEAR, apply, fit, fits, lab, linear, no_scraps, render, shifts, spots, texel_spots  # noqa: E402
 from lane import srgb  # noqa: E402
 
 
-def block(path, img):
-    """a block 1 x 1 x .6, every side showing the whole picture"""
+def block(path, img, deep=.3):
+    """a block 1 x 1 x twice deep, every side showing the whole picture"""
     v, uv, f = [], [], []
     for ax in range(3):
         for s in (-1, 1):
             a, b = [(2, 1), (0, 2), (0, 1)][ax]
             for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
                 p = [0, 0, 0]; p[ax], p[a], p[b] = s, x, y
-                v.append([p[0] * .5, p[1] * .5, p[2] * .3]); uv.append([(x + 1) / 2, (1 - y) / 2])
+                v.append([p[0] * .5, p[1] * .5, p[2] * deep]); uv.append([(x + 1) / 2, (1 - y) / 2])
             n = len(v) - 4; t = np.array([[0, 1, 2], [0, 2, 3]]) + n
             p = np.array(v); g = np.cross(p[t[0, 1]] - p[t[0, 0]], p[t[0, 2]] - p[t[0, 0]])
             f += (t if g[ax] * s > 0 else t[:, ::-1]).tolist()
@@ -148,6 +148,41 @@ def test_a_scrap_of_the_next_panel_is_not_part_of_the_outline():
     assert (no_scraps(both) == m).all()
     pair = m.copy(); pair[20:180, 120:140] = True                              # a second part of the thing stays
     assert (no_scraps(pair) == pair).all() and not no_scraps(np.zeros((9, 9), bool)).any()
+    many = np.zeros((200, 200), bool); many[5::20, 5::20] = True              # a hundred loose pieces, none of them a scrap
+    assert (no_scraps(many) == many).all()
+
+
+def test_a_view_with_a_scrap_beside_it_keeps_its_say(tmp_path):
+    run(tmp_path)
+    a = np.asarray(Image.open(tmp_path / "front.png")).copy()
+    a = np.pad(a, [(0, 0), (0, 300), (0, 0)]); a[140:150, 560:570] = 255       # on its own this makes the front twice as wide
+    Image.fromarray(a).save(tmp_path / "front.png")
+    _, rep = match(tmp_path)
+    assert rep["views"]["front"]["used"] and rep["views"]["front"]["fit"] > .95
+
+
+def said(n, paint, shift, x, spread=.01):
+    """n pairs at about one place: a paint colour (Lab) and how far the drawing is from it"""
+    g = np.random.default_rng(1)
+    P = np.array(paint) + g.normal(0, .3, (n, 3))
+    return P, P + [0, *shift], np.array(x) + g.normal(0, spread, (n, 3))
+
+
+def test_a_few_right_pixels_are_not_moved_by_the_rest_of_the_model():
+    """too few pairs to outvote the whole model's shift, yet already as drawn: the shift is cut back to nothing"""
+    P, Q, X = (np.concatenate(v) for v in zip(said(4000, [75, 2, 14], [9, -6], [0, 0, 0]), said(5, [75, 2, 14], [0, 0], [.4, 0, 0])))
+    d = shifts(P, Q, X)(np.array([[75., 2, 14]] * 2), np.array([[0., 0, 0], [.4, 0, 0]]))
+    assert np.abs(d[0] - [9, -6]).max() < 1 and np.abs(d[1]).max() < .5        # without the cut-back: about 5
+
+
+def test_the_two_sides_of_a_thin_thing_are_two_places(tmp_path):
+    """an ear pink inside and cream outside, painted one colour"""
+    block(tmp_path / "ear.glb", picture([75, 2, 14], [75, 2, 14]), deep=.005); m = Mesh(tmp_path / "ear.glb")
+    side = [spots(m)[np.abs(m.FN[[(m.F == i).any(1).argmax() for i in range(len(m.V))]] @ [0, 0, z] - 1) < .1].mean(0) for z in (1, -1)]
+    assert np.linalg.norm(side[0] - side[1]) > AREA
+    P, Q, X = (np.concatenate(v) for v in zip(said(600, [75, 2, 14], [12, -4], side[0]), said(600, [75, 2, 14], [0, 0], side[1])))
+    d = shifts(P, Q, X)(np.array([[75., 2, 14]] * 2), np.array(side))
+    assert d[0, 0] > 8 and d[1, 0] < 4
 
 
 def test_strength(tmp_path):
@@ -198,3 +233,10 @@ def test_which_views_have_a_say():
     assert not fits(.99, 0., 1., (1.7, 1))                                     # drawn much wider than the mesh
     assert not fits(.99, 0., 1., (1, 1.7))                                     # or much narrower
     assert fits(.99, 0., 1., (1.6, 1))
+
+
+def test_texels_beside_a_seam_lie_where_the_seam_does(tmp_path):
+    """a texel no triangle covers has the place of its nearest neighbour, not the model's middle"""
+    block(tmp_path / "b.glb", picture([75, 2, 14], [45, 50, 30])); m = Mesh(tmp_path / "b.glb"); m.UV = m.UV * .5
+    at = texel_spots(m)
+    assert (np.linalg.norm(at, axis=-1) > .15).all()

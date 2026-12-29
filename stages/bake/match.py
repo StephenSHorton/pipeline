@@ -53,7 +53,7 @@ NEAR = 4.      # ... unless the gap between the outlines (area between them over
                # other bench's mesh fits
 CLOSE = .85    # ... and this share of both outlines lies within 2 pixels of the other (benches .88 to .94), so a thin part
                # missed by more than its own width does not count as near
-SCRAP = .02    # a loose piece of a cut-out smaller than this share of it is not part of the thing
+SCRAP = .02    # a loose piece of a cut-out smaller than this share of its largest piece is not part of the thing
 REACH = 4.     # Lab distance over which paint colours count as about the same
 BLUR = 3.      # pixels of 160
 OTHER = 25.    # a hue this far off is another part, not the same one shifted
@@ -158,12 +158,12 @@ def wmedian(v, w):
 
 
 def no_scraps(shown):
-    """a cut-out's outline without loose pieces under SCRAP of it: the tip of the next panel's tail beside a dog made its
-    front twice as wide, so that it fitted nothing"""
+    """a cut-out's outline without loose pieces under SCRAP of its largest: the tip of the next panel's tail beside a dog made its
+    front twice as wide, so that it fitted nothing. Against the largest, so a thing drawn as many small pieces keeps them"""
     piece, n = label(shown, np.ones((3, 3)))
     size = np.bincount(piece.ravel(), minlength=n + 1)
     size[0] = 0
-    return (size >= SCRAP * size.sum())[piece] & shown
+    return (size >= SCRAP * size.max())[piece] & shown
 
 
 def pairs(m, doc, folder, front):

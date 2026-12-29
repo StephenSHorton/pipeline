@@ -1768,7 +1768,10 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   drawn hue at a pale lightness and reads pinkish beige, and its drawn red cheek stays paler than drawn. A side drawn at an angle still has no say.
   Never further is the aim, not a promise: the cut-back is worked out for each place before places are blended, and where two parts meet the paint is
   sometimes paired with the wrong one (worst area 9 further, on the truck). And a hue the drawing's own light throws on one side now
-  comes through faintly: a grey can drawn with one side in blue shade is a little bluer there.
+  comes through faintly: a grey can drawn with one side in blue shade is a little bluer there, and of a cart's two brown wheels the one
+  drawn in blue shade turns blue-grey. The pig's flanks and back, drawn cream with pink low down, turn paler and creamier than the one pink of before.
+- **What the cut-back is worth:** little on most models, since a place's own shift is seldom wrong: without it 3 areas instead of 2 end
+  further off on the horse, 37 instead of 35 on a new dog. It is kept for a small part that already is as drawn, beside a large one that is not.
 
 ## Open (not decided)
 

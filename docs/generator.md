@@ -882,7 +882,8 @@ cut back where it would take that colour there further from the drawing than the
 takes the shift of that colour over the whole model. The light end is raised to the drawing's, never lowered, and dark paint
 stays as dark as it is.
 
-A hue the drawing's light throws on one whole side can now come through faintly, which one shift a colour did not let it.
+A hue the drawing's light throws on one whole side can now come through faintly, which one shift a colour did not let it: a
+cart's wheel drawn in blue shade is blue-grey on that side only.
 
 Until 2026-12-28 a colour had one shift for the whole model. The generator paints areas alike that were drawn differently: a
 horse's cream mane and pink body came out one cream, and the body, being larger, turned the mane pink (D69).
@@ -894,7 +895,7 @@ horse's cream mane and pink body came out one cream, and the body, being larger,
 - `maps/match.json` has `areas`: how far the paint's hue was from the drawing's before and after, averaged over places, how many
   ended more than 1 further off (`further`) and by how much the worst did.
 - No model, no licence, no lock: one to two minutes on a busy Mac. Unwrap's lines, the parts and the bake read its paint.
-- Loose scraps of a cut-out (under 0.02 of it) are left out of its outline: the tip of the next panel's tail made a dog's front
+- Loose scraps of a cut-out (under 0.02 of its largest piece, so a thing drawn as many small pieces keeps them) are left out of its outline: the tip of the next panel's tail made a dog's front
   view look twice as wide, so it fitted nothing and had no say.
 - A drawn view fits when it shares 0.75 of its outline's area with the mesh, or when the gap between the two outlines is at
   most 4 px (in 160) and 0.85 of both lies within 2 px of the other. The gap is the area between the outlines over their
