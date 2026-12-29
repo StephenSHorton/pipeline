@@ -8,6 +8,8 @@ Reads EXPORT_DIR/master.glb + asset.json and the s&box folder (default EXPORT_DI
 - files: every file manifest.json lists exists with its bytes and sha256, and nothing else is in the folder
 - obj: parsed here; triangle count, positions (inches back to metres, the turn undone), normals, UVs (v flipped back)
   and winding all match the master; feet on the floor, Y is up
+- fbx (a rigged master, D67): the same from the FBX, and its bones, weights, bind pose, and the skin in every frame of
+  every clip against the master (check_rig.py)
 - textures: decoded here; size = master x upscale, every upscale x upscale block is one colour, and that colour
   equals the master's texel after the documented conversion (glTF channel rules applied here, not imported)
 - vmat / vmdl: parsed here; shader, every texture/model/material path resolves inside the folder, metalness agrees
@@ -32,6 +34,8 @@ from PIL import Image
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "master"))
+sys.path.insert(0, str(HERE))
+from check_rig import check_fbx  # noqa: E402
 from glb import GLB  # noqa: E402  (the master's reader only; nothing from export_sbox)
 
 M_TO_IN = 1 / 0.0254
@@ -110,39 +114,10 @@ def parse_vmat(text: str) -> dict:
     return {m.group(1): m.group(2) for m in re.finditer(r'^\s*(\w+)\s+"([^"]*)"', text, re.M)}
 
 
-def check(export_dir: Path, out: Path, rerun: bool = False) -> Report:
-    r = Report()
-    asset, g, P, N, UV, F, mat, maps = master_data(export_dir)
-    man = json.loads((out / "manifest.json").read_text())
-    s = man["settings"]
-
-    # files -----------------------------------------------------------------------------------------------------
-    listed = set(man["files"]) | {"manifest.json"}
-    on_disk = {str(p.relative_to(out)) for p in out.rglob("*") if p.is_file()}
-    bad = [p for p, d in man["files"].items() if not (out / p).is_file()
-           or hashlib.sha256((out / p).read_bytes()).hexdigest() != d["sha256"] or (out / p).stat().st_size != d["bytes"]]
-    r.add("files", not bad and on_disk == listed,
-          f"{len(listed)} files, hashes match" if not bad and on_disk == listed else
-          f"hash/size mismatch {bad}; unlisted {sorted(on_disk - listed)}; missing {sorted(listed - on_disk)}")
-    r.add("reads_master", man["read"]["master.glb"] == hashlib.sha256((export_dir / asset["master"]["file"]).read_bytes()).hexdigest(),
-          "manifest names this master's sha256")
-
-    # mesh ------------------------------------------------------------------------------------------------------
-    objp = man["mesh"]["file"]
-    V, VT, VN, FC = parse_obj((out / objp).read_text())
-    r.add("obj_triangles", len(FC) == len(F), f"{len(FC)} triangles (master {len(F)})")
-    front = (asset.get("axes") or {}).get("front", "+z")
-    deg = {"+z": 0, "-z": 180, "+x": 270, "-x": 90}.get(front, 0) if s["turn"] == "to_front" else 0
-    r.add("turn", man["mesh"]["turned_degrees_about_y"] == deg,
-          f"front {front}, turn {s['turn']}: {deg} degrees about Y (manifest {man['mesh']['turned_degrees_about_y']})")
-    th = np.radians(deg)
-    Rm = np.array([[np.cos(th), 0, np.sin(th)], [0, 1, 0], [-np.sin(th), 0, np.cos(th)]]).round(12)
-    scale = s["units_per_metre"]
-    r.add("units", abs(scale - M_TO_IN) < 1e-9, f"{scale} units per metre (inches: {M_TO_IN})")
+def check_obj(r: Report, path: Path, man: dict, P, N, UV, F, Rm, scale: float, grow: float, tall: float) -> None:
     # corner by corner: the OBJ's corner -> master corner, through the faces
-    tall = P[:, 1].max() - P[:, 1].min()
-    grow = man["height_m"] / tall if "height_m" in man else 1.0  # the real height over the master's own, worked out here
-    scale *= grow
+    V, VT, VN, FC = parse_obj(path.read_text())
+    r.add("obj_triangles", len(FC) == len(F), f"{len(FC)} triangles (master {len(F)})")
     if "height_m" in man:
         got = (V[:, 1].max() - V[:, 1].min()) / M_TO_IN
         r.add("height", abs(got - man["height_m"]) < 1e-6, f"stands {got:.5f} m ({got * M_TO_IN:.3f} in); real height {man['height_m']} m")
@@ -164,6 +139,44 @@ def check(export_dir: Path, out: Path, rerun: bool = False) -> Report:
     ext = V.max(0) - V.min(0)
     r.add("obj_up_y", abs(ext[1] - tall * scale) < 1e-3 and abs(V[:, 1].min()) < 0.5 * max(grow, 1),
           f"Y extent {ext[1]:.2f} in = master height; lowest point y = {V[:, 1].min():.3f} in (feet on the floor)")
+
+
+def check(export_dir: Path, out: Path, rerun: bool = False) -> Report:
+    r = Report()
+    asset, g, P, N, UV, F, mat, maps = master_data(export_dir)
+    man = json.loads((out / "manifest.json").read_text())
+    s = man["settings"]
+
+    # files -----------------------------------------------------------------------------------------------------
+    listed = set(man["files"]) | {"manifest.json"}
+    on_disk = {str(p.relative_to(out)) for p in out.rglob("*") if p.is_file()}
+    bad = [p for p, d in man["files"].items() if not (out / p).is_file()
+           or hashlib.sha256((out / p).read_bytes()).hexdigest() != d["sha256"] or (out / p).stat().st_size != d["bytes"]]
+    r.add("files", not bad and on_disk == listed,
+          f"{len(listed)} files, hashes match" if not bad and on_disk == listed else
+          f"hash/size mismatch {bad}; unlisted {sorted(on_disk - listed)}; missing {sorted(listed - on_disk)}")
+    r.add("reads_master", man["read"]["master.glb"] == hashlib.sha256((export_dir / asset["master"]["file"]).read_bytes()).hexdigest(),
+          "manifest names this master's sha256")
+
+    # mesh ------------------------------------------------------------------------------------------------------
+    objp = man["mesh"]["file"]
+    rigged = bool(g.J.get("skins"))
+    r.add("mesh_file", objp.endswith(".fbx" if rigged else ".obj"), f"{'rigged' if rigged else 'no rig'}: {objp}")
+    front = (asset.get("axes") or {}).get("front", "+z")
+    deg = {"+z": 0, "-z": 180, "+x": 270, "-x": 90}.get(front, 0) if s["turn"] == "to_front" else 0
+    r.add("turn", man["mesh"]["turned_degrees_about_y"] == deg,
+          f"front {front}, turn {s['turn']}: {deg} degrees about Y (manifest {man['mesh']['turned_degrees_about_y']})")
+    th = np.radians(deg)
+    Rm = np.array([[np.cos(th), 0, np.sin(th)], [0, 1, 0], [-np.sin(th), 0, np.cos(th)]]).round(12)
+    scale = s["units_per_metre"]
+    r.add("units", abs(scale - M_TO_IN) < 1e-9, f"{scale} units per metre (inches: {M_TO_IN})")
+    tall = P[:, 1].max() - P[:, 1].min()
+    grow = man["height_m"] / tall if "height_m" in man else 1.0  # the real height over the master's own, worked out here
+    scale *= grow
+    if rigged and objp.endswith(".fbx"):
+        check_fbx(r, out, man, asset, g, N, UV, F, Rm, grow)
+    elif not rigged and objp.endswith(".obj"):
+        check_obj(r, out / objp, man, P, N, UV, F, Rm, scale, grow, tall)
 
     # textures --------------------------------------------------------------------------------------------------
     exp = expected_maps(mat, maps, s["normal_green"], s.get("roughness_input") == "gloss")
@@ -205,7 +218,7 @@ def check(export_dir: Path, out: Path, rerun: bool = False) -> Report:
     r.add("vmat_roughness_scale", vm.get("g_flRoughnessScaleFactor", "1.000") == "1.000", "roughness exponent 1 (factor baked into texels)")
 
     vmdl = (out / Path(objp).with_suffix(".vmdl")).read_text()
-    fn = re.findall(r'filename = "([^"]+)"', vmdl)
+    fn = re.findall(r'\bfilename = "([^"]+)"', vmdl)
     gm = re.findall(r'global_default_material = "([^"]+)"', vmdl)
     sc = re.findall(r"import_scale = ([\d.]+)", vmdl)
     r.add("vmdl", fn == [objp] and gm == [man["material"]["file"]] and sc == ["1.0"]
@@ -222,7 +235,8 @@ def check(export_dir: Path, out: Path, rerun: bool = False) -> Report:
     if rerun:
         with tempfile.TemporaryDirectory(dir=HERE) as tmp:
             sets = [f"--set={kk}={json.dumps(v)}" for kk, v in s.items()]
-            cmd = [sys.executable, "-B", str(HERE / "export_sbox.py"), str(export_dir), "--out", tmp, *sets]
+            cmd = [sys.executable, "-B", str(HERE / "export_sbox.py"), str(export_dir), "--out", tmp, *sets,
+                   *(["--height", repr(man["height_m"])] if "height_m" in man else [])]
             p = subprocess.run(cmd, capture_output=True, text=True)
             diff = [f for f in listed if not (Path(tmp) / f).is_file() or (Path(tmp) / f).read_bytes() != (out / f).read_bytes()]
             r.add("rerun_identical", p.returncode == 0 and not diff,

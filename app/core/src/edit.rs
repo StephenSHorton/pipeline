@@ -1486,7 +1486,7 @@ fn save_locked(svc: &Service, s: &mut Session, a: &Value, ctx: &Ctx) -> Result<V
     Ok(answer)
 }
 
-/// What `edit_save` says of the new version's game files (D52, D53).
+/// What `edit_save` says of the new version's game files (D52, D67).
 fn files_words(rigged: bool) -> String {
     let mut w = "being written now for every engine, in the background: list_versions shows files.state \"writing\", \
                  then \"right\", or \"failed\" with the reason (the version stays saved either way)"
@@ -1494,7 +1494,7 @@ fn files_words(rigged: bool) -> String {
     if rigged {
         w.push_str(&format!(
             "; Unreal and Roblox get one animated .glb with its bones and every clip. {}",
-            crate::service::SBOX_RIGGED
+            crate::service::SBOX_UNTRIED
         ));
     }
     w

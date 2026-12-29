@@ -448,7 +448,7 @@ def gait(rig: Rig, name: str, speed_scale: float = 1.0, crouch_budget: float = 0
         turn(local, sk, "chest", Q.axis(Y, -yaw * 0.6))
         turn(local, sk, "chest", Q.axis(X, pitch * 0.5))
         lag = int(round(0.08 * GAIT_FPS))
-        nod = np.radians(g["nod"]) * np.roll(front_dy, lag) / max(bob, 1e-9)
+        nod = np.radians(g["nod"]) * front_dy[(np.arange(F + 1) - lag) % F] / max(bob, 1e-9)  # round the loop: its last key is its first
         turn(local, sk, "neck_1", Q.axis(X, -nod * 0.6))
         turn(local, sk, "head", Q.axis(X, nod * 0.9))
         # the shoulder blades swing with the front legs (a horse's straight fore leg reaches by its shoulder, not

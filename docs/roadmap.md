@@ -398,7 +398,7 @@ D28).
 
 | Engine | Exporter |
 |---|---|
-| **s&box** | Material and textures; `.obj`/GLB for static props, keeping the Y-up/+Z-front rule from pipeline-legacy:scripts/psx_lowpoly.py. Rigs: FBX, today through a Blender the user installed (pipeline-legacy:scripts/rig_fbx.py → `scripts/blender/fbx_check.py`), until the FBX open question is decided. |
+| **s&box** | Material and textures; `.obj`/GLB for static props, keeping the Y-up/+Z-front rule from pipeline-legacy:scripts/psx_lowpoly.py. Rigs: one FBX we write ourselves (D67). |
 | **Unreal** | Normal map with the green channel flipped; ORM packed (R occlusion, G roughness, B metallic). |
 | **Roblox** | `SurfaceAppearance` maps. |
 
@@ -512,7 +512,7 @@ with the 3D core.
 | Judge renderer: Jolteon, or the extended legacy viewer? | M3 |
 | PSX texture size per asset class | Decided 2026-12-16 (D28): no rule; the person picks, new assets start at 512 px |
 | Nearest filtering per engine | M10 |
-| FBX for rigs: keep Blender for that one step, or build FBX export into the fork? The skin-tokens.cpp licence also needs checking before rigging is ported. | Its own card, after M10 |
+| FBX for rigs | Decided 2026-12-28 (D67): our own writer, `stages/export/fbx.py` |
 | DINOv3 licence for the default generator | Decided 2026-12-13 (D22): the user accepts it in the app before any download |
 | App shell | M13: decided, Tauri 2 (D15) |
-| skin-tokens.cpp licence (rigging port) | The FBX-for-rigs card, before rigging is ported |
+| skin-tokens.cpp licence (rigging port) | Before rigging is ported |

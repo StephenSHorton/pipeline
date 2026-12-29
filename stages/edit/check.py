@@ -35,6 +35,8 @@ TOUCH = 0.012             # share of height: a foot under this is on the ground
 UNDER = 0.004             # share of height a foot may sink (the PSX mesh's sole is not flat)
 RESTING = 0.0015          # share of height: a paw point this close to where it stands planted is on the ground (a paw
                           # rolling off its toes lifts its heel points past this at once)
+JOIN_TURN = 15.0          # degrees a second: a bone's turn may change speed by this much across a loop's join, unseen
+JOIN_MOVE = 0.03          # share of height a second: the same for a bone's place
 STRETCH = 1.8             # an edge longer than this many times its rest length is a warn
 
 
@@ -92,6 +94,64 @@ class Player:
                 ov.setdefault(node, {})[path] = list(v[f])
             out.append(ov)
         return times, out
+
+
+def turn_of(a, b) -> np.ndarray:
+    """The turn from quaternion a to b, the short way: its axis, as long as its degrees."""
+    q = Q.mul(Q.inv(Q.norm(a)), Q.norm(b))
+    q = -q if q[3] < 0 else q
+    s = np.linalg.norm(q[:3])
+    return q[:3] * (np.degrees(2 * np.arctan2(s, q[3])) / s if s > 1e-12 else 0.0)
+
+
+def join_speed(pl: Player, times, ovs, H: float) -> list[dict]:
+    """The bones whose speed changes suddenly where a loop's end meets its start, the worst first: the pose may meet and the
+    motion still hitch. A sudden change is one that is JOIN_TURN / JOIN_MOVE more than the changes just before and after it
+    lead to, and larger than either (a quick move that runs over the join changes speed as much on both sides of it).
+    Method: loop_check.py of EL4CTEO's blender-skills (MIT; NOTICE), here in speeds, on each bone in its parent. Ours: a
+    foot is set down with just such a jerk, and a gait may start at one; so a jerk that the same bone, or its twin on the
+    other side, also makes elsewhere in the clip is the motion's own and no fault of the join. Those two are compared over
+    steps of three keys, so that one that falls between two keys counts as much as one that falls on a key."""
+    n = len(times) - 1  # steps; the last pose is the first again
+    if n < 4:
+        return []
+    dt = float(times[-1] - times[0]) / n
+
+    def jerk(v, k, m, rotation):
+        """(jerk, the larger change beside it) at key k, over steps of m keys, round the loop."""
+        P = [v[(k + i * m) % n] for i in (-2, -1, 0, 1, 2)]
+        s = np.array([turn_of(x, y) if rotation else (y - x) / H for x, y in zip(P, P[1:])]) / (m * dt)
+        c = np.diff(s, axis=0)
+        return float(np.linalg.norm(c[1] - (c[0] + c[2]) / 2)), float(np.linalg.norm(c[[0, 2]], axis=1).max())
+
+    m = min(3, n // 4)
+    said = {}
+    for j in pl.joints:
+        for path, unit, most in (("rotation", "degrees/s", JOIN_TURN), ("translation", "of its height/s", JOIN_MOVE)):
+            if path not in ovs[0].get(j, {}):
+                continue
+            v = np.array([np.asarray(o.get(j, {}).get(path, pl.nodes[j].get(path)), float) for o in ovs])
+            turn = path == "rotation"
+            here, beside = jerk(v, 0, 1, turn)
+            said[(pl.names[j], path)] = {"here": here if here > beside else 0.0, "unit": unit, "most": most, "wide": jerk(v, 0, m, turn)[0],
+                                         "own": max((jerk(v, k, m, turn)[0] for k in range(2 * m, n - 2 * m + 1)), default=0.0)}
+    out = {}
+    for (bone, path), w in said.items():
+        twin = bone[:-1] + {"l": "r", "r": "l"}[bone[-1]] if bone.endswith(("_l", "_r")) else bone
+        own = max(w["own"], said.get((twin, path), w)["own"])
+        over = w["here"] / w["most"]
+        if over > 1 and w["wide"] > 1.5 * own and over > out.get(bone, {"over": 0})["over"]:
+            out[bone] = {"bone": bone, "change": round(w["here"], 3), "unit": w["unit"], "over": round(over, 2)}
+    return sorted(out.values(), key=lambda w: -w["over"])
+
+
+def join_words(bad: list[dict]) -> str:
+    if not bad:
+        return "every bone keeps its speed across the loop's join"
+    w = bad[0]
+    said = f"{w['change']:.0f} {w['unit']}" if w["unit"].startswith("deg") else f"{w['change']:.0%} {w['unit']}"
+    more = f", and {len(bad) - 1} more" if len(bad) > 1 else ""
+    return f"the pose meets but the motion jerks at the loop's join: {w['bone']} changes speed by {said} there{more}; ease the ends alike"
 
 
 def check(path) -> dict:
@@ -153,6 +213,9 @@ def check(path) -> dict:
              "lowest_cm": round(low_all * 100, 2), "body_lowest_cm": round(body_low * 100, 2), "feet": {}}
         name = anim["name"]
         row("ok" if seam < 1e-4 else "FAIL", name, f"loop seam {seam * 1000:.3f} mm")
+        if ex.get("loop", moving) and seam < 1e-4:
+            c["join"] = join_speed(pl, times, ovs, H)
+            row("warn" if c["join"] else "ok", name, join_words(c["join"]))
         if moving and "speed_m_per_s" not in ex:
             row("FAIL", name, "a walking clip with no speed in its extras")
         fl, il = np.unravel_index(np.argmin(Xs[:, :, 1]), Xs.shape[:2])

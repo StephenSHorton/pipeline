@@ -26,7 +26,7 @@ import { ViewControls } from "../kit/view-controls/ViewControls";
 import { assetWords, checksToRead, makePin, waitingName, waitingWords } from "../kit/words";
 import { useShell } from "./App";
 import { notes, useNote } from "./notes";
-import { assetHash, attempt, besideRetry, canRedraw, checkItems, doingWords, goBackTo, heard, nextNumber, pickPair, putOn, robloxNote, samePath, saying, stepLine, stepsDone, tileState } from "./logic";
+import { asksForFiles, assetHash, attempt, besideRetry, canRedraw, checkItems, doingWords, goBackTo, heard, nextNumber, pickPair, putOn, robloxNote, samePath, saying, sboxNote, stepLine, stepsDone, tileState } from "./logic";
 
 /** The bytes of the model a version shows, read once per file. */
 function useModel(asset: string, m: VersionModel | null | undefined): ArrayBuffer | null {
@@ -178,6 +178,7 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
   const [stopping, setStopping] = useState(false);
   const [items, setItems] = useState<CheckItem[]>([]);
   const [roblox, setRoblox] = useState<string | undefined>();
+  const [sbox, setSbox] = useState<string | undefined>();
   const [detail, setDetail] = useState<RunDetail | null>(null);
   // the version a redraw stops: the screen goes on to the one made in its place as soon as that starts
   const [redrawing, setRedrawing] = useState<number | null>(null);
@@ -294,25 +295,26 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
   const engineAt = nowV?.engine_files_at ?? (nowV?.files?.state === "right" ? "written" : null);
 
   // a finished version with no game files and nothing writing them (an edit saved before they were written by themselves,
-  // D52) gets them once, when it is shown; a failure is said by the core and not tried again by itself
+  // D52), or a rigged one without its s&box files (D67), gets them once, when it is shown; a failure is said by the core
   const firstAsked = useRef(new Set<string>());
   const nowDone = nowV?.state === "done";
-  const nowHasFiles = nowV?.files != null || !!nowOut?.export.some((e) => e.files > 0);
+  const nowAsks = asksForFiles(nowV?.files, !!nowOut?.export.some((e) => e.files > 0));
   useEffect(() => {
-    if (now == null || !nowDone || nowHasFiles || !nowOut) return;
+    if (now == null || !nowDone || !nowAsks || !nowOut) return;
     const key = `${asset}#${now}`;
     if (firstAsked.current.has(key)) return;
     firstAsked.current.add(key);
     a.write_files(asset, now)
       .catch(() => undefined)
       .finally(() => setRev((r) => r + 1));
-  }, [a, asset, now, nowDone, nowHasFiles, nowOut]);
+  }, [a, asset, now, nowDone, nowAsks, nowOut]);
   useEffect(() => {
     setRoblox(undefined);
+    setSbox(undefined);
     if (!nowDir || !stem || !engineAt) return;
-    a.read_file(`${nowDir}/export/${stem}/roblox/manifest.json`, asset)
-      .then((b) => setRoblox(robloxNote(JSON.parse(new TextDecoder().decode(b)))))
-      .catch(() => undefined);
+    const manifest = (e: Engine) => a.read_file(`${nowDir}/export/${stem}/${e}/manifest.json`, asset).then((b) => JSON.parse(new TextDecoder().decode(b)));
+    manifest("roblox").then((m) => setRoblox(robloxNote(m))).catch(() => undefined);
+    manifest("sbox").then((m) => setSbox(sboxNote(m))).catch(() => undefined);
   }, [a, asset, nowDir, stem, engineAt]);
 
   // the step line and its bar: only while this asset's make runs
@@ -640,7 +642,7 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
                   n: now,
                   engines: nowOut.export.filter((e) => e.files > 0).map((e) => e.engine as Engine),
                   at: engineAt,
-                  after: { roblox },
+                  after: { roblox, sbox },
                   onOpen: async (e) => {
                     shell.say(null);
                     const open = () =>
@@ -663,7 +665,7 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
                           shell.say(null);
                           // said here: the row of buttons answers its own presses only
                           void open().then((r) => {
-                            const text = [r && !r.opened && `The files are in ${r.folder}.`, r && e === "roblox" && roblox].filter(Boolean).join(" ");
+                            const text = [r && !r.opened && `The files are in ${r.folder}.`, r && e === "roblox" && roblox, r && e === "sbox" && sbox].filter(Boolean).join(" ");
                             if (text) shell.say({ kind: "info", text });
                           });
                         } } });

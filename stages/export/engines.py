@@ -7,14 +7,12 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import struct
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 EXPORTERS = {"sbox": "export_sbox.py", "unreal": "export_unreal.py", "roblox": "export_roblox.py"}
-# An exporter's exit code for "this engine gets no files for this model, by decision": not a failure (D52, D53). Its
-# last line of stderr says why in plain words. rewrite.py writes the other engines and leaves this one's folder out.
-NOT_MADE = 3
 MIN_M, MAX_M = 0.01, 1000.0  # the same range as app/core/src/height.rs
 INCH = 0.0254
 
@@ -85,9 +83,14 @@ def _glb_extent(path: Path) -> float:
 
 def measured(eng: str, out: Path) -> float:
     """How tall the mesh in an engine's written folder stands, in metres, read back from the file in that engine's own unit:
-    inches for s&box, metres for Unreal (its importer makes them centimetres), studs for Roblox."""
+    inches for s&box (a rigged model's FBX: centimetres and the .vmdl's scale, D67), metres for Unreal (its importer makes them centimetres), studs for Roblox."""
     man = json.loads((out / "manifest.json").read_text())
     s = man["settings"] if eng != "unreal" else {}
+    if eng == "sbox" and man["mesh"]["file"].endswith(".fbx"):
+        import fbx_read
+        ys = fbx_read.read(out / man["mesh"]["file"]).points[:, 1]
+        scale = float(re.findall(r"^\s*scale = ([\d.]+)", next(out.glob("models/**/*.vmdl")).read_text(), re.M)[0])
+        return float(ys.max() - ys.min()) * scale / s["units_per_metre"]
     if eng == "sbox":
         ys = [float(line.split()[2]) for line in (out / man["mesh"]["file"]).read_text().splitlines() if line.startswith("v ")]
         return (max(ys) - min(ys)) / s.get("units_per_metre", 1 / INCH)

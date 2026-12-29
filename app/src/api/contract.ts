@@ -91,7 +91,7 @@ export type FilesSize = {
   problem: string | null;
   /** The tool's own words then, for Details. */
   details: string | null;
-  /** An engine that gets no files for this version by decision, in the core's words (a rigged model's s&box, D53). */
+  /** Files this version can have and has not yet, in the core's words (a rigged one saved before s&box took rigs, D67); `write_files` writes them. */
   note: string | null;
 };
 

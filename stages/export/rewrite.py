@@ -4,12 +4,10 @@ exporters and nothing else, from the master that is there. No model runs, nothin
 
     python -B rewrite.py VERSION_DIR --stem STEM [--height METRES] --settings FILE
 
-Again: every engine folder that is there is written again (at --height; without it, at the master's own size).
+Again: every engine folder that is there is written again (at --height; without it, at the master's own size). A rigged
+version saved before s&box had files for rigs (D67) gets its s&box folder now, if the settings name s&box.
 First time (a version with no engine folder yet, such as one an AI edit saved): the exporters the settings name
 (`exporters`, as bin/make-asset runs them), at --height when the asset has one.
-
-An exporter that answers engines.NOT_MADE (a rigged model for s&box, D53) is not a failure: that engine's folder is left
-out and its words are printed in the result's `not_made`. Only when no engine is written does the run fail.
 
 All or nothing. The export folder is copied beside itself, the exporters write into the copy, each engine's mesh is read back
 and measured, and only then do the two folders change places in one step. Whatever goes wrong before that, the old files are
@@ -33,7 +31,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from engines import EXPORTERS, NOT_MADE, command, height_arg, measured, stands  # noqa: E402
+from engines import EXPORTERS, command, height_arg, measured, stands  # noqa: E402
 
 RENAME_SWAP = 2  # <sys/stdio.h>
 KEPT = ("master.glb", "asset.json")
@@ -102,6 +100,9 @@ def rewrite(version: Path, stem: str, height: float | None, settings: dict) -> d
         # every one that is there, also one the settings no longer name: none keeps another size than the rest
         engines = [e for e in EXPORTERS if (here / e).is_dir()]
         first = not engines
+        if not first and "sbox" not in engines and "sbox" in settings.get("exporters", list(EXPORTERS)):
+            if json.loads((here / "asset.json").read_text()).get("rig"):
+                engines.insert(0, "sbox")
         if first:
             engines = [e for e in settings.get("exporters", list(EXPORTERS)) if e in EXPORTERS]
             if not engines:
@@ -111,21 +112,14 @@ def rewrite(version: Path, stem: str, height: float | None, settings: dict) -> d
             subprocess.run(["/bin/cp", "-cpR", here, new], check=True, capture_output=True, text=True)
             runs = [(e, subprocess.Popen([str(c) for c in command(sys.executable, e, new, settings, height)],
                                          stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)) for e in engines]
-            failed, not_made = [], {}
+            failed = []
             for e, p in runs:
                 said = p.communicate()[1].strip().splitlines()
-                if p.returncode == NOT_MADE:
-                    # by decision, not a failure: no folder for this engine (an old one would have another master's files)
-                    not_made[e] = said[-1].split(": ", 1)[-1] if said else "not made for this model"
-                    drop(new / e)
-                elif p.returncode:
+                if p.returncode:
                     # the copy is gone by the time this is read: the folder it was made from is the one to look at
                     failed.append(f"{e}: {said[-1].replace(str(new), str(here)) if said else f'stopped with {p.returncode}'}")
             if failed:
                 raise SystemExit("; ".join(failed))
-            engines = [e for e in engines if e not in not_made]
-            if not engines:
-                raise SystemExit("; ".join(f"{e}: {w}" for e, w in not_made.items()))
             tall = {e: measured(e, new / e) for e in engines}
             wrong = [f"{e} stands {tall[e]:.4f} m" for e in engines if height is not None and not stands(e, new / e, height)]
             if wrong:
@@ -135,7 +129,7 @@ def rewrite(version: Path, stem: str, height: float | None, settings: dict) -> d
             swap(new, here)
         finally:
             drop(new)
-        return {"height": height, "measured_m": tall, "first": first, "written": engines, "not_made": not_made}
+        return {"height": height, "measured_m": tall, "first": first, "written": engines}
     finally:
         os.close(door)
 

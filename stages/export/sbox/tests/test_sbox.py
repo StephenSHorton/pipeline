@@ -207,8 +207,7 @@ def test_unsupported_masters_refused(tmp_path, what):
     elif what == "sha":
         asset_edit = lambda a: a["master"].update(sha256="0" * 64)  # noqa: E731
     d = make_master(tmp_path, edit, asset_edit=asset_edit)
-    # a rig is not a failure: no s&box files, by decision (D53), with the engines' "not made" code
-    assert run(d, tmp_path / "o") == (3 if what == "rig" else 1)
+    assert run(d, tmp_path / "o") == 1  # "rig": said to be rigged, and has no skin
     assert not (tmp_path / "o").exists()
 
 
