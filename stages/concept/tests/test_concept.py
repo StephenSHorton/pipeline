@@ -740,7 +740,7 @@ def test_a_pale_tail_over_the_line_goes_back_to_its_animal():
 
 def test_views_no_straight_line_can_part_are_each_whole(tmp_path, capsys, monkeypatch):
     """The crocodile: the left view's snout reached over the back view's tail, and the tail under the snout."""
-    tail, snout = (20, 90, 200), (200, 30, 160)
+    tail, snout = (20, 90, 200), (28, 24, 26)  # near black: smooth and dark, but no shadow
     im = sheet_of(animal)
     d = ImageDraw.Draw(im)
     d.rectangle((150, 440, 290, 455), fill=tail)  # the back view's, 34 px into the left view's quarter

@@ -78,6 +78,7 @@ PALE_EDGE = 2.0  # ... beside the subject, with an edge (levels a pixel) where i
 #                  0.2 to 0.9 on strips of floor along a panel's edge
 LEVEL_BLOCK, LEVEL_ROWS, LEVEL_COLS = 8, 1, 28  # local ground level: median of blocks this big, over a flat window (a floor changes by row)
 SHADE_HUE, SHADE_STEP = 60, 45  # as SMOOTH_HUE and SMOOTH_STEP, for a drawn shadow: bluer than the ground (a bench's 44), with a steep edge
+SHADE_DARK = 0.4  # ... and no darker than this against the ground (that bench's 0.57): a black tail is no shadow
 SCRAP = 0.001  # of a panel: a smaller piece never moves the line between two views (specks, a hair of horizon)
 REACH = 0.01  # of a panel's side: a subject this far over the line has crossed it
 LINK = 0.02  # ... and a loose piece this near a neighbour's subject, and twice nearer to it than to its own, is the neighbour's
@@ -267,7 +268,7 @@ def whole_views(rgb: np.ndarray, fg: np.ndarray, boxes: dict, key: dict) -> dict
             if (rim & beside[at]).any() and (not free.any() or np.median(step[at][free]) >= PALE_EDGE):
                 seen[at] |= piece
     # smooth and ground-coloured: floor or a shadow in the mask, never "cut off"; darker than the ground, it never moves a line
-    floor = _floor(rgb, key, SHADE_STEP, dark=0.0, hue=SHADE_HUE)
+    floor = _floor(rgb, key, SHADE_STEP, dark=SHADE_DARK, hue=SHADE_HUE)
     shade = floor & (px.mean(-1) <= level + 2)
 
     cell = np.zeros((h, w), np.int8)
