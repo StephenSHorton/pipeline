@@ -35,6 +35,9 @@ case "$*" in
   *delight/look_ok.py*) [ -z "${FAKE_INFER_FAILS:-}" ] || exit 1;;
   *delight/fuse.py*) echo "light of run $(wc -l < "$FLOW_LOG")" > "$out"; echo "$out" > "$report"; for a; do [ "$prev" = --gain ] && echo g > "$a"; prev=$a; done;;
   *delight/finish.py*) echo "$*" > "$out"; echo "$*" > "$report";;
+  *bends.py*) [ -n "${FAKE_NO_JOINTS:-}" ] && exit "$FAKE_NO_JOINTS"; echo '{"rings": []}' > "$out";;
+  *" --rings "*|"reduce "*) sides=0; crossing=0; case "$*" in *--rings*) sides="${FAKE_SIDES:-6}"; crossing="${FAKE_CROSSING:-0}"; [ -n "${FAKE_RINGS_FAIL:-}" ] && { echo half > "$out"; exit 1; };; esac
+    echo "cut $sides" > "$out"; [ -d "$(dirname "$report")" ] && echo '{"result": {"triangles": 1106, "reached": true, "pieces": 1, "open_edges": 0, "crowded_edges": 0, "crossing_triangles": '"$crossing"', "rings": [{"sides": '"$sides"'}]}}' > "$report";;
   *delit.sh*) set -- $*; w=$4; mkdir -p "$w"; echo '{}' > "$w/finish.json";;
 esac
 exit 0
@@ -271,9 +274,9 @@ def test_generator_runs_concept_generate_source(tmp_path, tools):
     a = gen_asset(tmp_path)
     p, lines = gen_run(a, tools, "--stop-after", "reduce")
     assert p.returncode == 0, p.stdout + p.stderr
-    assert steps(lines) == ["run.py", "run.py", "source.py", "reduce"]
+    assert steps(lines) == ["run.py", "run.py", "source.py", "reduce", "bends.py", "reduce"]
     out = a / "out"
-    con, gen, src, red = lines
+    con, gen, src, red, *_ = lines
     assert "concept/run.py" in con and f"--out {out}/concept --key " in con
     assert "--seed 1418210377 --size 1152 --background #C8C8C8 --redraws 1 --prompt a hen" in con
     assert f"--reference {a}/reference.png --brief-file {tmp_path}/set.json" in con
@@ -290,7 +293,7 @@ def test_match_reads_the_drawing_and_feeds_the_bake(tmp_path, tools):
     (a / "p.json").write_text('{"parts": []}')
     p, lines = gen_run(a, tools, "--stop-after", "bake")
     assert p.returncode == 0, p.stdout + p.stderr
-    assert steps(lines) == ["run.py", "run.py", "source.py", "delit.sh", "match.py", "parts.py", "reduce", "unwrap", "bake", "bake", "bake"]
+    assert steps(lines) == ["run.py", "run.py", "source.py", "delit.sh", "match.py", "parts.py", "reduce", "bends.py", "reduce", "unwrap", "bake", "bake", "bake"]
     out, by = a / "out", {s: l for s, l in zip(steps(lines), lines)}
     assert (f"--in {out}/paint_unlit.glb --views {out}/generate/generate.json --front=+z --strength 1 "
             f"--out {out}/paint_matched.glb --report {out}/maps/match.json") in by["match.py"]
@@ -716,3 +719,38 @@ def test_the_real_height_reaches_only_the_exporters(tmp_path, tools):
     (a / "height.json").write_text('{"metres": "tall", "by": "you"}')
     p, lines = run(a, tools)
     assert p.returncode == 0 and lines == plain and "is not a height" in p.stdout
+
+
+# ---- rings of edges where an animal bends (docs/decisions.md D68)
+
+def test_an_animal_is_cut_again_with_rings_where_it_bends(tmp_path, tools):
+    a = asset(tmp_path, kind="animal", photo=None, unspill=0)
+    p, lines = run(a, tools, "--stop-after", "unwrap")
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert steps(lines) == ["source.py", "reduce", "bends.py", "reduce", "unwrap"]
+    first, second = (l for l in lines if l.startswith("sculta reduce"))
+    assert second == f"{first} --rings {a}/out/maps/rings.json", "the same cut in all else"
+    assert "--words thing" in lines[2]
+    assert (a / "out/cut.glb").read_text() == "cut 6\n" and "1 rings of edges kept" in p.stdout
+
+
+@pytest.mark.parametrize("fault,said", [({"FAKE_NO_JOINTS": "3"}, None), ({"FAKE_NO_JOINTS": "1"}, "the joints could not be read"),
+                                        ({"FAKE_SIDES": "0"}, "only 0 of 1 rings"), ({"FAKE_CROSSING": "2"}, "more crossing triangles"),
+                                        ({"FAKE_RINGS_FAIL": "1"}, "could not be made")])
+def test_with_no_certain_joints_or_a_worse_cut_the_first_cut_stays(tmp_path, tools, fault, said):
+    a = asset(tmp_path, kind="animal", photo=None, unspill=0)
+    p, lines = run(a, tools, "--stop-after", "unwrap", **fault)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert (a / "out/cut.glb").read_text() == "cut 0\n" and steps(lines)[-1] == "unwrap"
+    assert json.loads((a / "out/maps/reduce.json").read_text())["result"]["rings"][0]["sides"] == 0, "the report is the kept cut's"
+    assert not (a / "out/maps/rings.json").exists()
+    assert said is None or (said in p.stdout and "stays as it is" in p.stdout)
+
+
+def test_other_kinds_and_other_fronts_are_cut_once(tmp_path, tools):
+    a = asset(tmp_path, kind="vehicle", photo=None, unspill=0)
+    p, lines = run(a, tools, "--stop-after", "reduce")
+    assert steps(lines) == ["source.py", "reduce"] and "[rings]" not in p.stdout
+    (tmp_path / "log.txt").unlink()
+    p, lines = run(a, tools, "--stop-after", "reduce", "--set", "kind=animal", "--set", "front=-z")
+    assert steps(lines) == ["source.py", "reduce"] and "faces +z" in p.stdout

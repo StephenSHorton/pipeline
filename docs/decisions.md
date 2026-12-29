@@ -1744,6 +1744,37 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   ticks 2.6 degrees at the join. Looking at why the trot first did showed a real slip: the head's nod held still for
   one key and made up for it at the join. That is fixed (`motion.py`).
 
+### D68. An animal's cut keeps rings of edges where its legs bend
+
+- **Problem:** `sculta reduce` cut to 1,106 triangles before any skeleton exists, so a bend got whatever edges fell there: 10 to 44
+  triangles near a joint, in no order. The owner approved keeping joint rings.
+- **Decision:** make-asset cuts an animal twice. The first cut is the old one. `stages/edit/bends.py` reads the joints off it with the
+  body reader `rig_auto` uses, and the second cut must keep a loop of edges in each of 18 planes: three round each wrist and
+  hock, one on each fore leg under the elbow, two at the top of each hind leg. Same total, no new setting, nothing for any one animal.
+- **How:** the reducer cuts each loop into the cleaned dense mesh and keeps it. Its points move only within the plane, its edges are
+  never flipped, and it keeps at least six sides (`reduce.rs`, `rings`). The head weighs twice as much (`holds`), so it does not pay.
+- **When unsure, the first cut stays**, byte for byte, and a `[rings]` line says why: no four matching legs, a model that does not
+  face +z, a quarter of the rings lost, or more open, crowded or crossing edges than before. Every other kind is cut once.
+- **Measured** on the dog, horse and pig, 1,106 triangles, the same texture size and paint, then today's rig, skin and Walk, against the old cut:
+
+  | | triangles near a wrist or hock | wrist's cut area kept in the bend (left, right) | outline off the source | head's outline | most stretch |
+  |---|---|---|---|---|---|
+  | dog | 28 to 44, now 33 to 56 | 0.79, 0.75, now 0.99, 0.95 | 1.18%, now 1.32% | 0.82%, now 0.85% | 1.85x, now 2.16x |
+  | horse | 28 to 33, now 47 to 53 | 0.83, 0.81, now 0.79, 0.84 | 1.57%, now 1.71% | 1.11%, now 1.15% | 1.98x, now 1.86x |
+  | pig | 26 to 40, now 29 to 50 | 0.69, 0.72, now 0.78, 0.92 | 0.96%, now 1.09% | 0.67%, now 0.66% | 2.15x, now 2.23x |
+
+- **What it buys:** the dog's hocks bend in a curve instead of a corner and its stifles no longer crease; the dog's and pig's wrists stay
+  fuller. The horse gains least: its left hock creases a little more than before. At the size of the whole animal the walk looks nearly the same.
+- **What it costs:** the outline is 9% to 14% further from the source, mostly between the leg tops and the body. That is not chance: the old cut
+  at 1,100 and 1,104 triangles moved it by 3% at most. The most stretch does change by chance (1.72x to 2.10x for the dog's old cut at
+  those counts). The horse's face got a faint line across the muzzle. The reduce step takes about twice as long.
+- **Elbows are not solved.** They bend inside the body, where the leg's skin meets the trunk's, and came out better on some legs and worse
+  on others (the dog's right elbow creases more). A ring in the armpit itself, square or tilted, was tried and left out: it once
+  made a shelf, and short edges across that seam stretched up to 3.1x.
+- **Tried and left out:** reading the joints on the dense mesh (still running after two minutes when it was stopped); rings closer
+  together (they pinch the hock); two rings a joint instead of three; no second ring under the stifle (the crease came back).
+- **Untested:** any animal but these three, a budget other than 1,107, other clips than Walk, and a make through the running app.
+
 ## Open (not decided)
 
 - **Triangle count per asset class.** Settled for six kinds by D34; a finer split (a small prop against a large one) is open.

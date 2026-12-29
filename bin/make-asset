@@ -16,6 +16,8 @@ examples/hen/ is a worked example). Paths in settings.json are relative to ASSET
   match     the paint's hues back to the approved drawing's            stages/bake/match.py        (setting match)
   parts     per-part roughness map onto the paint                      stages/bake/parts.py        (setting parts)
   reduce    dense shape -> low-poly cut                                sculta reduce
+            an animal is cut twice: its joints are read off the first cut (stages/edit/bends.py) and the second keeps
+            rings of edges there, at the same triangle count; with no certain joints the first cut stays (D68)
   unwrap    texel-exact UVs, turned to the paint's lines               sculta unwrap
   bake      normal, occlusion, colour (+ roughness) from the paint     sculta bake, three reliefs
   inspect   the three GLBs checked from the file alone                 stages/judge/inspect.py
@@ -301,6 +303,40 @@ def estimate_light(paint: Path, out: Path, work: Path, strength: str, extra: dic
         rec.write_text(json.dumps({"version": 1, "key": key, "files": {f: sha256_file(work / f) for f in ("lit_off.glb", "key")}}, indent=2) + "\n")
 
 
+def ring_cut(cmd: list, out: Path, stem: str, front: str, py: str) -> None:
+    """Cut an animal again with rings of edges kept where it bends, in place of the cut that is there. That one stays, byte
+    for byte, when no joints are certain or the second is not as sound, and a line says which (D68)."""
+    cut, report, rings = out / "cut.glb", out / "maps/reduce.json", out / "maps/rings.json"
+    if front != "+z":
+        print("  note  [rings] no rings of edges at the joints: they are read only from a model that faces +z. The cut stays as it is", flush=True)
+        return
+    code = subprocess.run([str(c) for c in (py, "-B", ST / "edit/bends.py", cut, "--out", rings, "--words", stem)]).returncode
+    if code or not rings.is_file():
+        if code != 3:  # 3: it said itself that no joints are certain
+            print("  warn  [rings] the joints could not be read, so the cut has no rings of edges there. The cut stays as it is", flush=True)
+        return
+    keep = {f: f.read_bytes() for f in (cut, report)}
+    first = json.loads(keep[report])["result"]
+    cmd = [*cmd, "--rings", rings]
+    print("+", " ".join(str(c) for c in cmd), flush=True)
+    why = "the second cut could not be made" if subprocess.run([str(c) for c in cmd]).returncode else None
+    if why is None:
+        now = json.loads(report.read_text())["result"]
+        made = [r["sides"] > 0 for r in now.get("rings", [])]
+        worse = [k.replace("_", " ") for k in ("open_edges", "crowded_edges", "crossing_triangles", "pieces") if now[k] > first[k]]
+        if sum(made) * 4 < 3 * len(made) or not made:
+            why = f"only {sum(made)} of {len(made)} rings could be cut"
+        elif worse or (first["reached"] and not now["reached"]):
+            why = f"it has more {' and '.join(worse)}" if worse else "it needs too many triangles"
+    if why:
+        for f, data in keep.items():
+            f.write_bytes(data)
+        rings.unlink()
+        print(f"  warn  [rings] the cut with rings of edges at the joints was not used: {why}. The cut stays as it is", flush=True)
+    else:
+        print(f"  ok    [rings] {sum(made)} rings of edges kept where the legs bend, {now['triangles']:,} triangles as before", flush=True)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("asset", type=Path)
@@ -467,8 +503,12 @@ def main(argv=None) -> int:
         mapcheck = ["--roughness-map"]
 
     if on("reduce"):
-        run([sculta, "reduce", "--in", SHAPE, "--faces", num(faces), "--dent", num(S["dent"]), "--dent-sky", num(S["dent_sky"]),
-             "--slit", num(S["slit"]), "--out", OUT / "cut.glb", "--report", maps / "reduce.json"])
+        cmd = [sculta, "reduce", "--in", SHAPE, "--faces", num(faces), "--dent", num(S["dent"]), "--dent-sky", num(S["dent_sky"]),
+               "--slit", num(S["slit"]), "--out", OUT / "cut.glb", "--report", maps / "reduce.json"]
+        run(cmd)
+        (maps / "rings.json").unlink(missing_ok=True)
+        if kind == "animal":
+            ring_cut(cmd, OUT, stem, S["front"], py)
     if on("unwrap"):
         # the lines come from the paint the bake reads. The app can cut before that paint is cleaned (its Reduce stage alone):
         # then from the paint as it came, where the lines run the same way

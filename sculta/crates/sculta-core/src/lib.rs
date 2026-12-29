@@ -45,6 +45,16 @@ pub mod texel_uv;
 pub mod uv;
 pub mod uv_policy;
 
+/// How many threads a long pass may use: the processor's, or `SCULTA_THREADS` when that is set to fewer. No result depends on it.
+pub(crate) fn threads() -> usize {
+    if cfg!(target_arch = "wasm32") {
+        return 1;
+    }
+    let all = std::thread::available_parallelism().map_or(1, usize::from);
+    let most = std::env::var("SCULTA_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(all);
+    most.clamp(1, all)
+}
+
 pub use analytic::{AnalyticSurface, SurfaceRef, MIN_ANALYTIC_CURVED_SEGS};
 pub use export_opts::{ExportSettings, GlbOptions};
 pub use features::{CylindricalFeature, MeshFeatures, PlanarRegion, WallThicknessReport};

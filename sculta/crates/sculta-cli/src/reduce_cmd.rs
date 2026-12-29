@@ -1,11 +1,11 @@
 //! `sculta reduce`: cut a dense mesh down to a small triangle budget while keeping its outline.
 
-use sculta_core::reduce::{reduce_mesh_watched, ReduceOptions};
+use sculta_core::reduce::{reduce_mesh_watched, HoldSpec, ReduceOptions, RingSpec};
 use std::path::Path;
 
 pub const USAGE: &str = "--in DENSE.(glb|obj|stl) --faces N --out CUT.(glb|obj|stl) [--report JSON] \
 [--silhouette W] [--views N] [--thin P] [--thin-size S] [--thin-cap X] [--dent S] [--dent-sky X] [--slit S] [--tilt S] [--hidden X] [--crumb S] [--hole S] \
-[--tunnel S] [--round S] [--max-fold DEG] [--min-shape Q] [--refine N] [--keep-pieces] [--steps DIR] [--json]\n\n  \
+[--tunnel S] [--round S] [--max-fold DEG] [--min-shape Q] [--refine N] [--rings FILE] [--keep-pieces] [--steps DIR] [--json]\n\n  \
 Sizes (S) are shares of the bounding box diagonal.\n  \
 --silhouette  weight of the outline over all viewing directions; 1 = as much as the whole surface, 0 = off\n  \
 --thin        extra weight for thin parts, (thin-size / thickness)^P, at most --thin-cap; 0 = off\n  \
@@ -19,11 +19,43 @@ Sizes (S) are shares of the bounding box diagonal.\n  \
 --round       give round parts (wheels, posts, barrels) even sides first: as many (8 to 16) as keep each side within\n  \
               S of its circle at 1,000 triangles (a wider gap at fewer triangles, by the square root); 0 = off\n  \
 --refine      rounds of refitting, edge flips and triangle moves after the collapse\n  \
+--rings       keep loops of edges where the model bends: a JSON file {\"rings\": [{\"at\": [x, y, z], \"normal\": [x, y, z],\n  \
+              \"reach\": R, \"sides\": N}], \"hold\": [{\"a\": [x, y, z], \"b\": [x, y, z], \"radius\": R, \"weight\": W}]}, in glTF's axes\n  \
+              (Y up) and the model's units. A ring goes round `at`, no further from it than `reach`, with at least N sides;\n  \
+              surface within `radius` of a hold's line weighs W times as much\n  \
 --keep-pieces never drop a whole piece, even when the pieces alone need more than --faces\n  \
 --steps       save the mesh after each pass to this folder, and print what each pass took";
 
 fn number<T: std::str::FromStr>(flag: &str, value: &str) -> Result<T, String> {
     value.parse().map_err(|_| format!("{flag} got '{value}', which is not a valid number"))
+}
+
+/// The loops and holds of a `--rings` file, turned from glTF's axes (Y up) to ours (Z up, front -Y).
+fn read_rings(path: &str) -> Result<(Vec<RingSpec>, Vec<HoldSpec>), String> {
+    let bad = |what: &str| format!("--rings {path}: {what}");
+    let text = std::fs::read_to_string(path).map_err(|e| bad(&e.to_string()))?;
+    let doc: serde_json::Value = serde_json::from_str(&text).map_err(|e| bad(&e.to_string()))?;
+    let list = |key: &str| match doc.get(key) {
+        None => Ok(Vec::new()),
+        Some(v) => v.as_array().cloned().ok_or_else(|| bad(&format!("{key} must be a list"))),
+    };
+    let place = |v: &serde_json::Value, key: &str| -> Result<[f64; 3], String> {
+        let a: Vec<f64> = v[key].as_array().map(|a| a.iter().filter_map(serde_json::Value::as_f64).collect()).unwrap_or_default();
+        if let [x, y, z] = a[..] { Ok([x, -z, y]) } else { Err(bad(&format!("{key} must be three numbers"))) }
+    };
+    let size = |v: &serde_json::Value, key: &str| v[key].as_f64().ok_or_else(|| bad(&format!("{key} must be a number")));
+    let rings = list("rings")?
+        .iter()
+        .map(|r| {
+            let sides = r["sides"].as_u64().ok_or_else(|| bad("sides must be a whole number"))? as usize;
+            Ok(RingSpec { at: place(r, "at")?, normal: place(r, "normal")?, reach: size(r, "reach")?, sides })
+        })
+        .collect::<Result<_, String>>()?;
+    let holds = list("hold")?
+        .iter()
+        .map(|h| Ok(HoldSpec { a: place(h, "a")?, b: place(h, "b")?, radius: size(h, "radius")?, weight: size(h, "weight")? }))
+        .collect::<Result<_, String>>()?;
+    Ok((rings, holds))
 }
 
 /// Run the command. An error carries the process exit code: 2 for bad usage, 1 for a failed run.
@@ -40,7 +72,7 @@ pub fn run(args: &[String]) -> Result<String, (i32, String)> {
             _ => {
                 let known = [
                     "--in", "--out", "-o", "--report", "--steps", "--faces", "--silhouette", "--views", "--thin", "--thin-size",
-                    "--thin-cap", "--dent", "--dent-sky", "--slit", "--tilt", "--hidden", "--crumb", "--hole", "--tunnel", "--round", "--max-fold", "--min-shape", "--refine",
+                    "--thin-cap", "--dent", "--dent-sky", "--slit", "--tilt", "--hidden", "--crumb", "--hole", "--tunnel", "--round", "--max-fold", "--min-shape", "--refine", "--rings",
                 ];
                 if !known.contains(&flag) {
                     return Err(usage(format!("unknown argument '{flag}' for `sculta reduce`. Run `sculta help reduce`.")));
@@ -52,6 +84,7 @@ pub fn run(args: &[String]) -> Result<String, (i32, String)> {
                     "--out" | "-o" => out = Some(value.clone()),
                     "--report" => report = Some(value.clone()),
                     "--steps" => steps = Some(value.clone()),
+                    "--rings" => (opts.rings, opts.holds) = read_rings(value).map_err(usage)?,
                     "--faces" => faces = Some(number(flag, value).map_err(usage)?),
                     "--silhouette" => opts.silhouette = number(flag, value).map_err(usage)?,
                     "--views" => opts.views = number(flag, value).map_err(usage)?,
@@ -132,6 +165,13 @@ pub fn run(args: &[String]) -> Result<String, (i32, String)> {
             p.axis[1],
             p.axis[2]
         );
+    }
+    if !rep.rings.is_empty() {
+        let kept: Vec<String> = rep.rings.iter().filter(|r| r.sides > 0).map(|r| r.sides.to_string()).collect();
+        text += &format!("\nkept {} of {} rings of edges, sides {}", kept.len(), rep.rings.len(), kept.join(" "));
+        for (i, r) in rep.rings.iter().enumerate().filter(|(_, r)| r.sides == 0) {
+            text += &format!("\nring {} was not made: {}", i + 1, r.why.as_deref().unwrap_or("an edge of it was lost"));
+        }
     }
     if rep.specks_dropped > 0 {
         text += &format!(

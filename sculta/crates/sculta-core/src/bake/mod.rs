@@ -973,7 +973,7 @@ fn in_parallel<R: Send>(n: usize, f: impl Fn(usize) -> Option<R> + Sync) -> Vec<
 
 /// The same, handing out `block` numbers at a time.
 fn in_blocks<R: Send>(n: usize, block: usize, f: impl Fn(usize) -> Option<R> + Sync) -> Vec<R> {
-    let workers = if cfg!(target_arch = "wasm32") { 1 } else { std::thread::available_parallelism().map_or(1, |x| x.get()) };
+    let workers = crate::threads();
     if workers <= 1 {
         return (0..n).filter_map(f).collect();
     }

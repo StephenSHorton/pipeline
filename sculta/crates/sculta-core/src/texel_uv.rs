@@ -1038,7 +1038,7 @@ fn pack(islands: &[Island], turns: &[Turn], scale: f64, opt: &TexelUvOptions) ->
     }
     let run = |attempt: usize| pack_once(islands, &shapes, attempt, opt);
     // The first try that works wins, whichever thread finishes first.
-    let threads = if cfg!(target_arch = "wasm32") { 1 } else { std::thread::available_parallelism().map_or(1, usize::from) };
+    let threads = crate::threads();
     if threads == 1 || opt.pack_tries == 1 {
         return (0..opt.pack_tries).find_map(run).map(|points| Placed { points, lined });
     }

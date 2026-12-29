@@ -80,7 +80,7 @@ one entry command runs them in order for an asset folder.
 
 **An asset folder** holds the inputs (`shape.glb` dense unpainted, `paint.glb` dense painted, `photo.png`), the
 asset's `settings.json` (overrides of `stages/flow.json`) and any per-asset files it names. `bin/make-asset ASSET_DIR`
-runs, in this order: unspill, delight (opt-in), match (generated assets: the hues back to the drawing's), parts, `sculta reduce`, `sculta unwrap`, `sculta bake` (three reliefs),
+runs, in this order: unspill, delight (opt-in), match (generated assets: the hues back to the drawing's), parts, `sculta reduce` (an animal twice: the second cut keeps rings of edges where its legs bend, D68), `sculta unwrap`, `sculta bake` (three reliefs),
 inspect, master (+ check), the s&box, Unreal and Roblox exporters, and optionally the independent checker. Output goes
 to `ASSET_DIR/out/`, the export to `ASSET_DIR/out/export/<stem>/`. Tool paths are machine settings from the
 environment (`PY`, `SCULTA`, `MARIGOLD_PY`, `MARIGOLD_MODELS`, `PIPELINE_MIKK`, `PIPELINE_JOLTEON`), never asset

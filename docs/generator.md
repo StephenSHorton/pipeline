@@ -1420,6 +1420,13 @@ of them at 2,000). **Not done:** at 1,107 the front left wheel's outer face has 
 the hub's sunk pit closes, and the faces are less flat than in the first try; at 2,000 the front hubs keep a small pit. Only the truck has round parts found, so it is the only
 evidence for all of this.
 
+**Rings of edges where an animal bends** (2026-12-28, decisions.md D68). For kind `animal`, make-asset cuts as before, reads the joints off that cut
+(`stages/edit/bends.py`, `maps/rings.json`) and runs `sculta reduce` again with `--rings`: each ring is a plane in which a loop of edges is cut into the
+cleaned dense mesh and then kept, with at least six sides, while everything else is reduced to the same total. The report's `rings` says how many sides each
+kept, or why it was not made. No certain joints, a model that does not face +z, a second cut that lost a quarter of its rings or came out with more open,
+crowded or crossing edges: the first cut stays, byte for byte, and a `[rings]` line in the log says which. Every other kind is cut once, as before. An older `sculta` has no
+`--rings`: it refuses, and the first cut stays. The reduce step of an animal takes about twice as long. `SCULTA_THREADS` limits the threads sculta uses.
+
 **An older `sculta` still does the old thing.** The app's `sculta` setting (`SCULTA` for make-asset) wins over the checkout's `target/release/sculta`. If it points at a build from before
 this change, a make runs the old reducer and nothing says so: `sculta reduce --help` lists `--hidden` in a new build. Clear the setting to use the checkout's.
 

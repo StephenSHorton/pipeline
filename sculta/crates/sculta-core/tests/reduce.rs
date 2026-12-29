@@ -2,7 +2,7 @@
 
 use sculta_core::math::Vec3;
 use sculta_core::ops::decimate_mesh;
-use sculta_core::reduce::{reduce_mesh, ReduceOptions};
+use sculta_core::reduce::{reduce_mesh, HoldSpec, ReduceOptions, RingSpec};
 use sculta_core::{Material, MeshInvariants, PolyMesh};
 use std::f64::consts::{PI, TAU};
 
@@ -689,4 +689,71 @@ fn a_wheel_end_on_an_axle_is_left_as_it_is() {
     let part = &rep.round_parts[0];
     assert!(part.flat_ends == 1 && part.held_ends == 1, "{part:?}");
     assert_eq!(rep.crossing_triangles, 0, "{rep:?}");
+}
+
+/// A tapered limb along Z, slightly rippled, on a ball: a body with one leg.
+fn body_with_a_limb() -> PolyMesh {
+    let down = Vec3::new(0.0, 0.0, -1.0);
+    ball(200, 200, Vec3::ZERO, move |d| 1.0 + 2.2 * (-(d.dot(down).clamp(-1.0, 1.0).acos() / 0.11).powi(4)).exp() + 0.004 * (40.0 * d.x).sin())
+}
+
+fn ring(z: f64, reach: f64) -> RingSpec {
+    RingSpec { at: [0.0, 0.0, z], normal: [0.0, 0.0, 1.0], reach, sides: 6 }
+}
+
+/// Sides of the closed loop of edges that lies in the plane at `z`: 0 when there is none.
+fn sides_at(m: &PolyMesh, z: f64) -> usize {
+    let on = |v: usize| (m.verts[v].z - z).abs() < 1e-3;
+    let mut ends = std::collections::HashMap::<usize, Vec<usize>>::new();
+    for f in &m.faces {
+        for k in 0..3 {
+            let (a, b) = (f.verts[k], f.verts[(k + 1) % 3]);
+            if on(a) && on(b) {
+                ends.entry(a).or_default().push(b);
+            }
+        }
+    }
+    if ends.is_empty() || ends.values().any(|e| e.len() != 1 && e.len() != 2) { 0 } else { ends.len() }
+}
+
+#[test]
+fn asked_for_rings_stay_through_the_whole_reduction() {
+    let dense = body_with_a_limb();
+    let at = [-1.9, -2.1, -2.3];
+    let (plain, before) = reduce_mesh(&dense, &opts(300), 1).unwrap();
+    let (cut, rep) = reduce_mesh(&dense, &ReduceOptions { rings: at.map(|z| ring(z, 0.6)).to_vec(), ..opts(300) }, 1).unwrap();
+    assert!(at.iter().any(|&z| sides_at(&plain, z) == 0), "the plain cut has no ring at each place");
+    for (r, z) in rep.rings.iter().zip(at) {
+        assert!(r.why.is_none() && r.sides >= 6, "{:?}", rep.rings);
+        assert_eq!(sides_at(&cut, z), r.sides, "the loop at {z} is a closed ring of edges in its plane");
+    }
+    assert!(before.rings.is_empty());
+    assert_eq!(cut.faces.len(), plain.faces.len(), "the rings are paid for out of the same budget");
+    assert_eq!((rep.open_edges, rep.crowded_edges, rep.crossing_triangles, rep.pieces), (0, 0, 0, 1), "{rep:?}");
+    assert!((volume(&cut) / volume(&dense) - 1.0).abs() < 0.03);
+}
+
+#[test]
+fn a_ring_past_the_limb_is_refused_and_changes_nothing() {
+    let dense = body_with_a_limb();
+    let (plain, _) = reduce_mesh(&dense, &opts(300), 1).unwrap();
+    // The first plane cuts the body, the second meets nothing.
+    let (cut, rep) = reduce_mesh(&dense, &ReduceOptions { rings: vec![ring(-0.3, 0.6), ring(-9.0, 0.6)], ..opts(300) }, 1).unwrap();
+    assert!(rep.rings.iter().all(|r| r.sides == 0 && r.why.is_some()), "{:?}", rep.rings);
+    assert_eq!(cut.verts, plain.verts);
+    let bad = ReduceOptions { rings: vec![RingSpec { sides: 2, ..ring(-2.0, 0.6) }], ..opts(300) };
+    assert!(reduce_mesh(&dense, &bad, 1).is_err());
+}
+
+#[test]
+fn a_held_place_gets_more_triangles_from_the_same_budget() {
+    let dense = ball(120, 160, Vec3::ZERO, |d| 1.0 + 0.05 * (9.0 * d.x).sin() * (9.0 * d.y).sin());
+    let hold = HoldSpec { a: [0.0, 0.0, 1.0], b: [0.0, 0.0, 1.0], radius: 0.5, weight: 6.0 };
+    let top = |o: ReduceOptions| {
+        let (cut, rep) = reduce_mesh(&dense, &o, 1).unwrap();
+        assert!(rep.reached);
+        cut.faces.iter().filter(|f| f.verts.iter().map(|&v| cut.verts[v].z).sum::<f64>() / 3.0 > 0.8).count()
+    };
+    let (held, plain) = (top(ReduceOptions { holds: vec![hold], ..opts(300) }), top(opts(300)));
+    assert!(held * 4 > plain * 5, "{held} against {plain}");
 }

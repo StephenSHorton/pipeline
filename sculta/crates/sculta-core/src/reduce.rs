@@ -23,7 +23,12 @@
 //!    way than the dense surface under it: a long triangle that climbs a low step is close to the surface
 //!    everywhere, yet under a light it shows as a sliver.
 //!
-//! Nothing here knows what the model is. All lengths in [`ReduceOptions`] are shares of the bounding
+//! When the caller knows where the model bends ([`ReduceOptions::rings`]), a loop of edges is first cut into the dense
+//! mesh round each bend, and the passes above keep it: a point of a loop only ever moves within the loop's plane, no
+//! edge of a loop is flipped, and a loop is never thinned below its least number of sides. The loops spend triangles of
+//! the same budget, so the rest gets fewer; [`ReduceOptions::holds`] says where it must not.
+//!
+//! Nothing here knows what the model is. All other lengths in [`ReduceOptions`] are shares of the bounding
 //! box diagonal.
 
 use crate::math::{Aabb, Vec3};
@@ -84,6 +89,34 @@ pub struct ReduceOptions {
     /// sides (8 to 16) as keep each side's middle within this of its circle, at 1,000 triangles; at fewer triangles
     /// a wider gap, by the square root. `0` turns it off.
     pub round: f64,
+    /// Loops of edges to keep, such as round an elbow. With none (and no `holds`) the reduction is what it was before they existed, to the bit.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rings: Vec<RingSpec>,
+    /// Places whose surface weighs more than the rest, such as a face that must not pay for the loops.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub holds: Vec<HoldSpec>,
+}
+
+/// A loop of edges to keep where a plane cuts a limb. In the mesh's own units and axes, not shares of the diagonal.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RingSpec {
+    /// A point inside the limb: the loop goes round it.
+    pub at: [f64; 3],
+    /// Square to the loop's plane: the way the limb runs there.
+    pub normal: [f64; 3],
+    /// No point of the loop may lie further from `at` than this: past it the plane cuts more than the limb.
+    pub reach: f64,
+    /// The loop keeps at least this many sides (3 or more).
+    pub sides: usize,
+}
+
+/// A capsule (a ball when `a` is `b`) in which the surface weighs `weight` times as much, easing off outside it over half its radius.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct HoldSpec {
+    pub a: [f64; 3],
+    pub b: [f64; 3],
+    pub radius: f64,
+    pub weight: f64,
 }
 
 impl Default for ReduceOptions {
@@ -108,6 +141,8 @@ impl Default for ReduceOptions {
             drop_pieces: true,
             refine: 8,
             round: 0.0034,
+            rings: Vec::new(),
+            holds: Vec::new(),
         }
     }
 }
@@ -143,8 +178,29 @@ impl ReduceOptions {
         if self.views > 4096 {
             return Err(format!("reduce: views must be at most 4096 (got {})", self.views));
         }
+        for (i, r) in self.rings.iter().enumerate() {
+            let n = Vec3::from_array(r.normal);
+            if r.at.iter().chain(&r.normal).any(|x| !x.is_finite()) || n.len() < 1e-9 || !r.reach.is_finite() || r.reach <= 0.0 || r.sides < 3 {
+                return Err(format!("reduce: ring {} needs a place, a normal, a reach above 0 and at least 3 sides", i + 1));
+            }
+        }
+        for (i, h) in self.holds.iter().enumerate() {
+            if h.a.iter().chain(&h.b).any(|x| !x.is_finite()) || !h.radius.is_finite() || h.radius <= 0.0 || !h.weight.is_finite() || h.weight < 1.0 {
+                return Err(format!("reduce: hold {} needs two places, a radius above 0 and a weight of at least 1", i + 1));
+            }
+        }
         Ok(())
     }
+}
+
+/// What became of one asked-for loop, in the order asked.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct RingMade {
+    /// Sides of the loop in the result; 0 when it was not made.
+    pub sides: usize,
+    /// Why it was not made.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
 }
 
 /// What [`reduce_mesh`] did.
@@ -195,6 +251,9 @@ pub struct ReduceReport {
     pub error_after_refine: f64,
     /// Round parts given sides before the reduction.
     pub round_parts: Vec<RoundPart>,
+    /// One for each of [`ReduceOptions::rings`].
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rings: Vec<RingMade>,
 }
 
 // ------------------------------------------------------------------ small geometry
@@ -270,7 +329,7 @@ fn half_sphere(count: usize) -> Vec<Vec3> {
 fn spread<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let cores = std::thread::available_parallelism().map_or(1, |n| n.get()).min(16);
+        let cores = crate::threads().min(16);
         if cores > 1 && items.len() > 256 {
             let size = items.len().div_ceil(cores);
             return std::thread::scope(|s| {
@@ -1787,6 +1846,226 @@ fn round_parts(w: &mut Work, diag: f64, opts: &ReduceOptions) -> (Vec<RoundPart>
     (parts, hold)
 }
 
+// ------------------------------------------------------------------ loops of edges that are kept
+
+/// How an edge may collapse when loops are kept.
+enum Slide {
+    /// Neither end is on a loop.
+    Free,
+    /// One end is on a loop: the other comes to it.
+    To(Vec3),
+    /// Two neighbours on one loop: anywhere in its plane.
+    Within(Vec3),
+    /// It would break a loop, or leave it too few sides.
+    Never,
+}
+
+/// The loops of edges cut round the bends. Each vertex is on one loop at most.
+#[derive(Clone, Default)]
+struct Loops {
+    /// Loop of each vertex, from 1; 0 or past the end: none.
+    of: Vec<u32>,
+    next: HashMap<usize, usize>,
+    prev: HashMap<usize, usize>,
+    /// Unit normal, least sides, and sides now, of each loop.
+    kept: Vec<(Vec3, usize, usize)>,
+}
+
+impl Loops {
+    fn at(&self, a: usize) -> usize {
+        self.of.get(a).map_or(0, |&k| k as usize)
+    }
+
+    /// The normal of the plane the vertex must stay in.
+    fn plane(&self, a: usize) -> Option<Vec3> {
+        (self.at(a) > 0).then(|| self.kept[self.at(a) - 1].0)
+    }
+
+    /// The edge is a side of a loop.
+    fn side(&self, a: usize, b: usize) -> bool {
+        self.at(a) > 0 && (self.next.get(&a) == Some(&b) || self.prev.get(&a) == Some(&b))
+    }
+
+    fn slide(&self, w: &Work, u: usize, v: usize) -> Slide {
+        match (self.at(u), self.at(v)) {
+            (0, 0) => Slide::Free,
+            (_, 0) => Slide::To(w.v[u]),
+            (0, _) => Slide::To(w.v[v]),
+            (k, _) if self.side(u, v) && self.kept[k - 1].2 > self.kept[k - 1].1 => Slide::Within(self.kept[k - 1].0),
+            _ => Slide::Never,
+        }
+    }
+
+    /// `v` has gone into `u`.
+    fn merge(&mut self, u: usize, v: usize) {
+        let k = self.at(v);
+        if k == 0 {
+            return;
+        }
+        let (Some(p), Some(n)) = (self.prev.remove(&v), self.next.remove(&v)) else { return };
+        self.of[v] = 0;
+        if self.at(u) == 0 {
+            self.of.resize(self.of.len().max(u + 1), 0);
+            self.of[u] = k as u32;
+            self.join(p, u);
+            self.join(u, n);
+        } else {
+            self.kept[k - 1].2 -= 1;
+            if p == u {
+                self.join(u, n);
+            } else {
+                self.join(p, u);
+            }
+        }
+    }
+
+    fn join(&mut self, a: usize, b: usize) {
+        self.next.insert(a, b);
+        self.prev.insert(b, a);
+    }
+
+    /// `m` was put into the edge between `a` and `b`.
+    fn split(&mut self, a: usize, b: usize, m: usize) {
+        if !self.side(a, b) {
+            return;
+        }
+        let k = self.at(a);
+        let (a, b) = if self.next.get(&a) == Some(&b) { (a, b) } else { (b, a) };
+        self.of.resize(self.of.len().max(m + 1), 0);
+        self.of[m] = k as u32;
+        self.join(a, m);
+        self.join(m, b);
+        self.kept[k - 1].2 += 1;
+    }
+
+    /// Cut the asked-for loop into the mesh.
+    fn cut(&mut self, w: &mut Work, spec: &RingSpec) -> Result<usize, &'static str> {
+        let (at, n) = (Vec3::from_array(spec.at), Vec3::from_array(spec.normal).normalized());
+        let high = |p: Vec3| (p - at).dot(n);
+        let above: Vec<bool> = w.v.iter().map(|&p| high(p) >= 0.0).collect();
+        let crossed = |w: &Work, i: usize| w.t[i].iter().any(|&a| above[a]) != w.t[i].iter().all(|&a| above[a]);
+        // Two directions in the plane, to count how often a loop goes round the place.
+        let side = if n.x.abs() < 0.6 { Vec3::new(1.0, 0.0, 0.0) } else { Vec3::new(0.0, 1.0, 0.0) };
+        let e1 = n.cross(side).normalized();
+        let e2 = n.cross(e1);
+        let point = |w: &Work, a: usize, b: usize| {
+            let (ha, hb) = (high(w.v[a]), high(w.v[b]));
+            // Not right at an end: that would leave a triangle with no area.
+            w.v[a] + (w.v[b] - w.v[a]) * (ha / (ha - hb)).clamp(0.05, 0.95)
+        };
+        let mut seen: HashSet<usize> = HashSet::new();
+        let mut best: Option<(f64, Vec<(usize, usize, usize)>)> = None;
+        let mut why = "the plane meets no closed loop round the place";
+        for s in w.live_tris() {
+            if seen.contains(&s) || !crossed(w, s) {
+                continue;
+            }
+            // Walk from triangle to triangle over the edges that run from below to above.
+            let (mut i, mut path, mut closed) = (s, Vec::new(), false);
+            while seen.insert(i) {
+                let t = w.t[i];
+                let Some(k) = (0..3).find(|&k| !above[t[k]] && above[t[(k + 1) % 3]]) else { break };
+                let (a, b) = (t[k], t[(k + 1) % 3]);
+                path.push((i, a, b));
+                let Some((next, _)) = w.left_of(b, a) else { break };
+                if w.on_edge(a, b).len() != 2 {
+                    break;
+                }
+                i = next;
+                closed = i == s;
+            }
+            if !closed || path.len() < spec.sides {
+                continue;
+            }
+            let pts: Vec<Vec3> = path.iter().map(|&(_, a, b)| point(w, a, b)).collect();
+            let far = pts.iter().map(|&p| (p - at).len()).fold(0.0, f64::max);
+            let flat: Vec<(f64, f64)> = pts.iter().map(|&p| ((p - at).dot(e1), (p - at).dot(e2))).collect();
+            let turns: f64 = (0..flat.len())
+                .map(|k| {
+                    let (a, b) = (flat[k], flat[(k + 1) % flat.len()]);
+                    (a.0 * b.1 - a.1 * b.0).atan2(a.0 * b.0 + a.1 * b.1)
+                })
+                .sum();
+            if turns.abs() < std::f64::consts::PI {
+                continue;
+            }
+            if far > spec.reach {
+                why = "the loop runs past the limb, onto the body";
+                continue;
+            }
+            if path.iter().any(|&(_, a, b)| self.side(a, b)) {
+                why = "it would cross another loop";
+                continue;
+            }
+            // The outermost: inside it may lie the wall of a hollow.
+            if best.as_ref().is_none_or(|b| far > b.0) {
+                best = Some((far, path));
+            }
+        }
+        let Some((_, path)) = best else { return Err(why) };
+        self.kept.push((n, spec.sides, path.len()));
+        let (k, base, len) = (self.kept.len() as u32, w.v.len(), path.len());
+        let mut mid: HashMap<(usize, usize), usize> = HashMap::new();
+        for &(_, a, b) in &path {
+            mid.insert((a, b), w.v.len());
+            w.v.push(point(w, a, b));
+            w.vt.push(Ring::new());
+        }
+        self.of.resize(w.v.len(), 0);
+        for j in 0..len {
+            self.of[base + j] = k;
+            self.join(base + j, base + (j + 1) % len);
+        }
+        let m = |a: usize, b: usize| if above[b] { mid[&(a, b)] } else { mid[&(b, a)] };
+        for (i, ..) in path {
+            let (t, src) = (w.t[i], w.src[i]);
+            let ups = t.iter().filter(|&&a| above[a]).count();
+            // The corner that is alone on its side.
+            let Some(o) = (0..3).find(|&o| above[t[o]] == (ups == 1)) else { continue };
+            let (a, b, c) = (t[o], t[(o + 1) % 3], t[(o + 2) % 3]);
+            let (ab, ca) = (m(a, b), m(c, a));
+            w.kill(i);
+            w.push([a, ab, ca], src);
+            // The shorter way across the four-sided rest.
+            if (w.v[ab] - w.v[c]).len_sq() <= (w.v[ca] - w.v[b]).len_sq() {
+                w.push([ab, b, c], src);
+                w.push([ab, c, ca], src);
+            } else {
+                w.push([ab, b, ca], src);
+                w.push([ca, b, c], src);
+            }
+        }
+        Ok(k as usize)
+    }
+
+    /// Sides of loop `k` (from 1) as they lie in the mesh; 0 when an edge of it is missing.
+    fn sides(&self, w: &Work, k: usize) -> usize {
+        let Some(s) = (0..self.of.len()).find(|&a| self.at(a) == k) else { return 0 };
+        let (mut a, mut n) = (s, 0);
+        loop {
+            let Some(&b) = self.next.get(&a) else { return 0 };
+            if w.on_edge(a, b).is_empty() || n > self.of.len() {
+                return 0;
+            }
+            (a, n) = (b, n + 1);
+            if a == s {
+                return n;
+            }
+        }
+    }
+}
+
+/// How much more the surface at `p` weighs for the places that are held.
+fn held(holds: &[HoldSpec], p: Vec3) -> f64 {
+    holds.iter().fold(1.0, |m, h| {
+        let (a, b) = (Vec3::from_array(h.a), Vec3::from_array(h.b));
+        let ab = b - a;
+        let t = ((p - a).dot(ab) / ab.len_sq().max(f64::MIN_POSITIVE)).clamp(0.0, 1.0);
+        let off = ((p - a - ab * t).len() - h.radius) / (0.5 * h.radius);
+        f64::max(m, 1.0 + (h.weight - 1.0) * (1.0 - off).clamp(0.0, 1.0))
+    })
+}
+
 // ------------------------------------------------------------------ grid of triangles for the crossing guard
 
 struct Grid {
@@ -1995,13 +2274,14 @@ struct Collapser<'a> {
     /// Which side of a trial cut each vertex was last found on.
     mark: Vec<u32>,
     marks: u32,
+    loops: Loops,
 }
 
 impl<'a> Collapser<'a> {
-    fn new(w: Work, q: Vec<Quadric>, diag: f64, opts: &'a ReduceOptions) -> Self {
+    fn new(w: Work, q: Vec<Quadric>, diag: f64, opts: &'a ReduceOptions, loops: Loops) -> Self {
         let n = w.v.len();
         let grid = Grid::new(&w, diag);
-        let mut c = Self { q, ver: vec![0; n], heap: BinaryHeap::new(), tickets: HashMap::new(), refused: vec![SmallVec::new(); n], grid, diag, opts, limbs: HashSet::new(), mark: vec![0; n], marks: 0, w };
+        let mut c = Self { q, ver: vec![0; n], heap: BinaryHeap::new(), tickets: HashMap::new(), refused: vec![SmallVec::new(); n], grid, diag, opts, limbs: HashSet::new(), mark: vec![0; n], marks: 0, loops, w };
         c.push_all();
         c
     }
@@ -2023,14 +2303,25 @@ impl<'a> Collapser<'a> {
         (q, best)
     }
 
-    fn push_edge(&mut self, a: usize, b: usize) {
-        let (u, v) = (a.min(b), a.max(b));
+    /// Where the edge may collapse to: nowhere when that would break a loop.
+    fn places(&self, u: usize, v: usize) -> (Quadric, SmallVec<[Vec3; 4]>) {
         let (q, best) = self.target(u, v);
         let (pu, pv) = (self.w.v[u], self.w.v[v]);
-        let mut cost = q.eval((pu + pv) * 0.5).min(q.eval(pu)).min(q.eval(pv));
-        if let Some(p) = best {
-            cost = cost.min(q.eval(p));
-        }
+        let mid = (pu + pv) * 0.5;
+        let at = match self.loops.slide(&self.w, u, v) {
+            Slide::Free => [Some(pu), Some(pv), Some(mid), best].into_iter().flatten().collect(),
+            Slide::To(p) => SmallVec::from_slice(&[p]),
+            Slide::Within(n) => [Some(pu), Some(pv), Some(mid), best.map(|p| p - n * (p - mid).dot(n))].into_iter().flatten().collect(),
+            Slide::Never => SmallVec::new(),
+        };
+        (q, at)
+    }
+
+    fn push_edge(&mut self, a: usize, b: usize) {
+        let (u, v) = (a.min(b), a.max(b));
+        let (q, at) = self.places(u, v);
+        let (pu, pv) = (self.w.v[u], self.w.v[v]);
+        let Some(mut cost) = at.iter().map(|&p| q.eval(p)).reduce(f64::min) else { return };
         cost += (pu - pv).len_sq() * self.diag * self.diag * 1e-12;
         let ticket = self.tickets.entry((u, v)).or_default();
         *ticket += 1;
@@ -2058,6 +2349,7 @@ impl<'a> Collapser<'a> {
 
     fn collapse(&mut self, u: usize, v: usize, p: Vec3) {
         let qv = self.q[v];
+        self.loops.merge(u, v);
         self.q[u].add(&qv);
         self.w.v[u] = p;
         for i in self.w.on_edge(u, v) {
@@ -2106,6 +2398,9 @@ impl<'a> Collapser<'a> {
             return false;
         }
         let ring = [u, v, x];
+        if ring.iter().any(|&a| self.loops.at(a) > 0) {
+            return false;
+        }
         let mut key = ring;
         key.sort_unstable();
         if self.limbs.contains(&key) {
@@ -2254,13 +2549,11 @@ impl<'a> Collapser<'a> {
             match self.w.link(u, v) {
                 Link::Ring(x) if self.cut_ring(u, v, x, rep) => continue,
                 Link::Fine => {
-                    let (q, best) = self.target(u, v);
-                    let (pu, pv) = (self.w.v[u], self.w.v[v]);
-                    let mut at: SmallVec<[(f64, Vec3); 4]> = [Some(pu), Some(pv), Some((pu + pv) * 0.5), best]
-                        .into_iter()
-                        .flatten()
-                        .map(|p| (q.eval(p), p))
-                        .collect();
+                    let (q, places) = self.places(u, v);
+                    let mut at: SmallVec<[(f64, Vec3); 4]> = places.into_iter().map(|p| (q.eval(p), p)).collect();
+                    if at.is_empty() {
+                        continue; // the loop has come down to its least sides since
+                    }
                     at.sort_by(|a, b| a.0.total_cmp(&b.0));
                     // A fallback point must not cost far more than the score the edge was picked for.
                     let limit = at[0].0 * 2.0 + self.diag.powi(2) * 1e-12;
@@ -2392,13 +2685,14 @@ struct Refiner<'a> {
     tilt: f64,
     /// 1 when the triangles face outwards, -1 when the whole mesh is inside out.
     out: f64,
+    loops: Loops,
 }
 
 impl<'a> Refiner<'a> {
-    fn new(w: Work, dense: &'a Dense, diag: f64, opts: &'a ReduceOptions) -> Self {
+    fn new(w: Work, dense: &'a Dense, diag: f64, opts: &'a ReduceOptions, loops: Loops) -> Self {
         let grid = Grid::new(&w, diag);
         let (slit, tilt, out) = ((opts.slit * diag).powi(2), (opts.tilt * diag).powi(2), facing(&w));
-        let mut r = Self { w, grid, dense, diag, opts, on: Vec::new(), err: Vec::new(), back: Vec::new(), slit, tilt, out };
+        let mut r = Self { w, grid, dense, diag, opts, on: Vec::new(), err: Vec::new(), back: Vec::new(), slit, tilt, out, loops };
         r.assign();
         r
     }
@@ -2583,8 +2877,10 @@ impl<'a> Refiner<'a> {
         Trial { cost, back, home }
     }
 
-    /// Move vertex `u` of the patch to where the error is least, in a few steps.
-    fn settle(&self, old: &[usize], new: &mut Patch, u: usize, around: &[usize], samples: &[usize], steps: usize) -> Trial {
+    /// Move vertex `u` of the patch to where the error is least, in a few steps; with `plane`, square to that only.
+    #[allow(clippy::too_many_arguments)]
+    fn settle(&self, old: &[usize], new: &mut Patch, u: usize, around: &[usize], samples: &[usize], steps: usize, plane: Option<Vec3>) -> Trial {
+        let within = |d: Vec3| plane.map_or(d, |n| d - n * d.dot(n));
         let place = |new: &Patch, p: Vec3| -> Patch {
             new.iter().map(|(t, v)| (*t, std::array::from_fn(|k| if t[k] == u { p } else { v[k] }))).collect()
         };
@@ -2594,7 +2890,7 @@ impl<'a> Refiner<'a> {
             let Some(at) = new.iter().find_map(|(t, v)| t.iter().position(|&a| a == u).map(|k| v[k])) else { break };
             let l = (pull.h[0] + pull.h[3] + pull.h[5]) * 1e-3;
             let h = [pull.h[0] + l, pull.h[1], pull.h[2], pull.h[3] + l, pull.h[4], pull.h[5] + l];
-            let Some(d) = solve3(h, pull.g.0 * -1.0) else { break };
+            let Some(d) = solve3(h, pull.g.0 * -1.0).map(within) else { break };
             let reach = new.iter().flat_map(|(_, v)| v.iter().map(|x| (*x - at).len())).fold(0.0, f64::max);
             let d = if d.len() > reach * 0.5 { d * (reach * 0.5 / d.len()) } else { d };
             let mut next = None;
@@ -2628,7 +2924,7 @@ impl<'a> Refiner<'a> {
             }
             if let (Some(at), true) = (at, n > 0.0) {
                 for f in [1.0, 0.6, 0.3] {
-                    let trial = place(new, at + (rim * (1.0 / n) - at) * f);
+                    let trial = place(new, at + within(rim * (1.0 / n) - at) * f);
                     if trial.iter().zip(new.iter()).any(|(a, b)| turned(b.1, a.1)) {
                         continue;
                     }
@@ -2687,7 +2983,7 @@ impl<'a> Refiner<'a> {
             }
             let (around, samples) = (self.around(&old), self.samples(&old));
             let mut new: Patch = old.iter().map(|&i| (self.w.t[i], self.w.pts(i))).collect();
-            let trial = self.settle(&old, &mut new, u, &around, &samples, 3);
+            let trial = self.settle(&old, &mut new, u, &around, &samples, 3, self.loops.plane(u));
             if trial.cost < self.cost_of(&old) * (1.0 - 1e-3) && self.fits(&old, &new) {
                 self.commit(&old, &new, &samples, &trial);
                 moved += 1;
@@ -2700,7 +2996,7 @@ impl<'a> Refiner<'a> {
         let mut flips = 0;
         for (a, b) in self.w.edges() {
             let (Some((i, c)), Some((j, d))) = (self.w.left_of(a, b), self.w.left_of(b, a)) else { continue };
-            if c == d || !self.w.on_edge(c, d).is_empty() {
+            if c == d || !self.w.on_edge(c, d).is_empty() || self.loops.side(a, b) {
                 continue;
             }
             let old = [i, j];
@@ -2726,7 +3022,13 @@ impl<'a> Refiner<'a> {
         let (pu, pv) = (self.w.v[u], self.w.v[v]);
         let (around, samples) = (self.around(&old), self.samples(&old));
         let mut best: Option<(Patch, Trial)> = None;
-        for p in [pu, pv, (pu + pv) * 0.5] {
+        let (at, plane): (SmallVec<[Vec3; 3]>, _) = match self.loops.slide(&self.w, u, v) {
+            Slide::Free => (SmallVec::from([pu, pv, (pu + pv) * 0.5]), None),
+            Slide::To(p) => (SmallVec::from_slice(&[p]), self.loops.plane(u).or(self.loops.plane(v))),
+            Slide::Within(n) => (SmallVec::from([pu, pv, (pu + pv) * 0.5]), Some(n)),
+            Slide::Never => return None,
+        };
+        for p in at {
             let new: Patch = old
                 .iter()
                 .filter(|&&i| !(self.w.t[i].contains(&u) && self.w.t[i].contains(&v)))
@@ -2741,7 +3043,7 @@ impl<'a> Refiner<'a> {
             }
         }
         let (mut new, _) = best?;
-        let trial = self.settle(&old, &mut new, u, &around, &samples, 2);
+        let trial = self.settle(&old, &mut new, u, &around, &samples, 2, plane);
         let bad = old.iter().filter(|&&i| !(self.w.t[i].contains(&u) && self.w.t[i].contains(&v)));
         if bad.zip(&new).any(|(&i, n)| turned(self.w.pts(i), n.1)) {
             return None;
@@ -2757,7 +3059,8 @@ impl<'a> Refiner<'a> {
         let v = |t: [usize; 3]| (t, t.map(|x| if x == m { mid } else { self.w.v[x] }));
         let mut new: Patch = [v([a, m, c]), v([m, b, c]), v([b, m, d]), v([m, a, d])].into_iter().collect();
         let (around, samples) = (self.around(&old), self.samples(&old));
-        let trial = self.settle(&old, &mut new, m, &around, &samples, 3);
+        let plane = if self.loops.side(a, b) { self.loops.plane(a) } else { None };
+        let trial = self.settle(&old, &mut new, m, &around, &samples, 3, plane);
         Some((self.cost_of(&old) - trial.cost, old, new, samples, trial))
     }
 
@@ -2809,6 +3112,7 @@ impl<'a> Refiner<'a> {
                     continue;
                 }
                 self.commit(&old, &new, &samples, &trial);
+                self.loops.merge(u, v);
                 for x in mine {
                     busy[x] = true;
                 }
@@ -2821,7 +3125,9 @@ impl<'a> Refiner<'a> {
             }
             let Some((g, old, new, samples, trial)) = self.plan_split(a, b) else { continue };
             if g > 0.0 && self.fits(&old, &new) {
+                let m = self.w.v.len();
                 self.commit(&old, &new, &samples, &trial);
+                self.loops.split(a, b, m);
                 busy.resize(self.w.v.len(), true);
                 for x in near {
                     busy[x] = true;
@@ -2954,6 +3260,12 @@ pub fn reduce_mesh_watched(mesh: &PolyMesh, opts: &ReduceOptions, op_id: u32, mu
     if !rep.round_parts.is_empty() {
         show(&mut watch, "round", &w);
     }
+    let mut loops = Loops::default();
+    let made: Vec<Result<usize, &str>> = opts.rings.iter().map(|r| loops.cut(&mut w, r)).collect();
+    if !loops.kept.is_empty() {
+        show(&mut watch, "loops", &w);
+    }
+    let hold: Vec<f64> = if hold.len() < w.v.len() { hold.into_iter().chain(std::iter::repeat(0.0)).take(w.v.len()).collect() } else { hold };
     let tree = Tree::new(w.live_tris().map(|i| w.pts(i)).collect());
     let thick = if opts.thin > 0.0 { thickness(&w, &tree, diag) } else { Vec::new() };
     let boost = |a: usize| match thick.get(a) {
@@ -2988,19 +3300,25 @@ pub fn reduce_mesh_watched(mesh: &PolyMesh, opts: &ReduceOptions, op_id: u32, mu
         }
     }
 
+    if !opts.holds.is_empty() {
+        for (a, q) in q.iter_mut().enumerate() {
+            *q = q.scaled(held(&opts.holds, w.v[a]));
+        }
+    }
+
     let dense = (opts.refine > 0).then(|| Dense::new(&w, &q, tree));
-    let mut c = Collapser::new(w, q, diag, opts);
+    let mut c = Collapser::new(w, q, diag, opts, loops);
     show(&mut watch, "weights", &c.w);
     c.run(opts.faces, &mut rep, &mut watch);
-    let mut w = c.w;
+    let (mut w, mut loops) = (c.w, c.loops);
     show(&mut watch, "collapsed", &w);
     if let Some(dense) = &dense {
         // Cutting bumps, closing tunnels and parting sheets can leave bits of their own. The refinement
         // can spend their triangles better.
         drop_crumbs(&mut w, diag, opts, &mut rep);
-        let mut r = Refiner::new(w, dense, diag, opts);
+        let mut r = Refiner::new(w, dense, diag, opts, loops);
         r.run(&mut rep);
-        w = r.w;
+        (w, loops) = (r.w, r.loops);
         show(&mut watch, "refined", &w);
     }
 
@@ -3013,6 +3331,13 @@ pub fn reduce_mesh_watched(mesh: &PolyMesh, opts: &ReduceOptions, op_id: u32, mu
     rep.floor = pieces.iter().map(|p| w.piece_floor(p)).sum();
     rep.triangles = w.count;
     rep.reached = w.count <= opts.faces;
+    rep.rings = made
+        .into_iter()
+        .map(|m| match m {
+            Ok(k) => RingMade { sides: loops.sides(&w, k), why: None },
+            Err(why) => RingMade { sides: 0, why: Some(why.into()) },
+        })
+        .collect();
     let mut grid = Grid::new(&w, diag);
     let tris: Vec<usize> = w.live_tris().collect();
     rep.crossing_triangles = tris.iter().filter(|&&i| grid.crossings(&w, w.t[i], w.pts(i), &[i]) > 0).count();
