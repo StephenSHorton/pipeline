@@ -155,6 +155,14 @@ def posed(m, clip: str | None, times) -> np.ndarray:
     return skin(m, Pw, Qw)
 
 
+def turns(q, t) -> dict:
+    """Turns over time (F, 4) as rx, ry and rz keys at the times t."""
+    R = np.stack([Q.rot(q, e) for e in np.eye(3)], -1)       # columns: the turned axes; q is x, then y, then z
+    a = {"rx": np.arctan2(R[:, 2, 1], R[:, 2, 2]), "ry": -np.arcsin(np.clip(R[:, 2, 0], -1, 1)),
+         "rz": np.arctan2(R[:, 1, 0], R[:, 0, 0])}
+    return {k: [[tt, round(float(v), 5), "linear"] for tt, v in zip(t, np.degrees(np.unwrap(x)))] for k, x in a.items()}
+
+
 def keyed(sk, clip) -> dict:
     """A clip made by code (motion.Clip: local turns and the hips' path) as keys, one a frame, in this file's form."""
     F = len(clip.local) - 1
@@ -164,10 +172,7 @@ def keyed(sk, clip) -> dict:
         q = clip.local[:, j]
         if float(np.degrees(Q.angle(q)).max()) < 1e-3:
             continue
-        R = np.stack([Q.rot(q, e) for e in np.eye(3)], -1)       # columns: the turned axes; q is x, then y, then z
-        turns = {"rx": np.arctan2(R[:, 2, 1], R[:, 2, 2]), "ry": -np.arcsin(np.clip(R[:, 2, 0], -1, 1)),
-                 "rz": np.arctan2(R[:, 1, 0], R[:, 0, 0])}
-        ch[bone] = {k: [[tt, round(float(v), 5), "linear"] for tt, v in zip(t, np.degrees(np.unwrap(a)))] for k, a in turns.items()}
+        ch[bone] = turns(q, t)
     move = clip.hips_t - (sk.pos[sk.ix("hips")] - sk.pos[sk.ix("root")])
     for i, k in enumerate("xyz"):
         ch.setdefault("hips", {})[k] = [[tt, round(float(v), 6), "linear"] for tt, v in zip(t, move[:, i])]

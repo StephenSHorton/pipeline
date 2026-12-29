@@ -391,9 +391,11 @@ other readers, never opened in s&box). A rigged version saved before that has no
 | `weights` | Rig | `blend`, **`bone`**, **`select`**, **`session`**, **`value`** | everywhere | Set a bone's weight on a selection (changes the model) |
 | `inside_make` | Rig | `maker`, **`session`** | everywhere | Put parts inside the skin (what shows when a game opens the model up), on its own bones (changes the model) |
 | `inside_remove` | Rig | `region`, **`session`** | everywhere | Take the inside parts out: all, or one region's (changes the model) |
+| `stiff` | Rig | `ball`, `joints`, **`session`**, `swing` | everywhere | Cut a model into solid parts that turn on its bones' joints and do not bend: robots, golems, machines (changes the model) |
+| `joint_sweep` | Rig | `joints`, `most`, **`session`** | everywhere | Turn every joint of a stiff model through its travel: where parts hit or a gap opens, and the usable range |
 | `clip` | Animate | `fps`, `loop`, **`name`**, **`seconds`**, **`session`** | everywhere | Add a clip (the clips already there are kept) (changes the model) |
 | `keys` | Animate | **`bone`**, **`channel`**, **`clip`**, **`keys`**, **`session`** | everywhere | Key one channel of one bone in a clip (changes the model) |
-| `walk` | Animate | `back_bend`, `name`, **`session`** | everywhere | Make a walk for a four-legged animal, from its own legs and real size (changes the model) |
+| `walk` | Animate | `back_bend`, `name`, **`session`** | everywhere | Make a walk for a four-legged animal, or a slow heavy one for a two-legged figure, from its own legs and real size (changes the model) |
 | `frames` | Animate | **`clip`**, `count`, **`session`**, `view` | everywhere | One sheet of the posed, textured model through a clip |
 | `check_motion` | Animate | **`clip`**, **`session`** | everywhere | Tearing, stretch, foot slide, loop ends (that they meet, and at one speed) and joint ranges, each ok, warn or fail |
 <!-- end of the commands table -->
