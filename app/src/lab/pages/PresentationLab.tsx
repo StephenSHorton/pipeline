@@ -9,6 +9,7 @@ const noop = () => undefined;
 const { items } = SAMPLE_PRESENTATION;
 const [pony, , lamp] = items as [PresentedItem, PresentedItem, PresentedItem];
 const alone = (it: PresentedItem): PresentedItem => ({ ...it, before: null });
+const inside = { file: "walkerInside", what: "Version 4", clips: ["Walk", "Nod"] };
 const FIVE = ["Pony", "Calf", "Donkey", "Mule", "Foal"].map((name) => ({ ...pony, name }));
 
 function Shown({ title = SAMPLE_PRESENTATION.title, items }: { title?: string; items: PresentedItem[] }) {
@@ -32,6 +33,9 @@ export function PresentationLab() {
       </State>
       <State name="More rows than fit" note="They scroll; a pinch zooms." wide>
         <Shown items={FIVE} />
+      </State>
+      <State name="Models with inside parts" note="Skin, Half and Inside while they walk; the first row's before has none and keeps its skin." wide>
+        <Shown title="Under the skin" items={[{ ...pony, now: inside }, { ...pony, name: "Calf", before: null, now: inside }]} />
       </State>
       <State name="New models, with nothing before" wide>
         <Shown title="Two new models" items={[alone(lamp), alone(pony)]} />

@@ -157,6 +157,8 @@ pub struct ListedVersion {
     #[serde(flatten)]
     pub entry: VersionEntry,
     pub model: Option<state::ShownModel>,
+    /// The file with what is under its skin (D61, D77). Null when it was saved without inside parts, or never had any.
+    pub inside: Option<state::InsideFile>,
     /// Its drawn sheet, relative to the asset folder, once there is one.
     pub drawing: Option<String>,
     /// The drawings to pick from (D74), in order; empty for a version made the ordinary way.
@@ -805,6 +807,7 @@ impl Service {
                     .then(|| s["shape"].as_str().map(str::to_string))
                     .flatten()
                     .and_then(there);
+                let inside = state::inside_file(&a, &entry.dir, &state::stem_of(&a, &s));
                 let trouble = self.trouble(&a, &entry);
                 let files = self.files_size(&a, &entry, &s);
                 let sheets = draws::list(&a, &entry.version);
@@ -812,6 +815,7 @@ impl Service {
                     sheets,
                     entry,
                     model,
+                    inside,
                     drawing,
                     source,
                     trouble,

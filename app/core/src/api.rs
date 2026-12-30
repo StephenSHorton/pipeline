@@ -511,7 +511,7 @@ drawing that is not finished, one whose front view cannot be used, a version bei
                         "clip": t("string", "the clip to play first (default: the first both have)")},
                     "required": ["name", "now"], "additionalProperties": false}},
                 "replace": t("string", "the id of an earlier presentation of yours that this one takes the place of")}), &["title", "items"]),
-            "{id, title, by, at, held, replaces, items: [{name, clip, before: {file, what, clips}, now: {file, what, clips}}]}",
+            "{id, title, by, at, held, replaces, items: [{name, clip, before: {file, what, clips, front}, now: {file, what, clips, front}}]}",
             json!({"title": "The back no longer squeezes in the walk", "by": "Claude Code", "items": [
                 {"name": "Horse", "before": {"session": "horse-1a2b3c", "at": "opened"}, "now": {"session": "horse-1a2b3c"}, "clip": "Walk"},
                 {"name": "Pig", "before": {"asset": "/path/to/My set/pig", "n": 2}, "now": {"asset": "/path/to/My set/pig", "n": 3}},
@@ -521,6 +521,7 @@ drawing that is not finished, one whose front view cannot be used, a version bei
 changes and clips included; {file} a .glb file by its absolute path. For the state before your edit, with nothing saved or undone: {session, at: \"opened\"} \
 as the session opened it, {session, at: \"<checkpoint>\"} a checkpoint, or {session, back: 2} two changes ago. \
 A session with inside parts can show them: {session, show: \"half\"} (or \"inside\", or \"cut\"). \
+A version saved with them, or a .glb file that has them under its whole skin, needs no word: the person picks Skin, Half or Inside there (D77). \
 The app copies every model as you ask, so the presentation still works after you go on editing, close the session or remove a file. \
 It comes forward at once, or, while the person types a note (held: true), waits as one line under the top bar: do not send it again. \
 All models turn under one camera and play on one clock; each row is framed to its own size, and before and now share a scale. \
@@ -638,7 +639,7 @@ closing the session then loses them, so save with them when a game may want them
 master: the same skin, bones and clips, and each limb's insides as named meshes of their own; Unreal gets one file a limb, Roblox \
 <stem>_with_inside.glb, s&box the skin only. On a four-legged animal the same file also has the skin in pieces and closed cut faces, for the game to keep \
 hidden until it takes a limb off (D64): `cuts` names the places (front_l_upper, neck ...) and says why any was left out. The master and every other file are the same either way. `inside` in the answer says kept or left out; \
-inside parts that are out of date refuse the save when it is true. The session is closed once saved."),
+inside parts that are out of date refuse the save when it is true. Kept, the person can look at them on the asset screen: Skin, Half or Inside under the two views (D77). The session is closed once saved."),
         // ---- the edit worker's commands (docs/edit-worker.md) ----
         row("look", "Look", "Pictures of the model in the PSX look, textured, nearest texels",
             props(json!({"session": session(),

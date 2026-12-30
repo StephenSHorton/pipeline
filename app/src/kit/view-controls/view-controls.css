@@ -192,3 +192,16 @@
   cursor: not-allowed;
   color: var(--ink-2);
 }
+
+/* The narrowest windows, with "Skin / Half / Inside" there and "Shaded · Wire, Normals" at its longest: the sliders keep their width */
+@media (max-width: 1300px) {
+  .vcl[data-inside] {
+    gap: 10px;
+  }
+  .vcl[data-inside] .vcl-look-item {
+    padding: 0 8px;
+  }
+  .vcl[data-inside] .dgs {
+    grid-template-columns: auto minmax(106px, 1fr) 4ch;
+  }
+}

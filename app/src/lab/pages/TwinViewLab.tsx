@@ -77,6 +77,18 @@ export function TwinViewLab() {
           />
         </div>
       </State>
+      <State name="Half open" note="The right model has inside parts; the left one has none and keeps its skin. With the wireframe." wide>
+        <div className="lab-twin-views lab-twin-short">
+          <TwinView
+            before={{ role: "before", label: "Version 4", glb: SAMPLE_GLB.walkerOld }}
+            now={{ role: "now", label: "Version 5", glb: SAMPLE_GLB.walker, inside: { glb: SAMPLE_GLB.walkerInside, front: null } }}
+            light={72}
+            turn={0}
+            shade={{ look: "colour", wire: true, normals: false }}
+            view="half"
+          />
+        </div>
+      </State>
       <State name="With an action in the heading" note="The left heading holds Go back; both views stay the same size. On the second pair a make runs, so it is off." wide>
         {[false, true].map((off) => (
           <div key={String(off)} className="lab-twin-views lab-twin-short">

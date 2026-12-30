@@ -278,7 +278,9 @@ One asset. Layout at 1440 x 900, 10px padding and gaps.
     - the two lists ("7 settings", "Checks passed") open over the view like the Shaded menu does and close on Escape or a
       press outside. They are not panels: nothing stays over the model;
   - under that, docked (not floating): a **light slider** (sweeps the key light round the model),
-    a **turn slider** (turns both models), "Colour / Grey", and a small "Shaded" menu with Wire and Normals.
+    a **turn slider** (turns both models), "Colour / Grey", and a small "Shaded" menu with Wire and Normals. When a version on view was saved with its
+    inside parts, **"Skin / Half / Inside"** stands between the two (D77): Half is the skin of the model's right side and the parts
+    under the rest, Inside the parts alone. A version without any keeps its skin. The facts under the tiles stay the skin's. With none on view there is no such control.
 - **Decision bar** (bottom, full width, panel): a text field that names its version, "What's still
   wrong with Version 5?" (D30), the plain button
   "Make Version 6 from this note", and the only yellow button, "Accept Version 5". A pin button adds what he is
@@ -443,6 +445,7 @@ me"). Build agents testing the app never run this against Stephen's own app.
 - **One clock:** Play or Pause, Normal or Slow (a third), and a clip picker when there is more than one clip. A model
   without the picked clip keeps its own and says so under its name ("Plays Walk", "Before has no Trot"); one with no clip stands. When before and now have different lengths, both stand
   under the name. With reduced motion it starts paused.
+- **Skin / Half / Inside** beside them when a model shown has inside parts, for all of them at once (D77); the clip plays on.
 - Nothing to press but these: no accept, no notes, no yellow.
 
 ### Agreements: before anything else

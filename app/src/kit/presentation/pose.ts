@@ -2,6 +2,7 @@
 // skinned meshes and moving nodes alike).
 import * as THREE from "three";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
+import type { Front } from "../../api/contract";
 import { type Prepared, prepareModel } from "../psx-viewport/prepare";
 import { rings, type Vec3 } from "../twin-view/camera";
 import { moment } from "./play";
@@ -14,8 +15,8 @@ export type Posed = {
   pose(clip: string | null, at: number): void;
 };
 
-export function posable(gltf: GLTF): Posed {
-  const prepared = prepareModel(gltf, { wires: false });
+export function posable(gltf: GLTF, front?: Front): Posed {
+  const prepared = prepareModel(gltf, { wires: false, front });
   const mixer = new THREE.AnimationMixer(gltf.scene);
   let on: THREE.AnimationAction | null = null;
   const find = (name: string | null) => (name == null ? undefined : gltf.animations.find((c) => c.name === name));

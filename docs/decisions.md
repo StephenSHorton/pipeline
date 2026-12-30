@@ -2033,6 +2033,33 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   - A house's white porch and window trim, drawn mostly in shade, turn from white to pale grey, and not evenly: one post stays cream beside a grey porch.
   - It needs a drawing with a view that fits and `match` on; delight alone still lifts dark materials.
 
+### D77. Skin, Half, Inside: looking under the skin in the app
+
+Decided 2026-12-29.
+
+- **Problem:** inside parts (D61, D64) could be kept in a version, but only an agent's picture or presentation of an open session showed them. The owner:
+  "how do I view the flesh versions of the models?" and "how do I show them in split mode where only half shows that".
+- **Decision:** one control, **Skin / Half / Inside**, in the row under the two views and under a presentation. It is there only while a
+  model on view has inside parts; Skin is the default. It is one choice for all tiles: a model without parts keeps its skin.
+- **Half** is the half picture of D61: the skin of the model's right side, cut at its middle on the resting shape, so the cut goes with
+  the clip; its back faces dark; loose bits the cut leaves dropped. The viewer cuts the loaded skin (`app/src/kit/inside-view/cut.ts`, the same steps as
+  `Half` in `stages/edit/inside.py`: change both). Nothing is written.
+- **Where the parts come from:** `list_versions` gives a version `inside` (`{rel, bytes, modified, front}`) when `with_inside.glb` stands beside its master.
+  The light table reads that file the first time Half or Inside is picked. `present` copies it in place of the master for a version that has
+  one, and says the model's `front`. A `.glb` given as a file counts when its parts lie under a whole skin. The added meshes are known by the `region` that
+  `inside_meshes` in `stages/edit/pack.py` writes in their extras, so the skin may have any name.
+- **A file that cannot be read, or has nothing under its skin,** is said in the line under the top bar; the skin stays. Skin, another version or another screen takes the line away.
+- **Not shown:** the skin's pieces and cut faces of D64, which lie on the skin until a game cuts. What a session presents as half, inside or cut has no whole skin,
+  so it stays the picture the agent asked for, without the control.
+- **The readouts stay the skin's:** triangles and texture size, also for a file with everything in it.
+- **Measured** on the dog, horse and pig of D61: the viewer's half has as many triangles as the core's (657, 692 and 571 of 1,106), every corner in the same
+  place, weights within 0.0000001. Going to Half and Inside and back gives the same Skin picture to the pixel.
+- **Known limits:**
+  - Parts left out at the save are gone, so a version saved without them has nothing to look at: it takes a new save with `inside` true.
+  - The light table plays no clips, so there the parts stand still; they move in a presentation.
+  - An open edit session has the control in neither place: present it with `show`.
+  - Seen in headless Chrome only, not in the app's own window.
+
 ## Open (not decided)
 
 - **Triangle count per asset class.** Settled for six kinds by D34; a finer split (a small prop against a large one) is open.

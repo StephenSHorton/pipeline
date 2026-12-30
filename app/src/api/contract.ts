@@ -71,6 +71,8 @@ export type VersionEntry = Version & {
   legacy: boolean;
   // from list_versions only
   model?: VersionModel | null;
+  /** The file with what is under its skin (D61, D77): the skin again and the inside parts. Null when it was saved without. */
+  inside?: InsideFile | null;
   /** Its drawn sheet, relative to the asset folder, once there is one. */
   drawing?: string | null;
   /** The drawings to pick from, in order; empty for a version made the ordinary way. */
@@ -139,6 +141,11 @@ export type Trouble = {
  * once there is one. `outline` is its outermost points, to frame it by (empty when the file does not say).
  */
 export type VersionModel = { rel: string; bytes: number; modified: number | null; outline: [number, number, number][] };
+
+/** The way a model faces (asset.json `axes.front`); not said: "+z". */
+export type Front = "+z" | "-z" | "+x" | "-x";
+/** app/core/src/state.rs `InsideFile`, relative to the asset folder. */
+export type InsideFile = { rel: string; bytes: number; modified: number | null; front: Front | null };
 
 /** read_version: the entry plus its outputs read like an asset's state. */
 export type VersionView = VersionEntry & { outputs: import("./types").AssetState };
@@ -266,7 +273,7 @@ export type PendingShow = {
 };
 
 /** One model of a presentation: the app's own copy (`file`), what it is in words, its clips. */
-export type PresentedModel = { file: string; what: string; clips: string[] };
+export type PresentedModel = { file: string; what: string; clips: string[]; front?: Front };
 export type PresentedItem = { name: string; before: PresentedModel | null; now: PresentedModel; clip: string | null };
 
 /** Models an agent put in front of the person (`present`, app/core/src/present.rs, D58). `held` as in PendingShow; `replaces`: the earlier one it took the place of. */

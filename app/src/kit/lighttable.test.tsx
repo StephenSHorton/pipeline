@@ -458,3 +458,15 @@ describe("one yellow button", () => {
     expect(primaries[0]).toContain("Accept Version 4");
   });
 });
+
+describe("under the skin (D77)", () => {
+  const row = (inside?: "skin" | "half" | "inside") =>
+    renderToStaticMarkup(
+      <ViewControls light={72} turn={0} onLightChange={noop} onTurnChange={noop} look="colour" onLookChange={noop} wire={false} normals={false} onWireChange={noop} onNormalsChange={noop} inside={inside && { value: inside, onChange: noop }} />,
+    );
+  test("the control is there only for a model with inside parts, named for a screen reader", () => {
+    expect(row()).not.toContain("Under the skin");
+    expect(row("half")).toContain('aria-label="Under the skin"');
+    expect(row("half")).toMatch(/aria-checked="true"[^>]*>Half</);
+  });
+});

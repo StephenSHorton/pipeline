@@ -20,7 +20,7 @@ export const unfinished = (v: Pick<Version, "state">) => v.state === "running" |
 export const pictured = (vs: ThumbVersion[]) => vs.filter((v) => v.model && !unfinished(v));
 
 /** A model file's name that changes when the file does. */
-export const modelKey = (m: VersionModel) => `${m.rel}@${m.modified ?? 0}.${m.bytes}`;
+export const modelKey = (m: Pick<VersionModel, "rel" | "bytes" | "modified">) => `${m.rel}@${m.modified ?? 0}.${m.bytes}`;
 
 /**
  * The one camera all of an asset's pictures share: the twin view's opening angle, as close as fits every version's

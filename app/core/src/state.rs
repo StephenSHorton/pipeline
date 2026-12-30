@@ -161,6 +161,41 @@ pub fn shown_model(
     })
 }
 
+/// The file an edit was saved with to keep its inside parts (D61): the skin again, and what is under it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct InsideFile {
+    /// Relative to the asset folder.
+    pub rel: String,
+    pub bytes: u64,
+    /// Seconds since 1970, from the file's modified time.
+    pub modified: Option<u64>,
+    /// The way the model faces, when its asset.json says so: the Half view keeps the skin of its right side.
+    pub front: Option<String>,
+}
+
+/// The inside parts of the version whose outputs are under `out`. None: it was saved without any.
+pub fn inside_file(asset: &Path, out: &str, stem: &str) -> Option<InsideFile> {
+    let rel = format!("{out}/export/{stem}/{WITH_INSIDE}");
+    let p = asset.join(&rel);
+    let md = std::fs::metadata(&p).ok()?;
+    (md.is_file() && md.len() > 0).then(|| InsideFile {
+        rel,
+        bytes: md.len(),
+        modified: mtime(&p),
+        front: front_beside(&p),
+    })
+}
+
+/// Beside a version's master when its inside parts were kept (stages/edit/pack.py).
+pub const WITH_INSIDE: &str = "with_inside.glb";
+
+/// The way a model faces, as the asset.json beside it declares (`axes.front`); None when it does not say.
+pub fn front_beside(glb: &Path) -> Option<String> {
+    let doc = read_json(&glb.with_file_name("asset.json"))?;
+    let f = doc["axes"]["front"].as_str()?;
+    ["+z", "-z", "+x", "-x"].contains(&f).then(|| f.to_string())
+}
+
 fn mtime(p: &Path) -> Option<u64> {
     std::fs::metadata(p)
         .ok()?
@@ -718,6 +753,29 @@ mod tests {
         let m = shown().unwrap();
         assert_eq!((m.rel.as_str(), m.outline), ("takes/1/hen.glb", vec![]));
         assert!(m.modified.is_some() && m.bytes > 20);
+    }
+
+    #[test]
+    fn a_version_kept_with_its_inside_parts_names_their_file() {
+        let d = tempfile::tempdir().unwrap();
+        let a = d.path().join("dog");
+        let file = || inside_file(&a, "takes/2", "dog");
+        touch(&a.join("takes/2/export/dog/master.glb"), b"x");
+        assert_eq!(file(), None);
+        touch(&a.join("takes/2/export/dog/with_inside.glb"), b"both");
+        let f = file().unwrap();
+        assert_eq!(
+            (f.rel.as_str(), f.bytes, f.front),
+            ("takes/2/export/dog/with_inside.glb", 4, None)
+        );
+        let json = a.join("takes/2/export/dog/asset.json");
+        for (says, front) in [("-z", Some("-z")), ("up", None)] {
+            touch(
+                &json,
+                format!(r#"{{"axes": {{"front": "{says}"}}}}"#).as_bytes(),
+            );
+            assert_eq!(file().unwrap().front.as_deref(), front);
+        }
     }
 
     #[test]
