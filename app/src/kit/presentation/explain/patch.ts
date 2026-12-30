@@ -20,7 +20,7 @@ export const paintUniforms = () => ({
   xpList: { value: null as THREE.Texture | null },
   xpSpots: { value: null as THREE.Texture | null },
   /** Rest space; no radius: no ring. */
-  xpRing: { value: new THREE.Vector4() },
+  xpRing: { value: new THREE.Vector4(0, 0, 0, 0) },
   xpWire: { value: false },
   xpGrey: colour(COLOURS.grey),
   xpWarm0: colour(COLOURS.warm[0]),

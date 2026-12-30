@@ -163,6 +163,8 @@ test("the material takes paint only while it is on, on what the prepared materia
   m.onBeforeCompile = (s) => void (s.fragmentShader = `// studio\n${s.fragmentShader}`);
   m.customProgramCacheKey = () => "studio";
   const u = paintUniforms();
+  // nothing is on before anybody asks: a Vector4 begins with a radius of 1
+  expect([u.xpRing.value.w, u.xpHot.value, u.xpMarked.value, u.xpWire.value]).toEqual([0, false, false, false]);
   const on = takePaint([m], u);
   const compile = () => {
     const s = { uniforms: {} as Record<string, unknown>, vertexShader: THREE.ShaderLib.standard!.vertexShader, fragmentShader: THREE.ShaderLib.standard!.fragmentShader };
