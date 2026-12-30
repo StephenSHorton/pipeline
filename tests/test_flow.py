@@ -298,7 +298,7 @@ def test_match_reads_the_drawing_and_feeds_the_bake(tmp_path, tools):
                             "bake", "bake", "bake"]
     out, by = a / "out", {s: l for s, l in zip(steps(lines), lines)}
     assert (f"--in {out}/paint_unlit.glb --views {out}/generate/generate.json --front=+z --strength 1 "
-            f"--out {out}/paint_matched.glb --report {out}/maps/match.json") in by["match.py"]
+            f"--out {out}/paint_matched.glb --report {out}/maps/match.json --raw {out}/source/paint.glb") in by["match.py"]
     assert f"--in {out}/paint_matched.glb --labels-from {out}/source/paint.glb" in by["parts.py"]
 
 
@@ -306,7 +306,8 @@ def test_match_paint_is_what_is_unwrapped_and_baked(tmp_path, tools):
     a = gen_asset(tmp_path, match=1)
     p, lines = gen_run(a, tools, "--stop-after", "bake")
     assert p.returncode == 0, p.stdout + p.stderr
-    assert f"--in {a}/out/source/paint.glb" in next(l for l in lines if "match.py" in l)
+    row = next(l for l in lines if "match.py" in l)
+    assert f"--in {a}/out/source/paint.glb" in row and "--raw" not in row      # its light was never taken out
     assert all(f"{a}/out/paint_matched.glb" in l for l in lines if l.startswith(("sculta unwrap", "sculta bake")))
 
 

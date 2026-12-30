@@ -13,7 +13,7 @@ examples/hen/ is a worked example). Paths in settings.json are relative to ASSET
             (what kind of thing it is, setting kind, sets the triangle budget and some check rules: stages/common/kinds.py)
   unspill   key colour out of the paint, judged against the photo      stages/bake/unspill.py      (setting unspill)
   delight   painted-in light out of the paint, Marigold (opt-in)       stages/bake/delight/        (setting delight)
-  match     the paint's hues back to the approved drawing's            stages/bake/match.py        (setting match)
+  match     the paint's hues, and what delight over-lifted, to the drawing's stages/bake/match.py        (setting match)
   parts     per-part roughness map onto the paint                      stages/bake/parts.py        (setting parts)
   reduce    dense shape -> low-poly cut                                sculta reduce
             an animal is cut twice (setting joint_rings, 0 for once): its joints are read off the first cut (stages/edit/bends.py) and the
@@ -533,7 +533,9 @@ def main(argv=None) -> int:
     if match and gen and int(S["concept"] or 0):
         if on("match"):
             run([py, "-B", ST / "bake/match.py", "--in", PAINT, "--views", OUT / "generate" / "generate.json", f"--front={S['front']}",
-                 "--strength", num(match), "--out", OUT / "paint_matched.glb", "--report", maps / "match.json"])
+                 "--strength", num(match), "--out", OUT / "paint_matched.glb", "--report", maps / "match.json"]
+                # the light removal takes a dark material for shade: the drawing says how much of it to give back (D76)
+                + (["--raw", CLEAN] if PAINT != CLEAN else []))
         PAINT = OUT / "paint_matched.glb"
     mapcheck = []
     if PARTS:   # the parts are read from the paint before the light came out, so they do not move with delight

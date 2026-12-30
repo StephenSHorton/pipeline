@@ -6,7 +6,7 @@ from PIL import Image
 HERE = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(HERE), str(HERE / "delight")]
 from lane import Mesh  # noqa: E402
-from match import AREA, CLOSE, FIT, NEAR, apply, fit, fits, lab, linear, no_scraps, render, shifts, spots, texel_spots  # noqa: E402
+from match import AREA, CLOSE, FIT, NEAR, apply, evened, fit, fits, given_back, lab, linear, no_scraps, render, shifts, spots, texel_spots  # noqa: E402
 from lane import srgb  # noqa: E402
 
 
@@ -189,6 +189,65 @@ def test_strength(tmp_path):
     run(tmp_path); match(tmp_path, "--strength", "0.5")
     o = lab(Mesh(tmp_path / "out.glb").img / 255.)
     assert abs(np.median(o[:, :70, 1]) - -2) < 1.2                             # half way from -5 to 1
+
+
+def lifted(tmp, drawn, raw, unlit, *args):
+    """two_areas with the paint before its light was taken out as well -> Lab of what comes out, report"""
+    block(tmp / "raw.glb", np.rint(srgb(linear(raw).clip(0, 1)) * 255).astype(np.uint8))
+    two_areas(tmp, drawn, unlit)
+    _, rep = match(tmp, "--raw", str(tmp / "raw.glb"), *args)
+    return lab(Mesh(tmp / "out.glb").img / 255.), rep
+
+
+def three(top, rest):
+    L = np.empty((128, 128, 3)); L[:] = rest; L[:50] = top
+    return L
+
+
+def test_a_dark_coat_taken_for_shade_is_dark_again(tmp_path):
+    """the light removal lifted a red-brown coat and the white beside it (D76): the coat goes back, the white stays as light as it was made"""
+    o, rep = lifted(tmp_path, three([80, 0, 7], [42, 24, 28]), three([70, 0, 4], [43, 18, 34]), three([78, 2, 10], [57, 14, 30]))
+    assert abs(np.median(o[80:, :, 0]) - 43) < 2 and np.abs(np.median(o[80:], (0, 1))[1:] - [24, 28]).max() < 2
+    assert np.median(o[4:40, :, 0]) > 77 and .3 < rep["light"]["given_back"] < .8
+
+
+def test_never_darker_than_the_paint_was(tmp_path):
+    """drawn near-black, painted grey, lifted: back to the painted grey and no further (D47)"""
+    o, _ = lifted(tmp_path, three([75, 2, 10], [12, 0, 0]), three([72, 2, 10], [35, -2, -2]), three([75, 2, 10], [48, -2, -2]))
+    assert abs(np.median(o[80:, :, 0]) - 35) < 1.5
+
+
+def test_a_lift_the_drawing_agrees_with_is_kept(tmp_path):
+    o, rep = lifted(tmp_path, three([75, 2, 10], [60, 10, 20]), three([70, 2, 10], [48, 10, 20]), three([75, 2, 10], [58, 10, 20]))
+    assert abs(np.median(o[80:, :, 0]) - 58) < 1.5 and rep["light"]["given_back"] < .05
+
+
+def test_the_shade_of_an_underside_stays_out():
+    """one coat, lit on its sides and dark below in the drawing and in the raw paint, even once its light is out: nothing is given back below"""
+    g = np.random.default_rng(1); n = 3000
+    side, under = ((g.normal(0, .02, (n, 3)) + [0, y, 0]) for y in (0, -.35))
+    L = np.tile([70., 4, 14], (2 * n, 1)); B = np.r_[np.tile([68., 4, 14], (n, 1)), np.tile([45., 3, 10], (n, 1))]
+    Q = np.r_[np.tile([72., 4, 14], (n, 1)), np.tile([42., 3, 10], (n, 1))]; X = np.r_[side, under]
+    back = given_back(L, Q, X, B, np.r_[np.zeros(n), -np.ones(n)])
+    assert back(L[-5:], B[-5:], X[-5:]).max() < .1
+    assert given_back(L, Q, X, B, np.zeros(2 * n))(L[-5:], B[-5:], X[-5:]).min() > .3      # were it read as a colour of its own
+
+
+def test_the_share_does_not_flicker_from_hair_to_hair():
+    """light and dark hairs 2 texels wide get one share between them; the next piece of the picture, elsewhere on the model, has no part in it"""
+    t = np.zeros((128, 128), np.float32); t[:64] = np.arange(128) // 2 % 2
+    y, x = np.mgrid[:128, :128] / 128.
+    at = np.stack([x, y + (y >= .5) * 5, 0 * x], -1).astype(np.float32)
+    e = evened(t, at)
+    assert np.ptp(e[20:40, 20:100]) < .15 and abs(e[20:40, 20:100].mean() - .5) < .03
+    assert e[64:].max() == 0 and abs(e[60:64, 20:100].mean() - .5) < .03
+
+
+def test_the_paint_before_must_be_the_same_mesh(tmp_path):
+    run(tmp_path); block(tmp_path / "raw.glb", np.zeros((64, 64, 3), np.uint8))
+    p = subprocess.run([sys.executable, "-B", str(HERE / "match.py"), "--in", str(tmp_path / "paint.glb"), "--raw", str(tmp_path / "raw.glb"),
+                        "--views", str(tmp_path / "g.json"), "--out", str(tmp_path / "x.glb")], capture_output=True, text=True)
+    assert p.returncode != 0 and "not the same mesh" in p.stderr and not (tmp_path / "x.glb").exists()
 
 
 def test_only_the_light_end_is_raised():

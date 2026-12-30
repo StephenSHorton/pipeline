@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Step match: bring the paint's hues back to the approved drawing's (docs/generator.md 7.10). No model.
+"""Step match: bring the paint's hues, and its lightness where the light removal went too far, back to the approved drawing's
+(docs/generator.md 7.10). No model.
 
-    match.py --in paint.glb --views generate.json --out out.glb [--front=+z] [--strength 1] [--report r.json]
+    match.py --in paint.glb --views generate.json --out out.glb [--raw painted.glb] [--front=+z] [--strength 1] [--report r.json]
 
 TRELLIS.2 does not paint the hues of the views it was shown (mostly greener and duller, once pinker). This step measures that and takes it out:
 1. The paint is drawn square-on from each quarter view (the source step has already turned the mesh to its front) and
@@ -24,9 +25,14 @@ TRELLIS.2 does not paint the hues of the views it was shown (mostly greener and 
 
 The place matters because the generator paints two areas alike that were drawn differently: a horse's cream mane and its
 pink body came out one cream, and one shift for that colour turned the mane as pink as the body (decisions.md D69). Only a
-hue shared by a whole place moves, so the drawing's lines and outline are not copied, and lightness stays as it
-is, but for the light end: that goes up to the drawing's, never down, and takes nothing dark with it (one gain for the
-whole paint turned a hen's dark tail paler).
+hue shared by a whole place moves, so the drawing's lines and outline are not copied. The light end goes up to the drawing's,
+never down, and takes nothing dark with it (one gain for the whole paint turned a hen's dark tail paler).
+
+--raw is the paint before the light removal (delight). That step cannot tell a dark material from shade: it lifted a dog's
+red-brown coat to a pale, blotchy tan and a lamp's dark iron to grey. So before the hues, each colour in each part of the model
+gives back the share of its lift that took it past the drawing's own lit lightness for it (GIVE, LIT, WIDE), and the raw paint's hue with it. A
+share, so the paint only ever lies between the two paints: never darker than the generator painted it, which a rule that
+moved lightness by itself was (decisions.md D47, D76). Without --raw lightness stays as it is.
 
 --views is generate.json: the cut-out drawn views, never the person's own picture (make-asset skips the step when there
 is no drawing). When no drawn view fits the mesh the paint is copied as it is, with a warn line.
@@ -40,6 +46,7 @@ import numpy as np
 from PIL import Image
 from scipy.ndimage import binary_dilation, binary_erosion, distance_transform_edt, gaussian_filter, label, map_coordinates
 from scipy.spatial import cKDTree
+from scipy.spatial.distance import cdist
 from lane import Mesh, fill, lin, srgb
 
 M = np.array([[.4124564, .3575761, .1804375], [.2126729, .7151522, .0721750], [.0193339, .1191920, .9503041]])
@@ -64,6 +71,11 @@ NUDGE, PATCH, STAY = 8, 4., 1.  # how far a patch of the drawing may be moved to
 OUT = .05      # how far out along its normal a place is taken
 ENOUGH = 8.    # pairs of one colour in one place that count as much as the whole model's
 FEW = 10       # a place with fewer pairs than this is not judged
+GIVE = .7      # the drawing's lit lightness for a colour is this quantile of what is drawn there: above its shade and lines, below its shine
+LIT = -.15     # ... taken where the surface does not face down (the up part of its normal), so an underside's drawn shade is not read as its colour
+WIDE = .2      # ... from places this near (of the diagonal; four times AREA): a horse's tail apart from its body, a flank not apart from its belly
+SAME = 6.      # ... and from paint this near in colour (Lab, lightness counted SC times)
+EVEN = 8       # texels over which the share given back is evened out: wider than a painted hair, narrower than a patch of coat
 DARK, LIGHT = 58., 85.  # Lab lightness under which the light end's gain does nothing and over which it is whole: mid grey paint stays as dark as it was. Chosen on one asset, looked at on two more
 
 
@@ -105,7 +117,8 @@ def texel_spots(m):
     return at[i, j]
 
 
-def render(m, az, R=700):
+def render(m, az, R=700, raw=None):
+    """the paint seen square-on: colour, inside, place (spots). With raw, another picture for the same mesh, also its colour and how far up each pixel faces"""
     a = np.radians(az)
     r, f = np.array([np.cos(a), 0, -np.sin(a)]), np.array([np.sin(a), 0, np.cos(a)])
     V = m.V - m.mid
@@ -120,7 +133,12 @@ def render(m, az, R=700):
     c = np.zeros((R, R, 3))
     c[h] = m.img[ij[:, 1], ij[:, 0]] / 255.
     at[h] = np.einsum("ij,ijk->ik", bar[h], spots(m)[m.F[own[h]]])
-    return c, h, at
+    if raw is None:
+        return c, h, at
+    b, up = np.zeros((R, R, 3)), np.zeros((R, R))
+    b[h] = raw[ij[:, 1], ij[:, 0]] / 255.
+    up[h] = np.einsum("ij,ij->i", bar[h], m.N[m.F[own[h]]][..., 1])
+    return c, h, at, b, up
 
 
 def places(at, m, S):
@@ -150,11 +168,11 @@ def fits(iou, gap, close, aspects):
     return bool((iou >= FIT or (gap <= NEAR and close >= CLOSE)) and .6 < aspects[0] / aspects[1] < 1.67)
 
 
-def wmedian(v, w):
-    """weighted median along axis 1 of v (n) for weights w (g, n)"""
+def wmedian(v, w, q=.5):
+    """weighted median (or quantile q) along axis 1 of v (n) for weights w (g, n)"""
     o = np.argsort(v)
     c = np.cumsum(w[:, o], 1)
-    return v[o][(c >= .5 * c[:, -1:]).argmax(1)]
+    return v[o][(c >= q * c[:, -1:]).argmax(1)]
 
 
 def no_scraps(shown):
@@ -168,10 +186,17 @@ def no_scraps(shown):
 
 def pairs(m, doc, folder, front):
     """every drawn view against the paint seen from the same side: (paint colours, drawn colours, where on the model, what each view said)"""
+    views, used = seen(m, doc, folder, front)
+    return (*settle(views), used) if views else (None, None, None, used)
+
+
+def seen(m, doc, folder, front, raw=None):
+    """the drawn views that fit, each as [paint, inside, drawing, inside, places] (160 x 160, Lab), and what every view said. With raw,
+    the picture the paint had before its light was taken out, also [raw paint, how far up it faces]"""
     views, used = [], {}
     for v in doc["views"]:
         a = np.asarray(Image.open(folder / v["file"]).convert("RGBA")) / 255.
-        c, h, at = render(m, v["azimuth"] + FRONT_AZ[front])
+        c, h, at, *more = render(m, v["azimuth"] + FRONT_AZ[front], raw=raw)
         shown = no_scraps(a[..., 3] > .5)
         if not shown.any() or not h.any():
             continue
@@ -187,8 +212,10 @@ def pairs(m, doc, folder, front):
         used[v["id"]] = dict(fit=round(iou, 3), gap=round(gap, 2), close=round(close, 3), shape=[round(float(x), 2) for x in asp], used=ok,
                              mirrored=bool(turned))
         if ok:
-            views.append((pl, pm, dl, dm, places(at, h, 160)))
-    return (*settle(views), used) if views else (None, None, None, used)
+            views.append([pl, pm, dl, dm, places(at, h, 160)])
+            if more:
+                views[-1] += [box(more[0], h, 160, BLUR)[0], places(more[1][..., None].repeat(3, 2), h, 160)[..., 0]]
+    return views, used
 
 
 def cells(X):
@@ -210,18 +237,18 @@ def by_area(P, Q, X, moved):
 
 
 def settle(views):
-    """the pairs of the views that fit, (paint colours, drawn colours, where on the model), each patch of paint paired with
-    the patch of the drawing that is the same part"""
+    """the pairs of the views that fit, (paint colours, drawn colours, where on the model, and whatever else seen() gave each view),
+    each patch of paint paired with the patch of the drawing that is the same part"""
     P, Q = (np.concatenate([v[i][v[1] & v[3]] for v in views]) for i in (0, 2))
     to = reader(overall(P, Q).reshape(*N, 2))
-    P, Q, X = [], [], []
-    for pl, pm, dl, dm, at in views:
+    out = []
+    for pl, pm, dl, dm, *more in views:
         want = pl.copy()
         want[..., 1:] += to(pl.reshape(-1, 3)).reshape(*pm.shape, 2)
         dl, dm = nudged(want, pm, dl, dm)
         s = dm & pm
-        P.append(pl[s]); Q.append(dl[s]); X.append(at[s])
-    return np.concatenate(P), np.concatenate(Q), np.concatenate(X)
+        out.append([v[s] for v in (pl, dl, *more)])
+    return tuple(np.concatenate(v) for v in zip(*out))
 
 
 def nudged(want, pm, dl, dm):
@@ -331,6 +358,49 @@ def shifts(P, Q, X):
     return read
 
 
+def mix(L, B, t):
+    """Lab colours L taken the share t of the way back to B, in log light"""
+    a, b = (np.log(linear(v).clip(1e-4)) for v in (L, B))
+    return lab(srgb(np.exp(a + (b - a) * t[..., None])))
+
+
+def traits(L, B, X):
+    """what tells one material at one part of the model from another, in units of SAME: lightness now the light is out, the hue
+    the raw paint B would have at that lightness (shade takes hue down with it), and the place"""
+    grow = (L[:, 0] + 16) / (np.maximum(B[:, 0], 2) + 16)
+    return np.c_[L[:, 0] * SC[0], B[:, 1:] * grow[:, None]] / SAME, X / WIDE
+
+
+def given_back(L, Q, X, B, up):
+    """how much of the light removal each colour at each place gives back: read(L, B, x) -> share, 0 to 1. L paint without its light,
+    Q drawn, X places, B the raw paint, up how far up each faces"""
+    c, x = traits(L, B, X)
+    at = few(len(L), 2500)
+    lit = np.nonzero(up > LIT)[0]
+    lit = lit if len(lit) >= FEW else np.arange(len(L))
+    lit = lit[few(len(lit), 9000)]
+    share = []
+    for i in np.array_split(at, 10):
+        hue = cdist(c[i], c[lit], "sqeuclidean")
+        # where nothing like it is seen near, the same colour anywhere on the model speaks
+        w = np.exp(-.5 * (hue + cdist(x[i], x[lit], "sqeuclidean"))) + 1e-9 * np.exp(-hue / 8) + 1e-30
+        now, was = (w @ v[lit, 0] / w.sum(1) for v in (L, B))
+        share.append(np.clip((now - wmedian(Q[lit, 0], w, GIVE)) / np.maximum(now - was, 1), 0, 1))
+    share, tree = np.concatenate(share), cKDTree(np.c_[c, x][at])
+
+    def read(L, B, x):
+        k = np.hstack(traits(L, B, x))
+        key = np.floor(k * SAME).astype(np.int64)      # neighbours of one colour share an answer
+        key -= key.min(0)
+        _, first, back = np.unique(np.ravel_multi_index(key.T, key.max(0) + 1), return_index=True, return_inverse=True)
+        d, i = tree.query(k[first], k=min(24, len(at)))
+        d, i = d.reshape(len(first), -1), i.reshape(len(first), -1)
+        w = np.exp(-.5 * (d ** 2 - d[:, :1] ** 2) / .67 ** 2)
+        return ((share[i] * w).sum(1) / w.sum(1))[back.ravel()]
+
+    return read
+
+
 def light_gain(P, Q):
     """how much brighter (linear) the drawing's light end is than the paint's; never under 1: a drawing darker than the
     paint is mostly its shade"""
@@ -350,33 +420,80 @@ def apply(img, shift, gain, strength, at):
     return np.rint(srgb(new) * 255).clip(0, 255).astype(np.uint8).reshape(img.shape)
 
 
+def evened(t, at):
+    """the shares t (S, S) averaged over EVEN texels, with those neighbours in the picture that also lie beside each other on the
+    model (at): strand by strand, the light hairs of a coat kept their lift, the dark ones lost it, and the coat came out in flecks"""
+    apart = 3 * np.median(np.linalg.norm(np.diff(at[::8], axis=1), axis=-1)) + 1e-9
+    for ax in (0, 1):
+        total, n = t.copy(), np.ones_like(t)
+        for d in range(EVEN // 4, 2 * EVEN + 1, max(EVEN // 4, 1)):
+            a, b = ((np.s_[:, d:], np.s_[:, :-d]), (np.s_[d:], np.s_[:-d]))[ax == 0]
+            w = np.exp(-.5 * (d / EVEN) ** 2) * (((at[a] - at[b]) ** 2).sum(-1) < (apart * d) ** 2)
+            total[a] += w * t[b]; n[a] += w
+            total[b] += w * t[a]; n[b] += w
+        t = total / n
+    return t
+
+
+def give_back(img, raw, at, back, strength):
+    """a (S, S, 3) byte picture with each texel's share of the light removal undone, and those shares (S, S)"""
+    out, t = img.copy(), np.zeros(img.shape[:2], np.float32)
+    strips = [np.s_[y:y + 256] for y in range(0, len(img), 256)]     # a strip at a time: the logs of a 4096 px picture are large
+    both = lambda s: (lab(v[s].reshape(-1, 3) / 255.) for v in (img, raw))
+    for s in strips:
+        t[s] = (back(*both(s), at[s].reshape(-1, 3)) * strength).reshape(t[s].shape)
+    t = evened(t, at)
+    for s in strips:
+        L, B = both(s)
+        k = t[s] > 0
+        out[s][k] = np.rint(srgb(linear(mix(L, B, t[s].ravel())).clip(0, 1)) * 255).astype(np.uint8).reshape(out[s].shape)[k]
+    return out, t
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--in", dest="src", required=True)
     ap.add_argument("--views", type=Path, required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--raw", help="the paint before its light was taken out (the same mesh)")
     ap.add_argument("--front", choices=FRONT_AZ, default="+z")
     ap.add_argument("--strength", type=float, default=1.)
     ap.add_argument("--report", type=Path)
     o = ap.parse_args()
     t0 = time.time()
     m = Mesh(o.src)
-    P, Q, X, used = pairs(m, json.loads(o.views.read_text()), o.views.parent, o.front)
+    raw = Mesh(o.raw) if o.raw else None
+    if raw and (raw.img.shape != m.img.shape or raw.UV.shape != m.UV.shape or raw.F.shape != m.F.shape or (raw.F != m.F).any() or not np.allclose(raw.UV, m.UV)):
+        raise SystemExit("--raw is not the same mesh and picture size as --in")
+    views, used = seen(m, json.loads(o.views.read_text()), o.views.parent, o.front, raw.img if raw else None)
     said = ", ".join(f"{k} {v['fit']:.2f} (gap {v['gap']:.1f} px)" + (" mirrored" if v["mirrored"] else "") for k, v in used.items())
-    rep = dict(matched=P is not None, views=used, strength=o.strength)
-    if P is None:
+    rep = dict(matched=bool(views), views=used, strength=o.strength)
+    if not views:
         shutil.copyfile(o.src, o.out)
         print(f"  warn  [match] no drawn view fits the mesh ({said or 'no views'}; {FIT} needed, or a gap of {NEAR:g} px): the paint's colours stay as they are", flush=True)
     else:
+        at, img, light = texel_spots(m), m.img, ""
+        P, Q, X, *more = settle(views)
+        if raw:
+            back = given_back(P, Q, X, *more)
+            of = lambda L, B, x: mix(L, B, back(L, B, x) * o.strength)
+            for v in views:
+                v[0] = of(v[0].reshape(-1, 3), v[5].reshape(-1, 3), v[4].reshape(-1, 3)).reshape(v[0].shape)
+            img, share = give_back(m.img, raw.img, at, back, o.strength)
+            mid = [round(float(np.median(v[:, 0])), 1) for v in (more[0], P, Q)]
+            P, Q, X, *_ = settle(views)
+            mid.insert(2, round(float(np.median(P[:, 0])), 1))
+            rep["light"] = dict(zip(("raw", "unlit", "now", "drawn"), mid), given_back=round(float(share[m.use].mean()), 3))
+            light = f"; lightness {mid[1]:.0f} to {mid[2]:.0f}, drawn {mid[3]:.0f} with its shade"
         shift, gain = shifts(P, Q, X), light_gain(P, Q)
-        m.write(o.out, apply(m.img, shift, gain, o.strength, texel_spots(m)))
+        m.write(o.out, apply(img, shift, gain, o.strength, at))
         before = np.median(np.abs(Q - P)[:, 1:], 0)
         new = P.copy(); new[:, 1:] += shift(P, X) * o.strength
         after = np.median(np.abs(Q - new)[:, 1:], 0)
         rep.update(pairs=len(P), off_before=[round(float(x), 2) for x in before], off_after=[round(float(x), 2) for x in after], light_gain=round(gain, 3),
                    areas=by_area(P, Q, X, new))
         left = [k for k, v in used.items() if not v["used"]]
-        print(f"  ok    [match] hues matched to the drawing: off by {np.hypot(*before):.1f} before, {np.hypot(*after):.1f} after (fit: {said}"
+        print(f"  ok    [match] hues matched to the drawing: off by {np.hypot(*before):.1f} before, {np.hypot(*after):.1f} after{light} (fit: {said}"
               + (f"; {' and '.join(left)} did not fit and had no say" if left else "") + ")", flush=True)
     rep["seconds"] = round(time.time() - t0, 1)
     if o.report:

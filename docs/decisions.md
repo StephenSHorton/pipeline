@@ -1803,7 +1803,7 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   grey from the white body drawn there. And without passing over what is drawn far darker: a cart's planks, drawn as an open
   barrel's dark, turned blue. And a second cut-back judging all of a place's colours together: a bench's
   iron stayed blue, because the wood beside it had less to move.
-- **What it does not do:** lightness still stays as painted (D47), so the horse's tail, drawn dark brown and painted pale, has the
+- **What it does not do:** lightness still stays as painted (D47; since D76 it goes back towards the raw paint where delight lifted it too far), so the horse's tail, drawn dark brown and painted pale, has the
   drawn hue at a pale lightness and reads pinkish beige, and its drawn red cheek stays paler than drawn. A side drawn at an angle still has no say.
   Never further is the aim, not a promise: the cut-back is worked out for each place before places are blended, and where two parts meet the paint is
   sometimes paired with the wrong one (worst area 9 further, on the truck). And a hue the drawing's own light throws on one side now
@@ -1991,6 +1991,40 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
 - **Measured on the builds saved on this Mac:** every drawn grey ground has a chroma of 8.3 or less, the one magenta ground 159. The golem's views again: 0 pixels
   changed, the moss green, and no more ground-coloured edge pixels than before.
 - **Not covered:** a photo on a pale but clearly tinted wall (a chroma of 12 and up) still has that hue taken out of the subject.
+
+### D76. The light removal gives back what it took from dark materials
+
+- **Decision (2026-12-29):** the `match` step (generator.md 7.10) also reads the paint from before delight (`--raw`, passed whenever delight ran). Each
+  colour in each part of the model gives back the share of delight's lift that took it past the drawing's lit lightness for that
+  colour, with the raw paint's hue. Lit lightness is the 0.7 quantile of what is drawn there on surfaces that do not face down; a part is
+  0.2 of the diagonal wide. No new setting; `delight` and `match` mean what they did. This replaces D69's and D47's "lightness stays as painted" for
+  delighted paint. A version's paint changes only when it is made again.
+- **Reason:** finished models were paler than their drawings. Measured stage by stage (Lab lightness, paint against the drawing's
+  pixels for the same part), the generator is not the cause: a dog's paint had a median of 53 where 52 was drawn, a horse's 57 and 55, a pig's 51
+  and 54, a cart's 41 and 40. Delight took them to 65, 67, 63 and 54. It cannot tell a dark material from shade, and lifted a
+  red-brown coat in patches and a lamp's dark iron to grey.
+- **Measured** on 15 saved models (dogs, horse, pig, hen, cart, gate, two benches, truck, oak, house, lamp, bin, golem). How far places 0.1 wide are from the drawing in
+  lightness, before and after: dog 12.6 to 8.6, horse 11.0 to 9.1, pig 10.0 to 8.0, cart 11.8 to 8.3, bench 9.1 to 6.2, truck 9.2 to 7.5, lamp 8.7
+  to 1.7, bin 13.6 to 8.5, golem 7.6 to 5.2, house 8.9 to 5.9; another dog, the hen, the gate, the second bench and the oak stay as they were (within 0.1). None got worse.
+  Part of what is left is the drawing's own shade, which is not wanted. The dog's most coloured fur is at 45 (55 before; drawn 40, its lit
+  part 47).
+- **Why not a darkening rule** (D47 tried one for near-black): it moved lightness by itself and had no floor, so it darkened paint that was
+  as the generator made it. This only takes back a lift; the floor is the generator's own paint.
+- **Tried, on the same models:**
+  - Delight keeping the paint's overall level: the median is right, but white fur turns grey and the lamp's glass dark (82 to 50), and the coat's blotches stay.
+  - One tone curve for the model towards the drawing's lit lightness: pale and dark paint of one lightness move together; it flattened the lamp and
+    the golem and made the oak lighter than drawn; the blotches stay.
+  - A lightness shift for each colour, at most 25 down: the numbers of the rule kept, but the blotches stay, because it moves the lifted paint instead of undoing the lift.
+  - The rule kept, then such a shift of at most 10 for what is still too light: a bin 8.6 to 7.1 and a truck 7.5 to 6.1, but under 1 on the others, and more of the
+    underside's shade came back (pig, horse). Left out.
+  - Places 0.1 wide and undersides counted: nearer the drawing (pig 5.8), by copying its shade (the pig's top-to-underside
+    difference went from 26 to 37 of the raw paint's 40).
+- **Limits:**
+  - Some shade comes back where delight was partly right: the difference in lightness between surfaces facing up and facing down goes from 25.8 to 30.8 on the pig (raw
+    40.2), 10.5 to 11.6 on the horse (17.1), 12.3 to 14.9 on the golem (20.9), 16.3 to 21.5 on the cart (20.1).
+  - What the generator itself painted too light stays so: a bin (58, drawn 48), the horse's drawn red cheek and neck, the second bench's iron.
+  - A house's white porch and window trim, drawn mostly in shade, turn from white to pale grey.
+  - It needs a drawing with a view that fits and `match` on; delight alone still lifts dark materials.
 
 ## Open (not decided)
 

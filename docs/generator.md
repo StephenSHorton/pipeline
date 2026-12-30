@@ -867,11 +867,11 @@ therefore starts with no range instead of the old one's.
 - Before a run: when `generator` is set, refuse a `seed` that is not a whole number from 1 to 2147483647 ("seed must
   be a whole number from 1 to 2147483647").
 
-### 7.10 Step `match`: the paint's hues back to the drawing's
+### 7.10 Step `match`: the paint's hues back to the drawing's, and its lightness where delight went too far
 
 ```
 $PY stages/bake/match.py --in <the paint after delight> --views OUT/generate/generate.json --front=+z --strength 1
-    --out OUT/paint_matched.glb --report OUT/maps/match.json
+    --out OUT/paint_matched.glb --report OUT/maps/match.json [--raw <the paint before delight>, when delight ran]
 ```
 
 **Why.** TRELLIS.2 does not keep the hues of the views it is shown, and paints duller. On the hen's Version 9 (side view,
@@ -885,8 +885,20 @@ built just where it was drawn. For each place on the model (0.05 of its diagonal
 the drawing most often has gives one shift; every texel moves by the shift of its own colour at its own place. A pixel drawn
 far darker or lighter than the paint (Lab 15) hardly counts: a dark's hue is not a pale paint's. The shift is
 cut back where it would take that colour there further from the drawing than the paint was. A colour no drawn view shows at a place
-takes the shift of that colour over the whole model. The light end is raised to the drawing's, never lowered, and dark paint
-stays as dark as it is.
+takes the shift of that colour over the whole model. The light end is raised to the drawing's, never lowered.
+
+**Lightness (D76).** The generator paints about as light as the drawing. Delight then lifts what it takes for shade, and it takes
+dark materials for shade too: a dog's red-brown coat came out pale and blotchy tan, a street lamp's dark iron grey. So before the
+hues, with `--raw`, each colour in each part of the model gives back the share of its lift that took it past the drawing's lit
+lightness for that colour, and gets the raw paint's hue back with it:
+
+- Lit lightness is the 0.7 quantile of what is drawn there, over surfaces that do not face down, so the drawing's shade and
+  lines are not read as the colour. "There" is 0.2 of the model's diagonal wide: a horse's dark tail apart from its pale body, a
+  belly not apart from its flank.
+- It is a share between the two paints, so nothing comes out darker than the generator painted it, and where the drawing agrees with delight
+  nothing changes. The share is evened out over 8 texels, or a coat comes out flecked.
+- Without delight there is no `--raw`, and lightness stays as painted.
+- `maps/match.json` has `light`: the median lightness raw, unlit, now and drawn (the drawing's with its shade), and the mean share given back.
 
 A hue the drawing's light throws on one whole side can now come through faintly, which one shift a colour did not let it: a
 cart's wheel drawn in blue shade is blue-grey on that side only.
@@ -915,7 +927,7 @@ horse's cream mane and pink body came out one cream, and the body, being larger,
   paint is copied as it is, with `warn [match] no drawn view fits the mesh`. Otherwise `ok [match] hues matched to the
   drawing: off by 6.0 before, 3.8 after (fit: front 0.90 (gap 1.6 px), left 0.77 (gap 3.1 px), ...)`; the report's
   `gap` holds the same number.
-- **Hue only, so dark stays as light as it was painted: the second bench's legs are grey, not black.** Its iron, drawn
+- **Never darker than it was painted: the second bench's legs are grey, not black.** Its iron, drawn
   near-black (Lab lightness 14 to 25), was painted teal at 31 to 36; matched, it turns a plain grey at the same lightness.
   The first bench's paint gave its iron and its wood one olive, and before D69 both turned the drawing's greige brown together,
   legs included. A rule taking near-black-drawn colours down was tried and not
