@@ -31,6 +31,9 @@ pub struct Shown {
     pub what: String,
     /// Its clips, in the file's order.
     pub clips: Vec<String>,
+    /// The way it faces, when the asset.json beside it says so: the Half view keeps the skin of its right side (D77).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub front: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -253,6 +256,9 @@ struct ToPack {
     show: String,
 }
 
+/// What a side is, in words, and the way it faces.
+type Taken = (String, Option<String>);
+
 /// Copy the model `r` names to `glb`, or its session's model beside it for `pack`. Answers what it is.
 fn take(
     svc: &Service,
@@ -260,7 +266,7 @@ fn take(
     whose: &str,
     glb: &Path,
     pack: &mut Vec<ToPack>,
-) -> Result<String, Refusal> {
+) -> Result<Taken, Refusal> {
     let text = |k: &str| r[k].as_str().filter(|s| !s.is_empty());
     let forms = || {
         [
@@ -334,8 +340,10 @@ fn take(
         .0;
         let master = edit::master_in(&asset.join(&e.dir), &state::stem_of(&asset, &settings))
             .ok_or_else(|| Refusal::new(format!("Version {n} has no finished model")))?;
-        copy(&master)?;
-        return Ok(format!("Version {n}"));
+        // kept with its inside parts, it is shown from the file that has them, so the person can look under the skin (D77)
+        let both = master.with_file_name(state::WITH_INSIDE);
+        copy(if both.is_file() { &both } else { &master })?;
+        return Ok((format!("Version {n}"), state::front_beside(&master)));
     }
     if let Some(id) = text("session") {
         let model = glb.with_extension("model");
@@ -346,12 +354,13 @@ fn take(
             glb: glb.to_path_buf(),
             show: text("show").unwrap_or("skin").to_string(),
         });
-        return Ok(match text("show") {
+        let words = match text("show") {
             Some("half") => format!("{words}, half open"),
             Some("cut") => format!("{words}, limbs cut off"),
             Some("inside") => format!("{words}, inside parts"),
             _ => words,
-        });
+        };
+        return Ok((words, None));
     }
     let f = PathBuf::from(text("file").ok_or("the model's name is empty")?);
     if !f.is_absolute() {
@@ -367,10 +376,8 @@ fn take(
         return Err(Refusal::new(format!("no such file: {}", f.display())));
     }
     copy(&f)?;
-    Ok(f.file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .into_owned())
+    let name = f.file_name().unwrap_or_default().to_string_lossy();
+    Ok((name.into_owned(), state::front_beside(&f)))
 }
 
 /// Write the sessions' models as GLBs, all in one run of `stages/edit/pack.py`.
@@ -467,7 +474,7 @@ fn items(svc: &Service, a: &Value, new: &Path) -> Result<Vec<Item>, Refusal> {
         if name.is_empty() {
             return Err(Refusal::new(format!("item {} has an empty name", i + 1)));
         }
-        let mut side = |k: &str| -> Result<Option<(String, String)>, Refusal> {
+        let mut side = |k: &str| -> Result<Option<(String, Taken)>, Refusal> {
             if it[k].is_null() {
                 return Ok(None);
             }
@@ -483,12 +490,13 @@ fn items(svc: &Service, a: &Value, new: &Path) -> Result<Vec<Item>, Refusal> {
     pack_all(svc, &pack)?;
     let mut out = vec![];
     for (name, before, now, clip) in taken {
-        let read = |k: &str, (file, what): (String, String)| {
+        let read = |k: &str, (file, (what, front)): (String, Taken)| {
             clips_of(&new.join(&file))
                 .map(|clips| Shown {
                     file,
                     what: what.clone(),
                     clips,
+                    front,
                 })
                 .map_err(|e| Refusal::new(format!("{name}, {k}: {what} cannot be shown: {e}")))
         };

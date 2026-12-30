@@ -463,3 +463,27 @@ fn a_sessions_inside_parts_are_presented() {
         .unwrap_err();
     assert!(r.error.contains("for an edit session"), "{r:?}");
 }
+
+/// A version kept with its inside parts is presented from the file that has them, and says which way it faces (D77).
+#[test]
+fn a_version_kept_with_its_inside_parts_is_presented_with_them() {
+    let w = ready();
+    let present = || {
+        w.call(
+            "present",
+            json!({"title": "t", "items": [{"name": "A", "now": {"asset": w.a(), "n": 1}}]}),
+        )
+        .unwrap()
+    };
+    let p = present();
+    assert_eq!(holds(&w, &p, "1-now.glb")["extras"], Value::Null);
+    assert_eq!(p["items"][0]["now"].get("front"), None);
+    let export = w.asset.join("takes/1/export/dog");
+    let both = glb(json!({"meshes": [{}, {"name": "inside_body_bone"}], "extras": "both"}));
+    std::fs::write(export.join("with_inside.glb"), both).unwrap();
+    std::fs::write(export.join("asset.json"), r#"{"axes": {"front": "-z"}}"#).unwrap();
+    let p = present();
+    assert_eq!(holds(&w, &p, "1-now.glb")["extras"], "both");
+    assert_eq!(p["items"][0]["now"]["front"], "-z");
+    assert_eq!(p["items"][0]["now"]["what"], "Version 1");
+}

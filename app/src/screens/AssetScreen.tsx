@@ -3,7 +3,8 @@
 // model comes from the core (list_versions, read_version, read_file); nothing here is a sample.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
-import type { Asked, EditSession, Engine, FilesSize, Height, PickSheet, RunDetail, VersionEntry, VersionModel, VersionView } from "../api/contract";
+import type { InsideView } from "../kit/inside-view/inside";
+import type { Asked, EditSession, Engine, FilesSize, Front, Height, PickSheet, RunDetail, VersionEntry, VersionModel, VersionView } from "../api/contract";
 import { Button } from "../kit/button/Button";
 import { ChangeLine } from "../kit/change-line/ChangeLine";
 import { changeBetween } from "../kit/change-line/change";
@@ -48,6 +49,26 @@ function useModel(asset: string, m: VersionModel | null | undefined): ArrayBuffe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asset, key]);
   return key ? (buf?.buf ?? null) : null;
+}
+
+/** The file with a version's inside parts (D77), read the first time they are `wanted`. */
+function useInside(asset: string, v: VersionEntry | undefined, wanted: boolean, failed: (n: number) => void): TwinSide["inside"] {
+  const [got, setGot] = useState<{ key: string; glb: ArrayBuffer; front: Front | null } | null>(null);
+  const f = v?.model ? v.inside : null;
+  const key = f ? modelKey(f) : null;
+  useEffect(() => {
+    if (!v || !f || !wanted || got?.key === key) return;
+    let gone = false;
+    api()
+      .read_file(f.rel, asset)
+      .then((glb) => !gone && setGot({ key: key!, glb, front: f.front }))
+      .catch(() => !gone && failed(v.n));
+    return () => {
+      gone = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asset, key, wanted]);
+  return got && got.key === key ? got : null;
 }
 
 const NONE: VersionEntry[] = [];
@@ -213,6 +234,7 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
   const [look, setLook] = useState<Look>("colour");
   const [wire, setWire] = useState(false);
   const [normals, setNormals] = useState(false);
+  const [view, setView] = useState<InsideView>("skin");
   // an unsent note is kept per asset while the app is open (D30)
   const [draft, setDraft] = useNote(asset);
   const { note, pins } = draft;
@@ -314,6 +336,10 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
 
   const beforeGlb = useModel(asset, beforeV?.model);
   const nowGlb = useModel(asset, nowV?.model);
+  const unread = (n: number) => shell.say({ kind: "refused", text: `The inside parts of Version ${n} could not be read` });
+  const beforeInside = useInside(asset, beforeV, view !== "skin", unread);
+  const nowInside = useInside(asset, nowV, view !== "skin", unread);
+  const opens = [beforeV, nowV].some((v) => v?.model && v.inside);
   const nowOut = now != null ? loaded[now]?.outputs : undefined;
 
   const size = madeSize(nowOut?.settings);
@@ -549,12 +575,14 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
 
   const nowSide: TwinSide = {
     ...side("now", nowV, nowGlb, nowSheet),
+    inside: nowInside,
     foot: <Checks key={now} checks={nowChecks} state={nowV?.state ?? null} items={items} />,
   };
 
   const backTo = goBackTo(beforeV, nowV);
   const beforeSide: TwinSide = madeFrom() ?? {
     ...side("before", beforeV, beforeGlb, beforeSheet),
+    inside: beforeInside,
     action: backTo != null && (
       <Button
         disabled={!!mk}
@@ -676,9 +704,10 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
                 light={light}
                 turn={turn}
                 shade={{ look, wire, normals }}
+                view={view}
               />
               {nowV && <ChangeLine key={`${before}-${now}`} change={changeBetween(beforeV, nowV)} />}
-              <ViewControls light={light} turn={turn} onLightChange={setLight} onTurnChange={setTurn} look={look} onLookChange={setLook} wire={wire} normals={normals} onWireChange={setWire} onNormalsChange={setNormals} />
+              <ViewControls light={light} turn={turn} onLightChange={setLight} onTurnChange={setTurn} look={look} onLookChange={setLook} wire={wire} normals={normals} onWireChange={setWire} onNormalsChange={setNormals} inside={opens ? { value: view, onChange: setView } : undefined} />
             </>
           )}
         </div>

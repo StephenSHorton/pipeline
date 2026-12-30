@@ -1,6 +1,6 @@
 // View controls (docs/design-ui.md, "Asset screen"): the row docked under the two views. A light slider (sweeps the
-// key light round the model) and a turn slider, each a tick ruler with its degrees in mono; "Colour / Grey"; and a
-// small "Shaded" menu with Wire and Normals.
+// key light round the model) and a turn slider, each a tick ruler with its degrees in mono; "Colour / Grey"; "Skin / Half / Inside"
+// while a model on view has inside parts; and a small "Shaded" menu with Wire and Normals.
 // Look: the tick ruler is after bencho `scrubber` (Chapter scrubber) and the readout after `drip-slider`; both are
 // Bencho Pro, read as a reference only, written here from design-ui.md (no code copied).
 // Behaviour: UI SDK Slider (arrows ±1°, Shift+arrow and PageUp/PageDown ±15°, Home/End), SegmentedControl
@@ -11,6 +11,8 @@ import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } fro
 import { Slider, SliderControl, SliderThumb, SliderTrack } from "@ui-sdk/react/slider";
 import { Check, ChevronDown } from "lucide-react";
 import type { Look } from "../twin-view/stage";
+import type { InsideView } from "../inside-view/inside";
+import { InsideSwitch } from "../inside-view/InsideSwitch";
 import { deg, wrapDeg } from "../words";
 import { shadedLabel, TICKS, tickKind } from "./ticks";
 import "../menu.css";
@@ -72,11 +74,13 @@ type Props = {
   normals: boolean;
   onWireChange: (on: boolean) => void;
   onNormalsChange: (on: boolean) => void;
+  /** What of a model with inside parts is shown (D77). Left out while nothing on view has any: the control is then not there. */
+  inside?: { value: InsideView; onChange: (v: InsideView) => void };
   disabled?: boolean;
   /** Lab only: keep the Shaded menu open for a still shot. */
   menuOpen?: boolean;
   /** Lab only: force a visual state per control ("hover", "focus"). */
-  force?: Partial<Record<"light" | "turn" | "look" | "shaded", string>>;
+  force?: Partial<Record<"light" | "turn" | "look" | "inside" | "shaded", string>>;
 };
 
 export function ViewControls(p: Props) {
@@ -100,6 +104,7 @@ export function ViewControls(p: Props) {
           Grey
         </SegmentedControlItem>
       </SegmentedControl>
+      {p.inside && <InsideSwitch {...p.inside} disabled={p.disabled} force={p.force?.inside} />}
       <Menu open={p.menuOpen} modal={false}>
         <MenuTrigger render={<Button />} className="vcl-shaded mono" disabled={p.disabled} data-force={p.force?.shaded} data-on={p.wire || p.normals || undefined}>
           {shadedLabel(p.wire, p.normals)}

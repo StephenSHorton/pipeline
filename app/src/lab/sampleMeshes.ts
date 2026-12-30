@@ -180,8 +180,31 @@ function walker(build: "new" | "old"): { s: Solid; rig: Rig } {
   };
 }
 
-/** A .glb of one mesh. `bare`: positions only, no normals and no material, like the reduce cut the flow writes. */
-function glb(s: Solid, bare = false, rig?: Rig): ArrayBuffer {
+/** A further mesh on the same bones, by the name its file gives it. */
+type Under = { name: string; s: Solid; of: number[] };
+
+/** What is under the walker's skin, as an edit's save keeps it (D61, D64): parts by region and material, and a cut face. */
+function underWalker(): Under[] {
+  const made = (name: string, ...parts: [number, V3, V3, Swatch][]): Under => {
+    const u: Under = { name, s: solid(), of: [] };
+    for (const [joint, at, size, sw] of parts) {
+      box(u.s, at, size, sw);
+      while (u.of.length < u.s.pos.length / 3) u.of.push(joint);
+    }
+    return u;
+  };
+  const legs: V3[] = [[-0.13, 0, 0.22], [0.13, 0, 0.22], [-0.13, 0, -0.4], [0.13, 0, -0.4]];
+  return [
+    made("inside_body_bone", [0, [0, 0.84, -0.3], [0.06, 0.06, 0.36], 3], [1, [0, 0.84, 0.1], [0.06, 0.06, 0.4], 3], [1, [0, 0.66, 0.1], [0.24, 0.04, 0.3], 3]),
+    made("inside_body_flesh", [0, [-0.1, 0.66, -0.3], [0.1, 0.24, 0.32], 1], [0, [0.1, 0.66, -0.3], [0.1, 0.24, 0.32], 1], [1, [-0.12, 0.7, 0.1], [0.08, 0.2, 0.34], 1], [1, [0.12, 0.7, 0.1], [0.08, 0.2, 0.34], 1]),
+    made("inside_legs_bone", ...legs.map(([x, y, z], i): [number, V3, V3, Swatch] => [2 + i, [x, y + 0.03, z], [0.05, 0.6, 0.05], 3])),
+    made("inside_head_bone", [6, [0, 0.9, 0.36], [0.08, 0.3, 0.08], 3], [6, [0, 1.13, 0.5], [0.16, 0.14, 0.34], 3]),
+    made("cap_neck_body", [6, [0, 1, 0.36], [0.2, 0.01, 0.2], 1]),
+  ];
+}
+
+/** A .glb of one mesh, and of what is `under` it. `bare`: positions only, no normals and no material, like the reduce cut the flow writes. */
+function glb(s: Solid, bare = false, rig?: Rig, under: Under[] = []): ArrayBuffer {
   const f32 = (a: number[]) => new Uint8Array(new Float32Array(a).buffer);
   const pad = (b: Uint8Array, fill: number) => join([b, new Uint8Array((4 - (b.length % 4)) % 4).fill(fill)]);
   const count = s.pos.length / 3;
@@ -213,6 +236,27 @@ function glb(s: Solid, bare = false, rig?: Rig): ArrayBuffer {
       };
     }),
   };
+  const rows = (a: number[]) => [0, 1, 2].map((k) => a.filter((_, i) => i % 3 === k).map(Math.fround));
+  const more = under.map(({ name, s: u, of }) => {
+    const n = u.pos.length / 3;
+    const [min, max] = [Math.min, Math.max].map((f) => rows(u.pos).map((r) => f(...r)));
+    return {
+      name,
+      primitives: [
+        {
+          attributes: {
+            POSITION: add(f32(u.pos), { type: "VEC3", componentType: 5126, count: n, min, max }),
+            NORMAL: float(u.nrm, "VEC3", 3),
+            TEXCOORD_0: float(u.uv, "VEC2", 2),
+            JOINTS_0: add(new Uint8Array(of.flatMap((j) => [j, 0, 0, 0])), { type: "VEC4", componentType: 5121, count: n }),
+            WEIGHTS_0: float(of.flatMap(() => [1, 0, 0, 0]), "VEC4", 4),
+          },
+          material: 0,
+        },
+      ],
+    };
+  });
+  const lastBone = rig?.joints.length ?? 0;
   const place = (i: number): V3 => {
     const { at: p, parent } = rig!.joints[i]!;
     const q = parent == null ? [0, 0, 0] : rig!.joints[parent]!.at;
@@ -228,16 +272,17 @@ function glb(s: Solid, bare = false, rig?: Rig): ArrayBuffer {
   const json = {
     asset: { version: "2.0", generator: "Pipeline lab sample" },
     scene: 0,
-    scenes: [{ nodes: rig ? [0, 1] : [0] }],
+    scenes: [{ nodes: [...(rig ? [0, 1] : [0]), ...under.map((_, i) => lastBone + 1 + i)] }],
     nodes: [
       { mesh: 0, ...(rig ? { skin: 0 } : {}) },
       ...(rig?.joints ?? []).map((j, i, all) => {
         const children = all.flatMap((c, k) => (c.parent === i ? [k + 1] : []));
         return { name: j.name, translation: place(i), ...(children.length ? { children } : {}) };
       }),
+      ...under.map(({ name }, i) => ({ name, mesh: 1 + i, skin: 0 })),
     ],
     ...(bones ? { skins: [{ joints: rig.joints.map((_, i) => i + 1), inverseBindMatrices: bones.binds }], animations: bones.clips } : {}),
-    meshes: [{ primitives: [bare ? { attributes: { POSITION: 0 } } : { attributes: { POSITION: 0, NORMAL: 1, TEXCOORD_0: 2, ...(bones ? { JOINTS_0: bones.joints, WEIGHTS_0: bones.weights } : {}) }, material: 0 }] }],
+    meshes: [{ primitives: [bare ? { attributes: { POSITION: 0 } } : { attributes: { POSITION: 0, NORMAL: 1, TEXCOORD_0: 2, ...(bones ? { JOINTS_0: bones.joints, WEIGHTS_0: bones.weights } : {}) }, material: 0 }] }, ...more],
     accessors: [
       { bufferView: 0, componentType: 5126, count, type: "VEC3", min: axis(Math.min), max: axis(Math.max) },
       ...(bare ? [] : [{ bufferView: 1, componentType: 5126, count, type: "VEC3" }, { bufferView: 2, componentType: 5126, count, type: "VEC2" }]),
@@ -274,6 +319,10 @@ const walks = (b: "new" | "old") => {
   const { s, rig } = walker(b);
   return glb(s, false, rig);
 };
+const opened = () => {
+  const { s, rig } = walker("new");
+  return glb(s, false, rig, underWalker());
+};
 
 /** Built once: the 3D parts read a model again whenever its buffer is another one. */
 export const SAMPLE_GLB = {
@@ -287,4 +336,18 @@ export const SAMPLE_GLB = {
   walker: walks("new"),
   /** The same whose back sinks as it walks. */
   walkerOld: walks("old"),
+  /** The walker saved with its inside parts. */
+  walkerInside: opened(),
 };
+
+/** A sample without its picture, for tests: GLTFLoader reads a texture through the page. */
+export function untextured(glb: ArrayBuffer): ArrayBuffer {
+  const n = new DataView(glb).getUint32(12, true);
+  const j = JSON.parse(new TextDecoder().decode(new Uint8Array(glb, 20, n)));
+  delete j.materials[0].pbrMetallicRoughness.baseColorTexture;
+  delete j.textures;
+  delete j.images;
+  const out = glb.slice(0);
+  new Uint8Array(out).set(new TextEncoder().encode(JSON.stringify(j).padEnd(n, " ")), 20);
+  return out;
+}

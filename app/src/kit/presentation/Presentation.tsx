@@ -10,6 +10,8 @@ import { ArrowLeft, Check, ChevronDown, Pause, Play } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { Presentation as Presented } from "../../api/contract";
 import { Button } from "../button/Button";
+import type { InsideView } from "../inside-view/inside";
+import { InsideSwitch } from "../inside-view/InsideSwitch";
 import { parseGlb } from "../psx-viewport/prepare";
 import { SoftScroll } from "../soft-scroll/SoftScroll";
 import { type Gesture, START_LIGHT } from "../twin-view/camera";
@@ -49,6 +51,9 @@ export function Presentation({ shown, load, back, onBack, pixel: asked }: Props)
   const [speed, setSpeed] = useState<Speed>("normal");
   const [picked, setPicked] = useState<string | null>(null);
   const [height, setHeight] = useState(0);
+  const [view, setView] = useState<InsideView>("skin");
+  const viewNow = useRef(view);
+  viewNow.current = view;
   const clock = useRef(0);
   const clips = useMemo(() => allClips(items), [items]);
   const now = useRef({ items, picked });
@@ -91,7 +96,9 @@ export function Presentation({ shown, load, back, onBack, pixel: asked }: Props)
         .then((b) => parseGlb(b).catch(() => Promise.reject(new Error("This model could not be drawn"))))
         .then((g) => {
           if (gone) return;
-          const m = posable(g);
+          const it = items[i >> 1]!;
+          const m = posable(g, (i % 2 ? it.now : it.before)?.front);
+          m.prepared.inside?.show(viewNow.current);
           models.current[i] = m;
           st.setModels(i, [m.prepared]);
           return "ready";
@@ -109,6 +116,13 @@ export function Presentation({ shown, load, back, onBack, pixel: asked }: Props)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [files]);
   useEffect(() => stage.current?.setPixel(pixel), [pixel]);
+
+  useEffect(() => {
+    for (const m of models.current) m?.prepared.inside?.show(view);
+    stage.current?.requestRender();
+  }, [view]);
+  // read with every render: a model that comes in is a change of `state`
+  const opens = state.some((s, i) => s === "ready" && models.current[i]?.prepared.inside);
 
   // frame each row for the clip it plays, once all its models are in
   const rowsIn = items.map((_, r) => [0, 1].every((k) => files[r * 2 + k] == null || state[r * 2 + k] !== "loading")).join();
@@ -238,48 +252,53 @@ export function Presentation({ shown, load, back, onBack, pixel: asked }: Props)
           </ul>
         </SoftScroll>
       </div>
-      {clips.length > 0 && (
-        <div className="vcl prs-play" role="group" aria-label="Playback">
-          <Button className="prs-toggle" onClick={() => setPlaying((p) => !p)}>
-            {playing ? <Pause size={14} strokeWidth={2} aria-hidden="true" /> : <Play size={14} strokeWidth={2} aria-hidden="true" />}
-            {playing ? "Pause" : "Play"}
-          </Button>
-          <SegmentedControl className="vcl-look" aria-label="Speed" value={speed} onValueChange={(v) => v && setSpeed(v as Speed)}>
-            <SegmentedControlIndicator className="vcl-look-ind" />
-            <SegmentedControlItem className="vcl-look-item mono" value="normal">
-              Normal
-            </SegmentedControlItem>
-            <SegmentedControlItem className="vcl-look-item mono" value="slow">
-              Slow
-            </SegmentedControlItem>
-          </SegmentedControl>
-          {clips.length > 1 && (
-            <Select
-              modal={false}
-              value={said}
-              onValueChange={(v) => {
-                if (v == null) return;
-                clock.current = 0;
-                setPicked(v as string);
-              }}
-            >
-              <SelectTrigger className="szp" aria-label="Clip">
-                <span>Clip </span>
-                <span className="mono prs-clip">{said ?? "–"}</span>
-                <ChevronDown size={14} strokeWidth={2} aria-hidden="true" />
-              </SelectTrigger>
-              <SelectContent className="kmenu szp-menu" side="top" align="start" sideOffset={6} alignItemWithTrigger={false}>
-                {clips.map((c) => (
-                  <SelectItem key={c} className="kmenu-item szp-item" value={c} label={c}>
-                    <SelectItemIndicator className="szp-check" keepMounted>
-                      <Check size={13} strokeWidth={2.5} aria-hidden="true" />
-                    </SelectItemIndicator>
-                    <span className="mono">{c}</span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+      {(clips.length > 0 || opens) && (
+        <div className="vcl prs-play" role="group" aria-label={!opens ? "Playback" : clips.length ? "Playback and view" : "View"}>
+          {clips.length > 0 && (
+            <>
+              <Button className="prs-toggle" onClick={() => setPlaying((p) => !p)}>
+                {playing ? <Pause size={14} strokeWidth={2} aria-hidden="true" /> : <Play size={14} strokeWidth={2} aria-hidden="true" />}
+                {playing ? "Pause" : "Play"}
+              </Button>
+              <SegmentedControl className="vcl-look" aria-label="Speed" value={speed} onValueChange={(v) => v && setSpeed(v as Speed)}>
+                <SegmentedControlIndicator className="vcl-look-ind" />
+                <SegmentedControlItem className="vcl-look-item mono" value="normal">
+                  Normal
+                </SegmentedControlItem>
+                <SegmentedControlItem className="vcl-look-item mono" value="slow">
+                  Slow
+                </SegmentedControlItem>
+              </SegmentedControl>
+              {clips.length > 1 && (
+                <Select
+                  modal={false}
+                  value={said}
+                  onValueChange={(v) => {
+                    if (v == null) return;
+                    clock.current = 0;
+                    setPicked(v as string);
+                  }}
+                >
+                  <SelectTrigger className="szp" aria-label="Clip">
+                    <span>Clip </span>
+                    <span className="mono prs-clip">{said ?? "–"}</span>
+                    <ChevronDown size={14} strokeWidth={2} aria-hidden="true" />
+                  </SelectTrigger>
+                  <SelectContent className="kmenu szp-menu" side="top" align="start" sideOffset={6} alignItemWithTrigger={false}>
+                    {clips.map((c) => (
+                      <SelectItem key={c} className="kmenu-item szp-item" value={c} label={c}>
+                        <SelectItemIndicator className="szp-check" keepMounted>
+                          <Check size={13} strokeWidth={2.5} aria-hidden="true" />
+                        </SelectItemIndicator>
+                        <span className="mono">{c}</span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            </>
           )}
+          {opens && <InsideSwitch value={view} onChange={setView} />}
         </div>
       )}
     </main>

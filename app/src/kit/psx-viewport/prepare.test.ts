@@ -8,10 +8,11 @@ const mesh = (width: number) => {
   return new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ map }));
 };
 
-test("a file with inside parts after the skin (D61): the texture size is the skin's, the triangles are all of them", () => {
-  const scene = new THREE.Group().add(mesh(512), mesh(16), mesh(16));
+test("a file with inside parts after the skin (D61): the texture size and the triangles are the skin's (D77)", () => {
+  const [bone, flesh] = ["bone", "flesh"].map((m) => Object.assign(mesh(16), { name: `inside_body_${m}` }));
+  const scene = new THREE.Group().add(mesh(512), bone!, flesh!);
   const p = prepareModel({ scene, parser: { json: { materials: [{}] } } } as unknown as GLTF);
-  expect([p.textureSize, p.triangles, p.held.length, p.wires.length]).toEqual([512, 36, 3, 3]);
+  expect([p.textureSize, p.triangles, p.held.length, p.wires.length]).toEqual([512, 12, 3, 3]);
 });
 
 test("only a material with metal reflects the studio (D65): any other keeps three.js's own shader", () => {

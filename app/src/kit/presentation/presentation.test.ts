@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import * as THREE from "three";
 import { SAMPLE_PRESENTATION } from "../../api/samples";
 import type { PresentedItem } from "../../api/contract";
-import { SAMPLE_GLB } from "../../lab/sampleMeshes";
+import { SAMPLE_GLB, untextured } from "../../lab/sampleMeshes";
+import { parseGlb } from "../psx-viewport/prepare";
 import { FOV, rings, SHARED_START, sharedOn, type CameraState, type Vec3 } from "../twin-view/camera";
 import { allClips, clipNotes, clipOf, clipSaid, lengths, moment, RATE, ROW_GAP, rowHeight, run, tick } from "./play";
 import { type Posed, posable, poseRow, standRow } from "./pose";
@@ -94,20 +95,7 @@ test("one camera for models of any size: none is cropped from any side, and all 
   expect(near.target[1] - at.target[1]).toBeCloseTo(0.1 * at.dist);
 });
 
-/** GLTFLoader reads a texture through the page: here the model without its picture. */
-async function load(glb: ArrayBuffer): Promise<Posed> {
-  const { GLTFLoader } = await import("three/examples/jsm/loaders/GLTFLoader.js");
-  const dv = new DataView(glb);
-  const n = dv.getUint32(12, true);
-  const j = JSON.parse(new TextDecoder().decode(new Uint8Array(glb, 20, n)));
-  delete j.materials[0].pbrMetallicRoughness.baseColorTexture;
-  delete j.textures;
-  delete j.images;
-  const text = new TextEncoder().encode(JSON.stringify(j).padEnd(n, " "));
-  const b = glb.slice(0);
-  new Uint8Array(b).set(text, 20);
-  return posable(await new GLTFLoader().parseAsync(b, ""));
-}
+const load = async (glb: ArrayBuffer): Promise<Posed> => posable(await parseGlb(untextured(glb)));
 
 /** Where a corner of the skinned mesh is now. */
 function corner(m: Posed, i: number): THREE.Vector3 {
