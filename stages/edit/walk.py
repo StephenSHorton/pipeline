@@ -35,8 +35,8 @@ STRIDE = 0.8       # the longest stride tried, as a share of Alexander's for thi
 # standing the body is carried, and how much further back than the model stands its hind feet they are set down. lag: above 1
 # a swinging hind foot trails the hip a little longer, then comes through (more of it brings a dog's shin too near level). A hooved
 # animal walks on straighter legs: a dog's crouch keeps its knees forward, pushed into the belly
-CARRY = {"digitigrade": dict(front=0.14, back=0.09, sink=0.046, behind=0.06, lag=1.1),
-         "unguligrade": dict(front=0.12, back=0.08, sink=0.02, behind=0.03, lag=1.2)}
+CARRY = {"digitigrade": dict(front=0.12, back=0.09, sink=0.046, behind=0.06, lag=1.1),
+         "unguligrade": dict(front=0.10, back=0.08, sink=0.02, behind=0.03, lag=1.2)}
 FRONT_BACK = 0.077  # of hip height: the fore paws' stance is centred this much further back
 CROUCH = 0.05      # of hip height: the most the body may dip below that before the stride is cut
 SHUFFLE = 0.6      # a stride cut below this share of STRIDE is no walk
