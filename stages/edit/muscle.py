@@ -4,7 +4,8 @@
 in a fixed set of poses (muscle_poses.py), and finds the weights on those same bones, at most four a spot, whose plain
 blend comes nearest the skin over that tissue (muscle_fit.py), pushed clear of the body where it would go in
 (muscle_contact.py). The outer skin of a fore leg goes with the leg from the middle of the upper arm down, and the flank,
-chest and breast round it give way (docs/decisions.md D62). Nothing is added to the file: no bones, no shapes, nothing an
+chest and breast round it give way (docs/decisions.md D62). No single edge is left to take the whole stretch between a leg
+and the trunk, and the lower leg is fitted too, from its own bones (D78). Nothing is added to the file: no bones, no shapes, nothing an
 engine must know about.
 
 When the tissue cannot be made, does not settle, or gives a worse skin in the clips than the weights it began from (the
@@ -277,7 +278,7 @@ def worse(now: dict, first: dict) -> bool:
 def skin(m, parts, sk, clips, base, muscle: bool = True) -> Skin:
     """m: the welded mesh (mesh.Mesh). parts: body.read's part masks over its spots. sk: the skeleton, joints at rest.
     clips: (joint places (frames, bones, 3), turns (frames, bones, 4)) of each clip, in the model's space; may be empty.
-    base: (spots, bones) weights to begin from (skin.weights), kept on the head, tail and lower legs.
+    base: (spots, bones) weights to begin from (skin.weights), kept on the head, tail and feet.
     muscle: False goes straight to the plain rule."""
     clock = time.process_time()
     if len(m.T) > MOST:

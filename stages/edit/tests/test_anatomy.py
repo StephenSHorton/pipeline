@@ -6,6 +6,7 @@ import copy
 import sys
 from collections import Counter
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -86,6 +87,25 @@ def test_they_stay_under_the_skin_in_the_clips(made):
             q = np.einsum("nc,nci->ni", rng.dirichlet((1, 1, 1), 1500), Y[F[rng.choice(len(F), 1500, p=area / area.sum())]])
             out, n = out + int((G.winding(q, X[mesh.T]) < 0.5).sum()), n + len(q)
     assert out <= 0.002 * n, f"{out} of {n} places are out of the skin"
+
+
+def test_a_bone_that_gives_goes_into_the_leg_and_not_beside_it():
+    """A bone's end just out of a box of skin, with places to go inside it and past its edges. Fails when the skin is looked for
+    only close by: a place well out, off to one side of the nearest skin, then passes for a deep one."""
+    V = np.array([[x, y, z] for x in (0, 1) for y in (0, 1) for z in (0, 1)], float) * .1
+    q = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+    T = np.array([t for a, b, c, d in q for t in ((a, b, c), (a, c, d))])
+    still = np.array([.095, .101, .05])
+    inside = np.array([.07, .07, .05])
+    beside = still + [[.015, 0, 0], [.006, .014, 0]]          # past the edge: level with the top, and level with the side
+    P = np.tile([still, *beside, inside], (6, 1, 1))
+    b = SimpleNamespace(size=1., names=["front_upper_l"], h=np.zeros((1, 3)), t=np.array([[0, -.1, 0]]), T=T, W=np.ones((8, 1)), X=np.stack([V, V]),
+                        Pw=np.zeros((1, 1, 3)), R=np.eye(3)[None, None], skin=[AN.Skin(V, T, AN._places(V, T, .005))] * 2, bent=[],
+                        mid={0: np.tile(still, (6, 1))}, give={0: np.ones((6, 1))})
+    b.deep = lambda *a: AN.Body.deep(b, *a)
+    b.hit = lambda O, D, leg: (np.ones(len(O)), np.zeros(len(O), int), np.full((len(O), 3), 1 / 3))
+    AN.Body._ease(b, 0, P, np.linalg.norm(P[0] - still, axis=1))
+    assert np.allclose(b.mid[0], inside)
 
 
 def test_the_ribs_stay_under_the_flesh_where_the_flank_goes_in(made, monkeypatch):
