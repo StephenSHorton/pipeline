@@ -456,18 +456,19 @@ me"). Build agents testing the app never run this against Stephen's own app.
   A control with nothing to show is not there. On is ink with the dithered rim.
 - **Heat:** the switch turns the last map on and off; beside it the menu: Off, Stretch, Moved, Twitch, Folded in, and "Worst in the clip" while one is on. It opens off, unless
   the agent asked for one. Over the names a small key: two numbers and the ramp in the very steps drawn on the skin. Under each name one line: how much of the skin is past the
-  start, before and now ("Stretch 12% → 3%"), or "Measuring", or why it could not be measured.
+  start, before and now ("Stretch 12 → 3% of skin"), or "Measuring", or why it could not be measured.
 - **Timeline:** 32px high with and without curves, so a heat map moves nothing. Drag it; the hand is an ink line with a cap. With heat on: the before a broken line, the now a whole one, a small
   square at the highest point of each (press it to go there), and a sign where a mark is: the agent's square, the person's round. Pointing at it says the moment and both values. It is about the row
   touched last and says its name when more than one moves.
-- **Marks:** the agent's paint is dots in the accent's yellow, the person's stripes in violet; their numbers square and round, on the model, in the list and on the timeline. A press on any of the three opens the mark:
+- **Marks:** the agent's paint is dots in the accent's yellow, the person's stripes in violet; their numbers square and round, on the model, in the list and on the timeline. Over heat the paint is a rim, so what it points at stays in sight; the number
+  stands beside its place with a short line to it. A press on any of the three opens the mark, and changes to its heat map when one is on:
   its clip plays, the clock stops at its moment, the camera flies there. Previous and Next walk through those not done. Closing it goes back to the whole model, unless the person has turned it since.
 - **Conversation:** a 300px panel at the right (360 from 1500 wide), there when there is something to say or "Talk" is pressed. Marks in order, each with place and numbers in mono; the open one holds replies, a reply field, Done, and for the person's
   own Edit and Remove. Then what was said in general, then the field. No bubbles: a coloured edge says whose words, whole for the agent, broken for the person. Text is text: no HTML and no links.
 - **Brush:** a drag on a model paints and the clip stops; a drag off the model, or with Space held, turns it. The column's foot becomes the new mark: size, undo, throw away, and after the first stroke its words. Paint may be sent without words.
 - **One row alone:** press its name or double click a tile; again, or Escape, for all.
 - **Rounds:** a picker in the head when there is more than one. An earlier round can only be read: no fields, no brush, its picker edged in the warn colour.
-- **Live:** what an agent says comes in without a reload; no camera moves and nothing typed is lost. Drafts outlive the screen and the next round. "Listening" stands beside the agent's name while it waits for the person's word, "Read" once it has read all of it.
+- **Live:** what an agent says comes in without a reload; no camera moves and nothing typed is lost. Drafts outlive the screen and the next round; what was begun on the round before is finished there and goes to the newest. "Listening" stands beside the agent's name while it waits for the person's word, "Read" once it has read all of it.
   Words or paint not sent hold other presentations back, as the note field does.
 - **Keys**, when no field has the keyboard: Space play, `,` and `.` one step, H heat, M marks, N and P next and previous mark, B brush, `[` and `]` its size, Cmd+Z its last stroke, F held to see the before in the now's place,
   Escape out of the brush, the lone row, the open mark. The arrow keys turn the models.

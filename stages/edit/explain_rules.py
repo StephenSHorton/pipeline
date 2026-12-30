@@ -72,6 +72,17 @@ def heat_bytes(values: dict[str, np.ndarray]) -> bytes:
     return b"".join(out)
 
 
+def past_full(values: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+    """What the bytes of `heat_bytes` leave out: `<kind>_i`, where in the plane a value is at an end of its scale, and `<kind>_v`, the value."""
+    out = {}
+    for k, x in values.items():
+        x = np.nan_to_num(x, nan=1.0 if KIND[k]["signed"] else 0.0)
+        x = np.r_[x, np.take_along_axis(x, far(k, x).argmax(0)[None], 0)].ravel()
+        i = np.flatnonzero(far(k, x) >= far(k, KIND[k]["full"]))
+        out |= {f"{k}_i": i.astype(np.uint32), f"{k}_v": x[i].astype(np.float32)}
+    return out
+
+
 def read_heat(data: bytes) -> tuple[int, int, dict[str, np.ndarray]]:
     """(triangles, moments, kind -> (moments + 1, triangles) bytes)."""
     magic, version, triangles, moments, count = struct.unpack_from("<4s4I", data)

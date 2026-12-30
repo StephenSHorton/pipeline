@@ -35,6 +35,8 @@ export type PaintUniforms = ReturnType<typeof paintUniforms>;
 
 /** What a painted place gives of its own colour, in no light at all: a belly's shadow hides no red. */
 const GLOW = 0.3;
+/** The grey skin's own: a belly seen from below keeps its shape. */
+const SHAPE = 0.18;
 /** What is left of the skin between a mark's dots or stripes. */
 const GROUND = 0.4;
 
@@ -81,6 +83,7 @@ const COLOUR = /* glsl */ `
 	if ( xpHot ) {
 		xpOver = true;
 		diffuseColor.rgb = xpGrey;
+		xpGlow = ${SHAPE};
 		float a = xpValue( int( xpRows.x ), triangle );
 		float b = xpValue( int( xpRows.y ), triangle );
 		// from pulled to pushed is a jump, not a way through nothing
@@ -100,14 +103,18 @@ const COLOUR = /* glsl */ `
 	}
 	if ( xpMarked ) {
 		ivec2 head = ivec2( xpAt( xpHead, triangle ).rg );
-		vec2 e = vec2( 0.0 );
+		vec2 e = vec2( 0.0 ), whole = vec2( 0.0 );
 		for ( int i = 0; i < head.y; i ++ ) {
 			int k = int( xpAt( xpList, head.x + i ).r );
 			vec4 spot = xpAt( xpSpots, k * 2 );
 			vec4 how = xpAt( xpSpots, k * 2 + 1 );
-			float d = clamp( ( 1.0 - distance( vXpRest, spot.xyz ) / spot.w ) / 0.4, 0.0, 1.0 ) * how.y;
-			e = max( e, how.x < 0.5 ? vec2( d, 0.0 ) : vec2( 0.0, d ) );
+			float d = clamp( ( 1.0 - distance( vXpRest, spot.xyz ) / spot.w ) / 0.4, 0.0, 1.0 );
+			vec2 at = how.x < 0.5 ? vec2( d, 0.0 ) : vec2( 0.0, d );
+			whole = max( whole, at );
+			e = max( e, at * how.y );
 		}
+		// over heat a mark is a rim, dotted or drawn through: what it points at stays to be seen
+		if ( xpHot ) e = step( 0.001, whole ) * step( whole, max( vec2( 0.5 ), 3.0 * fwidth( whole ) ) ) * e / max( whole, 0.001 );
 		// a darker ground, so that yellow reads on a pale skin as well as on a dark one
 		if ( dots < max( e.x, e.y ) ) {
 			xpGlow *= ${GROUND};
@@ -118,7 +125,7 @@ const COLOUR = /* glsl */ `
 			xpGlow = ${GLOW};
 			diffuseColor.rgb = xpAgent;
 		}
-		if ( ( px.x + px.y ) % 6 < 3 && dots < e.y ) {
+		if ( ( xpHot || ( px.x + px.y ) % 6 < 3 ) && dots < e.y ) {
 			xpOver = true;
 			xpGlow = ${GLOW};
 			diffuseColor.rgb = xpPerson;

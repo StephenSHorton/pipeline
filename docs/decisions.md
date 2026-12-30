@@ -2116,6 +2116,62 @@ Decided 2026-12-30.
   - Settled on three animals and the made-up one, from stills and numbers. Animals skinned before this need `skin_auto`, `walk` and their inside
     parts made again; `rig_auto` is not needed.
 
+### D79. A presentation shows where it changed, and can be argued with
+
+Decided 2026-12-30. Adds to D58, and replaces what it left out: notes, and a list of past presentations. Accepting is still left to the light table.
+
+- **Problem:** two models side by side do not say what is different. The agent said it in the terminal, away from the models, and the person had to find the place. The
+  owner: "if you could do a heat map mode and paint on it yourself to show where you think the problem was and how it's different across them. And I should be able to
+  toggle that off. This claude presentation view is perfect for arguing back and forth to create a better model", and "make it really easy for claude to help the user understand
+  the changes that are occuring between model versions".
+- **Heat, measured:** `stages/edit/explain.py` plays both models and measures every triangle at every moment. Off, or one of four:
+  - **Stretch:** the skin against its rest shape, pulled or squashed, whichever is more. Drawn from 1.25 times, full at 2.
+  - **Moved:** how far the now's skin is from the before's at the same moment, in % of the height. From 0.5%, full at 4%. By corner on the same mesh, else to the nearest skin.
+  - **Twitch:** a sudden change of the skin's speed, in % of the height. From 1.5%, full at 5%. It finds the jolt of one frame that no still picture shows.
+  - **Folded in:** skin deeper inside the body than at rest. From 0.5%, full at 3%.
+
+  The scales are fixed, the same for every model and both sides: a map that fits itself to what it finds makes a good model look as bad as a poor one. Red means the same everywhere.
+- **Marks, painted:** an agent never needs a coordinate. It names a bone, or the nth worst place of a map, and gets back where that is in words, which bones hold it and the numbers
+  there, before and now. A mark is paint on the skin (dots in yellow for an agent, stripes in violet for the person) and moves with it.
+- **The person paints back,** replies, answers what is asked with one press, or says something in general. The agent waits with `wait_presentation`, which answers at once.
+- **Rounds:** `present` with `replace` puts the next try in the same place. The person's open marks come along, measured again. Earlier rounds stay readable and take nothing new. Words or
+  paint begun before the next round came are finished where they were begun and go to the newest one.
+- **The other tools:** the before's outline over the now (Ghost), Bones, the feet's paths (Trails), Wireframe, Flip (the before in the now's place while F is held), one row alone, a timeline with
+  the curve of each side and its highest moment, a line per model on what changed, and `look_presentation`: the agent sees the picture the person sees.
+- **All of it can be off.** Heat opens off unless the agent asked for a map. A plain `present` measures too, and looks as it did but for the controls.
+
+**Rules settled on the way**
+
+- **One table of numbers,** `app/explain.json`: scales, colours and limits, for the core, the screens and Python. The rules that turn values into dots are written twice (`rules.ts`,
+  `explain_rules.py`) and held together by one fixture.
+- **A mark knows which map it is about** (`heat`; the worst place's by itself). Its numbers are of that map and opening it changes to that map. Without this a mark about stretch showed the twitch.
+- **A mark's numbers are the true ones.** The drawn heat ends at the scale's end, so a jolt read "5% to 5%" where it was 5.84% to 5.48%. What is past the end is kept in a small file beside the heat (2 to 5 KB here).
+- **Over heat a mark is a rim,** not a fill: filled, it hid what it pointed at. Its number stands beside its place with a short line to it.
+- **With heat on the skin is a dark grey** (`#6a6863`): on a pale one the low steps of blue and orange mixed to grey. Heat keeps some of its own light, so a belly in shadow still reads.
+- **"Of skin"** is the share of the skin past a map's start, over the whole clip. For Moved it is the mean way in % of the height.
+- **Slivers are not named.** Worst places and a mark's numbers leave out triangles too thin to see. The maps and curves keep them.
+- **Nothing blocks:** one presentation is measured at a time, at low priority (nice 10); it opens at once and says "Measuring". A failed one says why.
+- **Nobody speaks as the person:** the person's commands are refused over the app window's HTTP, and "You" is refused as an agent's name.
+
+**Measured** on the walk of a horse, a pig and a dog, D78's start against its end and that against a later try, every step taken by commands and page events in headless Chrome:
+
+- Three pairs were measured in 22 to 26 seconds on a busy Mac. A pair of 58,000 triangles took 67 at a much higher load.
+- The heat found what D78 had not looked for: the pig's front leg jolts at 0.85 of the walk, before and after. The later try takes it from 5.5% to 2.9%.
+- A frame of six tiles costs 1.3 ms of the processor and 4.3 with the graphics chip when all is off, 4.7 with heat, 8.4 with every layer and 20 marks a row, 14.5 with 60 large marks a row. Placing those 60 takes
+  0.2 seconds, once.
+- With everything off the drawn models are the same pixels as before. A present.json written before this reads, is measured and can be marked.
+
+**Known limits**
+
+- Folds are looked for up to 7,071 triangles, and above about 3,200 not at every moment. A model over 60,000 triangles is not measured. Each says so.
+- Folded skin is inside, so its colour is mostly out of sight; Half or a mark's number helps.
+- Models that change shape by shape keys are shown but not measured.
+- Two still models of different kinds are red all over on Moved: the scale is for two tries at one model.
+- A place on a model without bones is in words that take it to face +z.
+- The agent's picture has no perspective, so sizes near its edge differ a little from the screen.
+- "Read" means the answer was sent to the agent, not that it was understood. An agent's name is what it says it is, as in D58.
+- Not looked at in the app's own window (WebKit), only in Chrome. The four scales were picked on three animals.
+
 ## Open (not decided)
 
 - **Triangle count per asset class.** Settled for six kinds by D34; a finer split (a small prop against a large one) is open.

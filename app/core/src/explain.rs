@@ -110,6 +110,9 @@ pub struct Mark {
     /// The moment it is about, a share of the clip from 0 up to 1. None: any.
     pub at: Option<f64>,
     pub view: Option<MarkView>,
+    /// The heat map it is about: opening it shows that one, when one is on.
+    #[serde(default)]
+    pub heat: Option<Kind>,
     /// Where it is, in words ("left front leg top, inner side"), once explain.py has looked.
     #[serde(default)]
     pub place: Option<String>,
@@ -473,6 +476,7 @@ pub struct NewMark {
     pub clip: Option<String>,
     pub at: Option<f64>,
     pub view: Option<MarkView>,
+    pub heat: Option<Kind>,
     pub place: Option<String>,
     pub bones: Vec<String>,
     pub numbers: BTreeMap<Kind, Numbers>,
@@ -563,6 +567,13 @@ fn view_of(v: &Value) -> Option<MarkView> {
     serde_json::from_value(v.clone()).ok()
 }
 
+/// The heat map a mark is about: the one it names, else that of its worst place.
+fn heat_of(m: &Value) -> Option<Kind> {
+    serde_json::from_value(m["heat"].clone())
+        .or_else(|_| serde_json::from_value(m["place"]["worst"].clone()))
+        .ok()
+}
+
 /// Spots with every radius given are on the model at once; explain.py still says whether they are on it.
 fn spots_of(place: &Value) -> Vec<Spot> {
     if !place["spots"].is_null() {
@@ -590,6 +601,7 @@ pub fn new_mark(m: &Value, item: u32, it: &Item, whose: &str) -> Result<NewMark,
         clip,
         at: m["at"].as_f64(),
         view: view_of(&m["view"]),
+        heat: heat_of(m),
         place: None,
         bones: vec![],
         numbers: BTreeMap::new(),
@@ -1057,6 +1069,7 @@ pub fn mark(svc: &Service, a: &Value, ctx: &Ctx) -> Result<Value, Refusal> {
                 m.text = t.clone();
             }
             m.side = side.unwrap_or(m.side);
+            m.heat = heat_of(c).or(m.heat);
             if let Some(f) = found.get(&format!("change-{i}")) {
                 m.spots = f.spots.clone();
                 m.clip = f.clip.clone().or(clip.clone()).or(m.clip.take());
@@ -1342,6 +1355,7 @@ pub fn person_mark(svc: &Service, a: &Value, ctx: &Ctx) -> Result<Value, Refusal
             clip: check_clip(it, &a["clip"], "clip")?,
             at: a["at"].as_f64(),
             view: view_of(&a["view"]),
+            heat: heat_of(a),
             place: None,
             bones: vec![],
             numbers: BTreeMap::new(),

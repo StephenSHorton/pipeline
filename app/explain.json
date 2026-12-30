@@ -7,7 +7,7 @@
     "folded": { "code": 4, "signed": false, "start": 0.5, "full": 3, "unit": "%" }
   },
   "colours": {
-    "grey": "#b3afa6",
+    "grey": "#6a6863",
     "warm": ["#f2a541", "#ff4d33"],
     "cold": ["#6fd0ff", "#3f6bff"],
     "agent": "#e4f04a",

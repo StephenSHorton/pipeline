@@ -63,7 +63,6 @@ export function Presentation({ shown, measured = null, talk: mayTalk, onTyping, 
   const same = JSON.stringify(shown.items.map(({ name, before, now, clip }) => ({ name, before, now, clip })));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const items = useMemo(() => shown.items, [same]);
-  const talk = shown.replaced_by ? null : (mayTalk ?? null);
   const thread = shown.rounds[0]?.id ?? shown.id;
   const drafts = useDrafts(thread);
   const pixel = asked ?? (items.length > 1 ? 1 : 2);
@@ -88,6 +87,9 @@ export function Presentation({ shown, measured = null, talk: mayTalk, onTyping, 
   const [brush, setBrush] = useState(false);
   const [size, setSize] = useState(0.06);
   const [painted, setPainted] = useState<Painted | null>(null);
+  const wrote = painted != null || anyWords(drafts.words, shown.marks);
+  // an earlier round is only read; words begun before the next one came are still finished
+  const talk = shown.replaced_by && !wrote ? null : (mayTalk ?? null);
   /** Space is down: with the brush, dragging turns the camera. */
   const [held, setHeld] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
@@ -242,6 +244,8 @@ export function Presentation({ shown, measured = null, talk: mayTalk, onTyping, 
     setTouched(r);
     if (zoom != null) setZoom(r);
     if (!layers.marks) change({ marks: true });
+    // off stays off
+    if (heatOn && m.heat && heat.kinds.includes(m.heat)) change({ heat: m.heat });
     const other = m.clip != null && m.clip !== clipNow(r) && allClips([items[r]!]).includes(m.clip);
     if (other) setPicked(m.clip);
     setPlaying(false);
@@ -277,7 +281,7 @@ export function Presentation({ shown, measured = null, talk: mayTalk, onTyping, 
       const el = tags.current.get(key);
       if (!el) continue;
       on.add(key);
-      el.style.transform = `translate(${Math.round(t.x)}px, ${Math.round(t.y)}px) translate(-50%, -50%)`;
+      el.style.transform = `translate(${Math.round(t.x)}px, ${Math.round(t.y)}px)`;
       el.style.visibility = "visible";
       el.toggleAttribute("data-behind", t.hidden);
     }
@@ -302,7 +306,7 @@ export function Presentation({ shown, measured = null, talk: mayTalk, onTyping, 
   const sendMark = async (text: string) => {
     if (!painted || !talk) return;
     const clip = clipNow(painted.row);
-    await talk.mark({ item: painted.row + 1, side: painted.side, spots: painted.spots, clip, at: clip == null ? null : (stroke.current?.at ?? null), view: stroke.current?.view ?? null, text });
+    await talk.mark({ item: painted.row + 1, side: painted.side, spots: painted.spots, clip, at: clip == null ? null : (stroke.current?.at ?? null), view: stroke.current?.view ?? null, heat: heatOn, text });
     discard();
     host.current?.focus({ preventScroll: true });
   };
@@ -316,7 +320,7 @@ export function Presentation({ shown, measured = null, talk: mayTalk, onTyping, 
     return true;
   };
 
-  const typing = !!talk && (painted != null || anyWords(drafts.words, shown.marks));
+  const typing = !!talk && wrote;
   const report = useRef(onTyping);
   report.current = onTyping;
   useEffect(() => report.current?.(typing), [typing]);
@@ -327,8 +331,8 @@ export function Presentation({ shown, measured = null, talk: mayTalk, onTyping, 
   const key = (e: KeyboardEvent) => {
     const at = e.target as HTMLElement;
     const here = root.current!;
-    // the page's own keyboard place counts when this is the only presentation on it
-    if (!here.contains(at) && !((at === document.body || at.matches(".app")) && document.querySelector(".prs") === here)) return;
+    // the page's own bar counts too: the button that brought this up may still have the keyboard
+    if ((at.closest(".prs") ?? document.querySelector(".prs")) !== here) return;
     if (e.defaultPrevented || e.isComposing || e.altKey || typesIn(at)) return;
     if (brushKey(e)) return e.preventDefault();
     if (e.metaKey || e.ctrlKey) return;

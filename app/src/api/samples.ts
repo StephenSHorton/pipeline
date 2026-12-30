@@ -188,7 +188,7 @@ export const SAMPLE_PRESENTATION: Presentation = {
 };
 
 const mark = (m: Partial<Mark> & Pick<Mark, "n" | "spots" | "text">): Mark => ({
-  id: `m-${m.n}`, item: 1, side: "both", who: "agent", by: "Claude Code", made: at(16, 5), clip: "Walk", at: null, view: null, place: null, bones: [], numbers: {},
+  id: `m-${m.n}`, item: 1, side: "both", who: "agent", by: "Claude Code", made: at(16, 5), clip: "Walk", at: null, view: null, heat: null, place: null, bones: [], numbers: {},
   replies: [], done: false, problem: null, round: 1, ...m,
 });
 

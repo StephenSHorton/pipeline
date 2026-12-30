@@ -14,6 +14,7 @@ explain_play.py plays a file, explain_measure.py measures, explain_marks.py plac
 """
 from __future__ import annotations
 
+import io
 import json
 import os
 import sys
@@ -23,7 +24,7 @@ from pathlib import Path
 import numpy as np
 
 import paths  # noqa: F401
-from explain_rules import (BAYER, COLOURS, KIND, LIMITS, cover, encode, far, heat_bytes, paint_at, read_heat, row_of,  # noqa: F401
+from explain_rules import (BAYER, COLOURS, KIND, LIMITS, cover, encode, far, heat_bytes, paint_at, past_full, read_heat, row_of,  # noqa: F401
                            skin_primitives, strength, value_of)
 
 
@@ -158,6 +159,9 @@ def _clip(p: Pair, c: int, out: Path) -> dict:
         if values[s]:
             name = f"{p.n}-{s}.{c}.heat"
             put(out / name, heat_bytes(values[s]))
+            more = io.BytesIO()
+            np.savez_compressed(more, **past_full(values[s]))
+            put(out / f"{name}.npz", more.getvalue())       # for the numbers of a mark; never served
         kinds = {k: X.summary(k, play[s], values[s][k], size, much.get(s) if k == "folded" else None) for k in KIND if k in values[s]}
         return {"heat": name, "why": None, "triangles": play[s].triangles, "seconds": seconds[s], "kinds": kinds, "missing": missing[s]}
 

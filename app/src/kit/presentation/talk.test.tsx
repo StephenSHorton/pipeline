@@ -91,12 +91,15 @@ describe("what was measured", () => {
     expect(plain(marks[1]!, "moved")).toBe("Moved 2.9%");
     expect(plain(marks[1]!, "twitch")).toBe("Stretch 1.81× → 1.04×");
     expect(plain(marks[2]!, "stretch")).toBeUndefined();
+    // a mark about one heat map says that one's, whichever is on
+    expect(plain({ ...marks[1]!, heat: "stretch" }, "moved")).toBe("Stretch 1.81× → 1.04×");
+    expect([valueWords("twitch", 5.84), valueWords("twitch", 0.113), valueWords("twitch", 9.96), valueWords("twitch", 0)]).toEqual(["5.8%", "0.11%", "10%", "0%"]);
     expect([valueWords("twitch", 12.4), valueWords("twitch", 3), valueWords("stretch", null)]).toEqual(["12%", "3%", "–"]);
   });
   test("the kinds there are, and a row's line", () => {
     expect(heatKinds(SAMPLE_MEASURED)).toEqual({ kinds: ["stretch", "moved", "twitch", "folded"], coming: true });
     expect(heatKinds(null)).toEqual({ kinds: [], coming: false });
-    expect(heatNote(SAMPLE_MEASURED[0], "Walk", "stretch")).toMatch(/^Stretch [\d.]+% → [\d.]+%$/);
+    expect(heatNote(SAMPLE_MEASURED[0], "Walk", "stretch")).toMatch(/^Stretch [\d.]+ → [\d.]+% of skin$/);
     expect(heatNote(SAMPLE_MEASURED[0], "Walk", "moved")).toMatch(/^Moved [\d.]+%$/);
     expect(heatNote(SAMPLE_MEASURED[1], "Walk", "stretch")).toBe("Measuring");
     expect(heatNote(SAMPLE_MEASURED[2], "Walk", "stretch")).toContain("60,000");

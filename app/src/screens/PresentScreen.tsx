@@ -2,7 +2,7 @@
 // what is said and measured is read again when the core says so, and nothing else on the screen moves.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
-import type { Measured, Presentation as Presented } from "../api/contract";
+import type { Measured, NewMark, Presentation as Presented } from "../api/contract";
 import { Button } from "../kit/button/Button";
 import { Presentation } from "../kit/presentation/Presentation";
 import { newer, type Talk } from "../kit/presentation/talk";
@@ -43,9 +43,22 @@ export function PresentScreen({ id, back, onBack, onRound }: Props) {
       await a.read_presentation(id).then((got) => setShown((had) => newer(had, got)), () => undefined);
       return x;
     };
+    // words begun before the next round came go to the newest, where the agent waits now
+    const newest = async (): Promise<Presented> => {
+      let p = await a.read_presentation(id);
+      while (p.replaced_by) p = await a.read_presentation(p.replaced_by);
+      return p;
+    };
+    const onNewest = async (m: NewMark) => {
+      const [here, there] = [await a.read_presentation(id), await newest()];
+      if (here.id === there.id) return a.person_mark(id, m);
+      const item = there.items.findIndex((x) => x.name === here.items[m.item - 1]?.name) + 1;
+      if (!item) throw new Error("This model is not in the next round");
+      return a.person_mark(there.id, { ...m, item });
+    };
     return {
-      mark: (m) => then(a.person_mark(id, m)),
-      say: (text, mark) => then(a.person_say(id, text, mark)),
+      mark: (m) => then(onNewest(m)),
+      say: (text, mark) => then(mark == null ? newest().then((p) => a.person_say(p.id, text, null)) : a.person_say(id, text, mark)),
       change: (mark, change) => then(a.person_change(id, mark, change)),
       answer: (item, answer) => then(a.person_answer(id, item, answer)),
     };

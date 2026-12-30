@@ -333,6 +333,8 @@ export type Mark = {
   /** The moment it is about, a share of the clip from 0 up to 1; null: any. */
   at: number | null;
   view: MarkView | null;
+  /** The heat map it is about; opening it shows that one, when one is on. */
+  heat: HeatKind | null;
   /** Where it is, in words. */
   place: string | null;
   bones: string[];
@@ -367,7 +369,7 @@ export type KeptPresentation = {
 };
 
 /** A new mark of the person's own. */
-export type NewMark = { item: number; side: MarkSide; spots: Spot[]; clip: string | null; at: number | null; view: MarkView | null; text: string };
+export type NewMark = { item: number; side: MarkSide; spots: Spot[]; clip: string | null; at: number | null; view: MarkView | null; heat: HeatKind | null; text: string };
 
 export type Worst = { value: number; at: number; spot: Spot; bones: string[]; place: string };
 /** `curve[k]` is at the moment k / moments: % of the skin's area past the kind's start; for `moved` the mean distance, % of the size. */

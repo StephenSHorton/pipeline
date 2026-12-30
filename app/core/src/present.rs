@@ -190,6 +190,7 @@ impl Kept {
             clip: m.clip,
             at: m.at,
             view: m.view,
+            heat: m.heat,
             place: m.place,
             bones: m.bones,
             numbers: m.numbers,

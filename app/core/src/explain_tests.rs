@@ -21,7 +21,7 @@ fn a_presentation_from_before_d79_still_loads() {
 fn marks_and_measurements_keep_their_shape() {
     let mark = json!({"id": "m-1", "n": 1, "item": 1, "side": "both", "who": "person", "by": "You", "made": "2026-12-30T16:05:00",
         "spots": [{"at": [0.1, 0.4, 0.2], "r": 0.05}], "clip": "Walk", "at": 0.35, "view": {"az": 68.0, "el": 10.0, "zoom": 2.0},
-        "place": null, "bones": [], "numbers": {"stretch": {"before": 1.7, "now": null}}, "text": "It folds here",
+        "heat": null, "place": null, "bones": [], "numbers": {"stretch": {"before": 1.7, "now": null}}, "text": "It folds here",
         "replies": [{"who": "agent", "by": "Claude Code", "text": "Yes", "made": "2026-12-30T16:06:00"}], "done": false,
         "problem": null, "round": 1});
     let m: Mark = serde_json::from_value(mark.clone()).unwrap();
@@ -1314,4 +1314,46 @@ fn what_is_kept_has_limits_and_a_write_that_fails_changes_nothing() {
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
     assert!(r.is_err());
     assert_eq!(read(&w, id), was);
+}
+
+#[test]
+fn a_mark_knows_which_heat_map_it_is_about() {
+    let w = stage();
+    let p = show(
+        &w,
+        json!({"items": [{"name": "Horse", "before": model(&w, "one.glb"), "now": model(&w, "two.glb"), "marks": [
+        {"place": {"worst": "stretch"}, "text": "its worst place says it"},
+        {"place": {"at": [0, 1, 0], "r": 0.05}, "text": "named", "heat": "twitch"},
+        {"place": {"at": [0, 1, 0], "r": 0.05}, "text": "none"}]}]}),
+    );
+    let id = &p["id"];
+    let heats = |p: &Value| -> Vec<Value> {
+        let m = p["marks"].as_array().unwrap();
+        m.iter().map(|m| m["heat"].clone()).collect()
+    };
+    assert_eq!(heats(&p), [json!("stretch"), json!("twitch"), Value::Null]);
+    measured_all(&w, id);
+    call(
+        &w,
+        "person_mark",
+        id,
+        json!({"item": 1, "side": "now", "spots": spot(0.5), "text": "mine", "heat": "moved"}),
+    )
+    .unwrap();
+    call(
+        &w,
+        "mark_presentation",
+        id,
+        json!({"change": [{"mark": 3, "heat": "folded"}, {"mark": 2, "text": "new words"}]}),
+    )
+    .unwrap();
+    assert_eq!(
+        heats(&read(&w, id)),
+        [
+            json!("stretch"),
+            json!("twitch"),
+            json!("folded"),
+            json!("moved")
+        ]
+    );
 }

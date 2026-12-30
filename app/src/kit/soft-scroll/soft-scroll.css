@@ -13,7 +13,8 @@
   /* a row moved to with the arrow keys stops clear of the edge bands */
   scroll-padding-block: 24px;
 }
-.sfs-viewport:focus-visible {
+/* only a region is reached with Tab; a click in any other gives it the keyboard, and that is not to be drawn */
+.sfs-viewport[tabindex="0"]:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }

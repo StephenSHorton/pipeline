@@ -333,10 +333,17 @@ fn place() -> Value {
         "additionalProperties": false, "description": "one of {at, r}, {spots}, {bone, r} or {worst, nth, side}"})
 }
 
+fn mark_heat() -> Value {
+    one_of(
+        &KINDS,
+        "the heat map it is about: its numbers are shown first, and opening it changes to that map when one is on (default: the worst place's)",
+    )
+}
+
 /// A mark as an agent asks for it; inside `present` its item is the one it stands in.
 fn mark_ask(with_item: bool) -> Value {
     let mut p = json!({"place": place(), "text": t("string", "what is wrong or better here, in plain words"), "side": mark_side(),
-        "clip": t("string", "the clip it is about (default: the item's)"), "at": share(), "view": mark_view()});
+        "clip": t("string", "the clip it is about (default: the item's)"), "at": share(), "view": mark_view(), "heat": mark_heat()});
     if with_item {
         p["item"] = item();
     }
@@ -647,7 +654,7 @@ A kind that means nothing there (no skin, no clip, no before) is not listed; one
                 "add": {"type": "array", "minItems": 1, "maxItems": 20, "items": mark_ask(true)},
                 "change": {"type": "array", "minItems": 1, "maxItems": 20, "items": {"type": "object", "properties": {
                     "mark": mark_n(), "text": t("string", "its new words"), "place": place(), "side": mark_side(),
-                    "clip": t("string", "a clip"), "at": share(), "view": mark_view()}, "required": ["mark"], "additionalProperties": false}},
+                    "clip": t("string", "a clip"), "at": share(), "view": mark_view(), "heat": mark_heat()}, "required": ["mark"], "additionalProperties": false}},
                 "remove": {"type": "array", "minItems": 1, "items": mark_n()}}), &["id"]),
             "{added: [n], marks: [Mark]}",
             json!({"id": "p-1a2b3c", "by": "Claude Code", "add": [{"item": "Horse", "place": {"worst": "stretch", "side": "before"}, "text": "The skin tore here"}]}),
@@ -695,7 +702,7 @@ while r=$(curl -s $URL/api/wait_presentation -d '{\"id\":\"p-1\",\"after\":4,\"s
 highest; `worst: true` shows every triangle at its own worst instead. Marks that are done are not drawn. The newest 20 pictures of a presentation stay."),
         row("person_mark", "Presentations", "The person's own mark, painted with the brush",
             props(json!({"id": pid(), "item": {"type": "integer", "minimum": 1}, "side": mark_side(), "spots": spots(), "clip": {"type": "string"},
-                "at": share(), "view": mark_view(), "text": {"type": "string"}}), &["id", "item", "side", "spots"]),
+                "at": share(), "view": mark_view(), "heat": mark_heat(), "text": {"type": "string"}}), &["id", "item", "side", "spots"]),
             "Mark", json!({"id": "p-1a2b3c", "item": 1, "side": "now", "spots": [{"at": [0.1, 0.4, 0.2], "r": 0.05}], "clip": "Walk", "at": 0.35, "text": "Still folds here"}),
             |svc, _, a, ctx| crate::explain::person_mark(svc, a, ctx)).served(Served::BridgeOnly),
         row("person_say", "Presentations", "The person's own words: under a mark, or in general",

@@ -106,7 +106,7 @@ export function Column({ shown, talk, heat, open, onOpen, onWalk, drafts, brush,
             {trouble}
           </p>
         )}
-        {talk && brush ? (
+        {talk && brush && (
           <div className="prc-new" role="group" aria-label="New mark">
             <div className="prc-brush">
               <Slider className="prc-size" min={0.02} max={0.25} step={0.01} value={brush.size} format={(n: number) => `${Math.round(n * 100)}% of the model`} onValueChange={(n) => brush.onSize(Array.isArray(n) ? n[0]! : n)}>
@@ -130,7 +130,8 @@ export function Column({ shown, talk, heat, open, onOpen, onWalk, drafts, brush,
               </>
             )}
           </div>
-        ) : (
+        )}
+        {!brush?.painted && (
           <>
             {shown.ask && <AskBox ask={shown.ask} item={null} about="The agent asks" talk={talk} drafts={drafts} onTrouble={onTrouble} />}
             {talk && <Words label="Say something" at={field.talk} drafts={drafts} onSend={(t) => talk.say(t, null)} onTrouble={onTrouble} onEscape={onLeave} />}

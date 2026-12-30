@@ -29,7 +29,7 @@ def moments_of(seconds: list, triangles: int) -> int:
 
 def moment(row: int, moments: int) -> float:
     """A row's share of the clip with 4 decimals, rounded up: rounded down it would name the row before."""
-    return float(np.ceil(1e4 * row / moments - 1e-6) / 1e4)
+    return float(max(0, np.ceil(1e4 * row / moments - 1e-6)) / 1e4)
 
 
 def same_mesh(a: Play, b: Play) -> bool:

@@ -227,6 +227,7 @@ something else. `present.json` also keeps the marks, what was said, and the log 
   browser. The app window's listener refuses them, and no agent may sign as "You".
 - `replace` keeps the earlier round, read only. The person's marks that are not done go along to an item of the same name; one whose item is gone becomes a line of
   talk.
+- A mark's `heat` is the map it is about. Its numbers may be past the scale's end: those are in `<item>-<side>.<clip>.heat.npz` beside the heat file, read by explain.py only, never served.
 - Limits (marks, spots, lengths, the log) are in `explain.json`.
 
 ### Commands (Tauri `invoke` and the dev bridge `POST /api/<name>`, same names and argument names)
@@ -375,7 +376,7 @@ other readers, never opened in s&box). A rigged version saved before that has no
 | `say_presentation` | Presentations | `by`, `done`, **`id`**, `mark`, **`text`** | everywhere | Say something in a presentation: under a mark, or in general |
 | `wait_presentation` | Presentations | `after`, **`id`**, `seconds` | everywhere | Wait until the person says something: new marks, replies, answers |
 | `look_presentation` | Presentations | `at`, `clip`, `heat`, **`id`**, `item`, `mark`, `marks`, `sides`, `size`, `view`, `worst` | everywhere | A picture of an item as the person sees it: before and now side by side, with the heat and the paint |
-| `person_mark` | Presentations | `at`, `clip`, **`id`**, **`item`**, **`side`**, **`spots`**, `text`, `view` | dev bridge only | The person's own mark, painted with the brush |
+| `person_mark` | Presentations | `at`, `clip`, `heat`, **`id`**, **`item`**, **`side`**, **`spots`**, `text`, `view` | dev bridge only | The person's own mark, painted with the brush |
 | `person_say` | Presentations | **`id`**, `mark`, **`text`** | dev bridge only | The person's own words: under a mark, or in general |
 | `person_change` | Presentations | `done`, **`id`**, **`mark`**, `remove`, `text` | dev bridge only | The person ticks a mark off, or changes or removes one of their own |
 | `person_answer` | Presentations | **`id`**, `item`, `pick`, `text` | dev bridge only | The person's answer to an item's ask, or to the presentation's |

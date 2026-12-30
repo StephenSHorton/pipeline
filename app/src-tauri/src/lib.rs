@@ -575,12 +575,13 @@ fn person_mark(
     clip: Option<String>,
     at: Option<f64>,
     view: Option<serde_json::Value>,
+    heat: Option<String>,
     text: Option<String>,
 ) -> Result<serde_json::Value, String> {
     presentation(
         &app,
         "person_mark",
-        json!({"id": id, "item": item, "side": side, "spots": spots, "clip": clip, "at": at, "view": view, "text": text}),
+        json!({"id": id, "item": item, "side": side, "spots": spots, "clip": clip, "at": at, "view": view, "heat": heat, "text": text}),
     )
 }
 

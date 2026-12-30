@@ -51,13 +51,14 @@ export const answered = (ask: Ask, option: string): { pick: string | null; text:
 
 // ---- what was measured ----
 
-const round = (v: number) => (Math.abs(v) >= 10 ? String(Math.round(v)) : v.toFixed(1).replace(/\.0$/, ""));
+/** Two figures: 12, 5.8, 0.11. */
+const round = (v: number) => (Math.abs(v) >= 9.95 ? String(Math.round(v)) : v.toFixed(Math.abs(v) >= 0.995 ? 1 : 2).replace(/\.?0+$/, ""));
 /** 1.72×, or 2.9%. */
 export const valueWords = (kind: HeatKind, v: number | null): string => (v == null ? "–" : KIND[kind].unit === "x" ? `${v.toFixed(2)}×` : `${round(v)}%`);
 
-/** The kind a mark's line is about: the heat map that is on, else the first that was measured there. */
+/** The kind a mark's line is about: its own, else the heat map that is on, else the first that was measured there. */
 export function markNumbers(m: Mark, heat: HeatKind | null): string | null {
-  const kind = heat && m.numbers[heat] ? heat : KINDS.find((k) => m.numbers[k]);
+  const kind = [m.heat, heat, ...KINDS].find((k) => k && m.numbers[k]);
   if (!kind) return null;
   const { before, now } = m.numbers[kind]!;
   if (before == null && now == null) return null;
@@ -86,8 +87,9 @@ export function heatNote(m: Measured | undefined, clip: string | null, kind: Hea
   if (!b && !n) return c.now.missing[kind] ?? c.before?.missing[kind] ?? c.now.why ?? c.before?.why ?? null;
   const word = HEAT_WORD[kind];
   if (kind === "moved") return `${word} ${round((n ?? b)!.mean)}%`;
-  if (!b || !n) return `${word} ${round((b ?? n)!.mean)}%`;
-  return `${word} ${round(b.mean)}% → ${round(n.mean)}%`;
+  // a share of the skin: a mark's numbers are how bad the one place is
+  if (!b || !n) return `${word} ${round((b ?? n)!.mean)}% of skin`;
+  return `${word} ${round(b.mean)} → ${round(n.mean)}% of skin`;
 }
 
 export type Curve = { side: Side; values: number[]; peak: number; peakAt: number };

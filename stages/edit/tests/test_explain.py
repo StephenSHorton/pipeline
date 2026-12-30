@@ -468,7 +468,14 @@ def test_marks_are_placed_in_every_way(pair):
     assert abs(bone["spots"][0]["at"][1] - 0.25) < 0.05 and bone["bones"][0] == "front_upper_l" and last["spots"][0]["r"] == 0.07
     w = kinds["stretch"]["worst"][0]
     assert (worst["spots"], worst["at"], worst["place"]) == ([w["spot"]], w["at"], w["place"])
-    assert abs(E.far("stretch", worst["numbers"]["stretch"]["now"]) - min(E.far("stretch", w["value"]), np.log(2))) < 0.01
+    # its own number, also past the end of the drawn scale
+    assert abs(E.far("stretch", worst["numbers"]["stretch"]["now"]) - E.far("stretch", w["value"])) < 0.01
+    d = pair[0]
+    moved, = placed(pair, {"worst": "moved"})
+    assert kinds["moved"]["worst"][0]["value"] > E.KIND["moved"]["full"] and abs(moved["numbers"]["moved"]["now"] - kinds["moved"]["worst"][0]["value"]) < 0.01
+    for f in d.glob("*.npz"):           # measured before these were kept: the end of the scale
+        f.unlink()
+    assert placed(pair, {"worst": "moved"})[0]["numbers"]["moved"]["now"] == E.KIND["moved"]["full"]
     assert old["at"] == pair[3]["clips"][0]["before"]["kinds"]["stretch"]["worst"][0]["at"]
     # over the clip, and at a moment where it stands still
     assert E.far("stretch", point["numbers"]["stretch"]["before"]) > 0.3
@@ -549,7 +556,7 @@ def test_a_picture_from_a_view_a_mark_or_one_side(pair):
     mark = {"n": 1, "side": "both", "who": "agent", "spots": [{"at": [0, 0.1, 0.12], "r": 0.08}], "clip": None, "done": False}
     said, img = drawn(pair, marks=[mark], view={"az": 0, "el": 0, "zoom": 3}, sides=["now"])
     y, x = np.nonzero((np.abs(img[30:] - [228, 240, 74]).max(2) < 6))
-    assert said["view"]["zoom"] == 3 and abs(x.mean() - 128) < 12 and abs(y.mean() - 128) < 20
+    assert said["view"]["zoom"] == 3 and abs(x.min() - 128) < 4 and abs(y.max() - (128 + 20 - 30)) < 4     # its foot is on the place
 
 
 def test_a_picture_that_cannot_be_made_says_why(pair):

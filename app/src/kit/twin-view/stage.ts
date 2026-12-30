@@ -388,6 +388,12 @@ export class PsxStage {
       this.aim(r.w / r.h, s);
       this.renderer.setViewport(r.x, r.y, r.w, r.h);
       this.renderer.setScissor(r.x, r.y, r.w, r.h);
+      if (s.floor instanceof THREE.GridHelper) {
+        // looked at from under the floor its lines would cross the model: they are drawn behind it
+        const under = this.camera.position.y < s.floor.position.y;
+        s.floor.renderOrder = under ? -1 : 0;
+        s.floor.material.depthTest = s.floor.material.depthWrite = !under;
+      }
       this.renderer.render(s.scene, this.camera);
       this.onTile?.(i, at, r, this.camera);
     }

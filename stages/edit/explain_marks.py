@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from zipfile import BadZipFile
 
 import numpy as np
 
@@ -63,12 +64,20 @@ class Item:
         """What was measured of a clip."""
         return next((c for c in (self.measured() or {}).get("clips", []) if c["clip"] == name), None)
 
-    def heat(self, name: str):
+    def values(self, name: str, triangles: int):
+        """(moments, kind -> (moments + 1, triangles) values) of a heat file of a model of so many triangles; None for any other."""
         if name not in self._heat:
+            self._heat[name] = None
+            file = Path(self.it["measured"]).parent / name
             try:
-                self._heat[name] = read_heat((Path(self.it["measured"]).parent / name).read_bytes())
-            except (OSError, ValueError):
-                self._heat[name] = None
+                T, M, planes = read_heat(file.read_bytes())
+                if T == triangles:
+                    self._heat[name] = M, {k: value_of(k, b) for k, b in planes.items()}
+                    with np.load(f"{file}.npz") as more:
+                        for k, v in self._heat[name][1].items():
+                            v.reshape(-1)[more[f"{k}_i"]] = more[f"{k}_v"]
+            except (OSError, ValueError, KeyError, BadZipFile):
+                pass                    # without what is past the scale's end, its end
         return self._heat[name]
 
 
@@ -217,17 +226,19 @@ def within(p: Play, spots: list[dict]) -> np.ndarray:
 
 
 def numbers(it: Item, spots, clip, at) -> dict:
-    """{kind: {before, now}}: the value furthest from nothing in the spots at that moment (or over the clip), from the heat files."""
+    """{kind: {before, now}}: the value furthest from nothing in the spots at that moment (or over the clip). As for
+    the worst places, slivers count only where there is nothing else."""
     out = {}
     c = it.clip(clip)
     for side in ("before", "now"):
         s, p = (c or {}).get(side), it.play(side)
-        h = it.heat(s["heat"]) if s and s.get("heat") and p else None
-        if not h or h[0] != p.triangles:
+        h = it.values(s["heat"], p.triangles) if s and s.get("heat") and p else None
+        if not h:
             continue
         t = within(p, spots)
-        for kind, plane in h[2].items():
-            v = value_of(kind, plane[row_of(at or 0.0, h[1], at is None), t])
+        t = t if p.thin[t].all() else t[~p.thin[t]]
+        for kind, plane in h[1].items():
+            v = plane[row_of(at or 0.0, h[0], at is None), t]
             out.setdefault(kind, {"before": None, "now": None})[side] = v[np.argmax(far(kind, v))]
     return {k: out[k] for k in KIND if k in out}
 
