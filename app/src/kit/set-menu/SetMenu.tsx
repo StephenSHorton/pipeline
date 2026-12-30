@@ -19,13 +19,15 @@ export type SetMenuProps = {
   onGo: (path: string) => void;
   onNew: () => void;
   onFolder: () => void;
+  /** What agents have shown, still kept (D79). Left out while there is nothing. */
+  onPresentations?: () => void;
   /** The menu is opening: time to read the sets again. */
   onOpening?: () => void;
   /** Lab only. */
   open?: boolean;
 };
 
-export function SetMenu({ name, path, sets, onGo, onNew, onFolder, onOpening, open }: SetMenuProps) {
+export function SetMenu({ name, path, sets, onGo, onNew, onFolder, onPresentations, onOpening, open }: SetMenuProps) {
   return (
     <Menu open={open} modal={false} onOpenChange={(o) => o && onOpening?.()}>
       <MenuTrigger render={<SdkButton />} className="stn mono" aria-label={`Set: ${name}`} title={path}>
@@ -55,6 +57,14 @@ export function SetMenu({ name, path, sets, onGo, onNew, onFolder, onOpening, op
         <MenuItem className="kmenu-item stn-plain" onClick={onFolder}>
           Open a folder
         </MenuItem>
+        {onPresentations && (
+          <>
+            <MenuSeparator className="stn-line" />
+            <MenuItem className="kmenu-item stn-plain" onClick={onPresentations}>
+              Presentations
+            </MenuItem>
+          </>
+        )}
       </MenuContent>
     </Menu>
   );

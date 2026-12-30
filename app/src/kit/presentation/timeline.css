@@ -1,0 +1,179 @@
+/* The timeline under the models: 32px in the controls' row, the same with and without curves, so a heat map moves nothing. */
+.prl {
+  --at: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 200px;
+  min-width: 160px;
+}
+.prl-name {
+  flex: none;
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--ink-2);
+}
+.prl-box {
+  --low: 3px;
+  --tall: 20px;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  margin: 0 5px;
+}
+.prl-slider,
+.prl-control,
+.prl-track {
+  height: 100%;
+}
+.prl-control {
+  position: relative;
+  /* the ends are as easy to catch as the middle */
+  margin: 0 -5px;
+  padding: 0 5px;
+  border-radius: var(--r);
+  cursor: pointer;
+  touch-action: none;
+}
+.prl-control:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.prl svg {
+  position: absolute;
+  left: 0;
+  bottom: var(--low);
+  width: 100%;
+  height: var(--tall);
+  overflow: visible;
+}
+.prl path {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+/* the before is quieter, and broken: told apart without the colour too */
+.prl path[data-side="before"] {
+  stroke: var(--ink-2);
+  stroke-width: 1.25;
+  stroke-dasharray: 3 2.5;
+}
+.prl-rail {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background:
+    linear-gradient(90deg, var(--ink-2) calc(var(--at) * 100%), transparent 0),
+    repeating-conic-gradient(var(--bar-off) 0 25%, transparent 0 50%) 0 0/2px 2px;
+}
+.prl:not([data-curves]) .prl-rail {
+  bottom: 15px;
+}
+.prl-hand {
+  position: absolute;
+  top: 6px;
+  bottom: 0;
+  left: calc(var(--at) * 100%);
+  width: 2px;
+  margin-left: -1px;
+  background: var(--ink);
+  pointer-events: none;
+}
+.prl:not([data-curves]) .prl-hand {
+  bottom: 6px;
+}
+.prl-hand::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -3px;
+  width: 8px;
+  height: 6px;
+  background: var(--ink);
+  box-shadow: 2px 2px 0 #00000066;
+}
+/* it takes the focus and the drag; the hand above is what is seen */
+.prl-thumb {
+  width: 10px;
+  height: 100%;
+  opacity: 0;
+}
+.prl-peak,
+.prl-mark {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.prl-peak {
+  width: 16px;
+  height: 16px;
+  margin: 0 0 -8px -8px;
+}
+.prl-peak::after {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  background: var(--ink);
+}
+.prl-peak[data-side="before"]::after {
+  background: var(--panel);
+  border: 1.5px solid var(--ink-2);
+}
+.prl-peak:hover::after {
+  inset: 4px;
+}
+.prl-mark {
+  top: -5px;
+  width: 16px;
+  height: 14px;
+  margin-left: -8px;
+}
+.prl-mark::after {
+  content: "";
+  position: absolute;
+  inset: 3px 4px;
+  background: var(--mark);
+}
+.prl-mark[data-who="person"]::after {
+  border-radius: 50%;
+}
+.prl-mark[data-open]::after,
+.prl-mark:hover::after {
+  outline: 1.5px solid var(--ink);
+  outline-offset: 1px;
+}
+.prl-mark[data-done] {
+  opacity: 0.45;
+}
+/* the moment under the pointer, over the row: it covers no control */
+.prl-card {
+  --half: 40px;
+  position: absolute;
+  z-index: 3;
+  bottom: calc(100% + 8px);
+  display: flex;
+  gap: 10px;
+  padding: 5px 8px;
+  border: 1px solid var(--hairline-em);
+  border-radius: var(--r);
+  background: var(--panel);
+  box-shadow: 3px 3px 0 #0000004d;
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+  color: var(--ink);
+  translate: -50% 0;
+  pointer-events: none;
+}
+.prl[data-curves] .prl-card {
+  --half: 110px;
+}
+.prl-card [data-side="before"] {
+  color: var(--ink-2);
+}

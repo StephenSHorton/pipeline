@@ -1,0 +1,340 @@
+/* The conversation: a panel at the side, as tall as the models and their controls. */
+.prc {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--panel);
+  border-radius: var(--r-panel);
+}
+.prc-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 6px 2px 12px;
+}
+.prc-head h2 {
+  flex: 1;
+  margin: 0;
+}
+.btn.prc-icon {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+}
+.btn.prc-icon[data-disabled],
+.btn.prc-icon:disabled {
+  border-color: transparent;
+  background: transparent;
+  opacity: 0.5;
+}
+.prc-list {
+  flex: 1;
+  min-height: 0;
+}
+.prc-list > .sfs {
+  height: 100%;
+}
+.prc-marks,
+.prc-talk,
+.prc-replies {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.prc-mark {
+  border-bottom: 1px solid var(--hairline);
+}
+.prc-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 0;
+  background: none;
+  text-align: left;
+  user-select: text;
+  cursor: pointer;
+}
+.prc-row:hover {
+  background: #ffffff08;
+}
+.prc-row:focus-visible {
+  outline-offset: -2px;
+}
+.prc-mark[data-open] {
+  background: var(--raised);
+}
+/* the number, here and on the model: the agent's square, the person's round */
+.prs-n {
+  display: grid;
+  place-items: center;
+  flex: none;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  border: 2px solid var(--mark);
+  background: var(--deep);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--ink);
+}
+.prs-n[data-who="person"] {
+  border-radius: 10px;
+}
+[data-open] > .prc-row > .prs-n,
+.prs-n[data-open] {
+  background: var(--mark);
+  color: var(--on-accent);
+}
+.prc-words {
+  flex: 1;
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.prc-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+.prc-mark:not([data-open]) .prc-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.prc-meta {
+  display: block;
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  color: var(--ink-2);
+}
+.prc-side {
+  flex: none;
+  font-size: 11px;
+  line-height: 20px;
+  color: var(--ink-2);
+}
+svg.prc-side {
+  margin-top: 3px;
+}
+.prc-mark[data-done]:not([data-open]) :is(.prs-n, .prc-words) {
+  opacity: 0.6;
+}
+.prc-mark[data-done]:not([data-open]) .prc-meta {
+  display: none;
+}
+/* what belongs to an open mark stands under its words */
+.prc-in {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 0 12px 6px 42px;
+}
+.prc-in > .prc-by {
+  margin-top: -5px;
+}
+.prc-by {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+.prc-by time {
+  margin-left: 4px;
+}
+.prc-replies {
+  gap: 10px;
+}
+.prc-talk {
+  gap: 12px;
+  padding: 12px;
+}
+.prc-said {
+  user-select: text;
+  padding-left: 8px;
+  border-left: 2px solid transparent;
+  background: linear-gradient(var(--mark), var(--mark)) 0 0/2px 100% no-repeat border-box;
+}
+/* whose words: the edge as the paint, whole for the agent, broken for the person */
+.prc-said[data-who="person"] {
+  background: repeating-linear-gradient(var(--mark) 0 4px, transparent 4px 7px) 0 0/2px 100% no-repeat border-box;
+}
+.prc-acts {
+  display: flex;
+  gap: 2px;
+  margin-left: -8px;
+}
+.prc-acts .btn {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.prc-foot {
+  display: grid;
+  gap: 10px;
+  padding: 10px;
+}
+.prc-foot:empty {
+  display: none;
+}
+.prc-bad {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  color: var(--bad);
+}
+.prc-new {
+  display: grid;
+  gap: 8px;
+}
+.prc-brush {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.prc-size {
+  flex: 1;
+  min-width: 0;
+  margin-right: 8px;
+}
+.prc-size-control {
+  height: 26px;
+  border-radius: var(--r);
+  cursor: pointer;
+}
+.prc-size-control:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.prc-size-track {
+  height: 100%;
+  margin: 0 7px;
+  /* a wedge: thin for small, wide for large */
+  background: repeating-conic-gradient(var(--ink-2) 0 25%, transparent 0 50%) 0 0/2px 2px;
+  background-clip: content-box;
+}
+.prc-size-track::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--panel);
+  clip-path: polygon(0 0, 100% 0, 100% 20%, 0 46%, 0 54%, 100% 80%, 100% 100%, 0 100%);
+}
+.prc-size-thumb {
+  width: 8px;
+  height: 18px;
+  background: var(--ink);
+  box-shadow: 2px 2px 0 #00000066;
+}
+/* the field */
+.prw {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  min-width: 0;
+  padding: 3px;
+  border: 1px solid var(--hairline-em);
+  border-radius: var(--r);
+  background: var(--body);
+}
+.prw:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.prw-text {
+  flex: 1;
+  min-width: 0;
+  min-height: 26px;
+  max-height: 140px;
+  padding: 4px 6px;
+  border: 0;
+  background: transparent;
+  font: 400 13px/18px var(--font-ui);
+  color: var(--ink);
+  outline: none;
+  resize: none;
+}
+.prw-text::placeholder {
+  color: var(--ink-2);
+}
+.btn.prw-send {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  color: var(--ink);
+}
+.btn.prw-send[data-disabled],
+.btn.prw-send:disabled {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink-2);
+  opacity: 0.5;
+}
+/* what the agent asks */
+.pra {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.pra-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.pra-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.pra-options .prs-tog {
+  height: auto;
+  min-height: 28px;
+  max-width: 100%;
+  white-space: normal;
+  line-height: 1.25;
+}
+.pra-more {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r);
+  background: none;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.pra-more:hover,
+.pra-more[data-popup-open] {
+  background: var(--raised);
+  color: var(--ink);
+}
+.kmenu.pra-pop {
+  width: 280px;
+  padding: 8px;
+}
+.pra-said {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  color: var(--ink-2);
+}

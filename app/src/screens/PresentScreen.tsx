@@ -1,21 +1,56 @@
-// What an agent presents (docs/decisions.md D58): its models from the core's own copies, in the kit's Presentation.
-import { useCallback, useEffect, useState } from "react";
+// What an agent presents (docs/decisions.md D58, D79): its models from the core's own copies, in the kit's Presentation, live:
+// what is said and measured is read again when the core says so, and nothing else on the screen moves.
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
-import type { Presentation as Presented } from "../api/contract";
+import type { Measured, Presentation as Presented } from "../api/contract";
 import { Button } from "../kit/button/Button";
 import { Presentation } from "../kit/presentation/Presentation";
+import { newer, type Talk } from "../kit/presentation/talk";
+import { useShell } from "./App";
+import { oneAtATime } from "./logic";
 
-type Props = { id: string; back: string; onBack: () => void };
+type Props = { id: string; back: string; onBack: () => void; onRound: (id: string) => void };
 
-export function PresentScreen({ id, back, onBack }: Props) {
+export function PresentScreen({ id, back, onBack, onRound }: Props) {
   const a = api();
+  const shell = useShell();
   const [shown, setShown] = useState<Presented | null>(null);
+  const [measured, setMeasured] = useState<Measured[] | null>(null);
   const [gone, setGone] = useState(false);
+  // many events come close together: one read at a time, and one more when something changed meanwhile
+  const read = useMemo(
+    () => ({
+      talk: oneAtATime(() => a.read_presentation(id).then((p) => setShown((had) => newer(had, p)), () => setGone(true))),
+      // a core that measures nothing has no heat maps to show
+      measured: oneAtATime(() => a.read_measured(id).then(setMeasured, () => undefined)),
+    }),
+    [a, id],
+  );
   useEffect(() => {
-    a.read_presentation(id).then(setShown, () => setGone(true));
-  }, [a, id]);
+    read.talk();
+    read.measured();
+    return shell.listen((e) => {
+      if (e.channel === "presentation-event" && e.event.id === id) (e.event.what === "measured" ? read.measured : read.talk)();
+      // its next round came while something was typed here: this one can now only be read
+      else if (e.channel === "present" && e.event.replaces === id) read.talk();
+    });
+  }, [id, read, shell.listen]);
   const load = useCallback((file: string) => a.read_presented(id, file), [a, id]);
-  if (gone)
+  const talk = useMemo<Talk>(() => {
+    // done once it shows: the core's event comes too, and may come later
+    const then = async <T,>(p: Promise<T>) => {
+      const x = await p;
+      await a.read_presentation(id).then((got) => setShown((had) => newer(had, got)), () => undefined);
+      return x;
+    };
+    return {
+      mark: (m) => then(a.person_mark(id, m)),
+      say: (text, mark) => then(a.person_say(id, text, mark)),
+      change: (mark, change) => then(a.person_change(id, mark, change)),
+      answer: (item, answer) => then(a.person_answer(id, item, answer)),
+    };
+  }, [a, id]);
+  if (gone && !shown)
     return (
       <main className="app-empty">
         <p>This presentation is no longer here.</p>
@@ -23,5 +58,5 @@ export function PresentScreen({ id, back, onBack }: Props) {
       </main>
     );
   if (!shown) return <main className="app-empty" aria-busy="true" />;
-  return <Presentation shown={shown} load={load} back={back} onBack={onBack} />;
+  return <Presentation shown={shown} measured={measured} talk={talk} onTyping={shell.setTyping} onRound={onRound} load={load} back={back} onBack={onBack} />;
 }

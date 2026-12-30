@@ -32,6 +32,45 @@
   font-size: 13px;
   color: var(--ink-2);
 }
+/* the models with their controls, and the conversation */
+.prs-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+}
+.prs-body[data-column] {
+  grid-template-columns: minmax(0, 1fr) 300px;
+}
+@media (min-width: 1500px) {
+  .prs-body[data-column] {
+    grid-template-columns: minmax(0, 1fr) 360px;
+  }
+}
+.prs-main {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+}
+.prs-status {
+  margin-left: 10px;
+  font-size: 12px;
+}
+/* it waits for a word now: a small dithered light */
+.prs-status[data-now]::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  background: repeating-conic-gradient(var(--ink) 0 25%, transparent 0 50%) 0 0/2px 2px;
+}
+.szp[data-old] {
+  border-color: var(--warn);
+}
 .prs-row {
   display: grid;
   grid-template-columns: 112px minmax(0, 1fr);
@@ -40,10 +79,24 @@
 .prs[data-pair] .prs-row {
   grid-template-columns: 112px minmax(0, 1fr) minmax(0, 1fr);
 }
+/* what changed and what is asked need words' room */
+.prs[data-says] .prs-row {
+  grid-template-columns: 176px minmax(0, 1fr);
+}
+.prs[data-says][data-pair] .prs-row {
+  grid-template-columns: 176px minmax(0, 1fr) minmax(0, 1fr);
+}
+.prs-row[hidden] {
+  display: none !important;
+}
 .prs-cols {
   font-size: 12px;
   font-weight: 500;
   color: var(--ink-2);
+}
+.prs-cols > :first-child {
+  /* the key is as wide as it is: the names' column may be narrower */
+  overflow: visible;
 }
 .prs-cols > :last-child {
   color: var(--ink);
@@ -57,9 +110,9 @@
   --sfs-ground: var(--body);
   height: 100%;
 }
-/* over the canvas */
+/* over the canvas (1), and over the words and numbers on it (2) */
 .prs-stage :is(.sfs-edge, .sfs-bar) {
-  z-index: 2;
+  z-index: 3;
 }
 .prs-rows {
   display: grid;
@@ -91,6 +144,51 @@
 .prs-name h2 + p {
   margin-top: 6px;
 }
+.prs-name .prs-told {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ink);
+}
+.prs-name .prs-told + p {
+  margin-top: 6px;
+}
+.prs-name .pra {
+  margin-top: 10px;
+}
+.prs-name .pra p {
+  margin: 0;
+}
+.prs-name .pra-text {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ink);
+}
+.prs-name .pra-said {
+  font-size: 12px;
+}
+.sfs.prs-names {
+  --sfs-ground: var(--body);
+  align-self: stretch;
+}
+.prs-names .sfs-content {
+  display: grid;
+  align-content: center;
+  min-height: 100%;
+}
+.prs-fill {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+.prs-fill:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--ink-2);
+  text-underline-offset: 3px;
+}
 .prs-view {
   position: relative;
   display: grid;
@@ -109,13 +207,51 @@
 .prs-view:active {
   cursor: grabbing;
 }
+.prs[data-brush] .prs-view,
+.prs[data-brush] .prs-view:active {
+  cursor: crosshair;
+}
+.prs-stage {
+  border-radius: var(--r-panel);
+}
+/* the marks' numbers stand on the models: moved by hand after each frame */
+.prs-tags {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.prs-tag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.prs[data-brush] .prs-tag {
+  pointer-events: none;
+}
+.prs-tag[data-behind]:not([data-open]) {
+  opacity: 0.35;
+}
+[data-who="agent"] {
+  --mark: var(--agent);
+}
+[data-who="person"] {
+  --mark: var(--person);
+}
 /* which model it is, inside the tile's top edge as on the light table; over the canvas */
 .prs-what {
   position: absolute;
-  z-index: 1;
-  top: 6px;
-  left: 10px;
-  max-width: calc(100% - 20px);
+  z-index: 2;
+  top: 5px;
+  left: 6px;
+  max-width: calc(100% - 12px);
+  padding: 1px 4px;
+  /* a model may stand under it */
+  background: var(--deep);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -135,4 +271,30 @@
 }
 .prs-clip {
   color: var(--ink);
+}
+/* two groups in one row while they fit; narrower, what is drawn goes under the time */
+.prs-play {
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+.prs-time {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1 1 520px;
+  min-width: 0;
+}
+.prs-gap {
+  flex: 1;
+}
+/* the column it opens says enough: it is not one more thing in full ink */
+.prs-tog.prs-side[aria-pressed="true"] {
+  padding: 0 10px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--raised);
+  color: var(--ink);
+}
+/* the brush gives the models the keyboard: the crosshair and its button say so */
+.prs[data-brush] .prs-stage:focus-visible {
+  outline: none;
 }
