@@ -1,6 +1,6 @@
 // SAMPLE DATA for the lab pages only. Every number, time and note here is made up to show the parts' states; none
 // of it is measured or read from an asset.
-import type { EditSession, FilesSize, HardwareReport, Height, KnownSet, LicencesDue, ModelView, PendingShow, Presentation, SetPiece, Trouble, Version, VersionEntry, Waiting } from "./contract";
+import type { EditSession, FilesSize, HardwareReport, Height, KeptPresentation, KnownSet, LicencesDue, Mark, ModelView, PendingShow, Presentation, SetPiece, Trouble, Version, VersionEntry, Waiting } from "./contract";
 
 const at = (h: number, m: number) => new Date(2026, 11, 13, h, m).toISOString();
 
@@ -168,6 +168,9 @@ export const SAMPLE_SETS: KnownSet[] = [
 export const SAMPLE_SHOW: PendingShow = { id: "show-1", asset: "sample/hen", name: "hen", before: 4, now: 5, by: "Pipeline Lead" };
 
 const moves = ["Walk", "Nod"];
+/** A presentation in which nobody has said anything. */
+export const QUIET = { rev: 0, heat: null, ask: null, marks: [], talk: [], round: 1, rounds: [], replaced_by: null, listening: false, said: 0, heard: 0 } satisfies Partial<Presentation>;
+
 /** Its files are names of the lab's own models (lab/sampleMeshes.ts). */
 export const SAMPLE_PRESENTATION: Presentation = {
   id: "p-1",
@@ -176,12 +179,59 @@ export const SAMPLE_PRESENTATION: Presentation = {
   at: at(16, 5),
   held: true,
   replaces: null,
+  ...QUIET,
   items: [
     { name: "Pony", before: { file: "walkerOld", what: "Version 2", clips: moves }, now: { file: "walker", what: "edited from Version 2", clips: moves }, clip: "Walk" },
     { name: "Calf", before: { file: "walkerOld", what: "Version 1", clips: moves }, now: { file: "walker", what: "Version 2", clips: moves }, clip: "Walk" },
     { name: "Street lamp", before: { file: "lampOld", what: "Version 1", clips: [] }, now: { file: "lamp", what: "Version 2", clips: [] }, clip: null },
   ],
 };
+
+const mark = (m: Partial<Mark> & Pick<Mark, "n" | "spots" | "text">): Mark => ({
+  id: `m-${m.n}`, item: 1, side: "both", who: "agent", by: "Claude Code", made: at(16, 5), clip: "Walk", at: null, view: null, place: null, bones: [], numbers: {},
+  replies: [], done: false, problem: null, round: 1, ...m,
+});
+
+/**
+ * One that explains itself (D79): round 2, opened with a heat map, marks by both, a reply, what it asks and an answer, a mark
+ * still being placed and one that could not be. Its measurements are lab/sampleHeat.ts's.
+ */
+export const SAMPLE_EXPLAINED: Presentation = {
+  ...SAMPLE_PRESENTATION,
+  id: "p-2",
+  replaces: "p-1",
+  held: false,
+  rev: 7,
+  heat: "stretch",
+  round: 2,
+  rounds: [
+    { id: "p-1", round: 1, title: "The back no longer sinks in the walk", at: at(16, 5) },
+    { id: "p-2", round: 2, title: "The back no longer sinks in the walk", at: at(16, 40) },
+  ],
+  listening: true,
+  said: 4,
+  heard: 3,
+  ask: { text: "Keep this walk?", options: ["Keep it", "One more round"], answer: null },
+  talk: [
+    { who: "person", by: "You", text: "The tail end of the step still looks heavy.", made: at(16, 31) },
+    { who: "agent", by: "Claude Code", text: "The hind legs now leave the ground a little earlier.", made: at(16, 41) },
+  ],
+  marks: [
+    mark({ n: 1, who: "person", by: "You", side: "now", spots: [{ at: [0.13, 0.62, 0.28], r: 0.09 }, { at: [0.13, 0.55, 0.28], r: 0.09 }], at: 0.25, view: { az: 62, el: 4, zoom: 2.4 }, place: "leg2, front side", bones: ["leg2", "chest"], numbers: { stretch: { before: 1.72, now: 1.38 } }, text: "This leg looks as if it comes loose here.", replies: [{ who: "agent", by: "Claude Code", text: "It turned about a point too low. Raised it by 3 cm.", made: at(16, 41) }] }),
+    mark({ n: 2, side: "before", spots: [{ at: [0, 0.98, 0.1], r: 0.2 }], at: 0.25, view: { az: 68, el: 28, zoom: 2 }, place: "chest, top", bones: ["chest"], numbers: { stretch: { before: 1.81, now: 1.04 }, moved: { before: 2.9, now: 2.9 } }, text: "The back sank here with every step.", round: 2 }),
+    mark({ n: 3, spots: [{ at: [0, 1.32, 0.62], r: 0.12 }], place: "neck, top", bones: ["neck"], text: "The head no longer nods against the back.", done: true, round: 2 }),
+    mark({ n: 4, item: 2, spots: [], text: "Look at the hind legs while they land.", round: 2 }),
+    mark({ n: 5, item: 3, spots: [], clip: null, problem: "nothing moved here: Moved has no second worst place", text: "The arm is thinner.", round: 2 }),
+  ],
+  items: SAMPLE_PRESENTATION.items.map((it, i) =>
+    i === 0 ? { ...it, say: "The back holds still while the legs swing", ask: { text: "Which is better?", options: ["Before", "Now"], answer: { pick: "Now", text: "But look at mark 1", made: at(16, 44) } } } : i === 2 ? { ...it, say: "A thinner post with three rings", ask: { text: "Which is better?", options: ["Before", "Now"], answer: null } } : it,
+  ),
+};
+
+export const SAMPLE_KEPT: KeptPresentation[] = [
+  { id: "p-2", title: SAMPLE_EXPLAINED.title, by: "Claude Code", at: at(16, 40), items: 3, round: 2, rounds: 2, waiting: false, marks: 5, open_marks: 4, unheard: 1 },
+  { id: "p-0", title: "Three lamps for the square", by: "An agent", at: at(11, 20), items: 3, round: 1, rounds: 1, waiting: true, marks: 0, open_marks: 0, unheard: 0 },
+];
 
 export const SAMPLE_STEPS = ["Drawing", "Building in 3D", "Tidying", "Simplifying", "Painting", "Saving game files"];
 

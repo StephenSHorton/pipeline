@@ -3,7 +3,7 @@
 // Look: the twin view's tiles and the view controls' row. Bencho: searched "before and after grid of 3D models compared
 // side by side" (nothing draws 3D), "play pause button media control" (`simple-player`, Bencho Pro, read as a reference:
 // paused from the start for reduced motion; not copied) and "playback speed normal or slow segmented switch" (nothing
-// close). Behaviour: UI SDK Button, SegmentedControl, Select, ScrollArea. The canvas is PsxStage: one renderer, scissor.
+// close). Behaviour: UI SDK Button, SegmentedControl, Select, ScrollArea. The 3D is Explain (explain/): one renderer, scissor.
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
 import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectTrigger } from "@ui-sdk/react/select";
 import { ArrowLeft, Check, ChevronDown, Pause, Play } from "lucide-react";
@@ -12,12 +12,11 @@ import type { Presentation as Presented } from "../../api/contract";
 import { Button } from "../button/Button";
 import type { InsideView } from "../inside-view/inside";
 import { InsideSwitch } from "../inside-view/InsideSwitch";
-import { parseGlb } from "../psx-viewport/prepare";
 import { SoftScroll } from "../soft-scroll/SoftScroll";
-import { type Gesture, START_LIGHT } from "../twin-view/camera";
-import { PsxStage } from "../twin-view/stage";
+import type { Gesture } from "../twin-view/camera";
+import { Explain } from "./explain/Explain";
+import type { ExplainView } from "./explain/types";
 import { allClips, clipNotes, clipOf, clipSaid, lengths, ROW_GAP, rowHeight, run, type Speed } from "./play";
-import { type Posed, posable, poseRow, standRow } from "./pose";
 import "../menu.css";
 import "../size-picker/size-picker.css";
 import "../view-controls/view-controls.css";
@@ -44,8 +43,7 @@ export function Presentation({ shown, load, back, onBack, pixel: asked }: Props)
   // slot 2k is row k's before, 2k + 1 its now; a slot with no model draws nothing
   const files = useMemo(() => items.flatMap((it) => [it.before?.file ?? null, it.now.file]), [items]);
   const host = useRef<HTMLDivElement>(null);
-  const stage = useRef<PsxStage | null>(null);
-  const models = useRef<(Posed | null)[]>([]);
+  const stage = useRef<ExplainView | null>(null);
   const [state, setState] = useState<("loading" | "ready" | string)[]>(() => files.map(() => "loading"));
   const [playing, setPlaying] = useState(() => !still());
   const [speed, setSpeed] = useState<Speed>("normal");
@@ -56,29 +54,20 @@ export function Presentation({ shown, load, back, onBack, pixel: asked }: Props)
   viewNow.current = view;
   const clock = useRef(0);
   const clips = useMemo(() => allClips(items), [items]);
-  const now = useRef({ items, picked });
-  now.current = { items, picked };
 
   const secondsOf = (row: number) => {
     const clip = clipOf(items[row]!, picked);
-    return [0, 1].map((k) => models.current[row * 2 + k]?.seconds(clip) ?? null) as [number | null, number | null];
+    return [0, 1].map((k) => stage.current?.seconds(row * 2 + k, clip) ?? null) as [number | null, number | null];
   };
   const loaded = state.every((s, i) => files[i] == null || s !== "loading");
 
   useEffect(() => {
     const el = host.current!;
-    const st = new PsxStage(el, files.length);
-    st.shareCamera();
-    st.setLight(START_LIGHT);
-    st.setPixel(pixel);
-    // every tile in sight takes its pose from the one clock, right before it is drawn
-    st.onPose = (slots) => {
-      for (const row of new Set(slots.map((i) => i >> 1)))
-        poseRow(models.current[row * 2] ?? null, models.current[row * 2 + 1] ?? null, clipOf(now.current.items[row]!, now.current.picked), clock.current);
-    };
+    const st = new Explain(el, { rows: items.length, pixel, clock: () => clock.current, still: still() });
+    st.setInside(viewNow.current);
+    items.forEach((it, r) => st.setClip(r, clipOf(it, picked)));
     stage.current = st;
-    models.current = files.map(() => null);
-    for (const t of el.querySelectorAll<HTMLElement>("[data-slot-at]")) st.setSlotElement(Number(t.dataset.slotAt), t);
+    for (const t of el.querySelectorAll<HTMLElement>("[data-slot-at]")) st.setTile(Number(t.dataset.slotAt), t);
     const size = () => {
       setHeight(el.clientHeight);
       st.resize();
@@ -91,20 +80,12 @@ export function Presentation({ shown, load, back, onBack, pixel: asked }: Props)
     let gone = false;
     files.forEach((file, i) => {
       if (!file) return;
+      const it = items[i >> 1]!;
       load(file)
-        // three.js's own words say nothing to a person
-        .then((b) => parseGlb(b).catch(() => Promise.reject(new Error("This model could not be drawn"))))
-        .then((g) => {
-          if (gone) return;
-          const it = items[i >> 1]!;
-          const m = posable(g, (i % 2 ? it.now : it.before)?.front);
-          m.prepared.inside?.show(viewNow.current);
-          models.current[i] = m;
-          st.setModels(i, [m.prepared]);
-          return "ready";
-        })
+        .then((b) => st.load(i, b, (i % 2 ? it.now : it.before)?.front))
+        .then(() => "ready")
         .catch((e) => String((e as Error)?.message ?? e) || "It could not be read")
-        .then((s) => !gone && setState((p) => p.map((x, k) => (k === i ? s! : x))));
+        .then((s) => !gone && setState((p) => p.map((x, k) => (k === i ? s : x))));
     });
     return () => {
       gone = true;
@@ -118,20 +99,17 @@ export function Presentation({ shown, load, back, onBack, pixel: asked }: Props)
   useEffect(() => stage.current?.setPixel(pixel), [pixel]);
 
   useEffect(() => {
-    for (const m of models.current) m?.prepared.inside?.show(view);
-    stage.current?.requestRender();
+    stage.current?.setInside(view);
   }, [view]);
   // read with every render: a model that comes in is a change of `state`
-  const opens = state.some((s, i) => s === "ready" && models.current[i]?.prepared.inside);
+  const opens = state.includes("ready") && stage.current?.has.inside;
 
   // frame each row for the clip it plays, once all its models are in
   const rowsIn = items.map((_, r) => [0, 1].every((k) => files[r * 2 + k] == null || state[r * 2 + k] !== "loading")).join();
   useEffect(() => {
     items.forEach((it, r) => {
-      const slots = [r * 2, r * 2 + 1].filter((i) => models.current[i]);
-      if (!slots.length || !rowsIn.split(",").map((s) => s === "true")[r]) return;
-      const { fit, floor } = standRow(slots.map((i) => ({ m: models.current[i]!, clip: clipOf(it, picked) })));
-      stage.current?.setFit(slots, fit, floor);
+      stage.current?.setClip(r, clipOf(it, picked));
+      if (rowsIn.split(",")[r] === "true") stage.current?.frame(r);
     });
   }, [items, rowsIn, picked]);
 

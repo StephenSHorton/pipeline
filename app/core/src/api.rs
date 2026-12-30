@@ -7,6 +7,7 @@
 //! and an unknown argument are refused with `{"error", "valid"}` (status 400), and a refused call changes nothing.
 //! A null for an optional argument is the same as leaving it out (the app's own front end sends nulls).
 use crate::edit::{self};
+use crate::explain::KINDS;
 use crate::http::{CHANNELS, Events};
 use crate::licences::Agreed;
 use crate::make::MakeRequest;
@@ -271,6 +272,83 @@ fn shown(d: &str) -> Value {
         "additionalProperties": false, "description": format!("{d}: {{asset, n}}, {{session}} or {{file}}")})
 }
 
+// ---- presentations (D79) ----
+
+fn pid() -> Value {
+    t("string", "the presentation's id, as present answered it")
+}
+
+fn who() -> Value {
+    t("string", "your name (default \"An agent\")")
+}
+
+fn mark_n() -> Value {
+    json!({"type": "integer", "minimum": 1, "description": "the mark's number"})
+}
+
+/// Which item: its name or its number, from 1.
+fn item() -> Value {
+    json!({"type": ["string", "integer"], "description": "the item's name, or its number from 1 (may be left out when there is one)"})
+}
+
+fn seconds(most: u32, d: &str) -> Value {
+    json!({"type": "integer", "minimum": 0, "maximum": most, "description": d})
+}
+
+fn share() -> Value {
+    json!({"type": "number", "minimum": 0, "maximum": 1, "description": "the moment, as a share of the clip (0.35)"})
+}
+
+fn mark_side() -> Value {
+    one_of(&["before", "now", "both"], "which model is painted (default both)")
+}
+
+fn mark_view() -> Value {
+    json!({"type": "object", "properties": {
+            "az": {"type": "number", "description": "degrees round the model: 0 from +z, 90 from +x"},
+            "el": {"type": "number", "minimum": -60, "maximum": 85, "description": "degrees up"},
+            "zoom": {"type": "number", "minimum": 0.34, "maximum": 5, "description": "1: the whole model; 2: twice as close"}},
+        "required": ["az", "el", "zoom"], "additionalProperties": false, "description": "where the camera stands (default: found for the place)"})
+}
+
+fn radius() -> Value {
+    json!({"type": "number", "exclusiveMinimum": 0, "description": "how far the paint reaches, metres (default: fits the place)"})
+}
+
+fn spots() -> Value {
+    json!({"type": "array", "minItems": 1, "maxItems": crate::explain::limits().spots, "items": {"type": "object",
+        "properties": {"at": point("a place on the model at rest, metres"), "r": radius()}, "required": ["at", "r"], "additionalProperties": false}})
+}
+
+/// Where a mark goes. One flat object, so a refusal can say what is wrong with it.
+fn place() -> Value {
+    json!({"type": "object", "properties": {
+            "at": point("a place on the model at rest, metres; with r"),
+            "spots": spots(),
+            "bone": t("string", "round this bone (\"front_upper_l\"); with r"),
+            "worst": one_of(&KINDS, "the worst place of this heat map; with nth and side"),
+            "nth": {"type": "integer", "minimum": 1, "maximum": 5, "description": "with worst: the second worst is 2"},
+            "side": one_of(&["before", "now"], "with worst: measured on this one (default now)"),
+            "r": radius()},
+        "additionalProperties": false, "description": "one of {at, r}, {spots}, {bone, r} or {worst, nth, side}"})
+}
+
+/// A mark as an agent asks for it; inside `present` its item is the one it stands in.
+fn mark_ask(with_item: bool) -> Value {
+    let mut p = json!({"place": place(), "text": t("string", "what is wrong or better here, in plain words"), "side": mark_side(),
+        "clip": t("string", "the clip it is about (default: the item's)"), "at": share(), "view": mark_view()});
+    if with_item {
+        p["item"] = item();
+    }
+    props(p, &["place", "text"])
+}
+
+fn ask() -> Value {
+    json!({"type": "object", "properties": {"text": t("string", "one question"),
+            "options": {"type": "array", "minItems": 2, "maxItems": 4, "items": {"type": "string"}, "description": "default [\"Before\", \"Now\"]"}},
+        "required": ["text"], "additionalProperties": false, "description": "the person answers with one click and may add words"})
+}
+
 /// The paint of new faces: one of `words`, or a colour [r, g, b] (the texel nearest it).
 fn paint_new(words: &[&str], d: &str) -> Value {
     json!({"anyOf": [one_of(words, ""), colour()], "description": d})
@@ -508,9 +586,14 @@ drawing that is not finished, one whose front view cannot be used, a version bei
                         "name": t("string", "what the model is (\"Horse\")"),
                         "before": shown("the model before the change (leave it out to show the new one alone)"),
                         "now": shown("the model now"),
-                        "clip": t("string", "the clip to play first (default: the first both have)")},
+                        "clip": t("string", "the clip to play first (default: the first both have)"),
+                        "say": t("string", "one plain line under its name: what changed"),
+                        "ask": ask(),
+                        "marks": {"type": "array", "minItems": 1, "maxItems": 20, "items": mark_ask(false), "description": "places to paint, with words"}},
                     "required": ["name", "now"], "additionalProperties": false}},
-                "replace": t("string", "the id of an earlier presentation of yours that this one takes the place of")}), &["title", "items"]),
+                "replace": t("string", "the id of an earlier presentation of yours that this one takes the place of: the next round"),
+                "ask": ask(),
+                "heat": one_of(&KINDS, "the heat map it opens with (default: off)")}), &["title", "items"]),
             "{id, title, by, at, held, replaces, items: [{name, clip, before: {file, what, clips, front}, now: {file, what, clips, front}}]}",
             json!({"title": "The back no longer squeezes in the walk", "by": "Claude Code", "items": [
                 {"name": "Horse", "before": {"session": "horse-1a2b3c", "at": "opened"}, "now": {"session": "horse-1a2b3c"}, "clip": "Walk"},
@@ -532,6 +615,64 @@ Refused, with nothing shown: a model that is not there, naming the item; a file 
             "Presented", json!({"id": "p-1a2b3c"}), |svc, _, a, _| to(svc.presents.read(&s(a, "id")))),
         row("dismiss_presentation", "App", "A presentation was opened, or is not wanted now: it no longer waits", props(json!({"id": t("string", "its id")}), &["id"]),
             "null", json!({"id": "p-1a2b3c"}), |svc, _, a, _| to(svc.presents.dismiss(&s(a, "id")))),
+        // ---- presentations that explain themselves (D79) ----
+        row("list_presentations", "Presentations", "The presentations still kept, the newest first; a thread of rounds is one, by its newest", none(),
+            "[{id, title, by, at, items, round, rounds, waiting, marks, open_marks, unheard}]", json!({}), |svc, _, a, ctx| crate::explain::list(svc, a, ctx)),
+        row("read_measured", "Presentations", "Everything measured of a presentation's items, with the heat files' names",
+            props(json!({"id": pid()}), &["id"]), "Measured[]", json!({"id": "p-1a2b3c"}), |svc, _, a, ctx| crate::explain::read_measured(svc, a, ctx)),
+        row("measure_presentation", "Presentations", "What changed, in numbers: stretch, moved, twitch and folded, before and now, with the worst places",
+            props(json!({"id": pid(), "item": item(), "clip": t("string", "one clip only (default: every clip measured)"),
+                "curves": t("boolean", "the value at every moment too"), "seconds": seconds(120, "how long to wait for the measuring to finish (default 60)")}), &["id"]),
+            "{id, ready, items: [{item, name, state, why, size, per, moved_by, clips: [{clip, moments, kinds: {stretch: {before: {mean, peak, peak_at, most}, now, change, worst: {before: [Worst], now: [Worst]}}}, missing}]}]}",
+            json!({"id": "p-1a2b3c", "item": "Horse"}), |svc, _, a, ctx| crate::explain::measure(svc, a, ctx)),
+        row("mark_presentation", "Presentations", "Paint marks on the models with words, change or remove your own: the person sees them at once",
+            props(json!({"id": pid(), "by": who(),
+                "add": {"type": "array", "minItems": 1, "maxItems": 20, "items": mark_ask(true)},
+                "change": {"type": "array", "minItems": 1, "maxItems": 20, "items": {"type": "object", "properties": {
+                    "mark": mark_n(), "text": t("string", "its new words"), "place": place(), "side": mark_side(),
+                    "clip": t("string", "a clip"), "at": share(), "view": mark_view()}, "required": ["mark"], "additionalProperties": false}},
+                "remove": {"type": "array", "minItems": 1, "items": mark_n()}}), &["id"]),
+            "{added: [n], marks: [Mark]}",
+            json!({"id": "p-1a2b3c", "by": "Claude Code", "add": [{"item": "Horse", "place": {"worst": "stretch", "side": "before"}, "text": "The skin tore here"}]}),
+            |svc, _, a, ctx| crate::explain::mark(svc, a, ctx)),
+        row("say_presentation", "Presentations", "Say something in a presentation: under a mark, or in general",
+            props(json!({"id": pid(), "by": who(), "text": t("string", "plain words"), "mark": mark_n(),
+                "done": t("boolean", "with mark: tick it off (false: open it again)")}), &["id", "text"]),
+            "Said", json!({"id": "p-1a2b3c", "by": "Claude Code", "mark": 3, "text": "Lowered the elbow; look again in the next round"}),
+            |svc, _, a, ctx| crate::explain::say(svc, a, ctx)),
+        row("wait_presentation", "Presentations", "Wait until the person says something: new marks, replies, answers",
+            props(json!({"id": pid(), "after": {"type": "integer", "minimum": 0, "description": "the `next` of your last answer (default 0: everything they did)"},
+                "seconds": seconds(300, "how long to wait (default 60)")}), &["id"]),
+            "{id, quiet, next, acts: [Act], marks: [Mark], replaced_by}", json!({"id": "p-1a2b3c", "after": 0, "seconds": 60}),
+            |svc, _, a, ctx| crate::explain::wait(svc, a, ctx)),
+        row("look_presentation", "Presentations", "A picture of an item as the person sees it: before and now side by side, with the heat and the paint",
+            props(json!({"id": pid(), "item": item(), "heat": one_of(&KINDS, "a heat map (default: none)"),
+                "worst": t("boolean", "with heat: every triangle's worst over the whole clip"),
+                "marks": t("boolean", "draw the marks (default true)"),
+                "mark": {"type": "integer", "minimum": 1, "description": "look at this mark: its view, clip and moment"},
+                "view": {"anyOf": [one_of(&VIEWS, "a named view"), mark_view()], "description": "default: from the front left, the whole model"},
+                "clip": t("string", "default: the item's"), "at": share(),
+                "sides": {"type": "array", "minItems": 1, "maxItems": 2, "items": one_of(&["before", "now"], ""), "description": "default: both"},
+                "size": {"type": "integer", "minimum": 128, "maximum": 1024, "description": "pixels a side, default 512"}}), &["id"]),
+            "{path, rel, url, width, height, item, clip, at, view}", json!({"id": "p-1a2b3c", "item": "Horse", "heat": "stretch", "mark": 1}),
+            |svc, _, a, ctx| crate::explain::look(svc, a, ctx)),
+        row("person_mark", "Presentations", "The person's own mark, painted with the brush",
+            props(json!({"id": pid(), "item": {"type": "integer", "minimum": 1}, "side": mark_side(), "spots": spots(), "clip": {"type": "string"},
+                "at": share(), "view": mark_view(), "text": {"type": "string"}}), &["id", "item", "side", "spots"]),
+            "Mark", json!({"id": "p-1a2b3c", "item": 1, "side": "now", "spots": [{"at": [0.1, 0.4, 0.2], "r": 0.05}], "clip": "Walk", "at": 0.35, "text": "Still folds here"}),
+            |svc, _, a, ctx| crate::explain::person_mark(svc, a, ctx)).served(Served::BridgeOnly),
+        row("person_say", "Presentations", "The person's own words: under a mark, or in general",
+            props(json!({"id": pid(), "text": {"type": "string"}, "mark": mark_n()}), &["id", "text"]),
+            "Said", json!({"id": "p-1a2b3c", "mark": 1, "text": "Yes, that is the place"}),
+            |svc, _, a, ctx| crate::explain::person_say(svc, a, ctx)).served(Served::BridgeOnly),
+        row("person_change", "Presentations", "The person ticks a mark off, or changes or removes one of their own",
+            props(json!({"id": pid(), "mark": mark_n(), "text": {"type": "string"}, "done": {"type": "boolean"}, "remove": {"type": "boolean"}}), &["id", "mark"]),
+            "Mark or null", json!({"id": "p-1a2b3c", "mark": 1, "done": true}),
+            |svc, _, a, ctx| crate::explain::person_change(svc, a, ctx)).served(Served::BridgeOnly),
+        row("person_answer", "Presentations", "The person's answer to an item's ask, or to the presentation's",
+            props(json!({"id": pid(), "item": {"type": "integer", "minimum": 1}, "pick": {"type": "string"}, "text": {"type": "string"}}), &["id"]),
+            "Ask", json!({"id": "p-1a2b3c", "item": 1, "pick": "Now"}),
+            |svc, _, a, ctx| crate::explain::person_answer(svc, a, ctx)).served(Served::BridgeOnly),
         row("set_typing", "App", "The note field is being typed in (what an agent shows waits)", props(json!({"typing": t("boolean", "")}), &["typing"]),
             "null", json!({"typing": false}), |svc, _, a, _| { svc.set_typing(a["typing"].as_bool().unwrap_or(false)); to(Ok(())) }),
         row("read_file", "App", "A file inside an asset folder, as bytes",
@@ -1248,13 +1389,24 @@ pub fn dispatch(name: &str, args: &Value, svc: &Service, ctx: &Ctx) -> Result<Va
     if let Some(why) = c.refused_on(ctx) {
         return Err(Refusal::new(why));
     }
+    run(c, args, svc, ctx)
+}
+
+fn run(c: &Command, args: &Value, svc: &Service, ctx: &Ctx) -> Result<Value, Refusal> {
     if !args.is_object() {
         return Err(Refusal::new(format!(
-            "{name} takes one JSON object of arguments"
+            "{} takes one JSON object of arguments",
+            c.name
         )));
     }
     check(&c.args, args, "")?;
-    (c.run)(svc, name, args, ctx)
+    (c.run)(svc, c.name, args, ctx)
+}
+
+/// A command from the window's own `invoke`, the person's own ones too. Never reached over HTTP.
+pub fn invoke(name: &str, args: &Value, svc: &Service, ctx: &Ctx) -> crate::Result<Value> {
+    let c = find(name).ok_or_else(|| format!("no such command: {name}"))?;
+    run(c, args, svc, ctx).map_err(|r| r.error)
 }
 
 /// Recipes: the order of calls for common asks, as data. They teach the order, not any one model's numbers.
@@ -1744,6 +1896,10 @@ mod tests {
         for c in [
             "accept_licences",
             "save_settings",
+            "person_mark",
+            "person_say",
+            "person_change",
+            "person_answer",
             "open_licence_page",
             "open_claude_page",
         ] {

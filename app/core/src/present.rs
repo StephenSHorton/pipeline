@@ -13,6 +13,7 @@
 //! bar. It stays pending until the UI dismisses it, so a window that opens later still finds it, also after a restart.
 use crate::api::{Ctx, Refusal};
 use crate::edit;
+use crate::explain::{Act, Ask, Kind, Mark, Round, Said, one};
 use crate::service::Service;
 use crate::state;
 use crate::versions::{self, VersionState};
@@ -43,6 +44,11 @@ pub struct Item {
     pub now: Shown,
     /// The clip to play first. None: neither model has one.
     pub clip: Option<String>,
+    /// One plain line under its name: what changed (D79).
+    #[serde(default)]
+    pub say: Option<String>,
+    #[serde(default)]
+    pub ask: Option<Ask>,
 }
 
 /// A presentation as the UI gets it, and as present.json keeps it.
@@ -58,6 +64,38 @@ pub struct Presented {
     #[serde(default)]
     pub replaces: Option<String>,
     pub items: Vec<Item>,
+    // ---- D79; a present.json from before it has none of these ----
+    /// Counts every change of what is kept here, so a window takes the newest of two answers.
+    #[serde(default)]
+    pub rev: u64,
+    /// The heat map it opens with. None: off.
+    #[serde(default)]
+    pub heat: Option<Kind>,
+    /// About the whole presentation.
+    #[serde(default)]
+    pub ask: Option<Ask>,
+    /// In the order of their numbers.
+    #[serde(default)]
+    pub marks: Vec<Mark>,
+    /// Said with no mark, oldest first.
+    #[serde(default)]
+    pub talk: Vec<Said>,
+    #[serde(default = "one")]
+    pub round: u32,
+    /// The thread's rounds that are still kept, oldest first, this one too. Found as it is read.
+    #[serde(default)]
+    pub rounds: Vec<Round>,
+    /// The next round, once there is one: this one can then only be read.
+    #[serde(default)]
+    pub replaced_by: Option<String>,
+    /// An agent waits for the person's word now (`wait_presentation`). Found as it is read.
+    #[serde(default)]
+    pub listening: bool,
+    /// The last thing the person did (`Act::seq`), and the last an agent was told of.
+    #[serde(default)]
+    pub said: u64,
+    #[serde(default)]
+    pub heard: u64,
 }
 
 /// present.json: the presentation, and whether it still waits to be opened.
@@ -66,6 +104,12 @@ struct Kept {
     #[serde(flatten)]
     shown: Presented,
     pending: bool,
+    /// What the person did, for `wait_presentation` (D79).
+    #[serde(default)]
+    log: Vec<Act>,
+    /// The highest number a mark has had, removed ones and earlier rounds' too: no number is given twice.
+    #[serde(default)]
+    last_mark: u32,
 }
 
 /// At most this many are kept; the oldest go first.
@@ -173,6 +217,8 @@ impl Presents {
         let k = Kept {
             shown: shown.clone(),
             pending: true,
+            log: vec![],
+            last_mark: 0,
         };
         versions::write_json(&new.join(FILE), &k)?;
         let to = self.dir.join(&shown.id);
@@ -437,6 +483,12 @@ pub fn present(svc: &Service, a: &Value, ctx: &Ctx) -> Result<Value, Refusal> {
     let by = Some(line(&a["by"]))
         .filter(|b| !b.is_empty())
         .unwrap_or_else(|| "An agent".into());
+    // D79, to build: until then a call that asks for them is refused, not half done
+    let asks = |v: &Value, keys: &[&str]| keys.iter().any(|k| !v[*k].is_null());
+    let list = a["items"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    if asks(a, &["ask", "heat"]) || list.iter().any(|i| asks(i, &["say", "ask", "marks"])) {
+        return Err("say, ask, marks and heat are not built yet".into());
+    }
     let replace = a["replace"].as_str();
     if let Some(id) = replace {
         svc.presents.replaceable(id, &by)?;
@@ -453,6 +505,17 @@ pub fn present(svc: &Service, a: &Value, ctx: &Ctx) -> Result<Value, Refusal> {
             held: svc.shows.typing(),
             replaces: replace.map(str::to_string),
             items,
+            rev: 0,
+            heat: None,
+            ask: None,
+            marks: vec![],
+            talk: vec![],
+            round: 1,
+            rounds: vec![],
+            replaced_by: None,
+            listening: false,
+            said: 0,
+            heard: 0,
         };
         svc.presents.keep(&p, &new, replace)?;
         Ok(p)
@@ -531,6 +594,8 @@ fn items(svc: &Service, a: &Value, new: &Path) -> Result<Vec<Item>, Refusal> {
             before,
             now,
             clip,
+            say: None,
+            ask: None,
         });
     }
     Ok(out)

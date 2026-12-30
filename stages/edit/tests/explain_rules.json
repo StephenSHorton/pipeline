@@ -1,0 +1,39 @@
+{
+  "_": "What app/src/kit/presentation/explain/explain.test.ts and test_explain.py both hold to. The model's bytes are all zero; only its order counts.",
+  "bytes": 720,
+  "gltf": {
+    "asset": { "version": "2.0" },
+    "scene": 0,
+    "scenes": [{ "nodes": [2, 0] }],
+    "nodes": [
+      { "mesh": 0, "children": [3, 1] },
+      { "mesh": 1 },
+      { "mesh": 2, "children": [4] },
+      { "name": "between", "children": [5] },
+      { "mesh": 3 },
+      { "mesh": 1 },
+      { "mesh": 2, "name": "in no scene" }
+    ],
+    "meshes": [
+      { "primitives": [{ "attributes": { "POSITION": 2 } }, { "attributes": { "POSITION": 0 } }, { "attributes": { "POSITION": 1 }, "mode": 1 }] },
+      { "primitives": [{ "attributes": { "POSITION": 0 }, "indices": 3 }] },
+      { "primitives": [{ "attributes": { "POSITION": 1 } }] },
+      { "primitives": [{ "attributes": { "POSITION": 0 } }], "extras": { "region": "body" } }
+    ],
+    "accessors": [
+      { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [0, 0, 0] },
+      { "bufferView": 0, "componentType": 5126, "count": 6, "type": "VEC3", "min": [0, 0, 0], "max": [0, 0, 0] },
+      { "bufferView": 0, "componentType": 5126, "count": 9, "type": "VEC3", "min": [0, 0, 0], "max": [0, 0, 0] },
+      { "bufferView": 0, "componentType": 5123, "count": 12, "type": "SCALAR" }
+    ],
+    "bufferViews": [{ "buffer": 0, "byteLength": 720 }],
+    "buffers": [{ "byteLength": 720 }]
+  },
+  "skin": [2, 3, 1, 4, 4],
+  "heat": {
+    "values": { "stretch": [[1, 1.25], [0.5, 1.6]], "moved": [[0, 0.5], [2, 9]] },
+    "hex": "504845410100000002000000020000000200000001020000000000000000000080a901d601d6002080ff80ff"
+  },
+  "strengths": [["stretch", 128, 0], ["stretch", 1, -1], ["stretch", 255, 1], ["stretch", 168, 0], ["stretch", 169, 0.0625], ["moved", 31, 0], ["moved", 32, 0.0625], ["moved", 255, 1]],
+  "rows": [[0, 60, 0], [0.35, 60, 21], [0.999, 60, 59], [1, 60, 59]]
+}

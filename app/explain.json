@@ -1,0 +1,35 @@
+{
+  "_": "What the heat maps, the painted marks and their limits have in common in the core (app/core/src/explain.rs), the screens (app/src/kit/presentation/explain/) and stages/edit/explain.py. The only place these numbers are.",
+  "kinds": {
+    "stretch": { "code": 1, "signed": true, "start": 1.25, "full": 2, "unit": "x" },
+    "moved": { "code": 2, "signed": false, "start": 0.5, "full": 4, "unit": "%" },
+    "twitch": { "code": 3, "signed": false, "start": 1.5, "full": 5, "unit": "%" },
+    "folded": { "code": 4, "signed": false, "start": 0.5, "full": 3, "unit": "%" }
+  },
+  "colours": {
+    "grey": "#b3afa6",
+    "warm": ["#f2a541", "#ff4d33"],
+    "cold": ["#6fd0ff", "#3f6bff"],
+    "agent": "#e4f04a",
+    "person": "#d98cff"
+  },
+  "limits": {
+    "triangles": 60000,
+    "clips": 12,
+    "moments": 240,
+    "cells": 4000000,
+    "worst": 5,
+    "marks": 60,
+    "spots": 64,
+    "text": 2000,
+    "say": 200,
+    "ask": 300,
+    "options": 4,
+    "option": 40,
+    "replies": 100,
+    "talk": 300,
+    "log": 1000,
+    "pictures": 20,
+    "wait": 300
+  }
+}

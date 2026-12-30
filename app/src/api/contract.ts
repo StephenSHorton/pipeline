@@ -274,10 +274,130 @@ export type PendingShow = {
 
 /** One model of a presentation: the app's own copy (`file`), what it is in words, its clips. */
 export type PresentedModel = { file: string; what: string; clips: string[]; front?: Front };
-export type PresentedItem = { name: string; before: PresentedModel | null; now: PresentedModel; clip: string | null };
+/** `say`: one plain line, what changed; `ask`: what the agent wants to know of it (D79). */
+export type PresentedItem = { name: string; before: PresentedModel | null; now: PresentedModel; clip: string | null; say?: string | null; ask?: Ask | null };
 
 /** Models an agent put in front of the person (`present`, app/core/src/present.rs, D58). `held` as in PendingShow; `replaces`: the earlier one it took the place of. */
-export type Presentation = { id: string; title: string; by: string; at: string; held: boolean; replaces: string | null; items: PresentedItem[] };
+export type Presentation = { id: string; title: string; by: string; at: string; held: boolean; replaces: string | null; items: PresentedItem[] } & Explained;
+
+// ---- presentations that explain themselves (app/core/src/explain.rs, D79) ----
+
+/** What a presentation holds beside its models. */
+export type Explained = {
+  /** Counts every change: of two answers the one with the higher number is the newer. */
+  rev: number;
+  /** The heat map it opens with; null: off. */
+  heat: HeatKind | null;
+  ask: Ask | null;
+  /** In the order of their numbers. */
+  marks: Mark[];
+  /** Said with no mark, oldest first. */
+  talk: Said[];
+  round: number;
+  /** Every round still kept, oldest first, this one too. */
+  rounds: Round[];
+  /** The next round, when there is one: this one can then only be read. */
+  replaced_by: string | null;
+  /** An agent waits for the person's word now. */
+  listening: boolean;
+  /** The last thing the person did, and the last an agent was told of: `heard >= said` once it has read all of it. */
+  said: number;
+  heard: number;
+};
+
+export type HeatKind = "stretch" | "moved" | "twitch" | "folded";
+export type Side = "before" | "now";
+export type MarkSide = Side | "both";
+export type Who = "agent" | "person";
+export type Place = [number, number, number];
+
+/** A round patch of paint: a place in the model's rest space (metres, the model as its file stands with no clip), and how far it reaches there. */
+export type Spot = { at: Place; r: number };
+/** Degrees round the model (0 from +z, 90 from +x) and up; `zoom` 1 is the whole model, 2 twice as close. */
+export type MarkView = { az: number; el: number; zoom: number };
+export type Said = { who: Who; by: string; text: string; made: string };
+
+export type Mark = {
+  /** Kept in the next round. */
+  id: string;
+  n: number;
+  /** Which item, from 1: row `item - 1`. */
+  item: number;
+  side: MarkSide;
+  who: Who;
+  by: string;
+  made: string;
+  /** Empty while it is being placed, or when it could not be (`problem`): it is in the list and not on the model. */
+  spots: Spot[];
+  clip: string | null;
+  /** The moment it is about, a share of the clip from 0 up to 1; null: any. */
+  at: number | null;
+  view: MarkView | null;
+  /** Where it is, in words. */
+  place: string | null;
+  bones: string[];
+  /** What was measured there. */
+  numbers: Partial<Record<HeatKind, { before: number | null; now: number | null }>>;
+  text: string;
+  replies: Said[];
+  done: boolean;
+  problem: string | null;
+  /** The round it was made in. */
+  round: number;
+};
+
+export type Ask = { text: string; options: string[]; answer: { pick: string | null; text: string | null; made: string } | null };
+export type Round = { id: string; round: number; title: string; at: string };
+
+/** A line of list_presentations: a thread of rounds is one line, by its newest. `items`: how many models. */
+export type KeptPresentation = {
+  id: string;
+  title: string;
+  by: string;
+  at: string;
+  items: number;
+  round: number;
+  rounds: number;
+  /** Not opened yet. */
+  waiting: boolean;
+  marks: number;
+  open_marks: number;
+  /** What the person did that no agent was told of. */
+  unheard: number;
+};
+
+/** A new mark of the person's own. */
+export type NewMark = { item: number; side: MarkSide; spots: Spot[]; clip: string | null; at: number | null; view: MarkView | null; text: string };
+
+export type Worst = { value: number; at: number; spot: Spot; bones: string[]; place: string };
+/** `curve[k]` is at the moment k / moments: % of the skin's area past the kind's start; for `moved` the mean distance, % of the size. */
+export type MeasuredKind = { curve: number[]; mean: number; peak: number; peak_at: number; most: number; worst: Worst[] };
+export type MeasuredSide = {
+  /** Its heat file, for read_presented; null: nothing to show, or `why`. */
+  heat: string | null;
+  why: string | null;
+  triangles: number;
+  /** null: it has no such clip and stands. */
+  seconds: number | null;
+  kinds: Partial<Record<HeatKind, MeasuredKind>>;
+  missing: Partial<Record<HeatKind, string>>;
+};
+export type MeasuredClip = { clip: string | null; moments: number; before: MeasuredSide | null; now: MeasuredSide };
+/** What stages/edit/explain.py measured of one item. `clips` fill up while it is `measuring`; a still model has one, with no clip. */
+export type Measured = {
+  item: number;
+  state: "waiting" | "measuring" | "ready" | "failed";
+  why: string | null;
+  /** Metres: 100% of every percentage. */
+  size: number;
+  per: "height" | "length";
+  /** How the before's places are found on the now: `nearest` is another mesh. */
+  moved_by: "point" | "nearest" | null;
+  clips: MeasuredClip[];
+};
+
+/** Something in a presentation changed: read it again (`measured`: read_measured). */
+export type PresentationEvent = { id: string; rev: number; what: "talk" | "listening" | "measured" };
 
 /**
  * The Make field's answer: a new asset and its first version, or its place in the line (`waits`), or a plain message. `needs` lists the models (registry
@@ -434,7 +554,19 @@ export interface VersionsApi {
   read_presentation(id: string): Promise<Presentation>;
   /** It is open, or not wanted now: it waits no more. */
   dismiss_presentation(id: string): Promise<void>;
-  /** One of a presentation's models. */
+  /** Every presentation still kept, the newest first. */
+  list_presentations(): Promise<KeptPresentation[]>;
+  /** One for each item, in order. Starts the measuring when it was never done. */
+  read_measured(id: string): Promise<Measured[]>;
+  // the person's own; no agent can call these. Each is refused in words on a round that has a next one.
+  person_mark(id: string, mark: NewMark): Promise<Mark>;
+  /** Under mark `mark`, or in general. */
+  person_say(id: string, text: string, mark?: number | null): Promise<Said>;
+  /** Tick any mark off, or change the words of or remove one of their own (answers null). */
+  person_change(id: string, mark: number, change: { text?: string; done?: boolean; remove?: true }): Promise<Mark | null>;
+  /** To item `item`'s ask, or with null to the presentation's own. The last answer counts. */
+  person_answer(id: string, item: number | null, answer: { pick?: string | null; text?: string | null }): Promise<Ask>;
+  /** One of a presentation's models, or a heat file `read_measured` names. */
   read_presented(id: string, file: string): Promise<ArrayBuffer>;
   /**
    * The Make field: a dense model file, a picture (png, jpg, jpeg, webp) or typed words start a new asset in `set`
@@ -483,7 +615,7 @@ export interface VersionsApi {
   edit_list(): Promise<EditSession[]>;
   /** Stop on a session's row: it closes without saving, and its folder goes. */
   edit_close(session: string): Promise<void>;
-  /** Every event (run-event, version-event, show, present, model-event, line-event, height-event, edit-event) on both transports. Returns a function that stops listening. */
+  /** Every event (run-event, version-event, show, present, presentation-event, model-event, line-event, height-event, edit-event) on both transports. Returns a function that stops listening. */
   listen(cb: (e: AppEvent) => void): () => void;
 }
 
@@ -513,6 +645,7 @@ export type AppEvent =
   | { channel: "version-event"; event: VersionEvent }
   | { channel: "show"; event: PendingShow }
   | { channel: "present"; event: Presentation }
+  | { channel: "presentation-event"; event: PresentationEvent }
   | { channel: "model-event"; event: ModelEvent }
   /** What waits in line now. */
   | { channel: "line-event"; event: Waiting[] }

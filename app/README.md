@@ -343,10 +343,21 @@ other readers, never opened in s&box). A rigged version saved before that has no
 | `show` | App | `args`, `asset`, `before`, `by`, `cwd`, `now` | everywhere | Ask to show the person two versions side by side (waits while they type a note) |
 | `pending_show` | App | none | everywhere | Show requests not yet dismissed |
 | `dismiss_show` | App | **`id`** | everywhere | Dismiss a show request |
-| `present` | App | `by`, **`items`**, `replace`, **`title`** | everywhere | Put models in front of the person: before and now side by side, playing their clip together (waits while they type a note) |
+| `present` | App | `ask`, `by`, `heat`, **`items`**, `replace`, **`title`** | everywhere | Put models in front of the person: before and now side by side, playing their clip together (waits while they type a note) |
 | `pending_presentations` | App | none | everywhere | Presentations the person has not opened yet |
 | `read_presentation` | App | **`id`** | everywhere | One presentation; its models are GET /api/file?presentation=<id>&rel=<file> |
 | `dismiss_presentation` | App | **`id`** | everywhere | A presentation was opened, or is not wanted now: it no longer waits |
+| `list_presentations` | Presentations | none | everywhere | The presentations still kept, the newest first; a thread of rounds is one, by its newest |
+| `read_measured` | Presentations | **`id`** | everywhere | Everything measured of a presentation's items, with the heat files' names |
+| `measure_presentation` | Presentations | `clip`, `curves`, **`id`**, `item`, `seconds` | everywhere | What changed, in numbers: stretch, moved, twitch and folded, before and now, with the worst places |
+| `mark_presentation` | Presentations | `add`, `by`, `change`, **`id`**, `remove` | everywhere | Paint marks on the models with words, change or remove your own: the person sees them at once |
+| `say_presentation` | Presentations | `by`, `done`, **`id`**, `mark`, **`text`** | everywhere | Say something in a presentation: under a mark, or in general |
+| `wait_presentation` | Presentations | `after`, **`id`**, `seconds` | everywhere | Wait until the person says something: new marks, replies, answers |
+| `look_presentation` | Presentations | `at`, `clip`, `heat`, **`id`**, `item`, `mark`, `marks`, `sides`, `size`, `view`, `worst` | everywhere | A picture of an item as the person sees it: before and now side by side, with the heat and the paint |
+| `person_mark` | Presentations | `at`, `clip`, **`id`**, **`item`**, **`side`**, **`spots`**, `text`, `view` | dev bridge only | The person's own mark, painted with the brush |
+| `person_say` | Presentations | **`id`**, `mark`, **`text`** | dev bridge only | The person's own words: under a mark, or in general |
+| `person_change` | Presentations | `done`, **`id`**, **`mark`**, `remove`, `text` | dev bridge only | The person ticks a mark off, or changes or removes one of their own |
+| `person_answer` | Presentations | **`id`**, `item`, `pick`, `text` | dev bridge only | The person's answer to an item's ask, or to the presentation's |
 | `set_typing` | App | **`typing`** | everywhere | The note field is being typed in (what an agent shows waits) |
 | `read_file` | App | `asset`, `presentation`, **`rel`** | GET route | A file inside an asset folder, as bytes |
 | `get_settings` | Settings | none | everywhere | The app settings |

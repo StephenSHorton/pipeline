@@ -5,7 +5,7 @@
 //!   GET  /api/<command>       one command's long help
 //!   POST /api/<command>       JSON arguments in, JSON result out; a refusal is status 400 `{"error", "valid"}`
 //!   GET  /api/file?rel=R[&asset=DIR]  a file inside the open asset folder (or inside DIR)
-//!   GET  /api/file?rel=R&presentation=ID  a model of a presentation (D58)
+//!   GET  /api/file?rel=R&presentation=ID  a model of a presentation (D58), or what is measured of it (D79)
 //!   GET  /api/events?after=N[&channels=C]  events after sequence N (waits up to 2 s for one; wait=0 answers at once),
 //!                             as {"events": [{"seq", "channel", "event"}], "next": M}; only run events unless
 //!                             `channels=all` or a comma list asks for more
@@ -16,6 +16,7 @@
 //! (another site's simple POST, which a browser sends without asking first).
 use crate::api::{self, Ctx};
 use crate::edit::EditEvent;
+use crate::explain::PresentationEvent;
 use crate::height::HeightEvent;
 use crate::install::ModelEvent;
 use crate::line::Waiting;
@@ -85,6 +86,9 @@ impl Sink for Events {
     fn present(&self, p: &Presented) {
         self.push("present", json!(p));
     }
+    fn presentation(&self, ev: &PresentationEvent) {
+        self.push("presentation-event", json!(ev));
+    }
     fn model(&self, ev: ModelEvent) {
         self.push("model-event", json!(ev));
     }
@@ -100,11 +104,12 @@ impl Sink for Events {
 }
 
 /// The event channels, as `GET /api` lists them.
-pub const CHANNELS: [&str; 8] = [
+pub const CHANNELS: [&str; 9] = [
     "run-event",
     "version-event",
     "show",
     "present",
+    "presentation-event",
     "model-event",
     "line-event",
     "height-event",

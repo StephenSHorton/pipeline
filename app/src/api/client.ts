@@ -3,11 +3,13 @@
 import type {
   AcceptRecord,
   AppEvent,
+  Ask,
   EditSession,
   Asked,
   FilesSize,
   HardwareReport,
   Height,
+  KeptPresentation,
   KnownSet,
   LastPlace,
   LicencesDue,
@@ -16,11 +18,14 @@ import type {
   ModelView,
   MakeFromFile,
   Making,
+  Mark,
+  Measured,
   OpenedFiles,
   OpenedSet,
   PendingShow,
   Pin,
   Presentation,
+  Said,
   SetInfo,
   SetPiece,
   SetView,
@@ -48,7 +53,7 @@ const bridgeCall =
     return v as T;
   };
 
-const CHANNELS = ["run-event", "version-event", "show", "present", "model-event", "line-event", "height-event", "edit-event"] as const;
+const CHANNELS = ["run-event", "version-event", "show", "present", "presentation-event", "model-event", "line-event", "height-event", "edit-event"] as const;
 
 /** Tauri: one `listen` per event name. */
 function tauriListen(cb: (e: AppEvent) => void): () => void {
@@ -138,6 +143,12 @@ export function versionsApi(call: Call = inTauri() ? tauriCall : bridgeCall()): 
     pending_presentations: () => call<Presentation[]>("pending_presentations"),
     read_presentation: (id) => call<Presentation>("read_presentation", { id }),
     dismiss_presentation: (id) => call<void>("dismiss_presentation", { id }),
+    list_presentations: () => call<KeptPresentation[]>("list_presentations"),
+    read_measured: (id) => call<Measured[]>("read_measured", { id }),
+    person_mark: (id, mark) => call<Mark>("person_mark", { id, ...mark }),
+    person_say: (id, text, mark) => call<Said>("person_say", { id, text, mark: mark ?? null }),
+    person_change: (id, mark, change) => call<Mark | null>("person_change", { id, mark, ...change }),
+    person_answer: (id, item, answer) => call<Ask>("person_answer", { id, item, ...answer }),
     read_presented: (id, file) => (tauri ? call<ArrayBuffer>("read_file", { rel: file, presentation: id }) : bridgeFile(file, { presentation: id })),
     // an older core answers without `needs`
     start_make_from_file: (path, set, size, pick) => call<MakeFromFile>("start_make_from_file", { path, set: set ?? null, size: size ?? null, ...(pick && { pick }) }).then((r) => ({ ...r, needs: r.needs ?? [] })),

@@ -111,6 +111,8 @@ pub trait Sink: Send + Sync + 'static {
     fn show(&self, _req: &crate::show::ShowRequest) {}
     /// An agent put models in front of the person (`present`, D58).
     fn present(&self, _p: &crate::present::Presented) {}
+    /// Something in a presentation changed: what was said, who listens, what is measured (`presentation-event`, D79).
+    fn presentation(&self, _ev: &crate::explain::PresentationEvent) {}
     /// A model's install moved on (`model-event`).
     fn model(&self, _ev: crate::install::ModelEvent) {}
     /// An AI's edit session opened, changed, saved or closed (`edit-event`, D33).

@@ -3,7 +3,7 @@
 //!
 //! Events: `run-event` (make-asset output, with the version it makes), `version-event` (a version changed state),
 //! `show` (an agent asked to show a model, `pipeline show`, D19), `present` (an agent put models in front of the person, D58),
-//! `model-event` (a model install moved on,
+//! `presentation-event` (something in one changed, D79), `model-event` (a model install moved on,
 //! docs/generator.md 5.5), `line-event` (the makes that wait changed, D30) and `height-event` (an asset's real height, or
 //! the size of its game files, may have changed, D31).
 //!
@@ -17,8 +17,9 @@
 //! `pipeline show <asset> [--before N] [--now M] [--by NAME]`: the single-instance plugin hands a second launch's
 //! arguments to the running app (a Unix socket under /tmp, named from the bundle identifier) and the second launch
 //! exits; with no app running, this launch becomes the app and reads its own arguments.
-use pipeline_app_core::api::Ctx;
+use pipeline_app_core::api::{self, Ctx};
 use pipeline_app_core::edit::EditEvent;
+use pipeline_app_core::explain::PresentationEvent;
 use pipeline_app_core::files::Entry;
 use pipeline_app_core::height::{FilesSize, HeightEvent, HeightView};
 use pipeline_app_core::http::{self, Events};
@@ -38,6 +39,7 @@ use pipeline_app_core::show::ShowRequest;
 use pipeline_app_core::state::AssetState;
 use pipeline_app_core::trouble::CLAUDE_CODE;
 use pipeline_app_core::versions::{Pin, VersionEntry, VersionEvent};
+use serde_json::json;
 use std::path::Path;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -100,6 +102,13 @@ impl Sink for WindowSink {
             self.come_forward();
         }
         let _ = self.0.emit("present", p);
+    }
+
+    fn presentation(&self, ev: &PresentationEvent) {
+        if let Some(q) = self.queue() {
+            q.presentation(ev);
+        }
+        let _ = self.0.emit("presentation-event", ev);
     }
 
     fn model(&self, ev: ModelEvent) {
@@ -338,10 +347,15 @@ fn write_files(
 }
 
 /// An AI's edit sessions, for the versions list's session row (D33, D36): through the command table, as over HTTP.
-fn table_call(app: &AppHandle, name: &str, args: serde_json::Value) -> Result<serde_json::Value, String> {
+fn table_call(
+    app: &AppHandle,
+    name: &str,
+    args: serde_json::Value,
+) -> Result<serde_json::Value, String> {
     let events = app.state::<Arc<Events>>().inner().clone();
     let ctx = Ctx::window(sink(app), events);
-    pipeline_app_core::api::dispatch(name, &args, app.state::<Service>().inner(), &ctx).map_err(|r| r.error)
+    pipeline_app_core::api::dispatch(name, &args, app.state::<Service>().inner(), &ctx)
+        .map_err(|r| r.error)
 }
 
 #[tauri::command(async)]
@@ -528,6 +542,93 @@ fn dismiss_presentation(svc: State<'_, Service>, id: String) -> Result<(), Strin
     svc.presents.dismiss(&id)
 }
 
+/// A presentation's own commands (D79), the person's among them, checked against the core's table as HTTP's are.
+fn presentation(
+    app: &AppHandle,
+    name: &str,
+    args: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let events = app.state::<Arc<Events>>().inner().clone();
+    let ctx = Ctx::window(sink(app), events);
+    api::invoke(name, &args, &app.state::<Service>(), &ctx)
+}
+
+#[tauri::command]
+fn list_presentations(app: AppHandle) -> Result<serde_json::Value, String> {
+    presentation(&app, "list_presentations", json!({}))
+}
+
+#[tauri::command(async)]
+fn read_measured(app: AppHandle, id: String) -> Result<serde_json::Value, String> {
+    presentation(&app, "read_measured", json!({"id": id}))
+}
+
+// the arguments are the command's wire fields, so they stay separate
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+fn person_mark(
+    app: AppHandle,
+    id: String,
+    item: u32,
+    side: String,
+    spots: serde_json::Value,
+    clip: Option<String>,
+    at: Option<f64>,
+    view: Option<serde_json::Value>,
+    text: Option<String>,
+) -> Result<serde_json::Value, String> {
+    presentation(
+        &app,
+        "person_mark",
+        json!({"id": id, "item": item, "side": side, "spots": spots, "clip": clip, "at": at, "view": view, "text": text}),
+    )
+}
+
+#[tauri::command]
+fn person_say(
+    app: AppHandle,
+    id: String,
+    text: String,
+    mark: Option<u32>,
+) -> Result<serde_json::Value, String> {
+    presentation(
+        &app,
+        "person_say",
+        json!({"id": id, "text": text, "mark": mark}),
+    )
+}
+
+#[tauri::command]
+fn person_change(
+    app: AppHandle,
+    id: String,
+    mark: u32,
+    text: Option<String>,
+    done: Option<bool>,
+    remove: Option<bool>,
+) -> Result<serde_json::Value, String> {
+    presentation(
+        &app,
+        "person_change",
+        json!({"id": id, "mark": mark, "text": text, "done": done, "remove": remove}),
+    )
+}
+
+#[tauri::command]
+fn person_answer(
+    app: AppHandle,
+    id: String,
+    item: Option<u32>,
+    pick: Option<String>,
+    text: Option<String>,
+) -> Result<serde_json::Value, String> {
+    presentation(
+        &app,
+        "person_answer",
+        json!({"id": id, "item": item, "pick": pick, "text": text}),
+    )
+}
+
 #[tauri::command]
 fn set_typing(svc: State<'_, Service>, typing: bool) {
     svc.set_typing(typing)
@@ -693,6 +794,12 @@ pub fn start() {
             pending_presentations,
             read_presentation,
             dismiss_presentation,
+            list_presentations,
+            read_measured,
+            person_mark,
+            person_say,
+            person_change,
+            person_answer,
             set_typing,
             open_files,
             edit_list,

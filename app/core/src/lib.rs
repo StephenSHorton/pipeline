@@ -18,6 +18,7 @@
 //! - [`height`]: an asset's real height, the guess of it, and its game files written at it, D31.
 //! - [`show`]: `pipeline show` requests and the typing hold, D19.
 //! - [`present`]: models an agent puts in front of the person, before and now side by side, D58.
+//! - [`explain`]: heat maps, painted marks and what is said about them in a presentation, D79.
 //! - [`models`]: the model registry (`stages/models.json`), licence texts by hash, which models a make needs.
 //! - [`licences`]: the user's accept records (`licences-accepted.json`), never written by save_settings.
 //! - [`install`]: adopt or download model files, sha256-checked, one install at a time (`models-installed.json`).
@@ -32,6 +33,7 @@ pub mod agent;
 pub mod api;
 pub mod draws;
 pub mod edit;
+pub mod explain;
 pub mod files;
 pub mod flow;
 pub mod gate;
