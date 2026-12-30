@@ -1,4 +1,4 @@
-/* The timeline under the models: 32px in the controls' row, the same with and without curves, so a heat map moves nothing. */
+/* The timeline under the models: 40px in the controls' row, the same with and without curves, so a heat map moves nothing. */
 .prl {
   --at: 0;
   display: flex;
@@ -8,21 +8,25 @@
   min-width: 160px;
 }
 .prl-name {
+  display: grid;
   flex: none;
   max-width: 96px;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 11px;
   color: var(--ink-2);
 }
+.prl-name i {
+  height: 0;
+  visibility: hidden;
+}
 .prl-box {
   --low: 3px;
-  --tall: 20px;
+  --tall: 28px;
   position: relative;
   flex: 1;
   min-width: 0;
-  height: 32px;
+  height: 40px;
   margin: 0 5px;
 }
 .prl-slider,
@@ -58,9 +62,9 @@
 }
 /* the before is quieter, and broken: told apart without the colour too */
 .prl path[data-side="before"] {
-  stroke: var(--ink-2);
-  stroke-width: 1.25;
-  stroke-dasharray: 3 2.5;
+  stroke: color-mix(in srgb, var(--ink) 72%, var(--ink-2));
+  stroke-width: 2;
+  stroke-dasharray: 4 3;
 }
 .prl-rail {
   position: absolute;
@@ -71,7 +75,7 @@
     repeating-conic-gradient(var(--bar-off) 0 25%, transparent 0 50%) 0 0/2px 2px;
 }
 .prl:not([data-curves]) .prl-rail {
-  bottom: 15px;
+  bottom: 19px;
 }
 .prl-hand {
   position: absolute;
@@ -84,7 +88,7 @@
   pointer-events: none;
 }
 .prl:not([data-curves]) .prl-hand {
-  bottom: 6px;
+  bottom: 10px;
 }
 .prl-hand::after {
   content: "";
@@ -172,7 +176,7 @@
   pointer-events: none;
 }
 .prl[data-curves] .prl-card {
-  --half: 110px;
+  --half: 150px;
 }
 .prl-card [data-side="before"] {
   color: var(--ink-2);

@@ -14,13 +14,15 @@ export type Layers = {
   heat: HeatKind | null;
   /** With heat: every triangle's worst over the clip, the same at every moment. */
   worst: boolean;
+  /** With heat: where the now is better or worse than the before, on both. */
+  compare: boolean;
   marks: boolean;
   ghost: boolean;
   bones: boolean;
   trails: boolean;
   wire: boolean;
 };
-export const NO_LAYERS: Layers = { heat: null, worst: false, marks: true, ghost: false, bones: false, trails: false, wire: false };
+export const NO_LAYERS: Layers = { heat: null, worst: false, compare: false, marks: true, ghost: false, bones: false, trails: false, wire: false };
 
 /** A mark as it is drawn. `key`: the mark's id. */
 export type Paint = { key: string; n: number; who: Who; side: MarkSide; spots: Spot[] };
@@ -80,15 +82,17 @@ export interface ExplainView {
 
   // ---- camera ----
   gesture(g: Gesture, tileHeight: number): void;
-  /** Where the camera is, for a new mark. Zoom only: a pan is not kept. */
+  /** Where the camera is and what it looks at, for a new mark. */
   view(): MarkView;
   /**
    * Fly until the row's spots, posed at the clock's moment on `side` (both: the now), are in the middle of its tiles, seen from `view`
-   * (null: from outside the surface there). Resolves when it is there or a gesture ended it. Set the clip and the clock first.
+   * (null: from outside the surface there). A view with a `target` is one the person had: exactly that again. Resolves when it is there or a gesture ended it. Set the clip and the clock first.
    */
   flyTo(row: number, spots: Spot[], side: MarkSide, view: MarkView | null): Promise<void>;
   /** The whole model again. */
   home(): void;
+  /** How wide a row's models are for their height, turned any way; null: none is here. */
+  shape(row: number): number | null;
 
   // ---- pointer: page pixels (clientX, clientY) ----
   /** The mark whose paint or tag is there; null: none. */
@@ -114,8 +118,10 @@ export interface BrushView {
   end(): void;
   /** The last stroke goes. */
   undo(): void;
-  /** Sent, or thrown away. */
-  clear(): void;
+  /** What is painted now, to clear just that once it is sent. */
+  held(): readonly object[];
+  /** Sent (those strokes), or thrown away (all). */
+  clear(only?: readonly object[]): void;
   /** All that is not sent, at most LIMITS.spots spots; null: nothing. Painted on both sides of a row, its side is `both`. */
   painted(): Painted | null;
   /** After a stroke, an undo or a clear. */

@@ -169,7 +169,7 @@ export const SAMPLE_SHOW: PendingShow = { id: "show-1", asset: "sample/hen", nam
 
 const moves = ["Walk", "Nod"];
 /** A presentation in which nobody has said anything. */
-export const QUIET = { rev: 0, heat: null, ask: null, marks: [], talk: [], round: 1, rounds: [], replaced_by: null, listening: false, said: 0, heard: 0 } satisfies Partial<Presentation>;
+export const QUIET = { rev: 0, heat: null, compare: false, ask: null, marks: [], talk: [], round: 1, rounds: [], replaced_by: null, listening: false, said: 0, heard: 0 } satisfies Partial<Presentation>;
 
 /** Its files are names of the lab's own models (lab/sampleMeshes.ts). */
 export const SAMPLE_PRESENTATION: Presentation = {

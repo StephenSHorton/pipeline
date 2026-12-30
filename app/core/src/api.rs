@@ -307,7 +307,9 @@ fn mark_view() -> Value {
     json!({"type": "object", "properties": {
             "az": {"type": "number", "description": "degrees round the model: 0 from +z, 90 from +x"},
             "el": {"type": "number", "minimum": -60, "maximum": 85, "description": "degrees up"},
-            "zoom": {"type": "number", "minimum": 0.34, "maximum": 5, "description": "1: the whole model; 2: twice as close"}},
+            "zoom": {"type": "number", "minimum": 0.34, "maximum": 5, "description": "1: the whole model; 2: twice as close"},
+            "target": {"type": "array", "items": {"type": "number", "minimum": -10, "maximum": 10}, "minItems": 3, "maxItems": 3,
+                "description": "what it looks at, from the middle of the whole view, in shares of how far off that is seen from (default: the mark)"}},
         "required": ["az", "el", "zoom"], "additionalProperties": false, "description": "where the camera stands (default: found for the place)"})
 }
 
@@ -327,16 +329,17 @@ fn place() -> Value {
             "spots": spots(),
             "bone": t("string", "round this bone (\"front_upper_l\"); with r"),
             "worst": one_of(&KINDS, "the worst place of this heat map; with nth and side"),
-            "nth": {"type": "integer", "minimum": 1, "maximum": 5, "description": "with worst: the second worst is 2"},
+            "changed": one_of(&["stretch", "twitch", "folded"], "where this heat map changed the most between before and now, better or worse; with nth"),
+            "nth": {"type": "integer", "minimum": 1, "maximum": 5, "description": "with worst or changed: the second is 2"},
             "side": one_of(&["before", "now"], "with worst: measured on this one (default now)"),
             "r": radius()},
-        "additionalProperties": false, "description": "one of {at, r}, {spots}, {bone, r} or {worst, nth, side}"})
+        "additionalProperties": false, "description": "one of {at, r}, {spots}, {bone, r}, {worst, nth, side} or {changed, nth}"})
 }
 
 fn mark_heat() -> Value {
     one_of(
         &KINDS,
-        "the heat map it is about: its numbers are shown first, and opening it changes to that map when one is on (default: the worst place's)",
+        "the heat map it is about: its numbers are shown first, and opening it changes to that map when one is on (default: the worst or changed place's)",
     )
 }
 
@@ -600,8 +603,9 @@ drawing that is not finished, one whose front view cannot be used, a version bei
                     "required": ["name", "now"], "additionalProperties": false}},
                 "replace": t("string", "the id of an earlier presentation of yours that this one takes the place of: the next round"),
                 "ask": ask(),
-                "heat": one_of(&KINDS, "the heat map it opens with (default: off)")}), &["title", "items"]),
-            "{id, title, by, at, held, replaces, items: [{name, clip, before: {file, what, clips, front}, now: {file, what, clips, front}, say, ask}], rev, heat, ask, marks: [Mark], talk, round, rounds, replaced_by, listening, said, heard}",
+                "heat": one_of(&KINDS, "the heat map it opens with (default: off)"),
+                "compare": t("boolean", "with heat: open it as better or worse, where that map is less now and where it is more")}), &["title", "items"]),
+            "{id, title, by, at, held, replaces, items: [{name, clip, before: {file, what, clips, front}, now: {file, what, clips, front}, say, ask}], rev, heat, compare, ask, marks: [Mark], talk, round, rounds, replaced_by, listening, said, heard}",
             json!({"title": "The back no longer squeezes in the walk", "by": "Claude Code", "items": [
                 {"name": "Horse", "before": {"session": "horse-1a2b3c", "at": "opened"}, "now": {"session": "horse-1a2b3c"}, "clip": "Walk"},
                 {"name": "Pig", "before": {"asset": "/path/to/My set/pig", "n": 2}, "now": {"asset": "/path/to/My set/pig", "n": 3}},
@@ -619,8 +623,10 @@ Corrected something? Send it again with `replace` and the id you got: it is the 
 read the earlier one, and their marks that are not done come along on an item of the same name, with their numbers: answer each with \
 say_presentation. An earlier round takes nothing new; a refusal names the newest one. \
 To explain a change in the same call: `say` per item is one plain line under its name; `ask` (per item, or for the whole) is a question they answer \
-with one click; `marks` paints places with words (see mark_presentation for the ways to name a place); `heat` opens with that heat map on. Marks \
-that need the measuring (`worst`) come a little later; one that could not be placed says why in `problem` (read_presentation). \
+with one click; `marks` paints places with words (see mark_presentation for the ways to name a place); `heat` opens with that heat map on, and \
+`compare: true` with where it got better or worse. `say`, `ask`, `heat` and `compare` can be set or changed later, once you have the numbers: \
+change_presentation. A new round's own marks are numbered from 1 again; the person's keep their numbers. Marks \
+that need the measuring (`worst`, `changed`) come a little later; one that could not be placed says why in `problem` (read_presentation). \
 Refused, with nothing shown: a model that is not there, naming the item; a file the app cannot draw; a clip neither model has."),
         row("pending_presentations", "App", "Presentations the person has not opened yet", none(), "Presented[]", json!({}), |svc, _, _, _| to(Ok(svc.presents.pending()))),
         row("read_presentation", "App", "One presentation; its models are GET /api/file?presentation=<id>&rel=<file>", props(json!({"id": t("string", "its id")}), &["id"]),
@@ -631,7 +637,8 @@ Refused, with nothing shown: a model that is not there, naming the item; a file 
         row("list_presentations", "Presentations", "The presentations still kept, the newest first; a thread of rounds is one, by its newest", none(),
             "[{id, title, by, at, items, round, rounds, waiting, marks, open_marks, unheard}]", json!({}), |svc, _, a, ctx| crate::explain::list(svc, a, ctx))
             .help("Find a presentation again, also after it was closed or the app was started again; the newest 20 are kept. `open_marks`: marks not ticked off. \
-`unheard`: how many things the person did that no agent was told of yet; read them with wait_presentation {id, after: 0, seconds: 0}."),
+`unheard`: how many things the person did that no agent surely got; read them with wait_presentation {id, after: 0, seconds: 0}, and wait on with its `next`: \
+that says you have them."),
         row("read_measured", "Presentations", "Everything measured of a presentation's items, with the heat files' names",
             props(json!({"id": pid()}), &["id"]), "Measured[]", json!({"id": "p-1a2b3c"}), |svc, _, a, ctx| crate::explain::read_measured(svc, a, ctx))
             .help("The whole of it, as the app draws it: every curve, and the names of the heat files (GET /api/file?presentation=<id>&rel=<file>). It answers at once with \
@@ -639,15 +646,18 @@ what there is; `state` is waiting, measuring, ready or failed (`why` says why). 
         row("measure_presentation", "Presentations", "What changed, in numbers: stretch, moved, twitch and folded, before and now, with the worst places",
             props(json!({"id": pid(), "item": {"type": ["string", "integer"], "description": "one item only: its name, or its number from 1 (default: every item)"}, "clip": t("string", "one clip only (default: every clip measured)"),
                 "curves": t("boolean", "the value at every moment too"), "seconds": seconds(120, "how long to wait for the measuring to finish (default 60)")}), &["id"]),
-            "{id, ready, items: [{item, name, state, why, size, per, moved_by, clips: [{clip, moments, seconds, kinds: {stretch: {before: {mean, peak, peak_at, most}, now, change, worst: {before: [Worst], now: [Worst]}}}, missing}]}]}",
+            "{id, ready, items: [{item, name, state, why, size, per, moved_by, clips: [{clip, moments, seconds, kinds: {stretch: {before: {mean, peak, peak_at, most}, now, worst: {before: [Worst], now: [Worst]}, change, changed: [{better, before, now, at, spot, bones, place}]}}, missing}]}]}",
             json!({"id": "p-1a2b3c", "item": "Horse"}), |svc, _, a, ctx| crate::explain::measure(svc, a, ctx))
             .help("Measured in the background from the moment you present; this waits up to `seconds` for it and answers what there is (`ready: false`: ask again for the rest). \
 stretch: how far the skin is pulled or squashed against its rest shape, times (1 is as at rest, under 1 squashed). moved: how far the surface is from \
 the before's at the same moment. twitch: sudden jolts of the skin. folded: skin buried in the body deeper than at rest. The last three are % of the \
 model's height (`per: length`: of its longest side, for a flat one). `mean` and `peak` are the % of the skin's area past where the heat map starts to show, \
-over the clip and at its worst moment `peak_at` (a share of the clip); for moved, the mean distance. `most` is the largest single value. `change` is \
-now's mean minus before's: below 0 is less of it. moved has none: it is itself the difference between the two. \
-Each `worst` place has its value, moment, bones and words; paint one with mark_presentation {place: {worst: \"stretch\", nth: 1, side: \"now\"}}. \
+over the clip and at its worst moment `peak_at` (a share of the clip); for moved, the mean distance. `most` is the largest single value of any triangle, so it \
+can be further out than the first `worst` place, which must be large enough to see; it is what the app shows under the item's name. `change` is \
+now's mean minus before's: below 0 is less of it. `changed` is where it got better or worse the most, the largest change first, each with the largest value \
+there over the clip before and now: argue from these; it is there when before and now are one mesh. moved has neither: it is itself the difference \
+between the two, so it is given once, as now's. An item's name may be in small or capital letters. \
+Each `worst` place has its value, moment, bones and words; paint one with mark_presentation {place: {worst: \"stretch\", nth: 1, side: \"now\"}}, or a changed one with {place: {changed: \"stretch\", nth: 1}}. \
 A kind that means nothing there (no skin, no clip, no before) is not listed; one that could not be measured is in `missing`, with why."),
         row("mark_presentation", "Presentations", "Paint marks on the models with words, change or remove your own: the person sees them at once",
             props(json!({"id": pid(), "by": who(),
@@ -660,12 +670,14 @@ A kind that means nothing there (no skin, no clip, no before) is not listed; one
             json!({"id": "p-1a2b3c", "by": "Claude Code", "add": [{"item": "Horse", "place": {"worst": "stretch", "side": "before"}, "text": "The skin tore here"}]}),
             |svc, _, a, ctx| crate::explain::mark(svc, a, ctx))
             .help("A mark is paint on the model that moves with its skin, a number, and your words. Name its place one way: {worst: \"stretch\", nth: 2, side: \"before\"} \
-the second worst measured place (it brings its own clip and moment); {bone: \"front_upper_l\"} round a bone; {at: [x, y, z], r: 0.05} a place on the skin of the \
+the second worst measured place (it brings its own clip and moment); {changed: \"stretch\", nth: 1} where it got better or worse the most; {bone: \"front_upper_l\"} round a bone; {at: [x, y, z], r: 0.05} a place on the skin of the \
 model at rest, metres; {spots: [{at, r}]} several. `side` is which model is painted (default both); `at` beside `clip` is the moment, a share \
 of the clip, where opening the mark stops the clock. The camera is found for you unless you give a view. \
 `remove` is done first, then `change`, then `add`; one thing wrong refuses the whole call and changes nothing. Only agents' marks can be changed or \
 removed: answer the person's with say_presentation. It may wait up to a minute for the measuring when you name a worst place. \
-Answers the new numbers, and every mark added or changed as it now stands: `place` in words, its bones, and what was measured there. \
+Paint stays on the skin that hangs together with its middle: a large r never reaches the other leg. \
+Answers the new numbers, and every mark added or changed as it now stands: `place` in words, its bones, and `numbers`, the largest value in its paint over the \
+whole clip, before and now (for a changed place, that place's own). At most 60 marks of agents'; the person's are counted apart. \
 Look at your own marks with look_presentation before you argue from them."),
         row("say_presentation", "Presentations", "Say something in a presentation: under a mark, or in general",
             props(json!({"id": pid(), "by": who(), "text": t("string", "plain words"), "mark": mark_n(),
@@ -675,6 +687,17 @@ Look at your own marks with look_presentation before you argue from them."),
             .help("With `mark` it is a reply under that mark, yours or the person's; without, a line for the whole presentation. The person sees it at once. \
 `done: true` ticks the mark off (they can open it again); do it only when the thing is right, not when you have read it. At most 2,000 characters; text is shown as \
 text, no links or markup."),
+        row("change_presentation", "Presentations", "Set or change an item's line, a question, or the heat map it opens with, while the person looks at it",
+            props(json!({"id": pid(), "by": who(),
+                "items": {"type": "array", "minItems": 1, "maxItems": 12, "items": {"type": "object", "properties": {
+                    "item": item(), "say": t("string", "one plain line under its name: what changed (empty: none)"), "ask": ask()}, "additionalProperties": false}},
+                "ask": ask(), "heat": one_of(&KINDS, "the heat map it opens with"),
+                "compare": t("boolean", "open it as better or worse")}), &["id"]),
+            "Presented", json!({"id": "p-1a2b3c", "by": "Claude Code", "items": [{"item": "Horse", "say": "The knee stretches a third less; the hip is as it was"}]}),
+            |svc, _, a, ctx| crate::explain::change(svc, a, ctx))
+            .help("Show first, measure, then say what the numbers say: this sets the line and the questions of a presentation the person already has open. What you leave out \
+stays. A question with other words, or without the option they picked, loses its answer; the same one keeps it. `heat` and `compare` are how it opens: \
+where the person has it open and has not touched the map, it changes at once."),
         row("wait_presentation", "Presentations", "Wait until the person says something: new marks, replies, answers",
             props(json!({"id": pid(), "after": {"type": "integer", "minimum": 0, "description": "the `next` of your last answer (default 0: everything they did)"},
                 "seconds": seconds(300, "how long to wait (default 60)")}), &["id"]),
@@ -682,13 +705,15 @@ text, no links or markup."),
             |svc, _, a, ctx| crate::explain::wait(svc, a, ctx))
             .help("It answers at once when the person did something after `after`, else as soon as they do, else after `seconds` with {quiet: true, acts: []}. Give each answer's \
 `next` as the next `after`. `acts` is what they did, in order (mark, change, remove, reply, message, answer, done, reopen); `marks` are the marks those are about, whole, \
-with `place`, `bones` and `numbers` (null for a moment after they paint: read_presentation has them soon after). While you wait, the app shows them that you listen, so wait \
-short and ask again. Leave this running in the background and go on when it ends: \
+with `place`, `bones` and `numbers` (null for a moment after they paint: read_presentation has them soon after). An act's `round` is the round it was done in: its `mark` is a \
+number of that round. The app says they were read once you wait again with that `next`, so do it also before you go and work. While you wait, the app shows them that you \
+listen, so wait short and ask again. Leave this running in the background and go on when it ends: \
 while r=$(curl -s $URL/api/wait_presentation -d '{\"id\":\"p-1\",\"after\":4,\"seconds\":60}'); echo \"$r\" | grep -q '\"quiet\": true'; do :; done; echo \"$r\" \
 `replaced_by`: a next round took its place while you waited; wait on that one, with the same `after`."),
         row("look_presentation", "Presentations", "A picture of an item as the person sees it: before and now side by side, with the heat and the paint",
             props(json!({"id": pid(), "item": item(), "heat": one_of(&KINDS, "a heat map (default: none)"),
                 "worst": t("boolean", "with heat: every triangle's worst over the whole clip"),
+                "compare": t("boolean", "with heat: where it got better (blue) or worse (red) over the whole clip, or at `at`"),
                 "marks": t("boolean", "draw the marks (default true)"),
                 "mark": {"type": "integer", "minimum": 1, "description": "look at this mark: its view, clip and moment"},
                 "view": {"anyOf": [one_of(&VIEWS, "a named view"), mark_view()], "description": "default: from the front left, the whole model"},
@@ -698,8 +723,8 @@ while r=$(curl -s $URL/api/wait_presentation -d '{\"id\":\"p-1\",\"after\":4,\"s
             "{path, rel, url, width, height, item, clip, at, view}", json!({"id": "p-1a2b3c", "item": "Horse", "heat": "stretch", "mark": 1}),
             |svc, _, a, ctx| crate::explain::look(svc, a, ctx))
             .help("Writes a PNG and answers its path: before and now side by side from the same camera, with the paint and, when asked, a heat map, as the person sees them. \
-`mark` looks where that mark is, at its moment; give clip, at or view to look elsewhere. With heat and no moment it takes the one where the heat is \
-highest; `worst: true` shows every triangle at its own worst instead. Marks that are done are not drawn. The newest 20 pictures of a presentation stay."),
+`mark` looks where that mark is, at its moment, or, when it has none, where the map it is about is highest; give clip, at or view to look elsewhere. With heat and no moment \
+it takes the one where the heat is highest; `worst: true` shows every triangle at its own worst instead. Marks that are done are not drawn. The newest 20 pictures of a presentation stay."),
         row("person_mark", "Presentations", "The person's own mark, painted with the brush",
             props(json!({"id": pid(), "item": {"type": "integer", "minimum": 1}, "side": mark_side(), "spots": spots(), "clip": {"type": "string"},
                 "at": share(), "view": mark_view(), "heat": mark_heat(), "text": {"type": "string"}}), &["id", "item", "side", "spots"]),
@@ -1561,8 +1586,9 @@ pub fn recipes() -> Value {
         ]},
         {"ask": "explain a change to the person, and argue it out with them", "calls": [
             {"name": "present", "args": {"title": "what changed, in a few plain words", "by": "your name", "heat": "stretch", "items": [{"name": "Horse", "before": {"session": "its session", "at": "opened"}, "now": {"session": "its session"}, "clip": "Walk", "say": "one plain line: what changed", "ask": {"text": "Which walk is better?"}}]}, "why": "one call shows it all; the measuring goes on behind it"},
-            {"name": "measure_presentation", "args": {"id": "its id"}, "why": "what really changed, in numbers, and where it is worst: argue from these, and say so when something got worse"},
-            {"name": "mark_presentation", "args": {"id": "its id", "by": "your name", "add": [{"item": "Horse", "place": {"worst": "stretch", "side": "before"}, "text": "The skin tore here"}, {"item": "Horse", "place": {"bone": "front_upper_l"}, "text": "The elbow is lower now"}]}, "why": "few marks, in the order you would tell it: the person walks through them"},
+            {"name": "measure_presentation", "args": {"id": "its id"}, "why": "what really changed, in numbers, and where it changed most: argue from these, and say so when something got worse"},
+            {"name": "change_presentation", "args": {"id": "its id", "by": "your name", "heat": "stretch", "compare": true, "items": [{"item": "Horse", "say": "what the numbers say, in one plain line"}]}, "why": "the line and the map it opens with, now that you know"},
+            {"name": "mark_presentation", "args": {"id": "its id", "by": "your name", "add": [{"item": "Horse", "place": {"changed": "stretch"}, "text": "The skin tore here; it holds now"}, {"item": "Horse", "place": {"bone": "front_upper_l"}, "text": "The elbow is lower now"}]}, "why": "few marks, in the order you would tell it: the person walks through them"},
             {"name": "look_presentation", "args": {"id": "its id", "item": "Horse", "mark": 1, "heat": "stretch"}, "why": "see your own mark before you argue from it"},
             {"name": "wait_presentation", "args": {"id": "its id", "after": 0, "seconds": 60}, "why": "in the background, in the loop its help gives; you wake when the person paints, writes or answers"},
             {"name": "say_presentation", "args": {"id": "its id", "by": "your name", "mark": 3, "text": "what you see there, and what you will do"}, "why": "answer every mark of theirs in words; go on waiting with the `next` you got"},
@@ -1576,14 +1602,15 @@ pub fn index(url: &str, ctx: &Ctx) -> Value {
     let commands: Vec<Value> = table()
         .iter()
         .filter(|c| c.refused_on(ctx).is_none())
-        .map(|c| {
-            // each command's long help is here too, so a cold AI needs no GET /api/<name> per command
-            let mut v = c.listed();
-            if !c.help.is_empty() {
-                v["help"] = json!(c.help);
-            }
-            v
-        })
+        // short: all of it at once is more than an AI can read
+        .map(|c| json!({"name": c.name, "group": c.group, "summary": c.summary}))
+        .collect();
+    let recipes = recipes();
+    let asks: Vec<&Value> = recipes
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|r| &r["ask"])
         .collect();
     json!({
         "app": "Pipeline",
@@ -1591,13 +1618,13 @@ pub fn index(url: &str, ctx: &Ctx) -> Value {
         "url": url,
         "served_by": if ctx.is_bridge() { "dev bridge" } else { "app window" },
         "how": format!("curl -s {url}/api/<name> -d '<json arguments>'. A refusal is status 400 {{\"error\", \"valid\"}} and changes nothing."),
-        "docs": "each command's long help is its `help` below (also GET /api/<name>); app/README.md and docs/edit-worker.md in the Pipeline checkout",
+        "docs": "GET /api/<name>: a command's arguments, answer, long help and an example; read it before you call one. GET /api/recipes: the calls for each ask below, in order. app/README.md and docs/edit-worker.md in the Pipeline checkout",
         "units": "metres, in the model's own glTF axes: +y up, the ground at its lowest point, +z the front unless the summary's `front` says otherwise (the named views follow it: front shows the face); rotations in degrees; times in seconds",
         "files": "GET /api/file?rel=<path inside the asset>&asset=<asset folder>: pictures, drawings and models",
         "events": {"route": "GET /api/events?after=<seq>&channels=all", "channels": CHANNELS},
         "address": format!("the app window listens on 127.0.0.1:{} or the next free port, and writes {{url, pid, started}} to server.json beside its settings; `pipeline api` prints the URL", crate::http::DEFAULT_PORT),
+        "recipes": asks,
         "commands": commands,
-        "recipes": recipes(),
     })
 }
 
@@ -1619,6 +1646,9 @@ pub fn help(name: &str, ctx: &Ctx) -> Result<Value, Refusal> {
             return route(
                 "POST /api/upload?name=<file name> (dev bridge only): the body is kept beside the settings; answers {path}",
             );
+        }
+        "recipes" => {
+            return route("GET /api/recipes: [{ask, calls}]: the order of calls for common asks");
         }
         _ => {}
     }
@@ -1995,10 +2025,22 @@ mod tests {
                 && names.contains(&"save_settings")
                 && !names.contains(&"read_file")
         );
-        assert_eq!(i["recipes"][0]["ask"], "open a mouth");
+        assert_eq!(i["recipes"][0], "open a mouth");
         assert!(
-            i["recipes"].as_array().unwrap().iter().any(|r| r["ask"] == "change a part's colour"
-                && r["calls"].as_array().unwrap().iter().any(|c| c["name"] == "recolour")),
+            i.to_string().len() < 30_000,
+            "an AI reads all of it at once"
+        );
+        assert!(
+            recipes()
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["ask"] == "change a part's colour"
+                    && r["calls"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|c| c["name"] == "recolour")),
             "the recipe for a part's colour is listed"
         );
         let h = help("keys", &ctx).unwrap();

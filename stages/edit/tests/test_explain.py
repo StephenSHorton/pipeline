@@ -38,9 +38,31 @@ def test_a_heat_file_is_the_one_the_viewer_reads():
     assert planes["stretch"][2].tolist() == [1, 214]        # the worst: squashed, and pulled long
 
 
+def test_what_changed_goes_with_the_now():
+    c = RULES["change"]
+    before, now = ({k: np.array(v, float) for k, v in c[s].items()} for s in ("before", "after"))
+    data = E.heat_bytes(now, before)
+    assert data.hex() == c["hex"]
+    assert list(E.read_heat(data)[2]) == ["stretch", "moved"]
+    planes = E.read_heat(data, True)[2]
+    # under where the map starts to show nothing changed; past its end it still does; the last row is of the worsts
+    assert list(planes) == ["stretch"] and planes["stretch"].tolist() == [[128, 255], [1, 61], [1, 255]]
+
+
+def test_a_spot_paints_the_skin_that_hangs_together():
+    r = RULES["reach"]
+    p = object.__new__(X.Play)
+    P = np.array(r["corners"], float).reshape(-1, 3)
+    p.V, p.F = P, np.arange(len(P)).reshape(-1, 3)
+    for s in r["spots"]:
+        assert p.reach(s["at"], s["r"]).tolist() == s["tris"], s["at"]
+
+
 def test_strengths_and_rows():
     for kind, byte, want in RULES["strengths"]:
         assert abs(float(E.strength(kind, byte)) - want) < 0.02, (kind, byte)
+    for byte, want in RULES["change"]["strengths"]:
+        assert abs(float(E.change_strength(byte)) - want) < 0.02, byte
     for at, moments, want in RULES["rows"]:
         assert E.row_of(at, moments) == want
     assert E.row_of(0.2, 60, worst=True) == 60
@@ -468,8 +490,9 @@ def test_marks_are_placed_in_every_way(pair):
     assert abs(bone["spots"][0]["at"][1] - 0.25) < 0.05 and bone["bones"][0] == "front_upper_l" and last["spots"][0]["r"] == 0.07
     w = kinds["stretch"]["worst"][0]
     assert (worst["spots"], worst["at"], worst["place"]) == ([w["spot"]], w["at"], w["place"])
-    # its own number, also past the end of the drawn scale
-    assert abs(E.far("stretch", worst["numbers"]["stretch"]["now"]) - E.far("stretch", w["value"])) < 0.01
+    # its own number, also past the end of the drawn scale; `most` of the whole skin is never less
+    assert -0.01 < E.far("stretch", worst["numbers"]["stretch"]["now"]) - E.far("stretch", w["value"])
+    assert E.far("stretch", worst["numbers"]["stretch"]["now"]) < E.far("stretch", kinds["stretch"]["most"]) + 0.01
     d = pair[0]
     moved, = placed(pair, {"worst": "moved"})
     assert kinds["moved"]["worst"][0]["value"] > E.KIND["moved"]["full"] and abs(moved["numbers"]["moved"]["now"] - kinds["moved"]["worst"][0]["value"]) < 0.01
@@ -477,10 +500,39 @@ def test_marks_are_placed_in_every_way(pair):
         f.unlink()
     assert placed(pair, {"worst": "moved"})[0]["numbers"]["moved"]["now"] == E.KIND["moved"]["full"]
     assert old["at"] == pair[3]["clips"][0]["before"]["kinds"]["stretch"]["worst"][0]["at"]
-    # over the clip, and at a moment where it stands still
+    # over the clip, whatever moment it is about: the two sides need not be at the same step then
     assert E.far("stretch", point["numbers"]["stretch"]["before"]) > 0.3
-    still, = placed(pair, {"at": [0, 0.5, 0.12], "r": 0.1}, at=0.0)
-    assert still["numbers"]["stretch"] == {"before": 1.0, "now": 1.0}
+    (still,), (point,) = (placed(pair, {"at": [0, 0.5, 0.12], "r": 0.1}, at=at) for at in (0.0, None))
+    assert still["numbers"] == point["numbers"] and still["at"] == 0.0
+
+
+def test_where_it_changed_is_measured_and_can_be_marked(pair):
+    d, before, now, doc = pair
+    c = doc["clips"][0]
+    assert set(c["changed"]) == {"stretch", "twitch", "folded"}
+    first = c["changed"]["stretch"][0]
+    assert first["better"] and E.far("stretch", first["before"]) > E.far("stretch", first["now"]) and abs(first["spot"]["at"][1] - 0.5) < 0.15
+    m, more, moved = placed(pair, {"changed": "stretch"}, {"changed": "stretch", "nth": 6}, {"changed": "moved"})
+    assert (m["spots"], m["at"], m["place"]) == ([first["spot"]], first["at"], first["place"])
+    assert m["numbers"]["stretch"] == {"before": first["before"], "now": first["now"]}
+    assert not more["ok"] and moved["valid"] == ["stretch", "twitch", "folded"]
+    # the now's file has it as planes; the before's does not
+    data = (d / "1-now.0.heat").read_bytes()
+    t, moments, planes = E.read_heat(data, True)
+    assert set(planes) == {"stretch", "twitch", "folded"} and planes["stretch"].shape == (moments + 1, t)
+    assert (E.change_strength(planes["stretch"][-1]) < 0).any() and not E.read_heat((d / "1-before.0.heat").read_bytes(), True)[2]
+    # the other way round it is worse
+    back = measured(d.parent / d.name, before, now)["clips"][0]["changed"]["stretch"][0]
+    measured(d, now, before)
+    assert not back["better"] and back["spot"] == first["spot"]
+
+
+def test_models_of_another_mesh_have_no_places_that_changed(tmp_path):
+    now, before = arm(tmp_path / "now.glb", bend(40), rings=25), arm(tmp_path / "before.glb", bend(90))
+    doc = measured(tmp_path, now, before)
+    assert doc["clips"][0]["changed"] == {}
+    m, = placed((tmp_path, before, now, doc), {"changed": "stretch"})
+    assert "one mesh" in m["error"] and m["valid"] == ["worst"]
 
 
 def test_a_mark_is_seen_from_outside_the_skin(pair):
@@ -497,7 +549,7 @@ def test_marks_that_stand_nowhere_say_why(pair):
         {"spots": [{"at": [3, 0, 0], "r": 0.1}]}, {"spots": []})
     assert not any(m["ok"] for m in (far, none, two, bad, nope, nth, kind, spots, form))
     assert "2.89 m" in far["error"] and nope["valid"] == ["front_lower_l", "front_upper_l"] and kind["valid"] == list(E.KIND)
-    assert nth["valid"] == list(range(1, len(nth["valid"]) + 1)) and none["valid"] == two["valid"] == ["at", "spots", "bone", "worst"]
+    assert nth["valid"] == list(range(1, len(nth["valid"]) + 1)) and none["valid"] == two["valid"] == ["at", "spots", "bone", "worst", "changed"]
     gone, = placed(pair, {"bone": "front_upper_l"}, clip="Gallop")
     assert gone["valid"] == ["Walk"]
 
@@ -539,6 +591,9 @@ def test_a_picture_shows_heat_and_paint(pair):
     heat = {"kind": "moved", "worst": False, "before": str(d / "1-before.0.heat"), "now": str(d / "1-now.0.heat")}
     _, hot = drawn(pair, heat=heat)
     assert near(hot, warm[1]) > 300
+    said, diff = drawn(pair, heat={**heat, "kind": "stretch", "compare": True, "worst": True}, view={"az": 0, "el": 0, "zoom": 1, "target": [0, 0, 0]})
+    cold = E.COLOURS["cold"]
+    assert near(diff, cold[0]) + near(diff, cold[1]) > 100 and said["view"]["target"] == [0, 0, 0]
     mark = {"id": "m", "n": 7, "item": 1, "side": "now", "who": "agent", "spots": [{"at": [0, 0.3, 0.12], "r": 0.2}], "clip": "Walk", "done": False}
     _, agent = drawn(pair, marks=[mark])
     half = agent.shape[1] // 2

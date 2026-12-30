@@ -4,7 +4,7 @@
 // decision bar's field). Behaviour: UI SDK Textarea and Button.
 import { Textarea } from "@ui-sdk/react/textarea";
 import { ArrowUp } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "../button/Button";
 import type { Drafts } from "./drafts";
 import { LIMITS } from "./explain/rules";
@@ -22,7 +22,8 @@ type Props = {
   onEscape?: () => void;
   /** Send with no words too: paint alone says something. */
   bare?: boolean;
-  focus?: boolean;
+  /** It takes the keyboard when it comes, and each time this changes: a number that counts. */
+  focus?: boolean | number;
   /** The brush's keys, while nothing is typed yet. True: it was one. */
   onBareKey?: (e: React.KeyboardEvent) => boolean;
 };
@@ -32,29 +33,35 @@ export function Words({ label, at, drafts, from = "", onSend, onTrouble, onEscap
   const [own, setOwn] = useState(from);
   const text = from ? typed || own : typed;
   const sending = useRef(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focus) box.current?.querySelector("textarea")?.focus({ preventScroll: true });
+  }, [focus]);
   const ready = bare || (text.trim() !== "" && text !== from);
   const send = async () => {
     if (!ready || sending.current) return;
     sending.current = true;
     onTrouble(null);
+    // what is typed while it is on its way is the next thing to say
+    if (!from) drafts.set(at, null);
     try {
       await onSend(text.trim());
-      drafts.set(at, null);
+      if (from && drafts.get(at) === text) drafts.set(at, null);
     } catch (e) {
+      if (!from && text) drafts.set(at, [text, drafts.get(at)].filter(Boolean).join("\n"));
       onTrouble(String((e as Error)?.message ?? e));
     } finally {
       sending.current = false;
     }
   };
   return (
-    <div className="prw">
+    <div className="prw" ref={box}>
       <Textarea
         className="prw-text"
         aria-label={label}
         placeholder={label}
         rows={1}
         autoResize
-        autoFocus={focus}
         maxLength={LIMITS.text}
         value={text}
         onValueChange={(v) => {

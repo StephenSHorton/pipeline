@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectTrigger }
 import { Button as SdkButton } from "@ui-sdk/react/button";
 import { Toggle } from "@ui-sdk/react/toggle";
 import { ArrowLeft, Check, ChevronDown, Pause, Play } from "lucide-react";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { HeatKind, Mark, MarkView, Measured, Presentation as Presented } from "../../api/contract";
 import { Button } from "../button/Button";
 import type { InsideView } from "../inside-view/inside";
@@ -19,13 +19,13 @@ import { SoftScroll } from "../soft-scroll/SoftScroll";
 import type { Gesture } from "../twin-view/camera";
 import { AskBox } from "./AskBox";
 import { Column } from "./Column";
-import { anyWords, keptOf, useDrafts } from "./drafts";
+import { anyWords, field, keptOf, leftOver, useDrafts } from "./drafts";
 import { Explain } from "./explain/Explain";
 import { COLOURS } from "./explain/rules";
 import { type ExplainView, type Layers, NO_LAYERS, type Painted, slotOf, type Tag } from "./explain/types";
-import { HeatKey, LookControls } from "./LookControls";
-import { allClips, clipNotes, clipOf, clipSaid, clockAt, lengths, moment, ROW_GAP, rowHeight, run, type Speed, stepsIn, stepTo } from "./play";
-import { clipMeasured, curvesOf, heardWord, heatKinds, heatNote, paintsOf, saysAnything, type Talk, timeSaid, walkTo } from "./talk";
+import { LookControls } from "./LookControls";
+import { allClips, clipNotes, clipOf, clipSaid, clockAt, lengths, moment, ROW_GAP, rowHeight, run, type Speed, stackedIn, stepsIn, stepTo } from "./play";
+import { clipMeasured, compared, curvesOf, heardWord, heatKinds, heatNote, mostChanged, paintsOf, saysAnything, type Talk, timeSaid, walkTo } from "./talk";
 import { Timeline } from "./Timeline";
 import "../menu.css";
 import "../size-picker/size-picker.css";
@@ -75,19 +75,27 @@ export function Presentation({ shown, measured = null, talk: mayTalk, onTyping, 
   const [speed, setSpeed] = useState<Speed>("normal");
   const [picked, setPicked] = useState<string | null>(null);
   const [height, setHeight] = useState(0);
+  const [wide, setWide] = useState(0);
   const [view, setView] = useState<InsideView>("skin");
   const viewNow = useRef(view);
   viewNow.current = view;
   const clock = useRef(0);
   const clips = useMemo(() => allClips(items), [items]);
   const root = useRef<HTMLElement>(null);
-  const [layers, setLayers] = useState<Layers>(() => ({ ...NO_LAYERS, heat: shown.heat }));
+  const [layers, setLayers] = useState<Omit<Layers, "heat" | "compare" | "worst">>(NO_LAYERS);
+  /** The map the person picked; null: they never did, and it is the agent's, also when that changes. */
+  const [own, setOwn] = useState<{ heat: HeatKind | null; compare: boolean } | null>(null);
+  /** The map the open mark is about, until it closes or the person picks. */
+  const [lent, setLent] = useState<HeatKind | null>(null);
+  /** Null: as the map needs it (below). */
+  const [worst, setWorst] = useState<boolean | null>(null);
   const [last, setLast] = useState<HeatKind | null>(shown.heat);
   const [flip, setFlip] = useState(false);
   const [brush, setBrush] = useState(false);
   const [size, setSize] = useState(0.06);
   const [painted, setPainted] = useState<Painted | null>(null);
-  const wrote = painted != null || anyWords(drafts.words, shown.marks);
+  const [strokes, setStrokes] = useState(0);
+  const wrote = painted != null || anyWords(drafts.words, shown);
   // an earlier round is only read; words begun before the next one came are still finished
   const talk = shown.replaced_by && !wrote ? null : (mayTalk ?? null);
   /** Space is down: with the brush, dragging turns the camera. */
@@ -96,9 +104,12 @@ export function Presentation({ shown, measured = null, talk: mayTalk, onTyping, 
   /** The mark to fly to, once its clip plays. */
   const [flight, setFlight] = useState<Mark | null>(null);
   const flown = useRef(false);
+  /** The row whose mark the camera was last brought to. */
+  const visited = useRef<number | null>(null);
   /** The row that fills the stage. */
   const [zoom, setZoom] = useState<number | null>(null);
-  const [touched, setTouched] = useState(0);
+  /** The row last pressed, or pointed at for a moment. */
+  const [touched, setTouched] = useState<number | null>(null);
   const [column, setColumn] = useState(() => keptOf(thread).column);
   const [trouble, setTrouble] = useState<string | null>(null);
   const moved = useRef<(() => void) | null>(null);
@@ -126,6 +137,7 @@ export function Presentation({ shown, measured = null, talk: mayTalk, onTyping, 
     for (const t of el.querySelectorAll<HTMLElement>("[data-slot-at]")) st.setTile(Number(t.dataset.slotAt), t);
     const size = () => {
       setHeight(el.clientHeight);
+      setWide(el.clientWidth);
       st.resize();
     };
     size();
@@ -152,9 +164,7 @@ export function Presentation({ shown, measured = null, talk: mayTalk, onTyping, 
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [files]);
-  // one row alone is drawn as a presentation of one row is
-  const drawn = zoom != null ? (asked ?? 2) : pixel;
-  useEffect(() => stage.current?.setPixel(drawn), [drawn]);
+  useEffect(() => stage.current?.setPixel(pixel), [pixel]);
 
   useEffect(() => {
     stage.current?.setInside(view);
@@ -173,19 +183,38 @@ export function Presentation({ shown, measured = null, talk: mayTalk, onTyping, 
 
   // the row's height reaches the page after React draws it
   const row = rowHeight(height, zoom != null ? 1 : items.length);
-  useEffect(() => stage.current?.requestRender(), [row, loaded, zoom]);
+  // one row alone has its name over it, and its two tiles beside or over each other: as its models are larger
+  const alone = zoom ?? (items.length === 1 ? 0 : null);
+  const stacked = alone != null && !!items[alone]!.before && loaded && stackedIn(wide, height, stage.current?.shape(alone) ?? 1);
+  useEffect(() => stage.current?.requestRender(), [row, loaded, zoom, stacked]);
 
   // ---- what is drawn over the models ----
   const heat = useMemo(() => heatKinds(measured), [measured]);
-  // the kind asked for, as soon as any row has it
-  const heatOn = layers.heat && heat.kinds.includes(layers.heat) ? layers.heat : null;
-  const lastKind = last && (heat.kinds.includes(last) || heat.coming) ? last : (heat.kinds[0] ?? null);
-  const change = useCallback((c: Partial<Layers>) => {
-    if (c.heat) setLast(c.heat);
-    setLayers((l) => ({ ...l, ...c }));
-  }, []);
   const clipNow = (r: number) => clipOf(items[r]!, picked);
-  useEffect(() => stage.current?.setLayers({ ...layers, heat: heatOn }), [files, layers, heatOn]);
+  const clipsNow = items.map((_, r) => clipMeasured(measured?.find((m) => m.item === r + 1), clipNow(r)));
+  // the kind asked for, as soon as any row has it
+  const base = own ? own.heat : shown.heat;
+  const asks = base && (lent ?? base);
+  const heatOn = asks && heat.kinds.includes(asks) ? asks : null;
+  const compares = heatOn != null && compared(clipsNow).includes(heatOn);
+  const compareOn = compares && (own ? own.compare : shown.compare);
+  // a jump of the skin is there for one moment, and two walks are not at the same step at one: these open as the worst in the clip
+  const worstOn = worst ?? (compareOn || (heatOn === "twitch" && shown.marks.find((m) => m.id === open)?.at == null));
+  const drawnLayers = useMemo<Layers>(() => ({ ...layers, heat: heatOn, compare: compareOn, worst: worstOn }), [layers, heatOn, compareOn, worstOn]);
+  const lastKind = last && (heat.kinds.includes(last) || heat.coming) ? last : (heat.kinds[0] ?? null);
+  useEffect(() => {
+    if (shown.heat) setLast(shown.heat);
+  }, [shown.heat]);
+  const change = ({ heat: kind, compare, worst: most, ...rest }: Partial<Layers>) => {
+    if (kind) setLast(kind);
+    if (kind !== undefined || compare !== undefined) {
+      setOwn({ heat: kind !== undefined ? kind : heatOn, compare: compare ?? (own ? own.compare : shown.compare) });
+      setLent(null);
+    }
+    if (most !== undefined) setWorst(most);
+    if (Object.keys(rest).length) setLayers((l) => ({ ...l, ...rest }));
+  };
+  useEffect(() => stage.current?.setLayers(drawnLayers), [files, drawnLayers]);
   useEffect(() => items.forEach((it, r) => stage.current?.setMarks(r, paintsOf(shown.marks, r, clipOf(it, picked)))), [items, files, picked, shown.marks]);
   useEffect(() => stage.current?.setOpen(open), [files, open]);
   useEffect(() => stage.current?.setFlip(flip), [files, flip]);
@@ -217,9 +246,10 @@ export function Presentation({ shown, measured = null, talk: mayTalk, onTyping, 
 
   // ---- the moment ----
   const moving = (r: number) => loaded && secondsOf(r).some((s) => s);
-  const timeRow = zoom != null ? zoom : moving(touched) ? touched : Math.max(0, items.findIndex((_, r) => moving(r)));
+  const opened = shown.marks.find((m) => m.id === open);
+  const timeRow = zoom ?? [opened && items[opened.item - 1] ? opened.item - 1 : null, touched].find((r) => r != null && moving(r)) ?? mostChanged(clipsNow, shown.heat, moving);
   const timeSeconds = loaded ? secondsOf(timeRow) : ([null, null] as [null, null]);
-  const timeClip = clipMeasured(measured?.find((m) => m.item === timeRow + 1), clipNow(timeRow));
+  const timeClip = clipsNow[timeRow] ?? null;
   const steps = stepsIn(timeClip?.moments ?? null, timeSeconds[1] || timeSeconds[0]);
   const scrub = (share: number, r = timeRow) => {
     setPlaying(false);
@@ -232,6 +262,8 @@ export function Presentation({ shown, measured = null, talk: mayTalk, onTyping, 
   // ---- the marks ----
   const go = (m: Mark | null) => {
     setOpen(m?.id ?? null);
+    // off stays off; what was picked comes back when the mark closes
+    setLent(m?.heat && heatOn && heat.kinds.includes(m.heat) ? m.heat : null);
     if (!m) {
       // back out of the flight, unless the person has turned the models since
       if (flown.current) stage.current?.home();
@@ -244,8 +276,6 @@ export function Presentation({ shown, measured = null, talk: mayTalk, onTyping, 
     setTouched(r);
     if (zoom != null) setZoom(r);
     if (!layers.marks) change({ marks: true });
-    // off stays off
-    if (heatOn && m.heat && heat.kinds.includes(m.heat)) change({ heat: m.heat });
     const other = m.clip != null && m.clip !== clipNow(r) && allClips([items[r]!]).includes(m.clip);
     if (other) setPicked(m.clip);
     setPlaying(false);
@@ -262,11 +292,22 @@ export function Presentation({ shown, measured = null, talk: mayTalk, onTyping, 
     moved.current?.();
     host.current?.querySelectorAll(".prs-rows > li")[flight.item - 1]?.scrollIntoView({ block: "nearest" });
     flown.current = true;
+    visited.current = flight.item - 1;
     void stage.current?.flyTo(flight.item - 1, flight.spots, flight.side, flight.view);
   }, [flight, loaded]);
   const walk = (by: 1 | -1) => {
     const m = walkTo(shown.marks, open, by);
     if (m) go(m);
+  };
+  /** A row alone on the stage, or all of them again. The camera at another row's mark would show half of this one. */
+  const fill = (r: number | null) => {
+    if (r != null && visited.current != null && visited.current !== r) {
+      if (opened && opened.item !== r + 1) go(null);
+      stage.current?.home();
+      flown.current = false;
+      visited.current = null;
+    }
+    setZoom(r);
   };
   const markOf = (id: string | null) => shown.marks.find((m) => m.id === id) ?? null;
 
@@ -302,13 +343,17 @@ export function Presentation({ shown, measured = null, talk: mayTalk, onTyping, 
   const discard = () => {
     stage.current?.brush.clear();
     setPainted(null);
+    // its words were about that paint
+    drafts.set(field.mark, null);
   };
   const sendMark = async (text: string) => {
     if (!painted || !talk) return;
     const clip = clipNow(painted.row);
+    const held = stage.current?.brush.held();
     await talk.mark({ item: painted.row + 1, side: painted.side, spots: painted.spots, clip, at: clip == null ? null : (stroke.current?.at ?? null), view: stroke.current?.view ?? null, heat: heatOn, text });
-    discard();
-    host.current?.focus({ preventScroll: true });
+    // paint and words begun meanwhile are the next mark's
+    stage.current?.brush.clear(held);
+    if (!stage.current?.brush.painted() && !drafts.get(field.mark)) host.current?.focus({ preventScroll: true });
   };
   const brushKey = (e: { key: string; metaKey: boolean; ctrlKey: boolean }) => {
     if (!brushOn) return false;
@@ -320,10 +365,30 @@ export function Presentation({ shown, measured = null, talk: mayTalk, onTyping, 
     return true;
   };
 
+  /** The brush's keys in the new mark's field, while it is empty: Space held still turns the models. */
+  const wordKey = (e: React.KeyboardEvent) => {
+    if (!brushOn || e.key !== " ") return brushKey(e);
+    setHeld(true);
+    return true;
+  };
+
   const typing = !!talk && wrote;
   const report = useRef(onTyping);
   report.current = onTyping;
   useEffect(() => report.current?.(typing), [typing]);
+  // words to a question or a mark that is no longer here: in the general field, to be seen, sent or thrown away
+  const lost = shown.replaced_by || !talk ? "" : leftOver(drafts.words, shown).text;
+  useEffect(() => {
+    if (!lost) return;
+    // as they are now: React may run this twice
+    const { keys, text } = leftOver(keptOf(thread).words, shown);
+    if (!text) return;
+    const had = drafts.get(field.talk);
+    for (const k of keys) drafts.set(k, null);
+    drafts.set(field.talk, had ? `${had}\n${text}` : text);
+    setColumn(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lost]);
   // leaving the screen with words in a field must not hold others back for good
   useEffect(() => () => report.current?.(false), []);
 
@@ -336,6 +401,11 @@ export function Presentation({ shown, measured = null, talk: mayTalk, onTyping, 
     if (e.defaultPrevented || e.isComposing || e.altKey || typesIn(at)) return;
     if (brushKey(e)) return e.preventDefault();
     if (e.metaKey || e.ctrlKey) return;
+    // with paint on the model a letter is the first of its words, never a shortcut: it is typed where the keyboard now is
+    if (painted && talk && e.key.length === 1 && e.key !== " ") {
+      here.querySelector<HTMLElement>(".prc-new textarea")?.focus({ preventScroll: true });
+      return;
+    }
     const k = e.key.toLowerCase();
     if (k === " ") {
       if (at.closest("button, [role=radio], [role=slider], input")) return;
@@ -356,7 +426,7 @@ export function Presentation({ shown, measured = null, talk: mayTalk, onTyping, 
     else if (k === "n" || k === "p") walk(k === "n" ? 1 : -1);
     else if (k === "escape") {
       if (brushOn) setBrushOn(false);
-      else if (zoom != null) setZoom(null);
+      else if (zoom != null) fill(null);
       else if (open) go(null);
       else return;
     } else return;
@@ -425,6 +495,14 @@ export function Presentation({ shown, measured = null, talk: mayTalk, onTyping, 
     else send({ kind: "orbit", dx: by[0]!, dy: by[1]! }, e.currentTarget);
   };
 
+  // a pointer on its way to the timeline crosses rows: only one it rests on is pointed at
+  const resting = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const point = (r: number | null) => {
+    clearTimeout(resting.current);
+    if (r != null) resting.current = setTimeout(() => setTouched(r), 350);
+  };
+  useEffect(() => () => clearTimeout(resting.current), []);
+
   const pair = items.some((it) => it.before);
   const said = clipSaid(items, picked);
   const showColumn = brushOn || painted != null || (column ?? saysAnything(shown));
@@ -439,6 +517,8 @@ export function Presentation({ shown, measured = null, talk: mayTalk, onTyping, 
       data-ready={loaded || undefined}
       data-pair={pair || undefined}
       data-says={says || undefined}
+      data-alone={alone != null || undefined}
+      data-stacked={stacked || undefined}
       data-brush={(brushOn && !held) || undefined}
       style={{ "--agent": COLOURS.agent, "--person": COLOURS.person } as React.CSSProperties}
     >
@@ -497,11 +577,11 @@ export function Presentation({ shown, measured = null, talk: mayTalk, onTyping, 
       </header>
       <div className="prs-body" data-column={showColumn || undefined}>
         <div className="prs-main">
-          {(pair || heatOn) && (
+          {pair && alone == null && (
             <div className="prs-row prs-cols mono">
-              <span>{heatOn && <HeatKey kind={heatOn} />}</span>
-              {pair && <span>Before</span>}
-              <span>{pair && (flip ? "Before" : "Now")}</span>
+              <span />
+              <span>Before</span>
+              <span>{flip ? "Before" : "Now"}</span>
             </div>
           )}
           <div className="prs-stage" ref={host} role="group" aria-label="Models" tabIndex={0} onKeyDown={keys} style={{ "--prs-row": `${row}px`, "--prs-gap": `${ROW_GAP}px` } as React.CSSProperties}>
@@ -511,12 +591,12 @@ export function Presentation({ shown, measured = null, talk: mayTalk, onTyping, 
                   const secs = loaded ? lengths(...secondsOf(r)) : null;
                   const notes = [...clipNotes(it, picked, said), ...(secs ? [`Before ${secs[0]}`, `Now ${secs[1]}`] : [])];
                   const { say, ask } = shown.items[r]!;
-                  const note = heatOn && heatNote(measured?.find((m) => m.item === r + 1), clipOf(it, picked), heatOn);
+                  const note = heatOn && heatNote(measured?.find((m) => m.item === r + 1), clipOf(it, picked), heatOn, compareOn);
                   const name = (
                     <div className="prs-name">
                       <h2>
                         {items.length > 1 ? (
-                          <SdkButton className="prs-fill" aria-pressed={zoom === r} title={zoom === r ? "Show all" : "Show it alone"} onClick={() => setZoom(zoom === r ? null : r)}>
+                          <SdkButton className="prs-fill" aria-pressed={zoom === r} title={zoom === r ? "Show all" : "Show it alone"} onClick={() => fill(zoom === r ? null : r)}>
                             {it.name}
                           </SdkButton>
                         ) : (
@@ -524,16 +604,18 @@ export function Presentation({ shown, measured = null, talk: mayTalk, onTyping, 
                         )}
                       </h2>
                       {say && <p className="prs-told">{say}</p>}
-                      {[...notes, ...(note ? [note] : [])].map((n) => (
+                      {notes.map((n) => (
                         <p key={n} className="mono">
                           {n}
                         </p>
                       ))}
+                      {/* its line is kept while no map is on: turning one on moves nothing */}
+                      {(note || heat.kinds.length > 0 || heat.coming) && <p className="mono prs-note">{note}</p>}
                       {ask && <AskBox ask={ask} item={r + 1} about={it.name} talk={talk} drafts={drafts} onTrouble={setTrouble} />}
                     </div>
                   );
                   return (
-                    <li key={r} className="prs-row" hidden={zoom != null && zoom !== r}>
+                    <li key={r} className="prs-row" hidden={zoom != null && zoom !== r} onPointerEnter={() => point(r)} onPointerLeave={() => point(null)}>
                       {/* what is said of a low row may be taller than it */}
                       {says ? <SoftScroll className="prs-names">{name}</SoftScroll> : name}
                       {SIDES.map((side, k) => {
@@ -551,6 +633,7 @@ export function Presentation({ shown, measured = null, talk: mayTalk, onTyping, 
                             aria-label={`${it.name}, ${side}: ${m.what}`}
                             onPointerDown={(e) => {
                               e.currentTarget.setPointerCapture(e.pointerId);
+                              point(null);
                               setTouched(r);
                               const pan = e.shiftKey || e.button === 2;
                               let does: "orbit" | "pan" | "paint" = pan ? "pan" : "orbit";
@@ -581,6 +664,7 @@ export function Presentation({ shown, measured = null, talk: mayTalk, onTyping, 
                                 const st = stage.current!;
                                 stroke.current = { at: moment(clock.current, ...secondsOf(r)), view: st.view() };
                                 st.brush.end();
+                                setStrokes((n) => n + 1);
                               } else if (d?.still && d.does === "orbit" && !brushOn) {
                                 const m = markOf(stage.current?.markAt(i, e.clientX, e.clientY) ?? null);
                                 if (m) go(m.id === open ? null : m);
@@ -590,10 +674,13 @@ export function Presentation({ shown, measured = null, talk: mayTalk, onTyping, 
                               if (drag.current?.does === "paint") stage.current?.brush.end();
                               drag.current = null;
                             }}
-                            onDoubleClick={() => items.length > 1 && !brushOn && setZoom(zoom === r ? null : r)}
+                            onDoubleClick={() => items.length > 1 && !brushOn && fill(zoom === r ? null : r)}
                             onContextMenu={(e) => e.preventDefault()}
                           >
-                            <span className="prs-what mono">{flip && k === 1 && it.before ? it.before.what : m.what}</span>
+                            <span className="prs-what mono">
+                              {alone != null && it.before && <b>{k === 0 || flip ? "Before" : "Now"}</b>}
+                              {flip && k === 1 && it.before ? it.before.what : m.what}
+                            </span>
                             {s !== "ready" && <span className="prs-say mono">{s}</span>}
                           </div>
                         );
@@ -647,12 +734,14 @@ export function Presentation({ shown, measured = null, talk: mayTalk, onTyping, 
                 </SegmentedControl>
                 {timed ? (
                   <Timeline
-                    name={curves.length > 0 && items.filter((_, r) => moving(r)).length > 1 && zoom == null ? items[timeRow]!.name : null}
+                    name={items.filter((_, r) => moving(r)).length > 1 ? items[timeRow]!.name : null}
+                    names={items.map((it) => it.name)}
                     seconds={timeSeconds}
                     steps={steps}
                     curves={curves}
                     kind={heatOn}
-                    marks={layers.marks ? shown.marks.filter((m) => m.item === timeRow + 1 && m.at != null && (m.clip == null || m.clip === clipNow(timeRow))) : []}
+                    marks={layers.marks ? shown.marks.filter((m) => m.at != null && items[m.item - 1] && (m.clip == null || m.clip === clipNow(m.item - 1))) : []}
+                    about={(m) => (items.length > 1 ? `Mark ${m.n}, ${items[m.item - 1]!.name}` : `Mark ${m.n}`)}
                     open={open}
                     clock={clock}
                     moved={moved}
@@ -692,7 +781,8 @@ export function Presentation({ shown, measured = null, talk: mayTalk, onTyping, 
               </div>
             )}
             <LookControls
-              layers={{ ...layers, heat: heatOn }}
+              layers={drawnLayers}
+              compares={compares}
               onLayers={change}
               heat={heat}
               last={lastKind}
@@ -700,8 +790,9 @@ export function Presentation({ shown, measured = null, talk: mayTalk, onTyping, 
               has={stage.current?.has ?? { inside: false, bones: false, trails: false, ghost: false }}
               flip={pair ? { on: flip, onChange: setFlip } : null}
               brush={mayBrush ? { on: brushOn, onChange: setBrushOn } : null}
-            />
-            {opens && <InsideSwitch value={view} onChange={setView} />}
+            >
+              {opens && <InsideSwitch value={view} onChange={setView} />}
+            </LookControls>
           </div>
         </div>
         {showColumn && (
@@ -713,7 +804,7 @@ export function Presentation({ shown, measured = null, talk: mayTalk, onTyping, 
             onOpen={go}
             onWalk={walk}
             drafts={drafts}
-            brush={brushOn || painted ? { size, onSize: setSize, painted, onUndo: () => stage.current?.brush.undo(), onDiscard: discard, onSend: sendMark, onKey: brushKey } : null}
+            brush={brushOn || painted ? { size, onSize: setSize, painted, onUndo: () => stage.current?.brush.undo(), onDiscard: discard, onSend: sendMark, onKey: wordKey, strokes } : null}
             trouble={trouble}
             onTrouble={setTrouble}
             onLeave={() => host.current?.focus({ preventScroll: true })}

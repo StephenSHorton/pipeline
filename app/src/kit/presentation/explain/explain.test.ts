@@ -6,7 +6,7 @@ import { SAMPLE_HEAT, SAMPLE_MEASURED } from "../../../lab/sampleHeat";
 import { SAMPLE_GLB, untextured } from "../../../lab/sampleMeshes";
 import { parseGlb } from "../../psx-viewport/prepare";
 import { numbered, skinOf, trianglesOf } from "./order";
-import { KIND, parseHeat, rowOf, strength, valueOf } from "./rules";
+import { changeStrength, KIND, parseHeat, rowOf, strength, valueOf } from "./rules";
 
 /** A .glb of a document whose bytes are all zero. */
 function zeros(gltf: object, bytes: number): ArrayBuffer {
@@ -40,6 +40,14 @@ test("a heat file is the one explain.py writes", () => {
   expect(() => parseHeat(new ArrayBuffer(8))).toThrow();
 });
 
+test("the now's file says where it got better or worse", () => {
+  const f = parseHeat(new Uint8Array(held.change.hex.match(/../g)!.map((h) => parseInt(h, 16))).buffer);
+  expect([Object.keys(f.planes), Object.keys(f.changes)]).toEqual([["stretch", "moved"], ["stretch"]]);
+  // the first plane of three rows of two: no change, then worse and much better; the worst of each last
+  expect([...f.changes.stretch!].map((b) => Math.sign(changeStrength(b)))).toEqual([0, 1, -1, -1, -1, 1]);
+  for (const [byte, want] of held.change.strengths as [number, number][]) expect(Math.abs(changeStrength(byte) - want)).toBeLessThan(0.02);
+});
+
 test("strengths and rows are explain.py's", () => {
   for (const [kind, byte, want] of held.strengths as [HeatKind, number, number][]) expect(Math.abs(strength(byte, kind) - want)).toBeLessThan(0.02);
   for (const [at, moments, want] of held.rows as [number, number, number][]) expect(rowOf(at, moments)).toBe(want);
@@ -56,5 +64,6 @@ test("the lab's sample measurements fit its models and its presentation", async 
     expect([m.triangles, clip!.moments]).toEqual([f.triangles, f.moments]);
     expect(Object.values(m.kinds).every((k) => k!.curve.length === f.moments)).toBe(true);
     expect(Object.keys(m.kinds)).toEqual(Object.keys(f.planes));
+    expect(Object.keys(f.changes)).toEqual(side === "now" ? Object.keys(clip!.changed) : []);
   }
 });

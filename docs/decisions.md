@@ -2135,9 +2135,13 @@ Decided 2026-12-30. Adds to D58, and replaces what it left out: notes, and a lis
   there, before and now. A mark is paint on the skin (dots in yellow for an agent, stripes in violet for the person) and moves with it.
 - **The person paints back,** replies, answers what is asked with one press, or says something in general. The agent waits with `wait_presentation`, which answers at once.
 - **Rounds:** `present` with `replace` puts the next try in the same place. The person's open marks come along, measured again. Earlier rounds stay readable and take nothing new. Words or
-  paint begun before the next round came are finished where they were begun and go to the newest one.
+  paint begun before the next round came are finished where they were begun and go to the newest one: a reply or a change to the same mark, an answer to the same question; where that is gone, into its talk with the mark's number and words, or the question, in front.
+  A round's own marks are numbered from 1; the person's keep their numbers, and the new ones pass over those.
 - **The other tools:** the before's outline over the now (Ghost), Bones, the feet's paths (Trails), Wireframe, Flip (the before in the now's place while F is held), one row alone, a timeline with
   the curve of each side and its highest moment, a line per model on what changed, and `look_presentation`: the agent sees the picture the person sees.
+- **Better or worse:** when before and now are one mesh, Stretch, Twitch and Folded in can also be drawn as what changed: blue where it is less now, red where it is more, the same on both sides. The
+  places that changed the most are in the measurements and can be painted (`{changed: "stretch", nth: 1}`), so the good news has marks too. Two walks need not be at the same step at one moment, so it compares the worst in the clip.
+- **Said after measuring:** `change_presentation` sets the line, the questions and the opening map while the person looks. An agent shows first, measures, then says what the numbers say. A map the person picked is never changed.
 - **All of it can be off.** Heat opens off unless the agent asked for a map. A plain `present` measures too, and looks as it did but for the controls.
 
 **Rules settled on the way**
@@ -2148,10 +2152,15 @@ Decided 2026-12-30. Adds to D58, and replaces what it left out: notes, and a lis
 - **A mark's numbers are the true ones.** The drawn heat ends at the scale's end, so a jolt read "5% to 5%" where it was 5.84% to 5.48%. What is past the end is kept in a small file beside the heat (2 to 5 KB here).
 - **Over heat a mark is a rim,** not a fill: filled, it hid what it pointed at. Its number stands beside its place with a short line to it.
 - **With heat on the skin is a dark grey** (`#6a6863`): on a pale one the low steps of blue and orange mixed to grey. Heat keeps some of its own light, so a belly in shadow still reads.
-- **"Of skin"** is the share of the skin past a map's start, over the whole clip. For Moved it is the mean way in % of the height.
+- **One measure under a name and beside a mark:** the largest value over the whole clip, before and now. Under 1 a stretch is said to be squashed. The person's own marks show no number.
+- **Paint stays on the skin that hangs together** with its middle: a spot never reaches through to the other leg. `reachOf` in `paint.ts` and `Play.reach` in `explain_play.py` are one rule with one fixture.
+- **Twitch opens as the worst in the clip,** as better or worse does: a jolt is there for one frame, and the map looked empty.
+- **"Read"** stands beside the agent's name once it has waited again with the number of what it got. A wait whose caller hung up is over within a second and has heard nothing.
+- **`GET /api` is short** (this changes D33, where it held all the help): names, groups, one line each. All of it at once was over 200,000 characters. `GET /api/<name>` has the rest, `GET /api/recipes` the orders of calls.
+- **"Of the skin"** (the timeline's curves) is the share of the skin past a map's start, over the whole clip. For Moved it is the mean way in % of the height.
 - **Slivers are not named.** Worst places and a mark's numbers leave out triangles too thin to see. The maps and curves keep them.
 - **Nothing blocks:** one presentation is measured at a time, at low priority (nice 10); it opens at once and says "Measuring". A failed one says why.
-- **Nobody speaks as the person:** the person's commands are refused over the app window's HTTP, and "You" is refused as an agent's name.
+- **Nobody speaks as the person:** the person's commands are refused over the app window's HTTP, and "You" is refused as an agent's name, also with look-alike letters, marks, spaces or unseen characters in it.
 
 **Measured** on the walk of a horse, a pig and a dog, D78's start against its end and that against a later try, every step taken by commands and page events in headless Chrome:
 
@@ -2169,7 +2178,11 @@ Decided 2026-12-30. Adds to D58, and replaces what it left out: notes, and a lis
 - Two still models of different kinds are red all over on Moved: the scale is for two tries at one model.
 - A place on a model without bones is in words that take it to face +z.
 - The agent's picture has no perspective, so sizes near its edge differ a little from the screen.
-- "Read" means the answer was sent to the agent, not that it was understood. An agent's name is what it says it is, as in D58.
+- "Read" means the agent has the words, not that it understood them. An agent's name is what it says it is, as in D58.
+- Better or worse needs one mesh on both sides. On another mesh the row says so and keeps its own skin.
+- The largest value of a row may be one small triangle's: a row can say "0.22 → 0.07" where most of its skin got better. The curves say how much of the skin.
+- A row's line of numbers that goes from squashed to stretched can take two lines, and then moves what is under it.
+- Words left at a question or a mark that is gone move to the general field when the newest round is on the screen, not before.
 - Not looked at in the app's own window (WebKit), only in Chrome. The four scales were picked on three animals.
 
 ## Open (not decided)

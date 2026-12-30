@@ -86,6 +86,36 @@
 .prs[data-says][data-pair] .prs-row {
   grid-template-columns: 186px minmax(0, 1fr) minmax(0, 1fr);
 }
+/* one row alone: its name and what is said over it, and the whole width for its models */
+.prs[data-alone] .prs-rows > .prs-row {
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+}
+.prs[data-alone][data-pair] .prs-rows > .prs-row {
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr);
+}
+.prs[data-alone][data-stacked] .prs-rows > .prs-row {
+  grid-template: auto minmax(0, 1fr) minmax(0, 1fr) / minmax(0, 1fr);
+}
+.prs[data-alone] .prs-rows > .prs-row > :first-child {
+  grid-column: 1 / -1;
+  align-self: start;
+  max-height: 180px;
+}
+.prs[data-alone] .prs-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 14px;
+}
+.prs[data-alone] .prs-name > * {
+  margin: 0;
+}
+.prs[data-alone] .prs-name .pra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
 .prs-row[hidden] {
   display: none !important;
 }
@@ -93,10 +123,6 @@
   font-size: 12px;
   font-weight: 500;
   color: var(--ink-2);
-}
-.prs-cols > :first-child {
-  /* the key is as wide as it is: the names' column may be narrower */
-  overflow: visible;
 }
 .prs-cols > :last-child {
   color: var(--ink);
@@ -143,6 +169,9 @@
 }
 .prs-name h2 + p {
   margin-top: 6px;
+}
+.prs-note {
+  min-height: 1.5em;
 }
 .prs-name .prs-told {
   font-size: 13px;
@@ -244,6 +273,10 @@
 .prs[data-brush] .prs-tag {
   pointer-events: none;
 }
+/* the open one is over all others */
+.prs-tag[data-open] {
+  z-index: 1;
+}
 .prs-tag[data-behind]:not([data-open]) {
   opacity: 0.35;
 }
@@ -269,6 +302,11 @@
   font-size: 11px;
   color: var(--ink-2);
   pointer-events: none;
+}
+.prs-what b {
+  margin-right: 8px;
+  font-weight: 500;
+  color: var(--ink);
 }
 .prs-say {
   padding: 0 16px;

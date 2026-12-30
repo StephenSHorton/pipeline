@@ -8,7 +8,7 @@ from scipy.spatial import cKDTree
 
 import muscle_geom as G
 from explain_play import FLAT, NotMeasured, Play
-from explain_rules import KIND, LIMITS, far
+from explain_rules import CHANGE, KIND, LIMITS, change, far, with_worst
 from muscle_contact import AT, Finder, closest
 
 LEAST, MOST = 0.03, 0.2         # of the size: how far a spot of paint reaches
@@ -160,12 +160,33 @@ def summary(kind: str, p: Play, x: np.ndarray, size: float, much=None) -> dict:
 
 
 def worst(kind: str, p: Play, x, f, past, size: float, much=None) -> list[dict]:
+    """The worst places of a kind (see `places`), each with its value and moment."""
+    out = places(p, f, past, size, far(kind, KIND[kind]["start"]), much)
+    out = [{"value": x[k, seed], "at": moment(k, len(x)), **w} for k, seed, w in out]
+    return sorted(out, key=lambda w: -far(kind, w["value"]))
+
+
+def changed(kind: str, p: Play, before, now, size: float) -> list[dict]:
+    """Where the kind changed the most on one mesh, better or worse, each triangle's worst over the clip against its worst before. `at` is the
+    moment the worse of the two is at its worst."""
+    b, n = with_worst(kind, before), with_worst(kind, now)
+    x = change(kind, b[-1], n[-1])[None]
+    out = []
+    for sign in (1, -1):
+        f = np.maximum(sign * x, 0)
+        for _, seed, w in places(p, f, f >= CHANGE["start"], size, CHANGE["start"]):
+            side = now if sign > 0 else before
+            k = int(np.argmax(far(kind, np.nan_to_num(side[:, seed], nan=1.0 if KIND[kind]["signed"] else 0.0))))
+            out.append((-f[0, seed], {"better": sign < 0, "before": b[-1, seed], "now": n[-1, seed], "at": moment(k, len(side)), **w}))
+    return [w for _, w in sorted(out, key=lambda o: o[0])[:LIMITS["worst"]]]
+
+
+def places(p: Play, f, past, size: float, level: float, much=None) -> list[tuple]:
     """The worst places: from the worst triangle at its worst moment, the skin that hangs together with it and is at least half as
     bad then is one place; then the worst triangle that is no part of a place, nor within one's reach. Of these the
     worst that are large enough to see."""
     most, when = f.max(0), f.argmax(0)
     t = np.arange(p.triangles)
-    level = far(kind, KIND[kind]["start"])
     free = past.any(0) & ~p.thin
     out, rank, C, h = [], [], p.C, size
     for _ in range(400):
@@ -190,15 +211,14 @@ def worst(kind: str, p: Play, x, f, past, size: float, much=None) -> list[dict]:
         r = d[o][np.searchsorted(np.cumsum(a[o]), 0.85 * a.sum()).clip(max=len(o) - 1)] + 0.5 * np.sqrt(np.median(p.area[here]))
         r = float(np.clip(max(r, 1.1 * np.linalg.norm(C[seed] - at)), LEAST * h, MOST * h))
         free[here] = False
-        if any(np.linalg.norm(at - q["spot"]["at"]) < max(r, q["spot"]["r"]) for q in out):
+        if any(np.linalg.norm(at - q["spot"]["at"]) < max(r, q["spot"]["r"]) for _, _, q in out):
             continue
         free &= np.linalg.norm(C - at, axis=1) > 1.15 * r
         spot = {"at": at, "r": r}
         bones, place = where(p, t[np.isin(t, here) & (np.linalg.norm(C - at, axis=1) <= r)] if len(here) else here, at)
         rank.append(f[k, seed] * min(1, a.sum() / (SEEN * h * h)) ** 0.5)
-        out.append({"value": x[k, seed], "at": moment(k, len(x)), "spot": spot, "bones": bones, "place": place})
-    kept = [out[i] for i in np.argsort(-np.array(rank), kind="stable")[:LIMITS["worst"]]]
-    return sorted(kept, key=lambda w: -far(kind, w["value"]))
+        out.append((k, seed, {"spot": spot, "bones": bones, "place": place}))
+    return [out[i] for i in np.argsort(-np.array(rank), kind="stable")[:LIMITS["worst"]]]
 
 
 # ---- where a place is, in words ----

@@ -12,10 +12,11 @@ from PIL import Image, ImageColor, ImageDraw, ImageFont
 import raster as R
 from explain_marks import _open, direction, whole
 from explain_play import NotMeasured, Play, in_words
-from explain_rules import BAYER, COLOURS, KIND, cover, paint_at, read_heat, row_of, strength
+from explain_rules import BAYER, COLOURS, change_strength, cover, paint_at, read_heat, row_of, strength
 from glb import GLBError
 
 DOT = 2                 # pixels of the picture to one of the dither's: a finer one is lost when the picture is made smaller
+FOV = 35                # the viewer's camera (camera.ts), degrees
 GLOW, SHAPE, GROUND = 0.3, 0.18, 0.4  # as patch.ts: what paint, and the grey skin, keep of their colour in no light; what is left of the skin between a mark's dots
 COLOUR = {k: [np.array(ImageColor.getrgb(c)) / 255 for c in (v if isinstance(v, list) else [v])] for k, v in COLOURS.items()}
 
@@ -79,7 +80,7 @@ def _camera(view, front, play, X, mark):
         d = R.turn_to(front) @ np.asarray(R.VIEWS[view][0], float)
         view = {"az": float(np.degrees(np.arctan2(d[0], d[2]))) if abs(d[0]) + abs(d[2]) > 1e-9 else {"-z": 180.0, "+x": 90.0, "-x": -90.0}.get(front, 0.0),
                 "el": float(np.degrees(np.arcsin(d[1] / np.linalg.norm(d)))), "zoom": 1.0}
-    view = {"az": 30.0, "el": 15.0, "zoom": 1.0} | {k: float(v) for k, v in (view or {}).items() if v is not None}
+    view = {"az": 30.0, "el": 15.0, "zoom": 1.0} | {k: float(v) for k, v in (view or {}).items() if v is not None and k != "target"} | {k: v for k, v in (view or {}).items() if k == "target" and v}
     view["zoom"] = float(np.clip(view["zoom"], 0.25, 20))
     d = direction(view["az"], view["el"])
     a = np.radians(view["az"])
@@ -90,7 +91,9 @@ def _camera(view, front, play, X, mark):
     cam.r, cam.u = np.array([np.cos(a), 0, -np.sin(a)]), up      # also from right above, where Camera picks its own way up
     # as the viewer frames it: whole from any side, so turning never changes its size
     cam.half = whole(P) * 1.08 / 2 / view["zoom"]
-    if mark and view["zoom"] > 1:
+    if view.get("target"):              # what the person looked at: an offset in shares of how far off the whole is seen from
+        cam.c = cam.c + np.asarray(view["target"], float) * whole(P) * 1.08 / 2 / np.tan(np.radians(FOV / 2))
+    elif mark and view["zoom"] > 1:
         s = "before" if mark.get("side") == "before" and "before" in play else "now" if "now" in play else next(iter(play))
         cam.c = np.mean([_posed(play[s], X[s], np.asarray(q["at"], float))[0] for q in mark["spots"]], 0)
     return cam, view
@@ -115,21 +118,23 @@ def _tile(p: Play, X, cam, size, side, heat, at, marks, opened):
     yy, xx = np.nonzero(hit)
     yy, xx = yy // DOT, xx // DOT
     grain = BAYER[yy & 3, xx & 3]
-    note, plane, kind = "", None, None
+    note, plane, kind, diff = "", None, None, False
     if heat:
         kind = heat["kind"]
-        if heat.get(side):
-            T, M, planes = read_heat(Path(heat[side]).read_bytes())
+        diff = bool(heat.get("compare"))          # better or worse: one plane, of both sides, in the now's file
+        if heat.get("now" if diff else side):
+            T, M, planes = read_heat(Path(heat["now" if diff else side]).read_bytes(), diff)
             if T == p.triangles and kind in planes:
                 plane = planes[kind][row_of(at, M, bool(heat.get("worst")))]
-        note = f", {kind}{' (worst in the clip)' if heat.get('worst') else ''}" if plane is not None else f", {kind} is not measured"
+        said = " better (blue) or worse (red)" if diff else ""
+        note = f", {kind}{said}{' (worst in the clip)' if heat.get('worst') and not diff else ''}" if plane is not None else f", {kind} is not measured"
     if heat:
         col = np.tile(COLOUR["grey"][0], (len(t), 1))
     else:
         col = _paint(p, t, b)
     glow = np.full((len(t), 1), SHAPE if heat else 0.0)
     if plane is not None:
-        s = strength(kind, plane)[t]
+        s = (change_strength(plane) if diff else strength(kind, plane))[t]
         on = grain < cover(s)
         for tone, sign in (("warm", 1), ("cold", -1)):
             for strong in (0, 1):
@@ -139,7 +144,10 @@ def _tile(p: Play, X, cam, size, side, heat, at, marks, opened):
     rest = np.einsum("pk,pkj->pj", b, p.V[p.F[t]])
     here = [m for m in marks if m.get("side", "both") in ("both", side)]
     for m in sorted(here, key=lambda m: m is opened):
-        d = np.min([np.linalg.norm(rest - s["at"], axis=1) / s["r"] for s in m["spots"]], 0)
+        d = np.full(len(t), np.inf)
+        for s in m["spots"]:
+            on = np.isin(t, p.reach(s["at"], s["r"]))
+            d[on] = np.minimum(d[on], np.linalg.norm(rest[on] - s["at"], axis=1) / s["r"])
         e = paint_at(d)
         if plane is not None:               # over heat a rim, dotted or drawn through: what it points at stays to be seen
             step = 2 * cam.half / size * DOT / (0.4 * min(s["r"] for s in m["spots"]))

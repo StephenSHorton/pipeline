@@ -1,7 +1,7 @@
 // A slot's heat file as the picture the skin's material reads (docs/decisions.md D79): one byte a triangle and moment.
 import * as THREE from "three";
 import type { HeatKind } from "../../../api/contract";
-import { type HeatFile, parseHeat, rowOf } from "./rules";
+import { CHANGE, type HeatFile, KIND, parseHeat, rowOf, startOf } from "./rules";
 
 /** Numbers in a picture as wide as this: `texelFetch(i % width, i / width)`. */
 const WIDE = 2048;
@@ -28,12 +28,15 @@ export function between(at: number, moments: number, worst: boolean, kind: HeatK
   return { a, b: a + 1, mix: Math.min(1, Math.max(0, at * moments - a)) };
 }
 
+/** How a picture's bytes are read: from a middle both ways or from nothing up, and where its scale starts to show. */
+export const scaleOf = (kind: HeatKind, change: boolean): { signed: boolean; start: number } => (change ? { signed: true, start: CHANGE.start } : { signed: KIND[kind].signed, start: startOf(kind) });
+
 export class Heat {
   private file: HeatFile | null = null;
   private bytes: ArrayBuffer | null = null;
-  private made = new Map<HeatKind, THREE.DataTexture>();
+  private made = new Map<string, THREE.DataTexture>();
 
-  constructor(private triangles: number) {}
+  constructor(readonly triangles: number) {}
 
   /** A file that is of another skin, or cannot be read, is none. */
   set(bytes: ArrayBuffer | null) {
@@ -52,11 +55,13 @@ export class Heat {
     return this.file?.moments ?? 0;
   }
 
-  picture(kind: HeatKind): THREE.DataTexture | null {
-    const plane = this.file?.planes[kind];
+  /** `change`: where it got better or worse, instead of how it is. */
+  picture(kind: HeatKind, change = false): THREE.DataTexture | null {
+    const plane = this.file?.[change ? "changes" : "planes"][kind];
     if (!plane) return null;
-    let t = this.made.get(kind);
-    if (!t) this.made.set(kind, (t = table(plane, 1)));
+    const key = `${kind} ${change}`;
+    let t = this.made.get(key);
+    if (!t) this.made.set(key, (t = table(plane, 1)));
     return t;
   }
 

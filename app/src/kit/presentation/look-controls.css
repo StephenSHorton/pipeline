@@ -1,5 +1,6 @@
 .prk {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   flex: none;
@@ -35,6 +36,13 @@
 }
 .prk-heat {
   display: flex;
+  align-items: center;
+}
+/* as wide for every kind, and for none */
+.prk-room {
+  flex: none;
+  width: 180px;
+  margin-left: 10px;
 }
 .prk-heat .prs-tog {
   border-start-end-radius: 0;
@@ -77,18 +85,18 @@
 .prk-key {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 10px;
+  gap: 6px;
+  font-size: 11px;
   font-weight: 400;
   white-space: nowrap;
   color: var(--ink-2);
 }
 .prk-ramp {
   display: flex;
-  height: 8px;
+  height: 12px;
 }
 .prk-ramp i {
-  width: 6px;
+  width: 10px;
   background: var(--grey);
 }
 .prk-ramp i[data-d="25"] {

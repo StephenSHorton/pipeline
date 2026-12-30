@@ -11,12 +11,12 @@ import numpy as np
 
 from explain_measure import LEAST, MOST, joints, where
 from explain_play import NotMeasured, Play
-from explain_rules import KIND, LIMITS, far, read_heat, row_of, value_of
+from explain_rules import KIND, LIMITS, far, read_heat, value_of
 from muscle_contact import closest
 
 NEAR = 0.1              # of the size: a point farther than this from the skin is not on it
 USUAL = 0.06            # of the size: a point's reach when none is given
-WAYS = ("at", "spots", "bone", "worst")
+WAYS = ("at", "spots", "bone", "worst", "changed")
 KINDS = ", ".join(KIND)
 
 
@@ -101,13 +101,16 @@ def place(it: Item, m: dict) -> dict:
     elif way == "bone":
         spots = [_bone(p, given["bone"], r, size)]
     else:
-        w = _worst(it, given, clip)
+        w = _worst(it, given, clip) if way == "worst" else _changed(it, given, clip)
         spots, at = [{"at": w["spot"]["at"], "r": r or w["spot"]["r"]}], w["at"] if at is None else at
         if given.get("side") == "before" and it.play("before"):
             p = it.play("before")
-    bones, words = (w["bones"], w["place"]) if way == "worst" else where(p, within(p, spots), np.asarray(spots[0]["at"], float))
+    there = numbers(it, spots, clip)
+    if way == "changed":                # the change it is about, not the worst of another kind beside it
+        there[given["changed"]] = {"before": w["before"], "now": w["now"]}
+    bones, words = (w["bones"], w["place"]) if way in ("worst", "changed") else where(p, within(p, spots), np.asarray(spots[0]["at"], float))
     return {"spots": spots, "clip": clip, "at": at, "view": m.get("view") or view_of(p, spots, clip, at or 0.0),
-            "place": words, "bones": bones, "numbers": numbers(it, spots, clip, at)}
+            "place": words, "bones": bones, "numbers": there}
 
 
 def _number(x) -> bool:
@@ -215,19 +218,43 @@ def _worst(it: Item, given: dict, clip) -> dict:
     return worst[nth - 1]
 
 
+def _changed(it: Item, given: dict, clip) -> dict:
+    """The nth place where a map changed the most."""
+    kind, nth = given["changed"], given.get("nth", 1)
+    can = [k for k in KIND if k != "moved"]
+    if kind not in can:
+        raise Unplaced(f"{kind} has no change of its own; there is {', '.join(can)}", can)
+    if not isinstance(nth, int) or isinstance(nth, bool) or nth < 1:
+        raise Unplaced("nth counts from 1, the largest change")
+    doc = it.measured()
+    if not doc:
+        raise Unplaced("Nothing is measured of it yet")
+    if doc.get("moved_by") != "point":
+        raise Unplaced("Places are compared only when before and now are one mesh, with the same triangles; name a worst place of each side", ["worst"])
+    c = it.clip(clip)
+    if not c:
+        raise Unplaced(f"{clip or 'It'} is not measured" + (" yet" if doc.get("state") != "ready" else ""), [x["clip"] for x in doc["clips"] if x["clip"]])
+    there = (c.get("changed") or {}).get(kind)
+    if there is None:
+        raise Unplaced(f"{kind.capitalize()} was not measured on both sides", list(c.get("changed") or {}))
+    if nth > len(there):
+        many = {0: "no place changed enough to name", 1: "one place changed"}.get(len(there), f"{len(there)} places changed")
+        raise Unplaced(f"{kind.capitalize()}: {many}", list(range(1, len(there) + 1)))
+    return there[nth - 1]
+
+
 def within(p: Play, spots: list[dict]) -> np.ndarray:
-    """The triangles whose middle is in a spot, or the one nearest the first."""
-    d = np.min([np.linalg.norm(p.C - s["at"], axis=1) / s["r"] for s in spots], 0)
-    t = np.where(d <= 1)[0]
+    """The triangles whose middle is in a spot that reaches them, or the one nearest the first."""
+    t = np.unique(np.concatenate([k[np.linalg.norm(p.C[k] - s["at"], axis=1) <= s["r"]] for s in spots for k in [p.reach(s["at"], s["r"])]]))
     if len(t):
         return t
     q, _ = closest(np.repeat(np.asarray(spots[0]["at"], float)[None], len(p.F), 0), p.V[p.F])
     return np.array([np.argmin(np.linalg.norm(q - spots[0]["at"], axis=1))])
 
 
-def numbers(it: Item, spots, clip, at) -> dict:
-    """{kind: {before, now}}: the value furthest from nothing in the spots at that moment (or over the clip). As for
-    the worst places, slivers count only where there is nothing else."""
+def numbers(it: Item, spots, clip) -> dict:
+    """{kind: {before, now}}: the value furthest from nothing in the spots over the clip, as `most` is of the whole skin: two walks need not
+    be at the same step at one moment. As for the worst places, slivers count only where there is nothing else."""
     out = {}
     c = it.clip(clip)
     for side in ("before", "now"):
@@ -238,7 +265,7 @@ def numbers(it: Item, spots, clip, at) -> dict:
         t = within(p, spots)
         t = t if p.thin[t].all() else t[~p.thin[t]]
         for kind, plane in h[1].items():
-            v = plane[row_of(at or 0.0, h[0], at is None), t]
+            v = plane[-1, t]
             out.setdefault(kind, {"before": None, "now": None})[side] = v[np.argmax(far(kind, v))]
     return {k: out[k] for k in KIND if k in out}
 

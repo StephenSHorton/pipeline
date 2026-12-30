@@ -11,10 +11,10 @@ import { type Posed, posable, poseRow, standRow } from "../pose";
 import { Brush } from "./brush";
 import { around, facing, FLIGHT_MS, lookingAt, onTheWay, seenFrom, zoomFor } from "./flight";
 import { Ghost } from "./ghost";
-import { between, Heat, table } from "./heat";
-import { listsOf, type Reach, reachOf } from "./paint";
+import { between, Heat, scaleOf, table } from "./heat";
+import { Joined, listsOf, type Reach, reachOf } from "./paint";
 import { paintUniforms, takePaint } from "./patch";
-import { KIND, paints, startOf } from "./rules";
+import { paints } from "./rules";
 import { Bones, type Joint, jointsOf, Trails } from "./skeleton";
 import { readySkin, REST, type Skin } from "./skin";
 import { type On, Surface } from "./surface";
@@ -28,6 +28,7 @@ type Stand = { surface: Surface; on: On; far: boolean };
 type Slot = {
   posed: Posed;
   skin: Skin;
+  joined: Joined;
   joints: Joint[];
   uniforms: ReturnType<typeof paintUniforms>;
   paintOn: (on: boolean) => void;
@@ -141,7 +142,7 @@ export class Explain implements ExplainView {
       const uniforms = paintUniforms();
       uniforms.xpTriangles.value = skin.triangles;
       const paintOn = takePaint(new Set(skin.meshes.flatMap((m) => m.material)), uniforms);
-      made = { posed, skin, joints, uniforms, paintOn, heat: new Heat(skin.triangles), marks: [], tables: [], whole: skin.meshes.map((m) => new Surface(m)), shown: new Map(), bones: null, trails: null, stamp: ++stamps, hidden: new Map() };
+      made = { posed, skin, joined: new Joined(skin.rest), joints, uniforms, paintOn, heat: new Heat(skin.triangles), marks: [], tables: [], whole: skin.meshes.map((m) => new Surface(m)), shown: new Map(), bones: null, trails: null, stamp: ++stamps, hidden: new Map() };
     } catch {
       return words();
     }
@@ -224,6 +225,12 @@ export class Explain implements ExplainView {
     this.dress();
   }
 
+  /** The heat a slot shows: its own file's, or for better and worse the now's, on both. */
+  private heatOf(slot: number): { heat: Heat; compare: boolean } {
+    const { compare } = this.layers;
+    return { heat: this.slots[compare ? slot | 1 : slot]?.heat ?? this.slots[slot]!.heat, compare };
+  }
+
   setMarks(row: number, marks: Paint[]) {
     const with_ = marks.filter((m) => m.spots.length);
     if (JSON.stringify(with_) === JSON.stringify(this.marks[row])) return;
@@ -262,7 +269,7 @@ export class Explain implements ExplainView {
     s.marks = [...this.marks[row]!, ...wet].filter((m) => paints(m, side)).map((paint): Put => {
       const was = old.get(paint.key);
       if (was && JSON.stringify(was.paint.spots) === JSON.stringify(paint.spots)) return { ...was, paint };
-      return { paint, reach: reachOf(paint.spots, s.skin.rest), stands: new Map() };
+      return { paint, reach: reachOf(paint.spots, s.joined), stands: new Map() };
     });
     s.hidden.clear();
     this.list(slot);
@@ -288,13 +295,16 @@ export class Explain implements ExplainView {
     this.slots.forEach((s, i) => {
       if (!s) return;
       const u = s.uniforms;
-      const picture = heat && s.heat.picture(heat);
+      const from = this.heatOf(i);
+      const same = from.heat.triangles === s.skin.triangles;
+      const picture = heat && same && from.heat.picture(heat, from.compare);
       u.xpHeat.value = picture || null;
       u.xpHot.value = !!picture;
       if (heat && picture) {
-        u.xpSigned.value = KIND[heat].signed;
-        const { a, b, mix } = between(this.at[i >> 1]!, s.heat.moments, worst, heat);
-        u.xpRows.value.set(a, b, mix, startOf(heat));
+        const { signed, start } = scaleOf(heat, from.compare);
+        u.xpSigned.value = signed;
+        const { a, b, mix } = between(this.at[i >> 1]!, from.heat.moments, worst, heat);
+        u.xpRows.value.set(a, b, mix, start);
       }
       // what is being painted is seen also with the marks off
       u.xpMarked.value = s.marks.length > 0 && (marks || this.wet?.row === i >> 1);
@@ -328,15 +338,16 @@ export class Explain implements ExplainView {
     const [before, now] = [this.slots[row * 2] ?? null, this.slots[row * 2 + 1] ?? null];
     const at = poseRow(before?.posed ?? null, now?.posed ?? null, this.clips[row]!, this.opts.clock());
     const { heat, worst, bones, trails } = this.layers;
-    for (const s of [before, now]) {
+    for (const [k, s] of [before, now].entries()) {
       if (!s) continue;
       if (at !== this.at[row]) s.stamp = ++stamps;
       s.posed.prepared.model.updateWorldMatrix(true, true);
       if (bones) s.bones?.follow();
       if (trails) s.trails?.made.follow(s.posed.prepared.model.position);
       if (heat && s.uniforms.xpHot.value) {
-        const { a, b, mix } = between(at, s.heat.moments, worst, heat);
-        s.uniforms.xpRows.value.set(a, b, mix, startOf(heat));
+        const from = this.heatOf(row * 2 + k);
+        const { a, b, mix } = between(at, from.heat.moments, worst, heat);
+        s.uniforms.xpRows.value.set(a, b, mix, scaleOf(heat, from.compare).start);
       }
     }
     this.at[row] = at;
@@ -369,7 +380,7 @@ export class Explain implements ExplainView {
     for (const f of surfaces) f.follow(s.stamp);
   }
 
-  private hit(slot: number, x: number, y: number): Place | null {
+  private hit(slot: number, x: number, y: number): { at: Place; triangle: number } | null {
     const s = this.slots[this.stage.shows!(slot)];
     if (!s) return null;
     // a clip or a clock that has moved on since the last frame
@@ -378,16 +389,16 @@ export class Explain implements ExplainView {
     if (!ray) return null;
     const surfaces = this.surfaces(s);
     this.follow(s, surfaces);
-    let [far, place]: [number, Place | null] = [Infinity, null];
+    let [far, place]: [number, { at: Place; triangle: number } | null] = [Infinity, null];
     for (const f of surfaces) {
       const h = f.meet(ray.origin.toArray() as Place, ray.direction.toArray() as Place, far);
-      if (h) [far, place] = [h.far, f.restAt(h)];
+      if (h) [far, place] = [h.far, { at: f.restAt(h), triangle: f.number(h.tri) }];
     }
     return place;
   }
 
   placeAt(slot: number, x: number, y: number): Place | null {
-    return this.hit(slot, x, y);
+    return this.hit(slot, x, y)?.at ?? null;
   }
 
   markAt(slot: number, x: number, y: number): string | null {
@@ -400,12 +411,16 @@ export class Explain implements ExplainView {
       .sort((a, b) => a.d - b.d)[0];
     if (near) return near.t.key;
     const s = this.slots[this.stage.shows!(slot)];
-    const p = s?.marks.length ? this.hit(slot, x, y) : null;
-    if (!p) return null;
+    const on = s?.marks.length ? this.hit(slot, x, y) : null;
+    if (!on) return null;
+    const p = on.at;
     let best: { key: string; r: number } | null = null;
     // of paint over paint the smaller patch: the larger can be pressed beside it
     for (const { paint } of s!.marks)
-      for (const { at, r } of paint.spots) if (paint.key !== WET && Math.hypot(p[0] - at[0], p[1] - at[1], p[2] - at[2]) < r && r < (best?.r ?? Infinity)) best = { key: paint.key, r };
+      for (const spot of paint.spots) {
+        const { at, r } = spot;
+        if (paint.key !== WET && r < (best?.r ?? Infinity) && Math.hypot(p[0] - at[0], p[1] - at[1], p[2] - at[2]) < r && s!.joined.paints(spot, on.triangle)) best = { key: paint.key, r };
+      }
     return best?.key ?? null;
   }
 
@@ -477,8 +492,8 @@ export class Explain implements ExplainView {
   }
 
   view(): MarkView {
-    const { az, el, dist } = this.stage.camState;
-    return { az, el, zoom: 1 / dist };
+    const { az, el, dist, target } = this.stage.camState;
+    return { az, el, zoom: 1 / dist, target: [...target] };
   }
 
   private aspect(row: number): number {
@@ -490,6 +505,10 @@ export class Explain implements ExplainView {
     const s = this.slots[row * 2 + (side === "before" ? 0 : 1)] ?? this.slots[row * 2 + 1] ?? this.slots[row * 2];
     const fit = this.fits[row]!;
     if (!s || !fit.length || !spots.length) return;
+    if (view?.target) {
+      const { az, el, zoom, target } = view;
+      return this.fly(() => ({ az, el, dist: 1 / zoom, target }));
+    }
     this.pose(row);
     this.follow(s, s.whole);
     const mean: Place = [0, 0, 0];
@@ -529,6 +548,13 @@ export class Explain implements ExplainView {
     const to = goal;
     // worked out again on the way: the row may be given the whole stage while the camera flies
     return this.fly(() => lookingAt(mean, to, fit, this.aspect(row)));
+  }
+
+  shape(row: number): number | null {
+    const fit = this.fits[row]!;
+    if (!fit.length) return null;
+    const across = (k: number) => Math.max(...fit.map((p) => p[k]!)) - Math.min(...fit.map((p) => p[k]!));
+    return across(0) / (across(1) || 1);
   }
 
   home() {
@@ -589,10 +615,11 @@ export class Explain implements ExplainView {
 function patch(s: Slot, spots: Spot[], most: number): Place[] {
   const out: Place[] = [];
   let first = 0;
+  const { tris } = reachOf(spots, s.joined);
   for (const f of s.whole) {
-    const { tris } = reachOf(spots, s.skin.rest.subarray(first * 9, (first + f.triangles) * 9));
+    const start = first;
     first += f.triangles;
-    for (const tri of tris)
+    for (const tri of tris.filter((t) => t >= start && t < first).map((t) => t - start))
       for (const share of [[1 / 3, 1 / 3, 1 / 3], [0.8, 0.1, 0.1], [0.1, 0.8, 0.1], [0.1, 0.1, 0.8]] as On["share"][]) {
         const p = f.restAt({ tri, share });
         if (spots.some(({ at, r }) => Math.hypot(p[0] - at[0], p[1] - at[1], p[2] - at[2]) < r * 0.8)) out.push(f.posedAt({ tri, share }));

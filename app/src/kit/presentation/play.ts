@@ -81,6 +81,12 @@ export function run(clock: { current: number }, speed: Speed, draw: () => void, 
   return () => frames.cancel(id);
 }
 
+/** Before over now instead of beside it: when a model `shape` times as wide as high is drawn larger so. */
+export function stackedIn(width: number, height: number, shape: number): boolean {
+  const larger = (w: number, h: number) => Math.min(w / shape, h);
+  return larger(width, (height - ROW_GAP) / 2) > larger((width - ROW_GAP) / 2, height);
+}
+
 export const ROW_GAP = 8;
 /** Three rows fit; more scroll. */
 export const ROWS_IN_SIGHT = 3;

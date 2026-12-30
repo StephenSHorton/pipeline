@@ -1,7 +1,8 @@
 //! The app's commands over HTTP on 127.0.0.1 (D33): the dev bridge (`src/bin/bridge.rs`) and the app window (the Tauri
 //! shell) both serve them from here, from the one command table in [`crate::api`].
 //!
-//!   GET  /api                 every command, the event channels and the recipes (`api::index`)
+//!   GET  /api                 every command in a line, the event channels and what there are recipes for (`api::index`)
+//!   GET  /api/recipes         the order of calls for common asks
 //!   GET  /api/<command>       one command's long help
 //!   POST /api/<command>       JSON arguments in, JSON result out; a refusal is status 400 `{"error", "valid"}`
 //!   GET  /api/file?rel=R[&asset=DIR]  a file inside the open asset folder (or inside DIR)
@@ -26,6 +27,8 @@ use crate::service::Service;
 use crate::show::ShowRequest;
 use crate::versions::VersionEvent;
 use serde_json::{Value, json};
+use std::net::SocketAddr;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
@@ -279,7 +282,54 @@ fn base_url(req: &Request) -> String {
 }
 
 /// The routes that are not commands: `GET /api/<name>` never reads them as one.
-pub const ROUTES: [&str; 3] = ["file", "events", "upload"];
+pub const ROUTES: [&str; 4] = ["file", "events", "upload", "recipes"];
+
+thread_local! {
+    /// The connection of the request this thread answers, while a command waits for it.
+    static CALLER: std::cell::RefCell<Option<OwnedFd>> = const { std::cell::RefCell::new(None) };
+}
+
+/// A hold of our own on the connection from `peer`, on this process's port `port`. tiny_http has it and does not say which it is.
+fn connection(peer: SocketAddr, port: u16) -> Option<OwnedFd> {
+    // SAFETY: only asks how many files there may be, and what each is
+    let most = unsafe { libc::getdtablesize() }.clamp(0, 4096);
+    (0..most).find_map(|fd| {
+        let name =
+            |ask: unsafe extern "C" fn(i32, *mut libc::sockaddr, *mut libc::socklen_t) -> i32| {
+                let mut a: libc::sockaddr_in = unsafe { std::mem::zeroed() };
+                let mut n = size_of::<libc::sockaddr_in>() as libc::socklen_t;
+                // SAFETY: `a` is as large as `n` says
+                let ok = unsafe { ask(fd, (&raw mut a).cast(), &raw mut n) } == 0;
+                (ok && i32::from(a.sin_family) == libc::AF_INET).then(|| u16::from_be(a.sin_port))
+            };
+        if name(libc::getpeername)? != peer.port() || name(libc::getsockname)? != port {
+            return None;
+        }
+        // SAFETY: a new descriptor of the same connection, this one's to close
+        let own = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 0) };
+        (own >= 0).then(|| unsafe { OwnedFd::from_raw_fd(own) })
+    })
+}
+
+/// Whether the program this thread answers has hung up (a stopped curl). False when that cannot be told.
+pub fn caller_gone() -> bool {
+    CALLER.with_borrow(|c| {
+        c.as_ref().is_some_and(|c| {
+            let mut b = 0u8;
+            // SAFETY: looks at one byte and leaves it there; never waits
+            let n = unsafe {
+                libc::recv(
+                    c.as_raw_fd(),
+                    (&raw mut b).cast(),
+                    1,
+                    libc::MSG_PEEK | libc::MSG_DONTWAIT,
+                )
+            };
+            let e = std::io::Error::last_os_error().kind();
+            n == 0 || (n < 0 && e == std::io::ErrorKind::ConnectionReset)
+        })
+    })
+}
 
 fn handle(mut req: Request, svc: &Service, ctx: &Ctx) {
     if !allowed(header(&req, "Host"), header(&req, "Origin")) {
@@ -305,6 +355,7 @@ fn handle(mut req: Request, svc: &Service, ctx: &Ctx) {
         (Method::Get, "/api") | (Method::Get, "") => {
             json_response(200, &api::index(&base_url(&req), ctx))
         }
+        (Method::Get, "/api/recipes") => json_response(200, &api::recipes()),
         (Method::Get, "/api/file") => {
             let rel = query(&url, "rel").unwrap_or_default();
             let read = match query(&url, "presentation") {
@@ -373,7 +424,14 @@ fn handle(mut req: Request, svc: &Service, ctx: &Ctx) {
                     ))
                 }),
             };
-            match args.and_then(|a| api::dispatch(&p[5..], &a, svc, ctx)) {
+            if &p[5..] == "wait_presentation" {
+                let port = header(&req, "Host").and_then(|h| h.rsplit(':').next()?.parse().ok());
+                let caller = req.remote_addr().zip(port);
+                CALLER.set(caller.and_then(|(peer, port)| connection(*peer, port)));
+            }
+            let done = args.and_then(|a| api::dispatch(&p[5..], &a, svc, ctx));
+            CALLER.set(None);
+            match done {
                 Ok(v) => json_response(200, &v),
                 Err(r) => json_response(400, &r.to_json()),
             }

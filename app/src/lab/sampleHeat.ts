@@ -1,21 +1,44 @@
 // SAMPLE measurements for the lab's presentation (docs/decisions.md D79): made up to look like stages/edit/explain.py's, on the lab's
 // own models, so every heat map, curve and worst place has something to show with no core and no Python. None of it is measured.
-import type { HeatKind, Measured, MeasuredClip, MeasuredKind, MeasuredSide, Side } from "../api/contract";
-import { KIND, KINDS, startOf } from "../kit/presentation/explain/rules";
+import type { ChangedPlace, HeatKind, Measured, MeasuredClip, MeasuredKind, MeasuredSide, Side } from "../api/contract";
+import { CHANGE, KIND, KINDS, startOf } from "../kit/presentation/explain/rules";
 
 const MOMENTS = 48;
 /** The walker's boxes in the order of its triangles, twelve each: hips, chest, neck, head and four legs. */
 const BOXES = 8;
 
-/** A heat file's bytes; the last row of each plane is made here. */
-export function heatFile(triangles: number, moments: number, kinds: Partial<Record<HeatKind, (triangle: number, at: number) => number>>): ArrayBuffer {
-  const list = KINDS.filter((k) => kinds[k]);
+type Values = Partial<Record<HeatKind, (triangle: number, at: number) => number>>;
+/** A heat file's bytes; the last row of each plane is made here. `before`: the same skin's before, for the planes of better and worse. */
+export function heatFile(triangles: number, moments: number, kinds: Values, before?: Values): ArrayBuffer {
+  const own = KINDS.filter((k) => kinds[k]);
+  const both = own.filter((k) => k !== "moved" && before?.[k]);
+  const list = [...own, ...both];
   const size = triangles * (moments + 1);
   const out = new Uint8Array(32 + size * list.length);
   const v = new DataView(out.buffer);
   v.setUint32(0, 0x50484541, false);
   [1, triangles, moments, list.length].forEach((n, i) => v.setUint32(4 + i * 4, n, true));
-  list.forEach((kind, p) => {
+  /** How far a value is along its scale, 0 to 1, from where it starts to show. */
+  const along = (kind: HeatKind, x: number) => {
+    const { signed, full } = KIND[kind];
+    const [far, from] = [signed ? Math.abs(Math.log(x)) / Math.log(full) : x / full, startOf(kind)];
+    return Math.max(0, far - from) / (1 - from);
+  };
+  both.forEach((kind, i) => {
+    const p = own.length + i;
+    out[20 + p] = CHANGE.code + KIND[kind].code;
+    for (let t = 0; t < triangles; t++) {
+      let [b, n] = [0, 0];
+      const put = (m: number, x: number) => (out[32 + size * p + m * triangles + t] = 128 + Math.round(127 * Math.max(-1, Math.min(1, x))));
+      for (let m = 0; m < moments; m++) {
+        const [was, is] = [along(kind, before![kind]!(t, m / moments)), along(kind, kinds[kind]!(t, m / moments))];
+        put(m, is - was);
+        [b, n] = [Math.max(b, was), Math.max(n, is)];
+      }
+      put(moments, n - b);
+    }
+  });
+  own.forEach((kind, p) => {
     const { code, signed, full } = KIND[kind];
     out[20 + p] = code;
     const plane = out.subarray(32 + size * p, 32 + size * (p + 1));
@@ -84,7 +107,15 @@ const walkSide = (side: Side): MeasuredSide => ({
   missing: {},
 });
 
-const walk: MeasuredClip = { clip: "Walk", moments: MOMENTS, before: walkSide("before"), now: walkSide("now") };
+const [old, fresh] = [walkSide("before"), walkSide("now")];
+/** Each box's largest value before and now, the largest change first. */
+const changedIn = (kind: HeatKind): ChangedPlace[] =>
+  old.kinds[kind]!.worst.map((w): ChangedPlace => {
+    const box = BONES.indexOf(w.bones[0]!);
+    const now = Math.max(...Array.from({ length: MOMENTS * 12 }, (_, i) => WALK.now[kind](box * 12 + (i % 12), Math.floor(i / 12) / MOMENTS)));
+    return { better: now < w.value, before: w.value, now, at: w.at, spot: w.spot, bones: w.bones, place: w.place };
+  });
+const walk: MeasuredClip = { clip: "Walk", moments: MOMENTS, before: old, now: fresh, changed: Object.fromEntries((["stretch", "twitch", "folded"] as const).map((k) => [k, changedIn(k)])) };
 
 /** The sample presentation's three items: a walk measured, one still being measured, one that could not be. */
 export const SAMPLE_MEASURED: Measured[] = [
@@ -96,5 +127,5 @@ export const SAMPLE_MEASURED: Measured[] = [
 /** The heat files those name, for the lab's `load`. */
 export const SAMPLE_HEAT: Record<string, ArrayBuffer> = {
   "sample.before.heat": heatFile(BOXES * 12, MOMENTS, WALK.before),
-  "sample.now.heat": heatFile(BOXES * 12, MOMENTS, WALK.now),
+  "sample.now.heat": heatFile(BOXES * 12, MOMENTS, WALK.now, WALK.before),
 };

@@ -221,11 +221,11 @@ opening `heat`. The core runs `stages/edit/explain.py` in the background, one pr
 with it when the presentation is read again. A measuring that failed is not tried again until the app starts again or its checkout or Python is set to
 something else. `present.json` also keeps the marks, what was said, and the log of what the person did.
 
-- An agent's loop: `present`, `measure_presentation`, `mark_presentation`, `look_presentation`, `wait_presentation`, `say_presentation`, then
-  `present` with `replace` for the next round. The recipe is in `GET /api`; each one's help says the rest.
+- An agent's loop: `present`, `measure_presentation`, `change_presentation` (what the numbers say), `mark_presentation`, `look_presentation`, `wait_presentation`, `say_presentation`, then
+  `present` with `replace` for the next round. The recipe is in `GET /api/recipes`; each one's help says the rest.
 - The person's side is `person_mark`, `person_say`, `person_change` and `person_answer`: the window's `invoke`, and the dev bridge for the
   browser. The app window's listener refuses them, and no agent may sign as "You".
-- `replace` keeps the earlier round, read only. The person's marks that are not done go along to an item of the same name; one whose item is gone becomes a line of
+- `replace` keeps the earlier round, read only; the screen sends what was begun there to the newest (`src/screens/rounds.ts`). The person's marks that are not done go along to an item of the same name; one whose item is gone becomes a line of
   talk.
 - A mark's `heat` is the map it is about. Its numbers may be past the scale's end: those are in `<item>-<side>.<clip>.heat.npz` beside the heat file, read by explain.py only, never served.
 - Limits (marks, spots, lengths, the log) are in `explain.json`.
@@ -303,9 +303,9 @@ open, at port 7417 or the next free one, and writes `{url, pid, started}` to `se
 when it quits); `pipeline api` prints that URL (exit 1 when the app is not open). The dev bridge serves the same commands
 on its `--port`. Both come from one command table, `core/src/api.rs` (`http.rs` serves it):
 
-- `GET /api`: every command with its arguments as JSON Schema, what it returns, an example and whether it changes a model;
-  the event channels; recipes (the order of calls for "open a mouth", "find a hinge", "rig a four-legged animal", "add a
-  clip", "save and show", "show the person before and now"). `GET /api/<name>`: one command's long help and refusals.
+- `GET /api`: every command in one line, the event channels, and what there are recipes for. `GET /api/<name>`: one command's arguments
+  as JSON Schema, what it returns, an example, whether it changes a model, its long help and refusals. `GET /api/recipes`: the order of
+  calls for "open a mouth", "find a hinge", "rig a four-legged animal", "add a clip", "save and show", "show the person before and now".
 - `POST /api/<name>` with a JSON object. A refusal is status 400 `{"error", "valid"}`: a wrong type, a value outside its
   list or range, a missing or **unknown** argument, an unknown name; `valid` lists what would have been accepted. A refused
   call changes nothing. A null for an optional argument is the same as leaving it out. A body that is not JSON is refused.
@@ -365,7 +365,7 @@ other readers, never opened in s&box). A rigged version saved before that has no
 | `show` | App | `args`, `asset`, `before`, `by`, `cwd`, `now` | everywhere | Ask to show the person two versions side by side (waits while they type a note) |
 | `pending_show` | App | none | everywhere | Show requests not yet dismissed |
 | `dismiss_show` | App | **`id`** | everywhere | Dismiss a show request |
-| `present` | App | `ask`, `by`, `heat`, **`items`**, `replace`, **`title`** | everywhere | Put models in front of the person: before and now side by side, playing their clip together (waits while they type a note) |
+| `present` | App | `ask`, `by`, `compare`, `heat`, **`items`**, `replace`, **`title`** | everywhere | Put models in front of the person: before and now side by side, playing their clip together (waits while they type a note) |
 | `pending_presentations` | App | none | everywhere | Presentations the person has not opened yet |
 | `read_presentation` | App | **`id`** | everywhere | One presentation; its models are GET /api/file?presentation=<id>&rel=<file> |
 | `dismiss_presentation` | App | **`id`** | everywhere | A presentation was opened, or is not wanted now: it no longer waits |
@@ -374,8 +374,9 @@ other readers, never opened in s&box). A rigged version saved before that has no
 | `measure_presentation` | Presentations | `clip`, `curves`, **`id`**, `item`, `seconds` | everywhere | What changed, in numbers: stretch, moved, twitch and folded, before and now, with the worst places |
 | `mark_presentation` | Presentations | `add`, `by`, `change`, **`id`**, `remove` | everywhere | Paint marks on the models with words, change or remove your own: the person sees them at once |
 | `say_presentation` | Presentations | `by`, `done`, **`id`**, `mark`, **`text`** | everywhere | Say something in a presentation: under a mark, or in general |
+| `change_presentation` | Presentations | `ask`, `by`, `compare`, `heat`, **`id`**, `items` | everywhere | Set or change an item's line, a question, or the heat map it opens with, while the person looks at it |
 | `wait_presentation` | Presentations | `after`, **`id`**, `seconds` | everywhere | Wait until the person says something: new marks, replies, answers |
-| `look_presentation` | Presentations | `at`, `clip`, `heat`, **`id`**, `item`, `mark`, `marks`, `sides`, `size`, `view`, `worst` | everywhere | A picture of an item as the person sees it: before and now side by side, with the heat and the paint |
+| `look_presentation` | Presentations | `at`, `clip`, `compare`, `heat`, **`id`**, `item`, `mark`, `marks`, `sides`, `size`, `view`, `worst` | everywhere | A picture of an item as the person sees it: before and now side by side, with the heat and the paint |
 | `person_mark` | Presentations | `at`, `clip`, `heat`, **`id`**, **`item`**, **`side`**, **`spots`**, `text`, `view` | dev bridge only | The person's own mark, painted with the brush |
 | `person_say` | Presentations | **`id`**, `mark`, **`text`** | dev bridge only | The person's own words: under a mark, or in general |
 | `person_change` | Presentations | `done`, **`id`**, **`mark`**, `remove`, `text` | dev bridge only | The person ticks a mark off, or changes or removes one of their own |

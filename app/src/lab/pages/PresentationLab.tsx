@@ -148,13 +148,18 @@ export function PresentationLab() {
           <LookControls {...control} layers={{ ...NO_LAYERS, heat: "stretch", ghost: true, bones: true }} heat={heat} flip={{ on: true, onChange: noop }} brush={{ on: true, onChange: noop }} />
         </div>
       </State>
+      <State name="Controls, better or worse" wide>
+        <div className="vcl lab-wide">
+          <LookControls {...control} layers={{ ...NO_LAYERS, heat: "twitch", compare: true, worst: true }} heat={heat} last="twitch" compares />
+        </div>
+      </State>
       <State name="Controls, still measuring" wide>
         <div className="vcl lab-wide">
           <LookControls {...control} layers={NO_LAYERS} heat={{ kinds: [], coming: true }} last={null} hasMarks={false} />
         </div>
       </State>
       <State name="Heat menu">
-        <div className="lab-up">{menus && <LookControls {...control} layers={{ ...NO_LAYERS, heat: "stretch" }} heat={heat} hasMarks={false} flip={null} brush={null} open="heat" />}</div>
+        <div className="lab-up">{menus && <LookControls {...control} layers={{ ...NO_LAYERS, heat: "stretch" }} heat={heat} compares hasMarks={false} flip={null} brush={null} open="heat" />}</div>
       </State>
       <State name="Layers menu">
         <div className="lab-up">{menus && <LookControls {...control} layers={{ ...NO_LAYERS, bones: true }} heat={{ kinds: [], coming: false }} hasMarks={false} flip={null} brush={null} open="layers" />}</div>
@@ -164,6 +169,7 @@ export function PresentationLab() {
           {KINDS.map((k) => (
             <HeatKey key={k} kind={k} />
           ))}
+          <HeatKey kind="stretch" compare />
         </div>
       </State>
       <State name="Asked">

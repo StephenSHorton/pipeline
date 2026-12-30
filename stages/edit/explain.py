@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 
 import paths  # noqa: F401
-from explain_rules import (BAYER, COLOURS, KIND, LIMITS, cover, encode, far, heat_bytes, paint_at, past_full, read_heat, row_of,  # noqa: F401
+from explain_rules import (BAYER, COLOURS, KIND, LIMITS, change_strength, cover, encode, far, heat_bytes, paint_at, past_full, read_heat, row_of,  # noqa: F401
                            skin_primitives, strength, value_of)
 
 
@@ -152,20 +152,24 @@ def _clip(p: Pair, c: int, out: Path) -> dict:
         for s in play:
             missing[s]["moved"] = f"The other model could not be measured. {next(iter(why.values()))}"
 
+    both = bool(p.same) and len(play) == 2
+
     def side(s):
         if s not in play:
             return {"heat": None, "why": why.get(s, "There is no model"), "triangles": p.count.get(s, 0), "seconds": None, "kinds": {}, "missing": {}}
         name = None
         if values[s]:
             name = f"{p.n}-{s}.{c}.heat"
-            put(out / name, heat_bytes(values[s]))
+            put(out / name, heat_bytes(values[s], values["before"] if both and s == "now" else None))
             more = io.BytesIO()
             np.savez_compressed(more, **past_full(values[s]))
             put(out / f"{name}.npz", more.getvalue())       # for the numbers of a mark; never served
         kinds = {k: X.summary(k, play[s], values[s][k], size, much.get(s) if k == "folded" else None) for k in KIND if k in values[s]}
         return {"heat": name, "why": None, "triangles": play[s].triangles, "seconds": seconds[s], "kinds": kinds, "missing": missing[s]}
 
-    return {"clip": clip, "moments": M, "before": side("before") if p.has_before else None, "now": side("now")}
+    diff = {k: X.changed(k, play["now"], values["before"][k], values["now"][k], size)
+            for k in KIND if both and k != "moved" and all(k in values[s] for s in play)}
+    return {"clip": clip, "moments": M, "before": side("before") if p.has_before else None, "now": side("now"), "changed": diff}
 
 
 def marks(job: dict) -> None:

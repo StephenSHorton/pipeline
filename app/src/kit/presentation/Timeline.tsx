@@ -14,12 +14,16 @@ import "./timeline.css";
 type Props = {
   /** Which row it is about; null: there is no other. */
   name: string | null;
+  /** Every name it may have: its room is the widest one's. */
+  names?: string[];
   seconds: [number | null, number | null];
   steps: number;
   curves: Curve[];
   kind: HeatKind | null;
-  /** This row's marks with a moment. */
+  /** Every row's marks with a moment. */
   marks: Mark[];
+  /** A mark in words, for its sign. */
+  about?: (m: Mark) => string;
   open: string | null;
   clock: RefObject<number>;
   /** It puts here what moves its hand: called after the clock moved. */
@@ -30,7 +34,7 @@ type Props = {
   point?: number;
 };
 
-export function Timeline({ name, seconds: [b, n], steps, curves, kind, marks, open, clock, moved, onScrub, onMark, point }: Props) {
+export function Timeline({ name, names = [], seconds: [b, n], steps, curves, kind, marks, about = (m) => `Mark ${m.n}`, open, clock, moved, onScrub, onMark, point }: Props) {
   const seconds = n || b || 0;
   const box = useRef<HTMLDivElement>(null);
   const share = () => moment(clock.current, b, n);
@@ -73,7 +77,16 @@ export function Timeline({ name, seconds: [b, n], steps, curves, kind, marks, op
 
   return (
     <div className="prl" ref={box} data-curves={curves.length > 0 || undefined}>
-      {name && <span className="prl-name mono">{name}</span>}
+      {name && (
+        <span className="prl-name mono">
+          {name}
+          {names.map((x, i) => (
+            <i key={i} aria-hidden="true">
+              {x}
+            </i>
+          ))}
+        </span>
+      )}
       <div
         className="prl-box"
         onPointerMove={(e) => {
@@ -104,7 +117,7 @@ export function Timeline({ name, seconds: [b, n], steps, curves, kind, marks, op
           ) : null,
         )}
         {marks.map((m, i) => (
-          <SdkButton key={m.id} className="prl-mark" data-who={m.who} data-open={m.id === open || undefined} data-done={m.done || undefined} tabIndex={-1} aria-label={`Mark ${m.n}`} title={`Mark ${m.n}`} style={{ left: `calc(${m.at! * 100}% + ${aside[i]! * 11}px)` }} onClick={() => onMark(m)} />
+          <SdkButton key={m.id} className="prl-mark" data-who={m.who} data-open={m.id === open || undefined} data-done={m.done || undefined} tabIndex={-1} aria-label={about(m)} title={about(m)} style={{ left: `calc(${m.at! * 100}% + ${aside[i]! * 11}px)` }} onClick={() => onMark(m)} />
         ))}
         {over != null && (
           <span className="prl-card mono" aria-hidden="true" style={{ left: `clamp(var(--half), ${over * 100}%, calc(100% - var(--half)))` }}>
@@ -114,6 +127,7 @@ export function Timeline({ name, seconds: [b, n], steps, curves, kind, marks, op
                 {kind === "moved" ? value(c, over) : `${c.side === "before" ? "Before" : "Now"} ${value(c, over)}`}
               </span>
             ))}
+            {curves.length > 0 && kind !== "moved" && <span>of the skin</span>}
           </span>
         )}
       </div>

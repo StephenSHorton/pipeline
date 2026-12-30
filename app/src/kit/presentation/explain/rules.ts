@@ -8,13 +8,16 @@ export const KINDS = ["stretch", "moved", "twitch", "folded"] as const satisfies
 export const KIND: Record<HeatKind, { code: number; signed: boolean; start: number; full: number; unit: string }> = table.kinds;
 export const COLOURS = table.colours as { grey: string; warm: [string, string]; cold: [string, string]; agent: string; person: string };
 export const LIMITS = table.limits;
+export const CHANGE = table.change;
 
 /**
  * A heat file: 32 bytes, then for each kind a plane of (moments + 1) rows of one byte a triangle. Row k is the moment
  * k / moments of the clip; the last row is every triangle's worst over the clip.
+ * The now's file of two models of one mesh has a plane more for each kind both were measured for: how much better or worse
+ * it got, its code CHANGE.code more, its last row the change between the two worsts.
  *   0 "PHEA"   4 u32 1 (the format)   8 u32 triangles   12 u32 moments   16 u32 planes   20 u8[12] each plane's kind code
  */
-export type HeatFile = { triangles: number; moments: number; planes: Partial<Record<HeatKind, Uint8Array>> };
+export type HeatFile = { triangles: number; moments: number; planes: Partial<Record<HeatKind, Uint8Array>>; changes: Partial<Record<HeatKind, Uint8Array>> };
 
 const HEAD = 32;
 
@@ -24,12 +27,15 @@ export function parseHeat(b: ArrayBuffer): HeatFile {
   const [triangles, moments, count] = [8, 12, 16].map((o) => v.getUint32(o, true)) as [number, number, number];
   const size = triangles * (moments + 1);
   if (b.byteLength !== HEAD + size * count) throw new Error("The heat file is cut short");
-  const planes: HeatFile["planes"] = {};
+  const [planes, changes]: HeatFile["planes"][] = [{}, {}];
   for (let i = 0; i < count; i++) {
-    const kind = KINDS.find((k) => KIND[k].code === v.getUint8(20 + i));
-    if (kind) planes[kind] = new Uint8Array(b, HEAD + size * i, size);
+    const code = v.getUint8(20 + i);
+    for (const [to, from] of [[planes!, 0], [changes!, CHANGE.code]] as const) {
+      const kind = KINDS.find((k) => KIND[k].code + from === code);
+      if (kind) to[kind] = new Uint8Array(b, HEAD + size * i, size);
+    }
   }
-  return { triangles, moments, planes };
+  return { triangles, moments, planes: planes!, changes: changes! };
 }
 
 /** The row of a plane for the moment `at` (0 up to 1), or for the worst over the clip. */
@@ -51,6 +57,13 @@ export function strength(byte: number, kind: HeatKind): number {
   const s = Math.min(1, (Math.abs(x) - from) / (1 - from));
   // what is at the start shows: the first step of the dither
   return Math.abs(x) < from ? 0 : Math.sign(x) * Math.max(s, 1 / 16);
+}
+
+/** As `strength`, for how a place changed: over 0 it got worse, under 0 better. */
+export function changeStrength(byte: number): number {
+  const x = (byte - 128) / 127;
+  const s = Math.min(1, (Math.abs(x) - CHANGE.start) / (1 - CHANGE.start));
+  return Math.abs(x) < CHANGE.start ? 0 : Math.sign(x) * Math.max(s, 1 / 16);
 }
 
 /** The value a byte stands for, in the kind's unit; its last step is "this or more". */

@@ -288,6 +288,8 @@ export type Explained = {
   rev: number;
   /** The heat map it opens with; null: off. */
   heat: HeatKind | null;
+  /** With `heat`: open it as better or worse. */
+  compare: boolean;
   ask: Ask | null;
   /** In the order of their numbers. */
   marks: Mark[];
@@ -300,7 +302,7 @@ export type Explained = {
   replaced_by: string | null;
   /** An agent waits for the person's word now. */
   listening: boolean;
-  /** The last thing the person did, and the last an agent was told of: `heard >= said` once it has read all of it. */
+  /** The last thing the person did, and the last an agent said it has: `heard >= said` once it has read all of it. */
   said: number;
   heard: number;
 };
@@ -313,8 +315,11 @@ export type Place = [number, number, number];
 
 /** A round patch of paint: a place in the model's rest space (metres, the model as its file stands with no clip), and how far it reaches there. */
 export type Spot = { at: Place; r: number };
-/** Degrees round the model (0 from +z, 90 from +x) and up; `zoom` 1 is the whole model, 2 twice as close. */
-export type MarkView = { az: number; el: number; zoom: number };
+/**
+ * Degrees round the model (0 from +z, 90 from +x) and up; `zoom` 1 is the whole model, 2 twice as close. `target`: what is looked
+ * at, from the middle of the whole view, in shares of how far off that is seen from; left out: the paint.
+ */
+export type MarkView = { az: number; el: number; zoom: number; target?: Place };
 export type Said = { who: Who; by: string; text: string; made: string };
 
 export type Mark = {
@@ -364,7 +369,7 @@ export type KeptPresentation = {
   waiting: boolean;
   marks: number;
   open_marks: number;
-  /** What the person did that no agent was told of. */
+  /** What the person did that no agent surely got. */
   unheard: number;
 };
 
@@ -384,7 +389,12 @@ export type MeasuredSide = {
   kinds: Partial<Record<HeatKind, MeasuredKind>>;
   missing: Partial<Record<HeatKind, string>>;
 };
-export type MeasuredClip = { clip: string | null; moments: number; before: MeasuredSide | null; now: MeasuredSide };
+/** Where a kind got better or worse the most, with the largest value there over the clip before and now. */
+export type ChangedPlace = { better: boolean; before: number; now: number; at: number; spot: Spot; bones: string[]; place: string };
+export type MeasuredClip = { clip: string | null; moments: number; before: MeasuredSide | null; now: MeasuredSide;
+  /** Filled when the two are one mesh. */
+  changed: Partial<Record<HeatKind, ChangedPlace[]>>;
+};
 /** What stages/edit/explain.py measured of one item. `clips` fill up while it is `measuring`; a still model has one, with no clip. */
 export type Measured = {
   item: number;

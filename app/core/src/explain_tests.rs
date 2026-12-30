@@ -26,11 +26,15 @@ fn marks_and_measurements_keep_their_shape() {
         "problem": null, "round": 1});
     let m: Mark = serde_json::from_value(mark.clone()).unwrap();
     assert_eq!(serde_json::to_value(m).unwrap(), mark);
+    let looked = json!({"az": 68.0, "el": 10.0, "zoom": 2.0, "target": [0.1, -0.2, 0.0]});
+    let v: MarkView = serde_json::from_value(looked.clone()).unwrap();
+    assert_eq!(serde_json::to_value(v).unwrap(), looked);
     let side = json!({"heat": "1-now.0.heat", "why": null, "triangles": 1106, "seconds": 1.0, "missing": {"folded": "it has no skin"},
         "kinds": {"stretch": {"curve": [0.0, 2.5], "mean": 1.25, "peak": 2.5, "peak_at": 0.5, "most": 0.4, "worst": [
             {"value": 0.4, "at": 0.5, "spot": {"at": [0.0, 1.0, 0.0], "r": 0.1}, "bones": ["chest"], "place": "chest, top"}]}}});
     let all = json!({"item": 1, "state": "ready", "why": null, "size": 0.73, "per": "height", "moved_by": null,
-        "clips": [{"clip": "Walk", "moments": 2, "before": null, "now": side}]});
+        "clips": [{"clip": "Walk", "moments": 2, "before": null, "now": side, "changed": {"stretch": [
+            {"better": true, "before": 0.4, "now": 0.9, "at": 0.5, "spot": {"at": [0.0, 1.0, 0.0], "r": 0.1}, "bones": ["chest"], "place": "chest, top"}]}}]});
     let m: Measured = serde_json::from_value(all.clone()).unwrap();
     assert_eq!(serde_json::to_value(m).unwrap(), all);
     // what a failed item is allowed to leave out
@@ -471,8 +475,13 @@ fn a_call_that_is_wrong_shows_nothing() {
         ),
         (
             mark(json!({"place": {"bone": "chest", "nth": 2}, "text": "a"})),
-            "go with worst",
+            "nth in a place goes with worst or changed",
         ),
+        (
+            mark(json!({"place": {"changed": "stretch"}, "text": "a"})),
+            "has no before",
+        ),
+        (json!({"compare": true}), "give heat with it"),
         (
             mark(json!({"place": {"bone": "tail"}, "text": "a"})),
             "no bone \"tail\"",
@@ -499,6 +508,17 @@ fn a_call_that_is_wrong_shows_nothing() {
         ),
         (json!({"by": " you "}), "how the person's own"),
         (json!({"by": "Y\u{200b}o.u"}), "how the person's own"),
+        (json!({"by": "You (the person)"}), "how the person's own"),
+        (json!({"by": "Y\u{43e}u"}), "how the person's own"),
+        (
+            json!({"by": "y\u{301}o\u{308}u, really"}),
+            "how the person's own",
+        ),
+        (json!({"by": "Y o u (again)"}), "how the person's own"),
+        (
+            json!({"by": "\u{1d418}\u{1d428}\u{1d42e}"}),
+            "how the person's own",
+        ),
         (json!({"by": "x".repeat(61)}), "at most 60"),
         (
             json!({"ask": {"text": "?", "options": ["A", "A"]}}),
@@ -606,7 +626,7 @@ fn an_agent_marks_changes_and_removes_all_or_nothing() {
         read(&w, id)["marks"][1]["numbers"]["stretch"]["now"] == 1.2
     });
     assert_eq!(read(&w, id)["marks"][1]["clip"], "Trot");
-    // a number is not given twice
+    // a number is not given twice in a round
     let r = mark(json!({"add": [{"item": 1, "place": {"bone": "chest"}, "text": "x"}]})).unwrap();
     assert_eq!(r["added"], json!([4]));
     // it is there for an app started again
@@ -632,6 +652,140 @@ fn an_agent_marks_changes_and_removes_all_or_nothing() {
     let ns: std::collections::BTreeSet<u64> =
         all.iter().map(|m| m["n"].as_u64().unwrap()).collect();
     assert_eq!((all.len(), ns.len()), (53, 53));
+    // full of the agents' own: the person can still paint, and the next round's marks do not wait for theirs
+    let mine = json!({"item": 1, "side": "now", "spots": spot(0.5)});
+    while call(&w, "person_mark", id, mine.clone()).is_ok() {}
+    while mark(json!({"add": [{"item": 1, "place": {"bone": "chest"}, "text": "x"}]})).is_ok() {}
+    let r =
+        mark(json!({"add": [{"item": 1, "place": {"bone": "chest"}, "text": "x"}]})).unwrap_err();
+    assert!(r.error.contains("remove some of yours"), "{r:?}");
+    let r = call(
+        &w,
+        "person_mark",
+        id,
+        json!({"item": 1, "side": "now", "spots": spot(0.5)}),
+    )
+    .unwrap_err();
+    assert!(r.error.contains("the person's own"), "{r:?}");
+    let next = show(
+        &w,
+        json!({"replace": id, "items": [{"name": "Horse", "now": model(&w, "one.glb"),
+        "marks": [{"place": {"bone": "chest"}, "text": "new"}]}]}),
+    );
+    assert_eq!(next["marks"].as_array().unwrap().len(), limits().marks + 1);
+}
+
+/// Names a person might really have.
+#[test]
+fn an_agent_may_be_called_almost_anything() {
+    for by in [
+        "Claude Code",
+        "Young",
+        "Youssef",
+        "Codex (for you)",
+        "日本",
+        "Юрий",
+        "Yo",
+        "GPT 5",
+    ] {
+        assert_eq!(signer(&json!(by)).unwrap(), by);
+    }
+    assert_eq!(signer(&json!("\u{202e}Codex\u{200b}")).unwrap(), "Codex");
+    // turned round, it is shown as it is written
+    assert_eq!(signer(&json!("\u{202e}uoY")).unwrap(), "uoY");
+    assert_eq!(signer(&json!("\u{200b}")).unwrap(), "An agent");
+}
+
+#[test]
+fn an_agent_says_it_again_once_it_has_the_numbers() {
+    let w = stage();
+    let p = show(
+        &w,
+        json!({"ask": {"text": "Good?"}, "items": [{"name": "Horse", "before": model(&w, "one.glb"), "now": model(&w, "one.glb"),
+        "say": "first", "ask": {"text": "Which?"}}, {"name": "Crate", "now": model(&w, "still.glb")}]}),
+    );
+    let id = &p["id"];
+    let change = |a: Value| call(&w, "change_presentation", id, a);
+    call(&w, "person_answer", id, json!({"item": 1, "pick": "Now"})).unwrap();
+    // small letters will do; the same question keeps its answer, and what is left out stays
+    let q = change(json!({"heat": "stretch", "compare": true, "items": [{"item": "horse", "say": "a third less", "ask": {"text": "Which?"}}]})).unwrap();
+    let h = &q["items"][0];
+    assert_eq!(
+        (&h["say"], &h["ask"]["answer"]["pick"]),
+        (&json!("a third less"), &json!("Now"))
+    );
+    assert_eq!(
+        (&q["heat"], &q["compare"], &q["ask"]["text"]),
+        (&json!("stretch"), &json!(true), &json!("Good?"))
+    );
+    assert_eq!(q, read(&w, id));
+    assert!(sent(&w, id).contains(&"talk".to_string()));
+    // another question, or another set of answers, has none yet
+    let q = change(json!({"items": [{"item": 1, "ask": {"text": "Which?", "options": ["A", "B"]}}, {"item": 2, "say": "as it was"}], "ask": {"text": "Go on?"}})).unwrap();
+    assert_eq!(
+        (
+            &q["items"][0]["ask"]["answer"],
+            &q["items"][1]["say"],
+            &q["ask"]["text"]
+        ),
+        (&Value::Null, &json!("as it was"), &json!("Go on?"))
+    );
+    let q = change(json!({"items": [{"item": 2, "say": ""}]})).unwrap();
+    assert_eq!(
+        (&q["items"][1]["say"], &q["items"][0]["say"]),
+        (&Value::Null, &json!("a third less"))
+    );
+    for (a, says) in [
+        (json!({}), "nothing to change"),
+        (json!({"items": [{"item": 1}]}), "Horse: nothing to change"),
+        (json!({"items": [{"item": "Hen", "say": "x"}]}), "no item"),
+        (json!({"by": "You", "heat": "moved"}), "person's own words"),
+        (
+            json!({"items": [{"item": 1, "say": "x".repeat(201)}]}),
+            "at most 200",
+        ),
+    ] {
+        let r = change(a).unwrap_err();
+        assert!(r.error.contains(says), "{says}: {r:?}");
+    }
+    let next = show(&w, json!({"replace": id}));
+    assert_eq!(
+        change(json!({"heat": "moved"})).unwrap_err().valid,
+        vec![next["id"].as_str().unwrap()]
+    );
+}
+
+/// A curl that was stopped, over the real listener: it does not go on being shown as listening, and what the person says then is
+/// not taken as read.
+#[test]
+fn one_who_hangs_up_no_longer_listens() {
+    use std::io::Write;
+    let w = stage();
+    let p = show(&w, json!({}));
+    let id = &p["id"];
+    let (server, port) = crate::http::bind(56_490, 30).unwrap();
+    let ctx = Arc::new(Ctx::bridge(Arc::new(Events::default()), false));
+    let svc = Arc::new(w.svc.clone());
+    std::thread::spawn(move || crate::http::serve(server, svc, ctx));
+    let body = json!({"id": id, "after": 0, "seconds": 60}).to_string();
+    let mut c = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    write!(c, "POST /api/wait_presentation HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+    until("it listens", || read(&w, id)["listening"] == true);
+    std::thread::sleep(Duration::from_millis(1200));
+    assert_eq!(read(&w, id)["listening"], true, "it is still there");
+    drop(c);
+    let t = Instant::now();
+    until("it is seen to be gone", || {
+        read(&w, id)["listening"] == false
+    });
+    assert!(t.elapsed() < Duration::from_secs(3));
+    paint(&w, id, 1, "is anyone there");
+    let q = read(&w, id);
+    assert_eq!((&q["said"], &q["heard"]), (&json!(1), &json!(0)));
+    assert_eq!(
+        w.call("list_presentations", json!({})).unwrap()[0]["unheard"],
+        1
+    );
 }
 
 #[test]
@@ -691,8 +845,14 @@ fn an_agent_that_waits_hears_the_person_at_once() {
     let q = read(&w, id);
     assert_eq!(
         (&q["listening"], &q["said"], &q["heard"]),
-        (&json!(false), &json!(1), &json!(1))
+        (&json!(false), &json!(1), &json!(0)),
+        "told, but nobody has said yet that it arrived"
     );
+    // a number from somewhere else says nothing of it; the one it was given does
+    wait(7, 0);
+    assert_eq!(read(&w, id)["heard"], 0);
+    wait(1, 0);
+    assert_eq!(read(&w, id)["heard"], 1);
     assert!(sent(&w, id).contains(&"listening".to_string()));
     // everything else they can do
     call(&w, "person_say", id, json!({"mark": 1, "text": "still"})).unwrap();
@@ -909,6 +1069,7 @@ fn the_next_round_carries_what_the_person_said() {
         (&next["round"], &next["said"], &next["heard"]),
         (&json!(2), &json!(4), &json!(4))
     );
+    // the new round's own take the free numbers from 1: here 1 is the person's
     let m = next["marks"].as_array().unwrap();
     assert_eq!(m.len(), 2);
     assert_eq!(
@@ -920,7 +1081,7 @@ fn the_next_round_carries_what_the_person_said() {
         ),
         (&json!(1), &json!(2), &json!(1), &json!("I see it"))
     );
-    assert_eq!((&m[1]["n"], &m[1]["round"]), (&json!(5), &json!(2)));
+    assert_eq!((&m[1]["n"], &m[1]["round"]), (&json!(2), &json!(2)));
     assert_eq!(
         (&next["talk"][0]["text"], &next["talk"][0]["who"]),
         (&json!("Crate: the lid"), &json!("person"))
@@ -933,6 +1094,24 @@ fn the_next_round_carries_what_the_person_said() {
         .map(|r| &r["id"])
         .collect();
     assert_eq!(ids, [id, &next["id"]]);
+    // what was done to 2 in the first round is not about the 2 of this one
+    let r = call(
+        &w,
+        "wait_presentation",
+        &next["id"],
+        json!({"after": 0, "seconds": 0}),
+    )
+    .unwrap();
+    let ns: Vec<&Value> = r["marks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| &m["n"])
+        .collect();
+    assert_eq!(
+        (ns, &r["acts"][1]["mark"], &r["acts"][1]["round"]),
+        (vec![&json!(1)], &json!(2), &json!(1))
+    );
     // its place and numbers are of the new model
     measured_all(&w, &next["id"]);
     until("looked up again", || {
@@ -1248,12 +1427,24 @@ fn a_picture_of_what_the_person_sees() {
             .file(id.as_str().unwrap(), "look-2.png")
             .is_ok()
     );
+    // a mark about a map and with no moment: where that map shows most
+    call(&w, "mark_presentation", id, json!({"add": [{"item": 1, "place": {"bone": "chest"}, "heat": "stretch", "text": "about it"}]})).unwrap();
+    assert_eq!(look(json!({"mark": 4})).unwrap()["at"], 0.25);
     for (a, says) in [
         (json!({}), "say which item"),
         (json!({"item": 2, "mark": 1}), "mark 1 is on Horse"),
         (json!({"mark": 9}), "no mark 9"),
         (json!({"item": 2, "sides": ["before"]}), "no before"),
         (json!({"item": 1, "worst": true}), "goes with heat"),
+        (json!({"item": 1, "compare": true}), "goes with heat"),
+        (
+            json!({"item": 1, "compare": true, "heat": "moved"}),
+            "leave compare out",
+        ),
+        (
+            json!({"item": 1, "compare": true, "heat": "stretch"}),
+            "not one mesh",
+        ),
         (json!({"item": 1, "heat": "folded"}), "it is too big for it"),
         (json!({"item": 1, "clip": "Fly"}), "no clip"),
     ] {
@@ -1267,7 +1458,7 @@ fn a_picture_of_what_the_person_sees() {
         }
     });
     let dir = w.root.join("cfg/presented").join(id.as_str().unwrap());
-    assert_eq!(pictures(&dir), (3..=22).collect::<Vec<u64>>());
+    assert_eq!(pictures(&dir), (4..=23).collect::<Vec<u64>>());
     let again = Service::new(w.settings.clone()).unwrap();
     let r = crate::api::dispatch(
         "look_presentation",
@@ -1276,7 +1467,7 @@ fn a_picture_of_what_the_person_sees() {
         &w.ctx,
     )
     .unwrap();
-    assert_eq!(r["rel"], "look-23.png");
+    assert_eq!(r["rel"], "look-24.png");
 }
 
 #[test]

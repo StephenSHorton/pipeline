@@ -8,7 +8,7 @@ import { Toggle } from "@ui-sdk/react/toggle";
 import { MessageSquarePlus } from "lucide-react";
 import { useState } from "react";
 import type { Ask } from "../../api/contract";
-import { type Drafts, field } from "./drafts";
+import { asked, type Drafts, field } from "./drafts";
 import { answered, type Talk } from "./talk";
 import { Words } from "./Words";
 
@@ -47,7 +47,7 @@ export function AskBox({ ask, item, about, talk, drafts, onTrouble, open: opened
             <PopoverContent className="kmenu pra-pop" side="bottom" align="start" sideOffset={6} aria-label={ask.text}>
               <Words
                 label="Add words"
-                at={field.ask(item)}
+                at={field.ask(item, item == null ? ask.text : asked(about, ask.text))}
                 drafts={drafts}
                 from={said ?? ""}
                 focus

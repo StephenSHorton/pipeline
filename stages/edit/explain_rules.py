@@ -15,7 +15,7 @@ import paths  # noqa: F401
 from glb import GLBError  # noqa: E402
 
 TABLE = json.loads((Path(__file__).resolve().parents[2] / "app/explain.json").read_text())
-KIND, COLOURS, LIMITS = TABLE["kinds"], TABLE["colours"], TABLE["limits"]
+KIND, COLOURS, LIMITS, CHANGE = TABLE["kinds"], TABLE["colours"], TABLE["limits"], TABLE["change"]
 
 
 def skin_primitives(J: dict) -> list[tuple[int, int, int]]:
@@ -60,15 +60,31 @@ def far(kind: str, x) -> np.ndarray:
     return np.abs(np.log(np.maximum(x, 1e-9))) if KIND[kind]["signed"] else x
 
 
-def heat_bytes(values: dict[str, np.ndarray]) -> bytes:
-    """A heat file (the format is in rules.ts, `HeatFile`) of kind -> (moments, triangles) values; its last rows are made here."""
+def with_worst(kind: str, x) -> np.ndarray:
+    """(moments + 1, triangles): the values, and every triangle's worst over the clip as the last row. nan is nothing to show."""
+    x = np.nan_to_num(x, nan=1.0 if KIND[kind]["signed"] else 0.0)
+    return np.r_[x, np.take_along_axis(x, far(kind, x).argmax(0)[None], 0)]
+
+
+def change(kind: str, before, now) -> np.ndarray:
+    """How much worse (over 0) or better (under 0) values are now, in shares of the way from where the kind's map starts to show to its full
+    colour: from nothing to show to nothing to show is no change, however it differs."""
+    start, full = far(kind, KIND[kind]["start"]), far(kind, KIND[kind]["full"])
+    return (np.maximum(far(kind, now), start) - np.maximum(far(kind, before), start)) / (full - start)
+
+
+def heat_bytes(values: dict[str, np.ndarray], before: dict[str, np.ndarray] | None = None) -> bytes:
+    """A heat file (the format is in rules.ts, `HeatFile`) of kind -> (moments, triangles) values; its last rows are made here. before: the same
+    of the same skin before; each kind both have gets a plane of its change too, its last row that of the worsts."""
     moments, triangles = next(iter(values.values())).shape
     names = [k for k in KIND if k in values]
-    out = [struct.pack("<4s4I", b"PHEA", 1, triangles, moments, len(names)), bytes(KIND[k]["code"] for k in names).ljust(12, b"\0")]
-    for k in names:
-        x = np.nan_to_num(values[k], nan=1.0 if KIND[k]["signed"] else 0.0)
-        worst = np.take_along_axis(x, far(k, x).argmax(0)[None], 0)
-        out.append(encode(k, np.r_[x, worst]).tobytes())
+    both = [k for k in names if before and k in before and k != "moved"]
+    codes = [KIND[k]["code"] for k in names] + [CHANGE["code"] + KIND[k]["code"] for k in both]
+    out = [struct.pack("<4s4I", b"PHEA", 1, triangles, moments, len(codes)), bytes(codes).ljust(12, b"\0")]
+    out += [encode(k, with_worst(k, values[k])).tobytes() for k in names]
+    for k in both:
+        x = np.clip(change(k, with_worst(k, before[k]), with_worst(k, values[k])), -1, 1)
+        out.append((128 + np.floor(127 * x + 0.5)).astype(np.uint8).tobytes())
     return b"".join(out)
 
 
@@ -76,22 +92,21 @@ def past_full(values: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
     """What the bytes of `heat_bytes` leave out: `<kind>_i`, where in the plane a value is at an end of its scale, and `<kind>_v`, the value."""
     out = {}
     for k, x in values.items():
-        x = np.nan_to_num(x, nan=1.0 if KIND[k]["signed"] else 0.0)
-        x = np.r_[x, np.take_along_axis(x, far(k, x).argmax(0)[None], 0)].ravel()
+        x = with_worst(k, x).ravel()
         i = np.flatnonzero(far(k, x) >= far(k, KIND[k]["full"]))
         out |= {f"{k}_i": i.astype(np.uint32), f"{k}_v": x[i].astype(np.float32)}
     return out
 
 
-def read_heat(data: bytes) -> tuple[int, int, dict[str, np.ndarray]]:
-    """(triangles, moments, kind -> (moments + 1, triangles) bytes)."""
+def read_heat(data: bytes, changes: bool = False) -> tuple[int, int, dict[str, np.ndarray]]:
+    """(triangles, moments, kind -> (moments + 1, triangles) bytes). changes: the planes of what changed instead."""
     magic, version, triangles, moments, count = struct.unpack_from("<4s4I", data)
     if magic != b"PHEA" or version != 1:
         raise ValueError("this is not a heat file")
     size = triangles * (moments + 1)
     if len(data) != 32 + size * count:
         raise ValueError("the heat file is cut short")
-    name = {k["code"]: n for n, k in KIND.items()}
+    name = {k["code"] + CHANGE["code"] * changes: n for n, k in KIND.items()}
     return triangles, moments, {name[data[20 + i]]: np.frombuffer(data, np.uint8, size, 32 + size * i).reshape(moments + 1, triangles)
                                 for i in range(count) if data[20 + i] in name}
 
@@ -115,6 +130,13 @@ def strength(kind: str, byte) -> np.ndarray:
     start = np.log(k["start"]) / np.log(k["full"]) if k["signed"] else k["start"] / k["full"]
     s = np.minimum(1, (np.abs(x) - start) / (1 - start))
     return np.where(np.abs(x) < start, 0.0, np.sign(x) * np.maximum(s, 1 / 16))
+
+
+def change_strength(byte) -> np.ndarray:
+    """As `strength`, for a change: over 0 worse, under 0 better."""
+    x = (np.asarray(byte, float) - 128) / 127
+    s = np.minimum(1, (np.abs(x) - CHANGE["start"]) / (1 - CHANGE["start"]))
+    return np.where(np.abs(x) < CHANGE["start"], 0.0, np.sign(x) * np.maximum(s, 1 / 16))
 
 
 def cover(s) -> np.ndarray:

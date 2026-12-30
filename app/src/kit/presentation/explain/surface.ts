@@ -2,7 +2,7 @@
 // stands and what stands before it. Corners in one place are worked out once: a clip can play while this follows it.
 import * as THREE from "three";
 import type { Place } from "../../../api/contract";
-import { REST } from "./skin";
+import { REST, TRIANGLE } from "./skin";
 
 /** A place on a surface: a triangle and the shares of its corners. */
 export type On = { tri: number; share: [number, number, number] };
@@ -106,6 +106,12 @@ export class Surface {
       out[i * 3 + 1] = e[1]! * p + e[5]! * q + e[9]! * r + e[13]!;
       out[i * 3 + 2] = e[2]! * p + e[6]! * q + e[10]! * r + e[14]!;
     }
+  }
+
+  /** The skin's own number of one of this surface's triangles: a half has fewer. */
+  number(tri: number): number {
+    const g = this.mesh.geometry;
+    return Math.round(g.attributes[TRIANGLE]!.getX(g.index ? g.index.getX(tri * 3) : tri * 3));
   }
 
   private mixed(a: Float32Array, { tri, share }: On): Place {

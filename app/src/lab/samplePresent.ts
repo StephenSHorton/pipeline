@@ -44,6 +44,7 @@ export const VARIANTS: Record<string, { shown: Presentation; measured: Measured[
   measuring: { shown: { ...SAMPLE_PRESENTATION, heat: "stretch" }, measured: SAMPLE_PRESENTATION.items.map((_, i) => ({ ...SAMPLE_MEASURED[1]!, item: i + 1 })) },
   explained: { shown: SAMPLE_EXPLAINED, measured: SAMPLE_MEASURED },
   one: { shown: one, measured: measuredHerd(1) },
+  better: { shown: { ...three, compare: true, marks: [] }, measured: measuredHerd(3) },
   three: { shown: three, measured: measuredHerd(3) },
   twelve: { shown: twelve, measured: measuredHerd(12) },
   older: { shown: older, measured: measuredHerd(3) },

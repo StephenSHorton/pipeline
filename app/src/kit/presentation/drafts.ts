@@ -17,15 +17,34 @@ export const field = {
   mark: "mark",
   reply: (id: string) => `reply:${id}`,
   edit: (id: string) => `edit:${id}`,
-  ask: (item: number | null) => `ask:${item ?? 0}`,
+  // the question's own words are part of it: another question in its place never finds words meant for this one
+  ask: (item: number | null, question: string) => `ask:${item ?? 0}:${question}`,
 };
 
-/** Some field still there holds words: another presentation then waits (D19). `gone`: marks that are no longer. */
-export const anyWords = (words: Words, marks: { id: string }[]): boolean =>
-  Object.entries(words).some(([k, v]) => {
-    const id = /^(?:reply|edit):(.*)$/.exec(k)?.[1];
-    return v.trim() !== "" && (id == null || marks.some((m) => m.id === id));
+/** A row's question, with whose it is: "Pig: Which is better?" */
+export const asked = (name: string, question: string): string => `${name}: ${question}`;
+
+type Shown = { marks: { id: string }[]; ask: { text: string } | null; items: { name: string; ask?: { text: string } | null }[] };
+/** The field a key is of is on the screen. `painted`: there is paint, and so the new mark's own field. */
+function there(key: string, shown: Shown, painted: boolean): boolean {
+  if (key === field.mark) return painted;
+  const id = /^(?:reply|edit):(.*)$/.exec(key)?.[1];
+  if (id != null) return shown.marks.some((m) => m.id === id);
+  return !key.startsWith("ask:") || [shown.ask && field.ask(null, shown.ask.text), ...shown.items.map((it, i) => it.ask && field.ask(i + 1, asked(it.name, it.ask.text)))].includes(key);
+}
+
+/** Some field on the screen holds words: another presentation then waits (D19). */
+export const anyWords = (words: Words, shown: Shown, painted = false): boolean => Object.entries(words).some(([k, v]) => v.trim() !== "" && there(k, shown, painted));
+
+/** Words whose question or mark is gone, for the general field: [their keys, what to put there]. A new mark's wait for the next paint. */
+export function leftOver(words: Words, shown: Shown): { keys: string[]; text: string } {
+  const gone = Object.entries(words).filter(([k, v]) => v.trim() !== "" && k !== field.mark && !there(k, shown, false));
+  const said = gone.map(([k, v]) => {
+    const question = /^ask:\d+:([^]*)$/.exec(k)?.[1];
+    return question ? `On "${question}": ${v}` : v;
   });
+  return { keys: gone.map(([k]) => k), text: said.join("\n") };
+}
 
 export type Drafts = { words: Words; get(key: string): string; set(key: string, text: string | null): void };
 

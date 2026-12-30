@@ -80,6 +80,9 @@ pub struct Presented {
     /// The heat map it opens with. None: off.
     #[serde(default)]
     pub heat: Option<Kind>,
+    /// Opens with where that map got better or worse, instead of the map of each side.
+    #[serde(default)]
+    pub compare: bool,
     /// About the whole presentation.
     #[serde(default)]
     pub ask: Option<Ask>,
@@ -100,7 +103,7 @@ pub struct Presented {
     /// An agent waits for the person's word now (`wait_presentation`). Found as it is read.
     #[serde(default)]
     pub listening: bool,
-    /// The last thing the person did (`Act::seq`), and the last an agent was told of.
+    /// The last thing the person did (`Act::seq`), and the last an agent surely got: it asked for what came after it.
     #[serde(default)]
     pub said: u64,
     #[serde(default)]
@@ -116,9 +119,12 @@ pub(crate) struct Kept {
     /// What the person did, for `wait_presentation` (D79).
     #[serde(default)]
     pub log: Vec<Act>,
-    /// The highest number a mark has had, removed ones and earlier rounds' too: no number is given twice.
+    /// The highest number a mark made in this round has had, removed ones too: no number is given twice.
     #[serde(default)]
     pub last_mark: u32,
+    /// The numbers that came along from the round before: theirs for good.
+    #[serde(default)]
+    pub carried: Vec<u32>,
     /// Marks explain.py still has to look at, by id: the place an agent asked for, or null for one that has its spots
     /// and lacks its words or its numbers.
     #[serde(default)]
@@ -164,20 +170,21 @@ impl Kept {
             pick,
             text: text.filter(|t| !t.is_empty()),
             made: versions::now(),
+            round: self.shown.round,
         });
         let over = self.log.len().saturating_sub(limits().log);
         self.log.drain(..over);
     }
 
-    /// A new mark, with the next number. Over the limit: refused.
+    /// A new mark, with the next free number. Over the limit, the agents' or the person's own: refused.
     pub fn add_mark(&mut self, who: Who, by: &str, m: NewMark) -> Result<Mark, Refusal> {
-        let most = limits().marks;
-        if self.shown.marks.len() >= most {
-            return Err(Refusal::new(format!(
-                "a presentation holds at most {most} marks: remove some first"
-            )));
+        if self.shown.marks.iter().filter(|m| m.who == who).count() >= limits().marks {
+            return Err(full(who));
         }
         self.last_mark += 1;
+        while self.carried.contains(&self.last_mark) {
+            self.last_mark += 1;
+        }
         let mark = Mark {
             id: format!("m-{:010x}", crate::make::random_seed() & 0xff_ffff_ffff),
             n: self.last_mark,
@@ -203,11 +210,12 @@ impl Kept {
         if let Some(look) = m.look {
             self.to_look.insert(mark.id.clone(), look);
         }
-        self.shown.marks.push(mark.clone());
+        let i = self.shown.marks.partition_point(|m| m.n < mark.n);
+        self.shown.marks.insert(i, mark.clone());
         Ok(mark)
     }
 
-    /// Take over what the next round of `old` keeps: the log, the numbers, and the person's marks that are not done. A
+    /// Take over what the next round of `old` keeps: the log, and the person's marks that are not done, with their numbers. A
     /// mark of an item that is not there any more becomes a line of talk, so its words are not lost.
     fn follow(&mut self, old: &Kept) {
         let there = |i: u32| -> Option<u32> {
@@ -223,7 +231,6 @@ impl Kept {
         for a in &mut self.log {
             a.item = a.item.and_then(there);
         }
-        self.last_mark = old.last_mark;
         self.shown.said = old.shown.said;
         self.shown.heard = old.shown.heard;
         self.shown.round = old.shown.round + 1;
@@ -262,6 +269,7 @@ impl Kept {
             m.bones.clear();
             m.numbers.clear();
             self.to_look.insert(m.id.clone(), None);
+            self.carried.push(m.n);
             self.shown.marks.push(m);
         }
     }
@@ -281,8 +289,22 @@ impl Item {
     }
 }
 
+/// The agents' marks and the person's are counted apart, so neither side's keep the other from pointing at anything.
+pub(crate) fn full(who: Who) -> Refusal {
+    let whose = match who {
+        Who::Agent => "agents' marks: remove some of yours",
+        Who::Person => "marks of the person's own: remove some",
+    };
+    Refusal::new(format!(
+        "a presentation holds at most {} {whose} first",
+        limits().marks
+    ))
+}
+
 /// At most this many are kept; the oldest go first.
 const KEEP: usize = 20;
+/// How often one who waits is looked after.
+const PULSE: std::time::Duration = std::time::Duration::from_millis(500);
 const FILE: &str = "present.json";
 
 /// The presentations, oldest first, and the folder their models are in.
@@ -550,18 +572,30 @@ impl Presents {
     }
 
     /// `wait_presentation`: what the person did after `after`, at once or as soon as they do it. The lock is given back
-    /// while it waits. It tells `tell` when an agent begins or ends to listen, and what it has heard.
+    /// while it waits. It tells `tell` when an agent begins or ends to listen, and what it has heard: an answer may be lost on its way, so
+    /// what the person did counts as heard once an agent asks for what came after it. `gone`: whoever asked does not wait any more.
     pub(crate) fn wait(
         &self,
         id: &str,
         after: u64,
         until: Instant,
+        gone_away: &dyn Fn() -> bool,
         tell: &dyn Fn(PresentationEvent),
     ) -> Result<Heard, Refusal> {
         let mut all = self.kept.lock().unwrap();
         let i = at_id(&all, id).ok_or_else(|| Refusal::new(gone(id)))?;
         newest_only(&all, &all[i])?;
-        // a number of another presentation would keep it from ever hearing
+        // a number of another presentation would keep it from ever hearing, and says nothing of what was heard here
+        if after <= all[i].shown.said && all[i].shown.heard < after {
+            all[i].shown.heard = after;
+            // it is told even when this cannot be written: the acts themselves are on disk
+            let _ = self.write(&all[i]);
+            let ev = event(&all[i], Changed::Listening);
+            drop(all);
+            tell(ev);
+            all = self.kept.lock().unwrap();
+        }
+        let i = at_id(&all, id).ok_or_else(|| Refusal::new(gone(id)))?;
         let after = after.min(all[i].shown.said);
         let mut counted = false;
         loop {
@@ -590,7 +624,19 @@ impl Presents {
                         continue;
                     }
                 }
-                all = self.changed.wait_timeout(all, left).unwrap().0;
+                // woken now and then to see whether whoever asked is still there
+                all = self.changed.wait_timeout(all, left.min(PULSE)).unwrap().0;
+                if gone_away() {
+                    let ev = at_id(&all, id).and_then(|i| {
+                        all[i].waiters = all[i].waiters.saturating_sub(1);
+                        (all[i].waiters == 0).then(|| event(&all[i], Changed::Listening))
+                    });
+                    drop(all);
+                    if let Some(ev) = ev {
+                        tell(ev);
+                    }
+                    return Err("whoever asked went away".into());
+                }
                 continue;
             }
             let k = &mut all[i];
@@ -606,12 +652,6 @@ impl Presents {
             } else {
                 after
             };
-            if next_round.is_none() && k.shown.heard < next {
-                k.shown.heard = next;
-                news = true;
-                // it is told even when this cannot be written: the acts themselves are on disk
-                let _ = self.write(k);
-            }
             let heard = Heard {
                 quiet,
                 next,
@@ -619,7 +659,7 @@ impl Presents {
                     .shown
                     .marks
                     .iter()
-                    .filter(|m| acts.iter().any(|a| a.mark == Some(m.n)))
+                    .filter(|m| acts.iter().any(|a| a.about(m)))
                     .cloned()
                     .collect(),
                 acts,
@@ -672,6 +712,7 @@ impl Presents {
             pending: true,
             log: vec![],
             last_mark: 0,
+            carried: vec![],
             to_look: BTreeMap::new(),
             waiters: 0,
             tick: 0,
@@ -1035,6 +1076,12 @@ pub fn present(svc: &Service, a: &Value, ctx: &Ctx) -> Result<Value, Refusal> {
     // everything that can be refused by reading the call is, before anything is copied
     let list = a["items"].as_array().map(Vec::as_slice).unwrap_or(&[]);
     let heat: Option<Kind> = serde_json::from_value(a["heat"].clone()).unwrap_or(None);
+    if a["compare"] == true && heat.is_none_or(|k| k == Kind::Moved) {
+        return Err(Refusal::with(
+            "compare opens a heat map as better or worse: give heat with it",
+            ["stretch", "twitch", "folded"].map(str::to_string).to_vec(),
+        ));
+    }
     let ask = explain::ask_of(&a["ask"], "the presentation")?;
     let mut said = vec![];
     let mut marks = 0;
@@ -1080,6 +1127,7 @@ pub fn present(svc: &Service, a: &Value, ctx: &Ctx) -> Result<Value, Refusal> {
             items,
             rev: 0,
             heat,
+            compare: a["compare"] == true,
             ask,
             marks: vec![],
             talk: vec![],

@@ -6,6 +6,7 @@
     "twitch": { "code": 3, "signed": false, "start": 1.5, "full": 5, "unit": "%" },
     "folded": { "code": 4, "signed": false, "start": 0.5, "full": 3, "unit": "%" }
   },
+  "change": { "code": 10, "start": 0.125 },
   "colours": {
     "grey": "#6a6863",
     "warm": ["#f2a541", "#ff4d33"],

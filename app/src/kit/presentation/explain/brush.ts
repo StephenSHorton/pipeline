@@ -118,11 +118,16 @@ export class Brush implements BrushView {
     this.onChange?.();
   }
 
-  clear() {
-    this.going = null;
+  held(): readonly object[] {
+    return [...this.strokes];
+  }
+
+  clear(only?: readonly object[]) {
     if (!this.strokes.length) return;
-    this.strokes = [];
-    this.on.wet(null);
+    // a stroke that was begun while others were on their way stays, and goes on
+    this.strokes = only ? this.strokes.filter((s) => !only.includes(s)) : [];
+    if (!this.strokes.length) this.going = null;
+    this.on.wet(this.painted());
     this.onChange?.();
   }
 

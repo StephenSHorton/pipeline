@@ -28,6 +28,8 @@ export type BrushState = {
   onDiscard: () => void;
   onSend: (text: string) => Promise<unknown>;
   onKey: (e: React.KeyboardEvent) => boolean;
+  /** Strokes made: each gives the words the keyboard. */
+  strokes?: number;
 };
 
 type Props = {
@@ -126,7 +128,7 @@ export function Column({ shown, talk, heat, open, onOpen, onWalk, drafts, brush,
             {brush.painted && (
               <>
                 {where(brush.painted.row, brush.painted.side) && <p className="prc-meta mono">{where(brush.painted.row, brush.painted.side)}</p>}
-                <Words label="What is it?" at={field.mark} drafts={drafts} bare focus onSend={brush.onSend} onTrouble={onTrouble} onEscape={onLeave} onBareKey={brush.onKey} />
+                <Words label="What is it?" at={field.mark} drafts={drafts} bare focus={brush.strokes ?? 1} onSend={brush.onSend} onTrouble={onTrouble} onEscape={onLeave} onBareKey={brush.onKey} />
               </>
             )}
           </div>

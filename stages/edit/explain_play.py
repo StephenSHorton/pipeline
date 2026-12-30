@@ -276,6 +276,33 @@ class Play:
         _, of = csgraph.connected_components(self.beside[k][:, k], directed=False)
         return k[of == of[np.searchsorted(k, seed)]]
 
+    @cached_property
+    def pieces(self):
+        """(t,) which separate piece of skin each triangle is of."""
+        return csgraph.connected_components(self.beside, directed=False)[1]
+
+    def reach(self, at, r: float) -> np.ndarray:
+        """The triangles a spot paints: those within r that hang together with the nearest one without leaving the ball, so never the
+        other leg; of other pieces (a plate, a lock of hair) those within half of r. `reachOf` in paint.ts is the same rule."""
+        from muscle_contact import closest
+
+        at, T = np.asarray(at, float), self.V[self.F]
+        k = np.where(np.linalg.norm(np.maximum(np.maximum(T.min(1) - at, at - T.max(1)), 0), axis=1) < r)[0]
+        if not len(k):
+            return k
+        q, _ = closest(np.repeat(at[None], len(k), 0), T[k])
+        d = np.linalg.norm(q - at, axis=1)
+        k, d = k[d < r], d[d < r]
+        if not len(k):
+            return k
+        seed = int(k[np.argmin(d)])
+        on = np.zeros(len(self.F), bool)
+        on[k] = True
+        keep = np.zeros(len(self.F), bool)
+        keep[self.patch(on, seed)] = True
+        keep[k[(self.pieces[k] != self.pieces[seed]) & (d < r / 2)]] = True
+        return np.where(keep)[0]
+
 
 class TooMany(NotMeasured):
     def __init__(self, n):

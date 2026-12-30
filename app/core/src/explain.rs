@@ -67,12 +67,15 @@ pub struct Spot {
     pub r: f64,
 }
 
-/// A camera: degrees round the model (0 from +z, 90 from +x) and up, and how many times closer than the whole model.
+/// A camera: degrees round the model (0 from +z, 90 from +x) and up, and how many times closer than the whole model. `target`: what
+/// it looks at, from the middle of the whole view, in shares of how far off that is seen from. None: the mark itself.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct MarkView {
     pub az: f64,
     pub el: f64,
     pub zoom: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<[f64; 3]>,
 }
 
 /// Something said: under a mark, or in general.
@@ -85,7 +88,8 @@ pub struct Said {
     pub made: String,
 }
 
-/// The largest value of a heat map in a mark's paint at its moment, on each side. None: not measured there.
+/// The largest value of a heat map in a mark's paint over the whole clip, on each side: the same measure as `MeasuredKind::most` of the
+/// whole skin. None: not measured there.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct Numbers {
     pub before: Option<f64>,
@@ -96,7 +100,8 @@ pub struct Numbers {
 pub struct Mark {
     /// Kept in the next round.
     pub id: String,
-    /// Its number, never given twice in a presentation and its later rounds.
+    /// Its number, never given twice in one round. The person's own keeps its in the next round; the next round's new ones take the free
+    /// numbers from 1.
     pub n: u32,
     /// Which item, from 1, as in the files' names.
     pub item: u32,
@@ -178,6 +183,16 @@ pub struct Act {
     pub pick: Option<String>,
     pub text: Option<String>,
     pub made: String,
+    /// The round it was done in: `mark` is a number of that round.
+    #[serde(default = "one")]
+    pub round: u32,
+}
+
+impl Act {
+    /// Whether it is about this mark, and not about one of an earlier round that had its number.
+    pub fn about(&self, m: &Mark) -> bool {
+        self.mark == Some(m.n) && self.round >= m.round
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -278,6 +293,22 @@ pub struct MeasuredClip {
     pub moments: u32,
     pub before: Option<MeasuredSide>,
     pub now: MeasuredSide,
+    /// Where each kind changed the most, the largest change first. Only for one mesh before and now (`MovedBy::Point`).
+    #[serde(default)]
+    pub changed: BTreeMap<Kind, Vec<ChangedPlace>>,
+}
+
+/// A place that got better or worse: the largest value there over the clip, before and now.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChangedPlace {
+    pub better: bool,
+    pub before: f64,
+    pub now: f64,
+    /// The moment the worse of the two is at its worst.
+    pub at: f64,
+    pub spot: Spot,
+    pub bones: Vec<String>,
+    pub place: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -304,7 +335,7 @@ pub struct MeasuredKind {
     pub peak: f64,
     /// The share of the clip where the curve is highest.
     pub peak_at: f64,
-    /// The largest value of any triangle at any moment; for `stretch` the one furthest from 1.
+    /// The largest value of any triangle at any moment, also of one too small to be a worst place; for `stretch` the one furthest from 1.
     pub most: f64,
     /// Places apart from each other, the worst first.
     pub worst: Vec<Worst>,
@@ -420,15 +451,94 @@ pub fn line_of(v: &Value, most: usize, what: &str) -> Result<Option<String>, Ref
     Ok(Some(t.to_string()).filter(|t| !t.is_empty()))
 }
 
-/// How an agent signs. Never as the person: "you", however it is dressed up, is refused.
+/// Characters nobody sees: they turn a name round, or hide in it.
+fn unseen(c: char) -> bool {
+    matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}'
+        | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}'
+        | '\u{fff0}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}')
+}
+
+/// The letter of "you" a letter looks like. Anything else is itself, in lower case.
+fn plain(c: char) -> char {
+    let c = match c {
+        // letters for mathematics: thirteen alphabets of 26 capitals and 26 small ones
+        '\u{1d400}'..='\u{1d6a3}' => char::from(b'a' + ((c as u32 - 0x1d400) % 26) as u8),
+        '\u{ff21}'..='\u{ff3a}' | '\u{ff41}'..='\u{ff5a}' => {
+            char::from(b'a' + ((c as u32 - 0xff21) % 32) as u8)
+        }
+        '\u{24b6}'..='\u{24e9}' => char::from(b'a' + ((c as u32 - 0x24b6) % 26) as u8),
+        c => c.to_lowercase().next().unwrap_or(c),
+    };
+    match c {
+        'ý' | 'ÿ' | 'ŷ' | 'ƴ' | 'ɏ' | 'ỳ' | 'ỵ' | 'ỷ' | 'ỹ' | 'ʏ' | 'у' | 'ү' | 'ұ' | 'ў' | 'ӯ'
+        | 'ӱ' | 'ӳ' | 'γ' | 'ყ' | '¥' => 'y',
+        'ò'..='ö'
+        | 'ø'
+        | 'ō'
+        | 'ŏ'
+        | 'ő'
+        | 'ơ'
+        | 'ǒ'
+        | 'ȯ'
+        | 'ọ'
+        | 'ỏ'
+        | 'ο'
+        | 'ό'
+        | 'σ'
+        | 'о'
+        | 'ӧ'
+        | 'օ'
+        | 'ס'
+        | 'ᴏ'
+        | '०'
+        | '০'
+        | '๐'
+        | '0'
+        | '○' => 'o',
+        'ù'..='ü'
+        | 'ũ'
+        | 'ū'
+        | 'ŭ'
+        | 'ů'
+        | 'ű'
+        | 'ų'
+        | 'ư'
+        | 'ǔ'
+        | 'ụ'
+        | 'ủ'
+        | 'υ'
+        | 'ύ'
+        | 'ս'
+        | 'ц'
+        | 'ᴜ'
+        | 'ʊ' => 'u',
+        c => c,
+    }
+}
+
+/// How an agent signs. Never as the person: a name that begins with "you", however it is dressed up, is refused.
 pub fn signer(v: &Value) -> Result<String, Refusal> {
-    let by = line_of(v, 60, "by")?.unwrap_or_else(|| "An agent".into());
-    let bare: String = by
-        .chars()
-        .filter(|c| c.is_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect();
-    if bare.eq_ignore_ascii_case(PERSON) {
+    let by = line_of(v, 60, "by")?.unwrap_or_default();
+    let by: String = by.chars().filter(|c| !unseen(*c)).collect();
+    let by = match by.trim() {
+        "" => "An agent".to_string(),
+        by => by.to_string(),
+    };
+    // marks that only stand on a letter are not letters: "y\u{301}ou"
+    let on = |c: &char| !matches!(c, '\u{300}'..='\u{36f}');
+    let bare: String = by.chars().filter(on).map(plain).collect();
+    let words = || {
+        bare.split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+    };
+    let first = words()
+        .next()
+        .unwrap_or("")
+        .trim_end_matches(|c: char| c.is_ascii_digit());
+    // "Y o u"
+    let spelled: String = words().take_while(|w| w.chars().count() == 1).collect();
+    let you = PERSON.to_lowercase();
+    if first == you || spelled == you || words().collect::<String>() == you {
         return Err("by: \"You\" is how the person's own words are signed; give your name".into());
     }
     Ok(by)
@@ -503,10 +613,21 @@ pub struct Found {
     pub numbers: BTreeMap<Kind, Numbers>,
 }
 
+/// A place that only the measuring knows.
+pub fn measured_place(p: &Value) -> bool {
+    !(p["worst"].is_null() && p["changed"].is_null())
+}
+
 /// A place is named exactly one way.
 fn check_place(p: &Value, whose: &str) -> Result<(), Refusal> {
-    let forms = ["{at, r}", "{spots}", "{bone, r}", "{worst, nth, side}"];
-    let ways = ["at", "spots", "bone", "worst"]
+    let forms = [
+        "{at, r}",
+        "{spots}",
+        "{bone, r}",
+        "{worst, nth, side}",
+        "{changed, nth}",
+    ];
+    let ways = ["at", "spots", "bone", "worst", "changed"]
         .iter()
         .filter(|k| !p[**k].is_null())
         .count();
@@ -517,9 +638,15 @@ fn check_place(p: &Value, whose: &str) -> Result<(), Refusal> {
             forms(),
         ));
     }
-    if p["worst"].is_null() && !(p["nth"].is_null() && p["side"].is_null()) {
+    if !measured_place(p) && !p["nth"].is_null() {
         return Err(Refusal::with(
-            format!("{whose}: nth and side in a place go with worst"),
+            format!("{whose}: nth in a place goes with worst or changed"),
+            forms(),
+        ));
+    }
+    if p["worst"].is_null() && !p["side"].is_null() {
+        return Err(Refusal::with(
+            format!("{whose}: side in a place goes with worst"),
             forms(),
         ));
     }
@@ -540,7 +667,7 @@ pub fn check_mark(m: &Value, whose: &str) -> Result<(), Refusal> {
 
 /// A mark on an item that has no before.
 pub fn check_side(m: &Value, whose: &str) -> Result<(), Refusal> {
-    if m["side"] == "before" || m["place"]["side"] == "before" {
+    if m["side"] == "before" || m["place"]["side"] == "before" || !m["place"]["changed"].is_null() {
         return Err(Refusal::with(
             format!("{whose}: the item has no before"),
             vec!["now".into()],
@@ -567,10 +694,11 @@ fn view_of(v: &Value) -> Option<MarkView> {
     serde_json::from_value(v.clone()).ok()
 }
 
-/// The heat map a mark is about: the one it names, else that of its worst place.
+/// The heat map a mark is about: the one it names, else that of its worst or changed place.
 fn heat_of(m: &Value) -> Option<Kind> {
     serde_json::from_value(m["heat"].clone())
         .or_else(|_| serde_json::from_value(m["place"]["worst"].clone()))
+        .or_else(|_| serde_json::from_value(m["place"]["changed"].clone()))
         .ok()
 }
 
@@ -614,11 +742,15 @@ fn names(p: &Presented) -> Vec<String> {
     p.items.iter().map(|i| i.name.clone()).collect()
 }
 
-/// Which item: its name (the first of that name) or its number. None: it was left out.
+/// Which item: its name (the first of that name; in small or capital letters) or its number. None: it was left out.
 fn item_named(p: &Presented, v: &Value) -> Result<Option<u32>, Refusal> {
     let found = match v {
         Value::Null => return Ok(None),
-        Value::String(s) => p.items.iter().position(|i| i.name == s.trim()),
+        Value::String(s) => {
+            let (s, small) = (s.trim(), s.trim().to_lowercase());
+            let exact = p.items.iter().position(|i| i.name == s);
+            exact.or_else(|| p.items.iter().position(|i| i.name.to_lowercase() == small))
+        }
         v => v
             .as_u64()
             .and_then(|n| usize::try_from(n).ok()?.checked_sub(1))
@@ -835,6 +967,7 @@ fn digest_side(k: &MeasuredKind, curves: bool) -> Value {
     v
 }
 
+/// One clip for an agent. `moved` is one number for both sides of one mesh, so it is said once, as the now's.
 fn digest_clip(c: &MeasuredClip, curves: bool) -> Value {
     let before = c.before.as_ref();
     let mut kinds = serde_json::Map::new();
@@ -849,12 +982,17 @@ fn digest_clip(c: &MeasuredClip, curves: bool) -> Value {
         if b.is_none() && n.is_none() {
             continue;
         }
+        let b = b.filter(|b| kind != Kind::Moved || n != Some(b));
         let worst = |k: Option<&MeasuredKind>| k.map_or_else(|| json!([]), |k| json!(k.worst));
-        kinds.insert(
-            name.into(),
-            json!({"before": b.map(|k| digest_side(k, curves)), "now": n.map(|k| digest_side(k, curves)),
-                "change": b.zip(n).filter(|_| kind != Kind::Moved).map(|(b, n)| few(n.mean - b.mean)), "worst": {"before": worst(b), "now": worst(n)}}),
-        );
+        let mut v = json!({"before": b.map(|k| digest_side(k, curves)), "now": n.map(|k| digest_side(k, curves)),
+            "worst": {"before": worst(b), "now": worst(n)}});
+        if kind != Kind::Moved {
+            v["change"] = json!(b.zip(n).map(|(b, n)| few(n.mean - b.mean)));
+            if let Some(places) = c.changed.get(&kind) {
+                v["changed"] = json!(places);
+            }
+        }
+        kinds.insert(name.into(), v);
     }
     // what could not be measured, in words: a kind, or a whole side
     let missing = |s: Option<&MeasuredSide>| s.map(|s| json!({"why": s.why, "kinds": s.missing}));
@@ -944,7 +1082,7 @@ pub fn mark(svc: &Service, a: &Value, ctx: &Ctx) -> Result<Value, Refusal> {
     let mut job: Vec<Value> = vec![];
     let mut waits: Vec<(u32, Option<String>, String)> = vec![];
     let mut ask = |key: String, item: u32, m: Value, whose: &str| {
-        if !m["place"]["worst"].is_null() {
+        if measured_place(&m["place"]) {
             let clip = m["clip"].as_str().map(str::to_string);
             waits.push((item, clip, whose.to_string()));
         }
@@ -968,8 +1106,8 @@ pub fn mark(svc: &Service, a: &Value, ctx: &Ctx) -> Result<Value, Refusal> {
         let side: Option<MarkSide> = serde_json::from_value(c["side"].clone()).unwrap_or(None);
         if !c["place"].is_null() {
             check_place(&c["place"], &whose)?;
-            // a worst place has its own clip; any other stays in the mark's
-            let own = !c["place"]["worst"].is_null();
+            // a measured place has its own clip; any other stays in the mark's
+            let own = measured_place(&c["place"]);
             let clip = clip.clone().or(m.clip.clone().filter(|_| !own));
             let asked = json!({"place": c["place"], "side": side.unwrap_or(m.side), "clip": clip, "at": c["at"], "view": c["view"]});
             ask(format!("change-{i}"), m.item, asked, &whose);
@@ -993,11 +1131,9 @@ pub fn mark(svc: &Service, a: &Value, ctx: &Ctx) -> Result<Value, Refusal> {
         ask(format!("add-{i}"), item, asked, &whose);
         new.push(mark);
     }
-    if p.marks.len() - remove.len().min(p.marks.len()) + new.len() > limits().marks {
-        return Err(Refusal::new(format!(
-            "a presentation holds at most {} marks: remove some first",
-            limits().marks
-        )));
+    let mine = p.marks.iter().filter(|m| m.who == Who::Agent);
+    if mine.filter(|m| !remove.contains(&m.n)).count() + new.len() > limits().marks {
+        return Err(crate::present::full(Who::Agent));
     }
     // a worst place is not known before its clip is measured
     let clip_of = |item: u32, clip: &Option<String>| {
@@ -1135,6 +1271,72 @@ pub fn mark(svc: &Service, a: &Value, ctx: &Ctx) -> Result<Value, Refusal> {
     Ok(json!({"added": added, "marks": marks}))
 }
 
+/// What an agent says of the presentation itself, changed while the person looks at it: a line, a question, the map it opens with.
+pub fn change(svc: &Service, a: &Value, ctx: &Ctx) -> Result<Value, Refusal> {
+    let id = id_of(a);
+    signer(&a["by"])?;
+    let p = svc.presents.open(id)?.shown;
+    let heat: Option<Kind> = serde_json::from_value(a["heat"].clone()).unwrap_or(None);
+    let compare = a["compare"].as_bool();
+    let ask = ask_of(&a["ask"], "the presentation")?;
+    let mut items = vec![];
+    for (k, it) in a["items"].as_array().into_iter().flatten().enumerate() {
+        let i = item_of(&p, &it["item"])
+            .map_err(|r| Refusal::with(format!("items {}: {}", k + 1, r.error), r.valid))?;
+        let name = &p.items[i as usize - 1].name;
+        // an empty line takes it away; none leaves it
+        let say = (!it["say"].is_null())
+            .then(|| line_of(&it["say"], limits().say, &format!("{name}, say")))
+            .transpose()?;
+        let ask = ask_of(&it["ask"], name)?;
+        if say.is_none() && ask.is_none() {
+            return Err(Refusal::with(
+                format!("{name}: nothing to change"),
+                vec!["say".into(), "ask".into()],
+            ));
+        }
+        items.push((i as usize - 1, say, ask));
+    }
+    if heat.is_none() && compare.is_none() && ask.is_none() && items.is_empty() {
+        return Err(Refusal::with(
+            "nothing to change",
+            ["items", "ask", "heat", "compare"]
+                .map(str::to_string)
+                .to_vec(),
+        ));
+    }
+    // the same question again keeps its answer, while that is still one of the options
+    let again = |new: &Ask, old: &Option<Ask>| -> Ask {
+        let kept = old.as_ref().filter(|o| o.text == new.text);
+        let answer = kept.and_then(|o| o.answer.clone());
+        let fits = |a: &Answer| a.pick.as_ref().is_none_or(|p| new.options.contains(p));
+        Ask {
+            answer: answer.filter(fits),
+            ..new.clone()
+        }
+    };
+    let (_, ev) = svc.presents.change(id, |k| {
+        let p = &mut k.shown;
+        p.heat = heat.or(p.heat);
+        p.compare = compare.unwrap_or(p.compare);
+        if let Some(new) = &ask {
+            p.ask = Some(again(new, &p.ask));
+        }
+        for (i, say, ask) in &items {
+            let it = &mut p.items[*i];
+            if let Some(say) = say {
+                it.say = say.clone();
+            }
+            if let Some(new) = ask {
+                it.ask = Some(again(new, &it.ask));
+            }
+        }
+        Ok(())
+    })?;
+    tell(ctx, ev);
+    out(svc.presents.read(id)?)
+}
+
 pub fn say(svc: &Service, a: &Value, ctx: &Ctx) -> Result<Value, Refusal> {
     let n = mark_n(a);
     let done = a["done"].as_bool();
@@ -1165,7 +1367,9 @@ pub fn wait(svc: &Service, a: &Value, ctx: &Ctx) -> Result<Value, Refusal> {
     let until = Instant::now() + Duration::from_secs(seconds);
     let h = svc
         .presents
-        .wait(id, after, until, &|ev| ctx.sink.presentation(&ev))?;
+        .wait(id, after, until, &crate::http::caller_gone, &|ev| {
+            ctx.sink.presentation(&ev)
+        })?;
     if h.still_counted {
         // the loop in the help asks again at once: only an agent that does not has stopped listening
         let (svc, id, sink) = (svc.clone(), id.to_string(), ctx.sink.clone());
@@ -1231,15 +1435,33 @@ pub fn look(svc: &Service, a: &Value, ctx: &Ctx) -> Result<Value, Refusal> {
         None => vec![Side::Before, Side::Now],
     };
     let kind: Option<Kind> = serde_json::from_value(a["heat"].clone()).unwrap_or(None);
-    let worst = a["worst"] == true;
-    if worst && kind.is_none() {
+    let (worst, compare) = (a["worst"] == true, a["compare"] == true);
+    if (worst || compare) && kind.is_none() {
+        let what = if worst { "worst" } else { "compare" };
         return Err(Refusal::with(
-            "worst goes with heat",
+            format!("{what} goes with heat"),
             KINDS.map(str::to_string).to_vec(),
+        ));
+    }
+    if compare && kind == Some(Kind::Moved) {
+        return Err(Refusal::with(
+            "moved is itself the difference between the two: leave compare out",
+            vec!["stretch".into(), "twitch".into(), "folded".into()],
         ));
     }
     let dir = svc.presents.folder(id);
     let mut at = a["at"].as_f64().or(mark.and_then(|m| m.at));
+    // a mark about a map, with no moment of its own: where that map shows most, once it is measured
+    if let (None, None, Some(about)) = (at, kind, mark.and_then(|m| m.heat)) {
+        let trouble = run::trouble(&svc.get_settings(), &k);
+        let all = measured(&dir, p, trouble.as_deref());
+        let c = all[item as usize - 1].clips.iter().find(|c| c.clip == clip);
+        let side = c.and_then(|c| match sides.last() {
+            Some(Side::Before) => c.before.as_ref(),
+            _ => Some(&c.now),
+        });
+        at = side.and_then(|s| s.kinds.get(&about)).map(|k| k.peak_at);
+    }
     let mut heat = Value::Null;
     if let Some(kind) = kind {
         let (all, ready) = wait_for(svc, ctx, id, Instant::now() + WAIT_MEASURED, &|all| {
@@ -1279,12 +1501,21 @@ pub fn look(svc: &Service, a: &Value, ctx: &Ctx) -> Result<Value, Refusal> {
                 valid,
             ));
         }
+        if compare && !c.is_some_and(|c| c.changed.contains_key(&kind)) {
+            return Err(format!(
+                "{} cannot be compared place by place: before and now are not one mesh, or it was not measured on both",
+                it.name
+            )
+            .into());
+        }
         // no moment given: where it shows most
         at = at.or_else(|| {
             let peak = |s: Side| of(s).and_then(|x| x.kinds.get(&kind)).map(|k| k.peak_at);
             peak(*sides.last()?).filter(|_| !worst)
         });
-        heat = json!({"kind": kind, "worst": worst, "before": file(Side::Before), "now": file(Side::Now)});
+        // what changed is drawn over the whole clip unless a moment is asked for: two walks need not be at the same step at one
+        let over = worst || (compare && a["at"].is_null());
+        heat = json!({"kind": kind, "worst": over, "compare": compare, "before": file(Side::Before), "now": file(Side::Now)});
     }
     let mut marks: Vec<&Mark> = mark.into_iter().collect();
     if a["marks"] != false {

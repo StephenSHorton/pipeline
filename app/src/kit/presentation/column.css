@@ -59,7 +59,7 @@
   user-select: text;
   cursor: pointer;
 }
-.prc-row:hover {
+.prc-mark:not([data-open]) > .prc-row:hover {
   background: #ffffff08;
 }
 .prc-row:focus-visible {
@@ -67,6 +67,10 @@
 }
 .prc-mark[data-open] {
   background: var(--raised);
+}
+/* an open mark is one thing: the hover ends where it ends */
+.prc-mark[data-open]:has(> .prc-row:hover) {
+  background: linear-gradient(#ffffff08, #ffffff08), var(--raised);
 }
 /* the number, here and on the model: the agent's square, the person's round */
 .prs-n {

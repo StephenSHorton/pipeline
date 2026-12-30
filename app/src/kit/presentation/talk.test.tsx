@@ -4,10 +4,10 @@ import type { Mark, Measured } from "../../api/contract";
 import { SAMPLE_EXPLAINED, SAMPLE_KEPT, SAMPLE_PRESENTATION } from "../../api/samples";
 import { SAMPLE_MEASURED } from "../../lab/sampleHeat";
 import { Column } from "./Column";
-import { anyWords, type Drafts, field, keptOf } from "./drafts";
+import { anyWords, type Drafts, field, keptOf, leftOver } from "./drafts";
 import { keptLine } from "./PastList";
-import { clockAt, moment, stepsIn, stepTo } from "./play";
-import { answered, beside, clipMeasured, curveAt, curvePath, curvesOf, curveTop, heardWord, heatKinds, heatNote, markNumbers, newer, paintsOf, saysAnything, timeSaid, valueWords, walkTo } from "./talk";
+import { clockAt, moment, stackedIn, stepsIn, stepTo } from "./play";
+import { answered, beside, clipMeasured, compared, curveAt, curvePath, curvesOf, curveTop, fromTo, heardWord, heatKinds, heatNote, markNumbers, mostChanged, newer, paintsOf, saysAnything, timeSaid, valueWords, walkTo } from "./talk";
 
 const { marks } = SAMPLE_EXPLAINED;
 
@@ -70,13 +70,24 @@ describe("what is said", () => {
     expect(answered(ask, "Now")).toEqual({ pick: null, text: "But look at mark 1" });
     expect(answered({ ...ask, answer: null }, "Now")).toEqual({ pick: "Now", text: null });
   });
-  test("words in any field hold others back, but not those to a mark that is gone", () => {
-    expect(anyWords({}, marks)).toBe(false);
-    expect(anyWords({ [field.talk]: "  " }, marks)).toBe(false);
-    expect(anyWords({ [field.ask(2)]: "the left one" }, marks)).toBe(true);
-    expect(anyWords({ [field.reply("m-1")]: "yes" }, marks)).toBe(true);
-    expect(anyWords({ [field.reply("m-9")]: "yes" }, marks)).toBe(false);
+  test("words in any field on the screen hold others back, and no others", () => {
+    const p = SAMPLE_EXPLAINED;
+    expect(anyWords({}, p)).toBe(false);
+    expect(anyWords({ [field.talk]: "  " }, p)).toBe(false);
+    expect(anyWords({ [field.talk]: "so" }, p)).toBe(true);
+    expect(anyWords({ [field.ask(1, "Pony: Which is better?")]: "the left one" }, p)).toBe(true);
+    expect(anyWords({ [field.ask(null, "Keep this walk?")]: "yes" }, p)).toBe(true);
+    expect(anyWords({ [field.reply("m-1")]: "yes" }, p)).toBe(true);
+    expect(anyWords({ [field.reply("m-9")]: "yes" }, p)).toBe(false);
+    // a new mark's words are there while its paint is
+    expect([anyWords({ [field.mark]: "here" }, p), anyWords({ [field.mark]: "here" }, p, true)]).toEqual([false, true]);
     expect(keptOf("p-1")).toBe(keptOf("p-1"));
+  });
+  test("words to another question than the one asked now are never its answer; they go to the general field", () => {
+    const words = { [field.ask(1, "Pony: Is the knee better?")]: "the left one", [field.ask(1, "Pony: Which is better?")]: "now", [field.reply("m-9")]: "yes", [field.talk]: "so", [field.mark]: "here" };
+    expect(anyWords({ [field.ask(1, "Pony: Is the knee better?")]: "the left one" }, SAMPLE_EXPLAINED)).toBe(false);
+    expect(leftOver(words, SAMPLE_EXPLAINED)).toEqual({ keys: [field.ask(1, "Pony: Is the knee better?"), field.reply("m-9")], text: 'On "Pony: Is the knee better?": the left one\nyes' });
+    expect(leftOver({ [field.talk]: "so" }, SAMPLE_EXPLAINED)).toEqual({ keys: [], text: "" });
   });
   test("a kept presentation in a line", () => {
     expect(SAMPLE_KEPT.map(keptLine)).toEqual(["3 models · round 2 · 4 open marks", "3 models"]);
@@ -85,9 +96,28 @@ describe("what is said", () => {
 
 describe("what was measured", () => {
   const walk = clipMeasured(SAMPLE_MEASURED[0], "Walk")!;
+  test("a row's and a mark's numbers are the largest there are, and say when it is squashed", () => {
+    expect([fromTo("stretch", 1.9, 1.38), fromTo("stretch", 0.35, 0.36), fromTo("stretch", 1.9, 0.62), fromTo("stretch", 0.5, 1.2)]).toEqual(["Stretch 1.90× → 1.38×", "Squashed to 0.35× → 0.36×", "Stretch 1.90× → squashed 0.62×", "Squashed 0.50× → stretched 1.20×"]);
+    expect([fromTo("stretch", null, 0.4), fromTo("twitch", 5.8, 1.7), fromTo("twitch", 3, 3), fromTo("twitch", null, null)]).toEqual(["Squashed to 0.40×", "Twitch 5.8% → 1.7%", "Twitch 3%", "Twitch –"]);
+  });
+  test("what can be compared, and the row that changed the most", () => {
+    expect(compared([null, walk])).toEqual(["stretch", "twitch", "folded"]);
+    expect(compared([{ ...walk, changed: {} }])).toEqual([]);
+    const same = { ...walk, now: { ...walk.now, kinds: walk.before!.kinds } };
+    expect(mostChanged([null, same, walk], "stretch", () => true)).toBe(2);
+    expect(mostChanged([walk, same, walk], "stretch", (r) => r === 1)).toBe(1);
+    expect(mostChanged([null, null], null, (r) => r === 1)).toBe(1);
+    expect(mostChanged([null], null, () => false)).toBe(0);
+    expect(heatNote({ ...SAMPLE_MEASURED[0]!, clips: [{ ...walk, changed: {} }] }, "Walk", "stretch", true)).toBe("Another mesh: not compared");
+  });
+  test("one row alone: before over now when that draws the model larger", () => {
+    expect([stackedIn(860, 560, 1.3), stackedIn(500, 900, 1.3), stackedIn(860, 560, 3)]).toEqual([false, true, true]);
+  });
   test("a mark's numbers: the heat map that is on, else the first measured", () => {
-    const plain = (m: Mark, k: Parameters<typeof markNumbers>[1]) => markNumbers(m, k)?.replaceAll("\u00a0", " ");
+    const plain = (m: Mark, k: Parameters<typeof markNumbers>[1]) => markNumbers({ ...m, who: "agent" }, k)?.replaceAll("\u00a0", " ");
     expect(plain(marks[0]!, null)).toBe("Stretch 1.72× → 1.38×");
+    // none in the person's own
+    expect(markNumbers(marks[0]!, "stretch")).toBeNull();
     expect(plain(marks[1]!, "moved")).toBe("Moved 2.9%");
     expect(plain(marks[1]!, "twitch")).toBe("Stretch 1.81× → 1.04×");
     expect(plain(marks[2]!, "stretch")).toBeUndefined();
@@ -99,7 +129,7 @@ describe("what was measured", () => {
   test("the kinds there are, and a row's line", () => {
     expect(heatKinds(SAMPLE_MEASURED)).toEqual({ kinds: ["stretch", "moved", "twitch", "folded"], coming: true });
     expect(heatKinds(null)).toEqual({ kinds: [], coming: false });
-    expect(heatNote(SAMPLE_MEASURED[0], "Walk", "stretch")).toMatch(/^Stretch [\d.]+ → [\d.]+% of skin$/);
+    expect(heatNote(SAMPLE_MEASURED[0], "Walk", "stretch")).toMatch(/^Squashed [\d.]+× → stretched [\d.]+×$/);
     expect(heatNote(SAMPLE_MEASURED[0], "Walk", "moved")).toMatch(/^Moved [\d.]+%$/);
     expect(heatNote(SAMPLE_MEASURED[1], "Walk", "stretch")).toBe("Measuring");
     expect(heatNote(SAMPLE_MEASURED[2], "Walk", "stretch")).toContain("60,000");

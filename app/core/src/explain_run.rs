@@ -2,7 +2,7 @@
 //! the background; where marks stand; and pictures. No lock is held while Python runs. What it answers is only taken over
 //! where it still fits: a presentation may be replaced, cleared away or changed meanwhile.
 use crate::api::Refusal;
-use crate::explain::{Found, Measured, Spot, limits, measured, settled};
+use crate::explain::{Found, Measured, Spot, limits, measured, measured_place, settled};
 use crate::present::{Kept, Trouble};
 use crate::runner::Sink;
 use crate::service::Service;
@@ -459,7 +459,7 @@ fn place_once(svc: &Service, id: &str) -> Option<crate::explain::PresentationEve
         };
         let last = has_clip(ms, m.clip.as_ref().or(it.clip.as_ref()));
         let waits = match place {
-            Some(p) => !p["worst"].is_null(),
+            Some(p) => measured_place(p),
             None => m.place.is_some(),
         };
         if waits && !last {

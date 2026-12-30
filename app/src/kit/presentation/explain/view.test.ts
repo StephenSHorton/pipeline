@@ -1,6 +1,7 @@
 // The 3D's rules without a picture (docs/decisions.md D79): where the skin is, what a mark reaches, what the brush keeps,
 // how the camera flies. What it looks like is looked at in a browser.
 import { expect, test } from "bun:test";
+import held from "../../../../../stages/edit/tests/explain_rules.json";
 import * as THREE from "three";
 import type { Place, Spot } from "../../../api/contract";
 import { SAMPLE_GLB, untextured } from "../../../lab/sampleMeshes";
@@ -11,7 +12,7 @@ import { posable } from "../pose";
 import { Brush, thinned } from "./brush";
 import { around, facing, lookingAt, onTheWay, seenFrom, zoomFor } from "./flight";
 import { between, Heat, table } from "./heat";
-import { listsOf, reachOf } from "./paint";
+import { Joined, listsOf, reachOf } from "./paint";
 import { HOLDS, paintUniforms, takePaint } from "./patch";
 import { LIMITS, paintAt } from "./rules";
 import { jointsOf, trailsOf } from "./skeleton";
@@ -105,14 +106,15 @@ test("the followed skin is where three.js draws it, and a press on it is a place
 
 test("a triangle is given just the spots that reach it, and one is enough where it is whole paint", () => {
   const { skin } = square();
+  const joined = new Joined(skin.rest);
   const spot = (x: number, y: number, r: number): Spot => ({ at: [x, y, 0], r });
   // across the middle of the edge from the outside; over all; beside it
-  expect(reachOf([spot(-0.7, 0, 0.25), spot(0, 0, 9), spot(3, 0, 1)], skin.rest).spots).toEqual([[1], [1]]);
-  expect(reachOf([spot(-0.7, 0, 0.25)], skin.rest).tris).toHaveLength(1);
-  expect(reachOf([spot(0, 0, 0.8), spot(0.1, 0, 0.8)], skin.rest).spots).toEqual([[0, 1], [0, 1]]);
+  expect(reachOf([spot(-0.7, 0, 0.25), spot(0, 0, 9), spot(3, 0, 1)], joined).spots).toEqual([[1], [1]]);
+  expect(reachOf([spot(-0.7, 0, 0.25)], joined).tris).toHaveLength(1);
+  expect(reachOf([spot(0, 0, 0.8), spot(0.1, 0, 0.8)], joined).spots).toEqual([[0, 1], [0, 1]]);
   // every pixel's paint from its own list is the paint from all spots
   const spots = Array.from({ length: 12 }, (_, i) => spot(Math.sin(i) * 0.5, Math.cos(i * 2) * 0.5, 0.1 + (i % 4) * 0.12));
-  const { tris, spots: lists } = reachOf(spots, skin.rest);
+  const { tris, spots: lists } = reachOf(spots, joined);
   const s = new Surface(skin.meshes[0]!);
   for (let k = 0; k < 200; k++) {
     const [a, b] = [((k * 37) % 100) / 100, ((k * 61) % 100) / 100];
@@ -123,10 +125,22 @@ test("a triangle is given just the spots that reach it, and one is enough where 
   }
 });
 
+test("a spot paints the skin that hangs together with it, never the other leg", async () => {
+  const joined = new Joined(new Float32Array(held.reach.corners));
+  for (const { tris, ...s } of held.reach.spots) expect(reachOf([s as unknown as Spot], joined).tris).toEqual(tris);
+  // a box is one piece; the walker's leg beside another is not painted from it, however large the brush
+  const { skin } = await walker();
+  const legs = new Joined(skin.rest);
+  const boxes = new Set(reachOf([{ at: [0.13, 0.4, 0.28], r: 0.2 }], legs).tris.map((t) => Math.floor(t / 12)));
+  expect([boxes.has(4), boxes.has(5)]).toEqual([false, true]);
+  expect(legs.paints({ at: [0.13, 0.4, 0.28], r: 0.2 }, 4 * 12)).toBe(false);
+});
+
 test("the marks' lists say whose paint it is, and the open one stands out", () => {
   const { skin } = square();
+  const joined = new Joined(skin.rest);
   const mark = (key: string, who: Paint["who"]): Paint => ({ key, n: 1, who, side: "both", spots: [{ at: [0, 0, 0], r: 2 }] });
-  const marks = [mark("a", "agent"), mark("b", "person")].map((paint) => ({ paint, reach: reachOf(paint.spots, skin.rest) }));
+  const marks = [mark("a", "agent"), mark("b", "person")].map((paint) => ({ paint, reach: reachOf(paint.spots, joined) }));
   const l = listsOf(marks, skin.triangles, "b");
   expect(Array.from(l.head)).toEqual([0, 2, 2, 2]);
   expect(Array.from(l.list)).toEqual([0, 1, 0, 1]);
@@ -216,6 +230,15 @@ test("the brush: a spot each half radius, only on the skin, one row at a time, u
   expect(kept.wet).toEqual(one);
   b.clear();
   expect([b.painted(), kept.wet, told]).toEqual([null, null, 4]);
+  // what is sent goes; a stroke begun meanwhile stays
+  b.start(3, 10, 10);
+  b.end();
+  const sent = b.held();
+  b.start(3, 80, 10);
+  b.clear(sent);
+  b.end();
+  expect(b.painted()!.spots.map((s) => s.at[0])).toEqual([8]);
+  b.clear();
   b.size = 9;
   expect(b.size).toBe(0.25);
 });

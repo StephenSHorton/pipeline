@@ -56,16 +56,27 @@ const round = (v: number) => (Math.abs(v) >= 9.95 ? String(Math.round(v)) : v.to
 /** 1.72×, or 2.9%. */
 export const valueWords = (kind: HeatKind, v: number | null): string => (v == null ? "–" : KIND[kind].unit === "x" ? `${v.toFixed(2)}×` : `${round(v)}%`);
 
+/** The largest value before and now, in words. For stretch what is under 1 is squashed, and says so. */
+export function fromTo(kind: HeatKind, before: number | null, now: number | null): string {
+  const said = [before, now].filter((v, i, all): v is number => v != null && !(i && v === all[0]));
+  const flat = (v: number) => kind === "stretch" && v < 1;
+  const [a, b] = said;
+  if (a == null) return `${HEAT_WORD[kind]} –`;
+  const first = `${flat(a) ? `Squashed ${b == null || flat(b) ? "to " : ""}` : `${HEAT_WORD[kind]} `}${valueWords(kind, a)}`;
+  return b == null ? first : `${first} → ${flat(a) === flat(b) ? "" : flat(b) ? "squashed " : "stretched "}${valueWords(kind, b)}`;
+}
+
 /** The kind a mark's line is about: its own, else the heat map that is on, else the first that was measured there. */
 export function markNumbers(m: Mark, heat: HeatKind | null): string | null {
+  // the person points at what they see: a number beside their words is not theirs
+  if (m.who === "person") return null;
   const kind = [m.heat, heat, ...KINDS].find((k) => k && m.numbers[k]);
   if (!kind) return null;
   const { before, now } = m.numbers[kind]!;
   if (before == null && now == null) return null;
   // how far a place moved is one number, not a before and a now
-  if (kind === "moved" || before == null || before === now) return `${HEAT_WORD[kind]} ${valueWords(kind, now ?? before)}`;
   // one word to the line breaks: a number never stands alone on the next line
-  return `${HEAT_WORD[kind]} ${valueWords(kind, before)} → ${valueWords(kind, now)}`.replaceAll(" ", "\u00a0");
+  return (kind === "moved" ? fromTo(kind, null, now ?? before) : fromTo(kind, before, now)).replaceAll(" ", "\u00a0");
 }
 
 export const clipMeasured = (m: Measured | undefined, clip: string | null): MeasuredClip | null => m?.clips.find((c) => c.clip === clip) ?? null;
@@ -78,18 +89,31 @@ export function heatKinds(measured: Measured[] | null): { kinds: HeatKind[]; com
   return { kinds: KINDS.filter((k) => all.some((s) => s.kinds[k])), coming: (measured ?? []).some(coming) };
 }
 
-/** One quiet line under a row's name while a heat map is on: what was measured, that it still is, or why not. */
-export function heatNote(m: Measured | undefined, clip: string | null, kind: HeatKind): string | null {
+/** One quiet line under a row's name while a heat map is on: the largest value before and now, that it still is measured, or why not. */
+export function heatNote(m: Measured | undefined, clip: string | null, kind: HeatKind, compare = false): string | null {
   if (!m) return null;
   const c = clipMeasured(m, clip);
   if (!c) return coming(m) ? "Measuring" : (m.why ?? null);
   const [b, n] = [c.before?.kinds[kind], c.now.kinds[kind]];
   if (!b && !n) return c.now.missing[kind] ?? c.before?.missing[kind] ?? c.now.why ?? c.before?.why ?? null;
-  const word = HEAT_WORD[kind];
-  if (kind === "moved") return `${word} ${round((n ?? b)!.mean)}%`;
-  // a share of the skin: a mark's numbers are how bad the one place is
-  if (!b || !n) return `${word} ${round((b ?? n)!.mean)}% of skin`;
-  return `${word} ${round(b.mean)} → ${round(n.mean)}% of skin`;
+  if (compare && !c.changed[kind]) return c.before ? "Another mesh: not compared" : null;
+  // the same measure as a mark's numbers, so no mark says more than its row
+  return kind === "moved" ? fromTo(kind, null, (n ?? b)!.most) : fromTo(kind, b?.most ?? null, n?.most ?? null);
+}
+
+/** The kinds that can be shown as better or worse in the clips on view. */
+export const compared = (clips: (MeasuredClip | null)[]): HeatKind[] => KINDS.filter((k) => clips.some((c) => c?.changed[k]));
+
+/** The row the timeline is about before anybody pointed at one: where the kind changed the most, of those that move. */
+export function mostChanged(clips: (MeasuredClip | null)[], kind: HeatKind | null, moves: (row: number) => boolean): number {
+  let [best, most] = [-1, -1];
+  clips.forEach((c, r) => {
+    if (!moves(r)) return;
+    const [b, n] = [kind && c?.before?.kinds[kind], kind && c?.now.kinds[kind]];
+    const by = kind === "moved" || !b || !n ? (n || b || { mean: 0 }).mean : Math.abs(n.mean - b.mean);
+    if (by > most) [best, most] = [r, by];
+  });
+  return Math.max(0, best);
 }
 
 export type Curve = { side: Side; values: number[]; peak: number; peakAt: number };
