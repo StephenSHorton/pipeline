@@ -85,7 +85,7 @@ type Props = {
 
 export function ViewControls(p: Props) {
   return (
-    <div className="vcl" role="group" aria-label="View">
+    <div className="vcl" role="group" aria-label="View" data-inside={!!p.inside || undefined}>
       <DegreeSlider label="Light" value={p.light} onChange={p.onLightChange} disabled={p.disabled} force={p.force?.light} />
       <DegreeSlider label="Turn" value={p.turn} onChange={p.onTurnChange} disabled={p.disabled} force={p.force?.turn} />
       <SegmentedControl

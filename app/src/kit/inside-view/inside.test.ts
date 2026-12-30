@@ -56,6 +56,18 @@ test("Half keeps the skin of the model's right side, its back faces dark, and ev
   expect(p.triangles).toBe(whole.geometry.attributes.position!.count / 3);
 });
 
+test("a half first cut while the stage draws grey or normals keeps the skin's own material and picture", async () => {
+  const p = prepareModel(await read("walkerInside"));
+  const own = seen(p)[0]!.material as THREE.MeshStandardMaterial;
+  own.map = new THREE.Texture();
+  const n = p.held.length;
+  for (const h of p.held) h.mesh.material = new THREE.MeshNormalMaterial();
+  p.inside!.show("half");
+  const [skin, back] = p.held.slice(n).map((h) => h.lit as THREE.MeshStandardMaterial);
+  expect(skin).toBe(own);
+  expect(back!.map).toBe(own.map);
+});
+
 test("the right side goes with the way the model faces", async () => {
   const { scene } = await read("walker");
   const g = (scene.getObjectByProperty("isMesh", true) as THREE.Mesh).geometry;
@@ -108,12 +120,16 @@ test("a corner on the cut follows the bones of both ends, four at most; what the
 test("a picture an edit session presents (half open, apart, the parts alone) is shown as it is", () => {
   const box = (name: string, from: number, to: number) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(to - from, 1, 1).translate((from + to) / 2, 0, 0), new THREE.MeshStandardMaterial());
-    return Object.assign(m, { name });
+    return Object.assign(m, { name, userData: /^(inside|skin|cap)_/.test(name) ? { region: "body" } : {} });
   };
   const ready = (...meshes: THREE.Mesh[]) => prepareModel({ scene: new THREE.Group().add(...meshes), parser: { json: { materials: [{}] } } } as unknown as GLTF);
   const parts = () => box("inside_body_bone", -0.9, 0.9);
   const files = [ready(box("dog", -1, 0), parts(), box("back_side", -1, 0)), ready(box("skin_body", -1, 1), box("cap_neck_body", 0, 0.1), parts()), ready(parts(), box("inside_head_bone", 0, 1))];
   expect(files.map((p) => p.inside)).toEqual([null, null, null]);
   expect(files.map((p) => seen(p).length)).toEqual([3, 3, 2]);
-  expect(ready(box("dog", -1, 1), parts()).inside).not.toBeNull();
+  // the skin keeps the name the opened file gave it
+  for (const name of ["dog", "skin_dog", "cap_red", "inside_out"]) {
+    const p = ready(Object.assign(box(name, -1, 1), { userData: {} }), parts(), box("skin_body", -1, 1));
+    expect([name, p.inside != null, seen(p).map((m) => m.name)]).toEqual([name, true, [name]]);
+  }
 });

@@ -2005,7 +2005,9 @@ Decided 2026-12-29.
   `Half` in `stages/edit/inside.py`: change both). Nothing is written.
 - **Where the parts come from:** `list_versions` gives a version `inside` (`{rel, bytes, modified, front}`) when `with_inside.glb` stands beside its master.
   The light table reads that file the first time Half or Inside is picked. `present` copies it in place of the master for a version that has
-  one, and says the model's `front`. A `.glb` given as a file counts when its parts lie under a whole skin.
+  one, and says the model's `front`. A `.glb` given as a file counts when its parts lie under a whole skin. The added meshes are known by the `region` that
+  `inside_meshes` in `stages/edit/pack.py` writes in their extras, so the skin may have any name.
+- **A file that cannot be read, or has nothing under its skin,** is said in the line under the top bar; the skin stays. Skin, another version or another screen takes the line away.
 - **Not shown:** the skin's pieces and cut faces of D64, which lie on the skin until a game cuts. What a session presents as half, inside or cut has no whole skin,
   so it stays the picture the agent asked for, without the control.
 - **The readouts stay the skin's:** triangles and texture size, also for a file with everything in it.

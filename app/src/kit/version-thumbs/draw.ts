@@ -2,7 +2,7 @@
 // of every asset, with the twin view's materials, filtering and noon light. Each model is freed as soon as it is drawn.
 // three.js is MIT (see NOTICE).
 import * as THREE from "three";
-import { parseGlb, prepareModel } from "../psx-viewport/prepare";
+import { freeModel, parseGlb, prepareModel } from "../psx-viewport/prepare";
 import { type CameraState, cameraPosition, FOV, framed, START_LIGHT, START_VIEW } from "../twin-view/camera";
 import { lightNoon } from "../twin-view/stage";
 import { THUMB } from "./thumbs";
@@ -26,23 +26,6 @@ function open(): Booth {
   return booth;
 }
 
-/** Free everything a drawn model held: its buffers, materials, textures and their decoded pictures. */
-function free(model: THREE.Object3D) {
-  model.traverse((o) => {
-    const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    mesh.geometry.dispose();
-    for (const m of [mesh.material].flat()) {
-      for (const v of Object.values(m)) {
-        if (!(v instanceof THREE.Texture)) continue;
-        (v.image as { close?: () => void } | null)?.close?.();
-        v.dispose();
-      }
-      m.dispose();
-    }
-  });
-}
-
 /** A picture of a model as a PNG data URL. `cam` null: the file does not say its size, so it is framed on its own. */
 export async function drawThumb(glb: ArrayBuffer, cam: CameraState | null, size = THUMB): Promise<string> {
   const p = prepareModel(await parseGlb(glb), { wires: false });
@@ -63,7 +46,7 @@ export async function drawThumb(glb: ArrayBuffer, cam: CameraState | null, size 
     if (renderer.getContext().isContextLost()) throw new Error("the drawing context was lost");
     return url;
   } finally {
-    free(p.model);
+    freeModel(p);
   }
 }
 

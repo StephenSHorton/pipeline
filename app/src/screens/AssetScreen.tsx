@@ -13,6 +13,7 @@ import { DecisionBar } from "../kit/decision-bar/DecisionBar";
 import { heightWords } from "../kit/height/height";
 import { HeightLine } from "../kit/height/HeightLine";
 import { ignoreHeld } from "../kit/held";
+import type { MakeMessage } from "../kit/message-line/MessageLine";
 import { Drawing, MakingTile, Redraw, SHEET_VIEWS } from "../kit/sheet-tile/SheetTile";
 import { PickDrawing } from "../kit/pick-drawing/PickDrawing";
 import type { Shot } from "../kit/pick-drawing/pick";
@@ -336,9 +337,19 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
 
   const beforeGlb = useModel(asset, beforeV?.model);
   const nowGlb = useModel(asset, nowV?.model);
-  const unread = (n: number) => shell.say({ kind: "refused", text: `The inside parts of Version ${n} could not be read` });
+  const lost = useRef<MakeMessage | null>(null);
+  const unread = (n: number) => shell.say((lost.current = { kind: "refused", text: `The inside parts of Version ${n} could not be shown` }));
   const beforeInside = useInside(asset, beforeV, view !== "skin", unread);
   const nowInside = useInside(asset, nowV, view !== "skin", unread);
+  // true of these versions while their insides are asked for: Skin, another version or another screen takes the line away
+  const { unsay } = shell;
+  useEffect(
+    () => () => {
+      if (lost.current) unsay(lost.current);
+      lost.current = null;
+    },
+    [unsay, asset, before, now, view === "skin"],
+  );
   const opens = [beforeV, nowV].some((v) => v?.model && v.inside);
   const nowOut = now != null ? loaded[now]?.outputs : undefined;
 
@@ -705,6 +716,7 @@ export function AssetScreen({ asset, before: rBefore, now: rNow }: { asset: stri
                 turn={turn}
                 shade={{ look, wire, normals }}
                 view={view}
+                onNoInside={(side) => unread((side === "now" ? now : before)!)}
               />
               {nowV && <ChangeLine key={`${before}-${now}`} change={changeBetween(beforeV, nowV)} />}
               <ViewControls light={light} turn={turn} onLightChange={setLight} onTurnChange={setTurn} look={look} onLookChange={setLook} wire={wire} normals={normals} onWireChange={setWire} onNormalsChange={setNormals} inside={opens ? { value: view, onChange: setView } : undefined} />

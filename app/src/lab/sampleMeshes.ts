@@ -242,6 +242,7 @@ function glb(s: Solid, bare = false, rig?: Rig, under: Under[] = []): ArrayBuffe
     const [min, max] = [Math.min, Math.max].map((f) => rows(u.pos).map((r) => f(...r)));
     return {
       name,
+      extras: { region: name.split("_").slice(1, -1).join("_") },
       primitives: [
         {
           attributes: {

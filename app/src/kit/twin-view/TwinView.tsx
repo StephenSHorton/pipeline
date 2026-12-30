@@ -10,7 +10,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Front } from "../../api/contract";
 import type { InsideView } from "../inside-view/inside";
-import { parseGlb, type Prepared, prepareModel } from "../psx-viewport/prepare";
+import { freeModel, parseGlb, type Prepared, prepareModel } from "../psx-viewport/prepare";
 import type { Gesture } from "./camera";
 import { PsxStage, type Shade } from "./stage";
 import "./twin-view.css";
@@ -61,6 +61,8 @@ type Props = {
   /** Change it to frame both again. */
   frameKey?: number;
   onError?: (side: "before" | "now", message: string) => void;
+  /** A side's `inside` file cannot be drawn, or has nothing under its skin: the skin stays. */
+  onNoInside?: (side: "before" | "now") => void;
   /** Each frame's draw time in ms (the lab shows it). */
   onFrame?: (ms: number) => void;
 };
@@ -88,13 +90,21 @@ export function Facts({ mine, other }: { mine: Info; other: Info }) {
   );
 }
 
-export function TwinView({ before, now, light, turn, shade, view = "skin", pixel = 2, frameKey = 0, onError, onFrame }: Props) {
+export function TwinView({ before, now, light, turn, shade, view = "skin", pixel = 2, frameKey = 0, onError, onNoInside, onFrame }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const tiles = useRef<(HTMLDivElement | null)[]>([null, null]);
   const stage = useRef<PsxStage | null>(null);
   const models = useRef<(Prepared | null)[]>([null, null]);
   /** The same models with what is under their skin, read once asked for. */
   const opened = useRef<(Prepared | null)[]>([null, null]);
+  /** Models that were replaced, per tile: freed once the tile draws another. */
+  const old = useRef<Prepared[][]>([[], []]);
+  const replace = (kept: typeof models, i: 0 | 1, p: Prepared | null) => {
+    if (kept.current[i]) old.current[i]!.push(kept.current[i]!);
+    kept.current[i] = p;
+  };
+  /** Tiles whose file had nothing to show under the skin. */
+  const none = useRef([false, false]);
   const viewNow = useRef(view);
   viewNow.current = view;
   const [info, setInfo] = useState<Info[]>([NO_INFO, NO_INFO]);
@@ -117,6 +127,12 @@ export function TwinView({ before, now, light, turn, shade, view = "skin", pixel
     for (const f of host.current!.querySelectorAll(".twv-foot")) ro.observe(f);
     return () => {
       ro.disconnect();
+      for (const i of [0, 1] as const) {
+        replace(models, i, null);
+        replace(opened, i, null);
+      }
+      old.current.flat().forEach(freeModel);
+      old.current = [[], []];
       st.dispose();
       stage.current = null;
     };
@@ -130,6 +146,7 @@ export function TwinView({ before, now, light, turn, shade, view = "skin", pixel
     open?.inside!.show(viewNow.current);
     const p = open ?? models.current[i];
     st.setModels(i, p ? [p] : []);
+    old.current[i]!.splice(0).forEach(freeModel);
     st.frameAll({ keep: framedOnce.current });
   };
 
@@ -139,7 +156,7 @@ export function TwinView({ before, now, light, turn, shade, view = "skin", pixel
     if (!st) return () => undefined;
     sides.current[i] = !!glb;
     if (!glb) {
-      models.current[i] = null;
+      replace(models, i, null);
       put(i);
       setInfo((p) => p.map((x, k) => (k === i ? NO_INFO : x)));
       return () => undefined;
@@ -149,7 +166,7 @@ export function TwinView({ before, now, light, turn, shade, view = "skin", pixel
       (g) => {
         if (gone || !stage.current) return;
         const p = prepareModel(g);
-        models.current[i] = p;
+        replace(models, i, p);
         put(i);
         if (sides.current.every((want, k) => !want || models.current[k])) framedOnce.current = true;
         setInfo((q) => q.map((x, k) => (k === i ? { tris: p.triangles, px: p.textureSize, loading: false } : x)));
@@ -170,7 +187,12 @@ export function TwinView({ before, now, light, turn, shade, view = "skin", pixel
   useEffect(() => load(1, now.glb, now.role), [now.glb]);
   const open = (i: 0 | 1, from: TwinSide["inside"], side: "before" | "now") => {
     let gone = false;
-    opened.current[i] = null;
+    none.current[i] = false;
+    const nothing = () => {
+      none.current[i] = true;
+      onNoInside?.(side);
+    };
+    replace(opened, i, null);
     if (!from) {
       // the skin again, when the parts of the version that stood here were on view
       if (viewNow.current !== "skin") put(i);
@@ -180,11 +202,11 @@ export function TwinView({ before, now, light, turn, shade, view = "skin", pixel
       (g) => {
         if (gone) return;
         const p = prepareModel(g, { front: from.front ?? undefined });
-        if (!p.inside) return;
-        opened.current[i] = p;
+        if (!p.inside) return nothing();
+        replace(opened, i, p);
         put(i);
       },
-      (e) => !gone && onError?.(side, String((e as Error)?.message ?? e)),
+      () => !gone && nothing(),
     );
     return () => {
       gone = true;
@@ -197,8 +219,12 @@ export function TwinView({ before, now, light, turn, shade, view = "skin", pixel
   const viewWas = useRef(view);
   useEffect(() => {
     if (viewWas.current === view) return;
+    const asked = viewWas.current === "skin";
     viewWas.current = view;
-    for (const i of [0, 1] as const) if (opened.current[i]) put(i);
+    for (const i of [0, 1] as const) {
+      if (opened.current[i]) put(i);
+      else if (asked && none.current[i]) onNoInside?.([before, now][i]!.role);
+    }
   }, [view]);
   useEffect(() => stage.current?.setShade(shade), [shade.look, shade.wire, shade.normals]);
   useEffect(() => stage.current?.setLight(light), [light]);

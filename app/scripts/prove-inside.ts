@@ -60,13 +60,19 @@ try {
   const page = await browser.newPage();
   page.on("pageerror", (e) => must(false, `page error: ${e}`));
   let read = 0;
-  page.on("request", (r) => void (r.url().includes("with_inside.glb") && read++));
+  let lost = false;
+  await page.setRequestInterception(true);
+  page.on("request", (r) => {
+    const parts = r.url().includes("with_inside.glb");
+    if (parts) read++;
+    void (parts && lost ? r.abort() : r.continue());
+  });
   const SWITCH = '[aria-label="Under the skin"]';
   const shot = async (name: string) => {
     await wait(400);
     const path = join(resolve(out!), `${name}.png`) as `${string}.png`;
     await page.screenshot({ path });
-    const over = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth || [...document.querySelectorAll(".vcl")].some((e) => e.scrollWidth > e.clientWidth));
+    const over = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth || [...document.querySelectorAll(".vcl")].some((e) => [e, ...e.querySelectorAll(".dgs")].some((x) => x.scrollWidth > x.clientWidth)));
     must(!over, `shot ${path}${over ? ": OVERFLOW" : ""}`);
   };
   /** What the canvas shows in one tile, so two looks can be told apart without a person. */
@@ -114,6 +120,45 @@ try {
   await page.setViewport({ width: 1200, height: 760, deviceScaleFactor: 1 });
   await shot("4-half-1200");
   await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
+  const tick = async (word: string) => {
+    await page.click(".vcl-shaded");
+    await wait(300);
+    await page.evaluate((w) => [...document.querySelectorAll<HTMLElement>("[role=menuitemcheckbox]")].find((x) => x.innerText.trim() === w)!.click(), word);
+    await page.keyboard.press("Escape");
+    await wait(300);
+  };
+  const look = (word: string) => page.evaluate((w) => [...document.querySelectorAll<HTMLElement>('[aria-label="Look"] [role=radio]')].find((x) => x.innerText.trim() === w)!.click(), word);
+  for (const [name, on, off] of [["Grey", () => look("Grey"), () => look("Colour")], ["Normals", () => tick("Normals"), () => tick("Normals")]] as const) {
+    await open(plain, opened);
+    await on();
+    await press("Inside");
+    await wait(1500);
+    await press("Half");
+    await wait(500);
+    await off();
+    // off the menu's button, as it was for the first picture
+    await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
+    must((await drawn(N)) === half[1], `a half first cut under ${name} is in its own colours again after it`);
+  }
+  await page.setViewport({ width: 1200, height: 760, deviceScaleFactor: 1 });
+  await tick("Wire");
+  await shot("9-half-1200-wire");
+  await tick("Normals");
+  await shot("10-half-1200-wire-normals");
+  await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
+  const line = () => page.evaluate(() => (document.querySelector(".msg-text") as HTMLElement | null)?.innerText ?? null);
+  await open(plain, opened);
+  lost = true;
+  await press("Half");
+  await wait(800);
+  must((await line()) === `The inside parts of Version ${opened} could not be shown`, `an unread file says so (${await line()})`);
+  lost = false;
+  await press("Skin");
+  await wait(300);
+  must((await line()) == null, "Skin takes that line away");
+  await press("Half");
+  await wait(1500);
+  must((await line()) == null && (await drawn(N)) === half[1], "and the next try shows the half");
   await open(plain, plain - 1);
   must(!(await there()), "with no inside parts on view there is no control");
 

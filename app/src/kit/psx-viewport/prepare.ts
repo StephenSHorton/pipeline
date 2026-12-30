@@ -98,6 +98,27 @@ export function prepareModel(gltf: GLTF, opts: { wires?: boolean; front?: Front 
   return { model, held, wires, inside, triangles: Math.round(triangles), textureSize: size, sphere, minY: box.min.y, height: box.max.y - box.min.y };
 }
 
+/** Free everything a model that is drawn no more held: its buffers, materials, textures and their decoded pictures. */
+export function freeModel(p: Prepared) {
+  const drop = (m: THREE.Material) => {
+    for (const v of Object.values(m)) {
+      if (!(v instanceof THREE.Texture)) continue;
+      (v.image as { close?: () => void } | null)?.close?.();
+      v.dispose();
+    }
+    m.dispose();
+  };
+  for (const { mesh, lit } of p.held) {
+    mesh.geometry.dispose();
+    (mesh as THREE.SkinnedMesh).skeleton?.dispose();
+    [lit].flat().forEach(drop);
+  }
+  for (const w of p.wires) {
+    w.geometry.dispose();
+    (w.material as THREE.Material).dispose();
+  }
+}
+
 export function parseGlb(glb: ArrayBuffer): Promise<GLTF> {
   return new Promise((res, rej) => new GLTFLoader().parse(glb.slice(0), "", res, (e) => rej(e)));
 }

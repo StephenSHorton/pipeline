@@ -36,6 +36,8 @@ export type Shell = {
   setTyping: (t: boolean) => void;
   /** A plain line under the top bar (a refusal, an error). */
   say: (m: MakeMessage | null) => void;
+  /** Take that line away, if it is still the one that shows. */
+  unsay: (m: MakeMessage) => void;
   go: (hash: string, replace?: boolean) => void;
   /** The open set's name, once it is read. */
   setName: string | null;
@@ -228,6 +230,7 @@ export function App({ route }: { route: Route }) {
     },
     [checkLicences],
   );
+  const unsay = useCallback((m: MakeMessage) => setMsg((c) => (c === m ? null : c)), []);
   const onModelsChange = useCallback(
     (l: ModelView[]) => {
       setModels(l);
@@ -236,7 +239,7 @@ export function App({ route }: { route: Route }) {
     [checkLicences],
   );
 
-  const shell = useMemo<Shell>(() => ({ listen, making, waiting: line, setTyping, say, go, setName }), [listen, making, line, setTyping, say, setName]);
+  const shell = useMemo<Shell>(() => ({ listen, making, waiting: line, setTyping, say, unsay, go, setName }), [listen, making, line, setTyping, say, unsay, setName]);
 
   /** Make from what the field holds: a picked or dropped file, else the words. */
   const make = async () => {

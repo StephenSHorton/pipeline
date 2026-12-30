@@ -214,8 +214,9 @@ Small pieces of behaviour that the UI SDK does not provide, added on top of a UI
 - **Lineup floor.** The pieces stand on one solid disc (a 3D grid seen low and wide aliased into stripes). The twin
   view keeps a faint 3D grid under the models. The lineup's camera is orthographic (D31), the twin view's is not; zoom and
   pan count the same for both (`seenHeight` in `twin-view/camera.ts`). Where the pieces stand is `twin-view/row.ts`.
-- **Under the skin (D77).** `prepareModel` finds a file's inside parts by their meshes' names, hides them and leaves out the pieces of a cut limb;
+- **Under the skin (D77).** `prepareModel` finds a file's inside parts by what the core says of each mesh it adds (`region`), hides them and leaves out the pieces of a cut limb;
   triangles and texture size are the skin's. `Prepared.inside.show` changes what is visible; the first Half cuts the skin.
+- **A model let go of (D77).** The twin view frees a replaced model (`freeModel`) once its tile draws another: three.js keeps every buffer it was not told to drop.
 - **Camera kept.** The twin view frames once both models are in, and again only when asked (`frameKey`). Picking
   another before, or a make step swapping the now model, keeps the angle and zoom; only the zoom limits follow.
 - **Typing (D19).** The decision bar reports typing while focus is anywhere in the bar and the note holds words, and

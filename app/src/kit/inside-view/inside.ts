@@ -1,5 +1,6 @@
-// What is under a model's skin (docs/decisions.md D61, D64, D77), by the names its file gives its meshes: the skin first,
-// `inside_...` the parts, and `skin_...` and `cap_...` the pieces a game shows once a limb comes off, never shown here.
+// What is under a model's skin (docs/decisions.md D61, D64, D77). `inside_meshes` in stages/edit/pack.py says the `region` of every
+// mesh it adds: `inside_...` the parts, `skin_...` and `cap_...` the pieces a game shows once a limb comes off, never shown here.
+// The skin says none, whatever its own name is.
 import * as THREE from "three";
 import type { Front } from "../../api/contract";
 import { halfSkin } from "./cut";
@@ -28,7 +29,7 @@ export function rolesIn(model: THREE.Object3D): Roles | null {
   const r: Roles = { skin: [], inside: [], pieces: [] };
   model.traverse((o) => {
     const m = o as THREE.Mesh;
-    if (m.isMesh) r[/^inside_/.test(m.name) ? "inside" : /^(skin|cap)_/.test(m.name) ? "pieces" : "skin"].push(m);
+    if (m.isMesh) r[!("region" in m.userData) ? "skin" : m.name.startsWith("inside_") ? "inside" : "pieces"].push(m);
   });
   if (!r.skin.length || !r.inside.length) return null;
   // half a skin ends at the middle of its parts
@@ -40,11 +41,13 @@ export function rolesIn(model: THREE.Object3D): Roles | null {
 /** `hold` makes a mesh one of the model's own (its material kept, its wireframe made). */
 export function insideOf({ skin, inside }: Roles, front: Front | undefined, hold: (m: THREE.Mesh) => void): Inside {
   let half: THREE.Mesh[] | null = null;
+  // by the time of the cut a stage may have put its grey or its normals on the skin
+  const own = skin.map((m) => m.material);
   const cut = () =>
-    skin.flatMap((m) => {
+    skin.flatMap((m, i) => {
       const g = halfSkin(m.geometry, front);
       if (!g) return [];
-      const lit = m.material;
+      const lit = own[i]!;
       const both = [lit].flat().some((x) => x.side === THREE.DoubleSide);
       return [like(m, g, lit), ...(both ? [] : [like(m, turnedIn(g), dark(lit))])].map((x) => {
         hold(x);
