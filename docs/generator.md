@@ -895,8 +895,11 @@ lightness for that colour, and gets the raw paint's hue back with it:
 - Lit lightness is the 0.7 quantile of what is drawn there, over surfaces that do not face down, so the drawing's shade and
   lines are not read as the colour. "There" is 0.2 of the model's diagonal wide: a horse's dark tail apart from its pale body, a
   belly not apart from its flank.
-- It is a share between the two paints, so nothing comes out darker than the generator painted it, and where the drawing agrees with delight
-  nothing changes. The share is evened out over 8 texels, or a coat comes out flecked.
+- It goes both ways: a colour delight darkened below what is drawn goes back up by the same rule. A colour is never sent back to a
+  raw paint that lies further from the drawing.
+- It is a share between the two paints, so what delight lifted never ends darker than the generator painted it, and where the drawing agrees with
+  delight nothing changes. The share is one colour's in one part, evened out over 8 texels, or a coat comes out flecked: single texels follow their
+  neighbours, also where delight moved them the other way (dark specks in a lifted coat, a shaded edge).
 - Without delight there is no `--raw`, and lightness stays as painted.
 - `maps/match.json` has `light`: the median lightness raw, unlit, now and drawn (the drawing's with its shade), and the mean share given back.
 

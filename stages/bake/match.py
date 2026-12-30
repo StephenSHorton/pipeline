@@ -30,9 +30,9 @@ never down, and takes nothing dark with it (one gain for the whole paint turned 
 
 --raw is the paint before the light removal (delight). That step cannot tell a dark material from shade: it lifted a dog's
 red-brown coat to a pale, blotchy tan and a lamp's dark iron to grey. So before the hues, each colour in each part of the model
-gives back the share of its lift that took it past the drawing's own lit lightness for it (GIVE, LIT, WIDE), and the raw paint's hue with it. A
-share, so the paint only ever lies between the two paints: never darker than the generator painted it, which a rule that
-moved lightness by itself was (decisions.md D47, D76). Without --raw lightness stays as it is.
+gives back the share of its lift that took it past the drawing's own lit lightness for it (GIVE, LIT, WIDE), and the raw paint's hue with it.
+Where that step darkened a colour below what is drawn, it is undone the same way. A share, so the paint only ever lies between
+the two paints: what was lifted never ends darker than the generator painted it, which a rule that moved lightness by itself did (decisions.md D47, D76). Without --raw lightness stays as it is.
 
 --views is generate.json: the cut-out drawn views, never the person's own picture (make-asset skips the step when there
 is no drawing). When no drawn view fits the mesh the paint is copied as it is, with a warn line.
@@ -373,7 +373,8 @@ def traits(L, B, X):
 
 def given_back(L, Q, X, B, up):
     """how much of the light removal each colour at each place gives back: read(L, B, x) -> share, 0 to 1. L paint without its light,
-    Q drawn, X places, B the raw paint, up how far up each faces"""
+    Q drawn, X places, B the raw paint, up how far up each faces. Only ever towards the drawing: a colour lifted past what is drawn, or
+    darkened below it, goes back; one the raw paint would take further off keeps what it has"""
     c, x = traits(L, B, X)
     at = few(len(L), 2500)
     lit = np.nonzero(up > LIT)[0]
@@ -385,7 +386,8 @@ def given_back(L, Q, X, B, up):
         # where nothing like it is seen near, the same colour anywhere on the model speaks
         w = np.exp(-.5 * (hue + cdist(x[i], x[lit], "sqeuclidean"))) + 1e-9 * np.exp(-hue / 8) + 1e-30
         now, was = (w @ v[lit, 0] / w.sum(1) for v in (L, B))
-        share.append(np.clip((now - wmedian(Q[lit, 0], w, GIVE)) / np.maximum(now - was, 1), 0, 1))
+        over, lift = now - wmedian(Q[lit, 0], w, GIVE), now - was      # both can be under 0
+        share.append(np.clip(over * lift / np.maximum(lift ** 2, 1), 0, 1))
     share, tree = np.concatenate(share), cKDTree(np.c_[c, x][at])
 
     def read(L, B, x):

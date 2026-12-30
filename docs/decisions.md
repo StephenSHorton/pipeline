@@ -1997,19 +1997,24 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
 - **Decision (2026-12-29):** the `match` step (generator.md 7.10) also reads the paint from before delight (`--raw`, passed whenever delight ran). Each
   colour in each part of the model gives back the share of delight's lift that took it past the drawing's lit lightness for that
   colour, with the raw paint's hue. Lit lightness is the 0.7 quantile of what is drawn there on surfaces that do not face down; a part is
-  0.2 of the diagonal wide. No new setting; `delight` and `match` mean what they did. This replaces D69's and D47's "lightness stays as painted" for
+  0.2 of the diagonal wide. Where delight darkened a colour below what is drawn, that is undone by the same rule. No new setting; `delight` and `match` mean what they did. This replaces D69's and D47's "lightness stays as painted" for
   delighted paint. A version's paint changes only when it is made again.
 - **Reason:** finished models were paler than their drawings. Measured stage by stage (Lab lightness, paint against the drawing's
   pixels for the same part), the generator is not the cause: a dog's paint had a median of 53 where 52 was drawn, a horse's 57 and 55, a pig's 51
   and 54, a cart's 41 and 40. Delight took them to 65, 67, 63 and 54. It cannot tell a dark material from shade, and lifted a
   red-brown coat in patches and a lamp's dark iron to grey.
 - **Measured** on 15 saved models (dogs, horse, pig, hen, cart, gate, two benches, truck, oak, house, lamp, bin, golem). How far places 0.1 wide are from the drawing in
-  lightness, before and after: dog 12.6 to 8.6, horse 11.0 to 9.1, pig 10.0 to 8.0, cart 11.8 to 8.3, bench 9.1 to 6.2, truck 9.2 to 7.5, lamp 8.7
+  lightness, before and after: dog 12.6 to 8.6, horse 11.0 to 9.1, pig 10.0 to 8.0, cart 11.8 to 8.3, bench 9.1 to 6.2, truck 9.2 to 7.4, lamp 8.7
   to 1.7, bin 13.6 to 8.5, golem 7.6 to 5.2, house 8.9 to 5.9; another dog, the hen, the gate, the second bench and the oak stay as they were (within 0.1). None got worse.
   Part of what is left is the drawing's own shade, which is not wanted. The dog's most coloured fur is at 45 (55 before; drawn 40, its lit
   part 47).
 - **Why not a darkening rule** (D47 tried one for near-black): it moved lightness by itself and had no floor, so it darkened paint that was
-  as the generator made it. This only takes back a lift; the floor is the generator's own paint.
+  as the generator made it. This only undoes what delight did; for a colour delight lifted, the floor is the generator's own paint.
+- **Both ways, and never away from the drawing:** delight also darkens some paint (up to 15% of a model's texels are darker by over 2). The first
+  version read such a colour as a lift and sent it back to the lighter raw paint even where the drawing is darker still: on the truck 4% of what the
+  drawing shows, from 16.4 off to 20.1. Now a colour goes back only when that is towards the drawing. Undoing lifts alone was as good on
+  most models, but left a pickup's window glass dull and a gate's lit planks darker than drawn. Stopping every texel that would get lighter gave the same
+  distances and left a bin's pale handles half dark. So a texel follows its colour and its neighbours, and a few get lighter than delight made them.
 - **Tried, on the same models:**
   - Delight keeping the paint's overall level: the median is right, but white fur turns grey and the lamp's glass dark (82 to 50), and the coat's blotches stay.
   - One tone curve for the model towards the drawing's lit lightness: pale and dark paint of one lightness move together; it flattened the lamp and
@@ -2023,7 +2028,9 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   - Some shade comes back where delight was partly right: the difference in lightness between surfaces facing up and facing down goes from 25.8 to 30.8 on the pig (raw
     40.2), 10.5 to 11.6 on the horse (17.1), 12.3 to 14.9 on the golem (20.9), 16.3 to 21.5 on the cart (20.1).
   - What the generator itself painted too light stays so: a bin (58, drawn 48), the horse's drawn red cheek and neck, the second bench's iron.
-  - A house's white porch and window trim, drawn mostly in shade, turn from white to pale grey.
+  - The result is less pale, not as dark as the drawing: most models stay lighter than drawn, partly because its shade is left out. The top of
+    the dog's head and neck stays paler and pinker than the drawn red-brown.
+  - A house's white porch and window trim, drawn mostly in shade, turn from white to pale grey, and not evenly: one post stays cream beside a grey porch.
   - It needs a drawing with a view that fits and `match` on; delight alone still lifts dark materials.
 
 ## Open (not decided)

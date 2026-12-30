@@ -222,6 +222,16 @@ def test_a_lift_the_drawing_agrees_with_is_kept(tmp_path):
     assert abs(np.median(o[80:, :, 0]) - 58) < 1.5 and rep["light"]["given_back"] < .05
 
 
+def test_a_colour_the_raw_paint_is_further_off_in_is_left(tmp_path):
+    """the light removal darkened it: drawn darker still, it does not go back to the lighter raw paint; drawn lighter, it does"""
+    X = np.random.default_rng(1).normal(0, .02, (1000, 3)); of = lambda l: np.tile([l, 4., 14], (1000, 1))
+    share = lambda unlit, raw, drawn: round(float(np.median(given_back(of(unlit), of(drawn), X, of(raw), np.zeros(1000))(of(unlit)[:5], of(raw)[:5], X[:5]))), 6)
+    assert share(50., 60., 45.) == 0 and share(50., 60., 55.) == .5 and share(50., 60., 70.) == 1
+    assert share(50., 40., 55.) == 0 and share(50., 40., 45.) == .5 and share(50., 40., 30.) == 1      # lifted: the other way round
+    o, _ = lifted(tmp_path, three([75, 2, 10], [45, 10, 20]), three([75, 2, 10], [60, 10, 20]), three([75, 2, 10], [50, 10, 20]))
+    assert abs(np.median(o[80:, :, 0]) - 50) < 1.5
+
+
 def test_the_shade_of_an_underside_stays_out():
     """one coat, lit on its sides and dark below in the drawing and in the raw paint, even once its light is out: nothing is given back below"""
     g = np.random.default_rng(1); n = 3000
