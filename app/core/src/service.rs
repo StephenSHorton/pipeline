@@ -281,6 +281,7 @@ impl Service {
 
     /// The app is closing: stop the make going on and wait for it. What waits in line stays in its file.
     pub fn close(&self) {
+        self.presents.close();
         self.edits.close();
         self.guesser.close();
         self.files.close();

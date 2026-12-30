@@ -215,6 +215,20 @@ Stephen's own app: test it through the dev bridge (`POST /api/show`) and the uni
 arguments. The copies are in `presented/<id>/` beside the settings (`present.json` and one .glb per model), the newest 20. A
 session's model is written by `stages/edit/pack.py --glb`. Like `show`, build agents never send it to Stephen's own app.
 
+**Presentations that explain themselves** (D79, `core/src/explain.rs`, `explain_run.rs`): `present` also takes `say`, `ask` and `marks` per item and an
+opening `heat`. The core runs `stages/edit/explain.py` in the background, one presentation at a time and niced; it writes
+`<item>-measure.json` and the heat files beside the models, and the core stops it when the app closes. An app that stopped in the middle goes on
+with it when the presentation is read again. A measuring that failed is not tried again until the app starts again or its checkout or Python is set to
+something else. `present.json` also keeps the marks, what was said, and the log of what the person did.
+
+- An agent's loop: `present`, `measure_presentation`, `mark_presentation`, `look_presentation`, `wait_presentation`, `say_presentation`, then
+  `present` with `replace` for the next round. The recipe is in `GET /api`; each one's help says the rest.
+- The person's side is `person_mark`, `person_say`, `person_change` and `person_answer`: the window's `invoke`, and the dev bridge for the
+  browser. The app window's listener refuses them, and no agent may sign as "You".
+- `replace` keeps the earlier round, read only. The person's marks that are not done go along to an item of the same name; one whose item is gone becomes a line of
+  talk.
+- Limits (marks, spots, lengths, the log) are in `explain.json`.
+
 ### Commands (Tauri `invoke` and the dev bridge `POST /api/<name>`, same names and argument names)
 
 | Command | Arguments | Returns |
@@ -261,11 +275,18 @@ session's model is written by `stages/edit/pack.py --glb`. Like `show`, build ag
 | `pending_presentations` | none | presentations not opened yet: `[{id, title, by, at, held, replaces, items: [{name, before, now, clip}]}]`, `before` and `now` each `{file, what, clips}` |
 | `read_presentation` | `id` | one of them, also after it was opened |
 | `dismiss_presentation` | `id` | null; it waits no more, its models stay |
+| `list_presentations` | none | every one kept, newest first, a thread of rounds as one line: `[{id, title, by, at, items, round, rounds, waiting, marks, open_marks, unheard}]` |
+| `read_measured` | `id` | `Measured[]`, one for each item, at once; starts the measuring when nothing was measured. Ask again on `presentation-event` with `what: "measured"` |
+| `person_mark` | `id`, `item` (from 1), `side`, `spots`, `clip`, `at`, `view`, `text` (may be empty) | the new mark |
+| `person_say` | `id`, `text`, `mark` (optional: a reply under it) | what was said |
+| `person_change` | `id`, `mark`, `text`, `done`, `remove` | the mark, or null when it was removed. Text and removing: their own only |
+| `person_answer` | `id`, `item` (null: the presentation's own question), `pick`, `text` (neither: takes the answer back) | the question with its answer |
 | `set_typing` | `typing` (bool) | null |
 | `read_file` | `rel`, `asset` (optional: a file in another asset folder, for the lineup), `presentation` (optional: an id; `rel` is one of its models) | bytes (bridge: `GET /api/file?rel=R&asset=DIR` or `&presentation=ID`) |
 
 Events: `run-event` (as before, each now with `n`: the version its run makes, null for a stage run),
 `version-event` (`{asset, name, n, state, message}` whenever a version.json changes), `show` (a ShowRequest), `present` (a presentation),
+`presentation-event` (`{id, rev, what}` with `what` one of `talk`, `listening` or `measured`: read it again, D79),
 `line-event` (the line as `waiting_makes` gives it, on every change),
 `height-event` (`{asset, name, height}` when a height, or the size of an asset's game files, may have changed) and
 `model-event` (`{model, state, file, done_bytes, total_bytes, message}`, at most every 250 ms per model and on every
