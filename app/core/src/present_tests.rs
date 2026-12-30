@@ -24,7 +24,7 @@ for model, out, show in zip(a[::2], a[1::2], shows or ["skin"] * len(a)):
     print(json.dumps({"ok": True}))
 "#;
 
-fn glb(j: Value) -> Vec<u8> {
+pub(crate) fn glb(j: Value) -> Vec<u8> {
     let mut j = j.to_string().into_bytes();
     while !j.len().is_multiple_of(4) {
         j.push(b' ');
@@ -38,7 +38,7 @@ fn glb(j: Value) -> Vec<u8> {
     b
 }
 
-fn ready() -> World {
+pub(crate) fn ready() -> World {
     let w = world();
     let edit = w.root.join("repo/stages/edit");
     std::fs::create_dir_all(&edit).unwrap();
@@ -49,7 +49,7 @@ fn ready() -> World {
     w
 }
 
-fn file(w: &World, name: &str, j: Value) -> String {
+pub(crate) fn file(w: &World, name: &str, j: Value) -> String {
     let p = w.root.join(name);
     std::fs::write(&p, glb(j)).unwrap();
     p.display().to_string()
@@ -211,12 +211,15 @@ fn an_agent_replaces_its_own_and_old_ones_are_cleared_away() {
         w.call("pending_presentations", json!({})).unwrap(),
         json!([second])
     );
-    assert!(
-        w.call("read_presentation", json!({"id": first["id"]}))
-            .is_err()
-    );
-    assert_eq!((&second["replaces"], folders(&w)), (&first["id"], 1));
+    // the earlier round stays, to read (D79); the next one after it is of the newest
+    let old = w
+        .call("read_presentation", json!({"id": first["id"]}))
+        .unwrap();
+    assert_eq!(old["replaced_by"], second["id"]);
+    assert_eq!((&second["replaces"], folders(&w)), (&first["id"], 2));
     let r = ask("Claude Code", first["id"].clone()).unwrap_err();
+    assert_eq!(r.valid, vec![second["id"].as_str().unwrap()]);
+    let r = ask("Claude Code", json!("p-1")).unwrap_err();
     assert_eq!(r.valid, vec![second["id"].as_str().unwrap()]);
     let newer: Vec<Value> = (0..KEEP)
         .map(|_| ask("Claude Code", Value::Null).unwrap())
