@@ -1744,13 +1744,15 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   ticks 2.6 degrees at the join. Looking at why the trot first did showed a real slip: the head's nod held still for
   one key and made up for it at the join. That is fixed (`motion.py`).
 
-### D68. An animal's cut can keep rings of edges where its legs bend (`joint_rings`, off by default)
+### D68. An animal's cut keeps rings of edges where its legs bend (`joint_rings`, on by default)
 
 - **Problem:** `sculta reduce` cut to 1,106 triangles before any skeleton exists, so a bend got whatever edges fell there: 10 to 44
   triangles near a joint, in no order.
-- **An option, off by default** (2026-12-29): the setting `joint_rings`. It helps a model that is animated and seen close up, and only costs
-  one that is not. An agent sets it, or a note that asks for joint rings does. Off, the cut is the one there was before.
-- **Decision:** with it on, make-asset cuts an animal twice. The first cut is the old one. `stages/edit/bends.py` reads the joints off it with the
+- **On by default for animals, and optional** (2026-12-29): the setting `joint_rings`. A walk barely shows it, but games also run, jump and sit.
+  With the legs bent deep, the dog and the horse were clearly better with rings by eye (the dog's hind ankle stays round instead of a flat
+  blade) and the pig about even. No engine tried. 0 turns it off, for an animal that is not animated or only seen small: the cut is then
+  the one there was before.
+- **Decision:** make-asset cuts an animal twice. The first cut is the old one. `stages/edit/bends.py` reads the joints off it with the
   body reader `rig_auto` uses, and the second cut must keep a loop of edges in each of 18 planes: three round each wrist and
   hock, one on each fore leg under the elbow, two at the top of each hind leg. Same total, nothing for any one animal.
 - **How:** the reducer cuts each loop into the cleaned dense mesh and keeps it. Its points move only within the plane, its edges are

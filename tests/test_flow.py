@@ -275,9 +275,9 @@ def test_generator_runs_concept_generate_source(tmp_path, tools):
     a = gen_asset(tmp_path)
     p, lines = gen_run(a, tools, "--stop-after", "reduce")
     assert p.returncode == 0, p.stdout + p.stderr
-    assert steps(lines) == ["run.py", "run.py", "source.py", "reduce"]
+    assert steps(lines) == ["run.py", "run.py", "source.py", "reduce", "bends.py", "reduce"]
     out = a / "out"
-    con, gen, src, red = lines
+    con, gen, src, red = lines[:4]
     assert "concept/run.py" in con and f"--out {out}/concept --key " in con
     assert "--seed 1418210377 --size 1152 --background #C8C8C8 --redraws 1 --prompt a hen" in con
     assert f"--reference {a}/reference.png --brief-file {tmp_path}/set.json" in con
@@ -294,7 +294,8 @@ def test_match_reads_the_drawing_and_feeds_the_bake(tmp_path, tools):
     (a / "p.json").write_text('{"parts": []}')
     p, lines = gen_run(a, tools, "--stop-after", "bake")
     assert p.returncode == 0, p.stdout + p.stderr
-    assert steps(lines) == ["run.py", "run.py", "source.py", "delit.sh", "match.py", "parts.py", "reduce", "unwrap", "bake", "bake", "bake"]
+    assert steps(lines) == ["run.py", "run.py", "source.py", "delit.sh", "match.py", "parts.py", "reduce", "bends.py", "reduce", "unwrap",
+                            "bake", "bake", "bake"]
     out, by = a / "out", {s: l for s, l in zip(steps(lines), lines)}
     assert (f"--in {out}/paint_unlit.glb --views {out}/generate/generate.json --front=+z --strength 1 "
             f"--out {out}/paint_matched.glb --report {out}/maps/match.json") in by["match.py"]
@@ -841,7 +842,10 @@ def test_other_kinds_and_other_fronts_are_cut_once(tmp_path, tools):
     assert steps(lines) == ["source.py", "reduce"] and "faces +z" in p.stdout
 
 
-def test_rings_are_off_unless_asked_for(tmp_path, tools):
+def test_rings_are_on_for_an_animal_and_can_be_turned_off(tmp_path, tools):
     a = asset(tmp_path, kind="animal", photo=None, unspill=0)
     p, lines = run(a, tools, "--stop-after", "unwrap")
+    assert steps(lines) == ["source.py", "reduce", "bends.py", "reduce", "unwrap"]
+    (tmp_path / "log.txt").unlink()
+    p, lines = run(a, tools, "--stop-after", "unwrap", "--set", "joint_rings=0")
     assert steps(lines) == ["source.py", "reduce", "unwrap"] and "[rings]" not in p.stdout and "--rings" not in lines[1]

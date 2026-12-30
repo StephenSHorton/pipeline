@@ -16,7 +16,7 @@ examples/hen/ is a worked example). Paths in settings.json are relative to ASSET
   match     the paint's hues back to the approved drawing's            stages/bake/match.py        (setting match)
   parts     per-part roughness map onto the paint                      stages/bake/parts.py        (setting parts)
   reduce    dense shape -> low-poly cut                                sculta reduce
-            with joint_rings 1 an animal is cut twice: its joints are read off the first cut (stages/edit/bends.py) and the
+            an animal is cut twice (setting joint_rings, 0 for once): its joints are read off the first cut (stages/edit/bends.py) and the
             second keeps rings of edges there, at the same triangle count; with no certain joints the first cut stays (D68)
   unwrap    texel-exact UVs, turned to the paint's lines               sculta unwrap
   bake      normal, occlusion, colour (+ roughness) from the paint     sculta bake, three reliefs

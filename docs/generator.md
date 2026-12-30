@@ -1461,7 +1461,7 @@ of them at 2,000). **Not done:** at 1,107 the front left wheel's outer face has 
 the hub's sunk pit closes, and the faces are less flat than in the first try; at 2,000 the front hubs keep a small pit. Only the truck has round parts found, so it is the only
 evidence for all of this.
 
-**Rings of edges where an animal bends** (2026-12-28, decisions.md D68; setting `joint_rings`, off by default). With it on, for kind `animal`, make-asset cuts as before, reads the joints off that cut
+**Rings of edges where an animal bends** (2026-12-28, decisions.md D68; setting `joint_rings`, on by default, 0 for off). For kind `animal`, make-asset cuts as before, reads the joints off that cut
 (`stages/edit/bends.py`, `maps/rings.json`) and runs `sculta reduce` again with `--rings`: each ring is a plane in which a loop of edges is cut into the
 cleaned dense mesh and then kept, with at least six sides, while everything else is reduced to the same total. The report's `rings` says how many sides each
 kept, or why it was not made. No certain joints, a model that does not face +z, a second cut that lost a quarter of its rings or came out with more open,
