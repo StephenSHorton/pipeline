@@ -48,8 +48,9 @@ const FAKE: &str = r#"#!/bin/sh
 here=$(dirname "$0"); asset=$1; shift; draw=; as=; ok=
 while [ $# -gt 0 ]; do case $1 in --out) out=$2; shift;; --settings) set=$2; shift;; --reuse-from) reuse=$2; shift;; --draw) draw=$2; shift;; --as-drawn) as=1;; esac; shift; done
 name=$(basename "$asset")
-echo "start $name $(basename "$out")" >> "$here/log"
-trap 'echo "end $name $(basename "$out")" >> "$here/log"' EXIT
+tag="$name $(basename "$out")"
+echo "start $tag" >> "$here/log"
+trap 'echo "end $tag" >> "$here/log"' EXIT
 trap 'exit 143' TERM
 echo "reuse=$(basename "${reuse:-none}")" > "$out/reuse"
 echo '+ py stages/concept/run.py x'
