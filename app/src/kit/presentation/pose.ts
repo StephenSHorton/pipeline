@@ -35,11 +35,12 @@ export function posable(gltf: GLTF, front?: Front): Posed {
   };
 }
 
-/** Put a row's before and now at the clock's one moment of the clip. A side that is not there is null. */
-export function poseRow(before: Posed | null, now: Posed | null, clip: string | null, t: number): void {
+/** Put a row's before and now at the clock's one moment of the clip, and answer it. A side that is not there is null. */
+export function poseRow(before: Posed | null, now: Posed | null, clip: string | null, t: number): number {
   const at = moment(t, before?.seconds(clip) ?? null, now?.seconds(clip) ?? null);
   before?.pose(clip, at);
   now?.pose(clip, at);
+  return at;
 }
 
 /** How many moments of a clip are looked at to frame it. */

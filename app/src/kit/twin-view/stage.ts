@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { tokens } from "../dither";
 import type { Prepared } from "../psx-viewport/prepare";
 import { RIGS } from "../psx-viewport/view";
-import { type CameraState, cameraPosition, distFor, FOV, framed, type Gesture, applyGesture, keyDirection, scissorFor, seenHeight, SHARED_LIMITS, SHARED_START, sharedOn, type Vec3, type ZoomLimits } from "./camera";
+import { type CameraState, cameraPosition, distFor, FOV, framed, type Gesture, applyGesture, keyDirection, type Rect, scissorFor, seenHeight, SHARED_LIMITS, SHARED_START, sharedOn, type Vec3, type ZoomLimits } from "./camera";
 import { layRow, type Outline, turnedOutline } from "./row";
 
 export type Look = "colour" | "grey";
@@ -72,6 +72,10 @@ export class PsxStage {
   private lightFollows = false;
   /** Called before each frame with the slots in sight: where a clip's pose is set. */
   onPose: ((slots: number[]) => void) | null = null;
+  /** Which slot's scene a tile draws; its own when nobody says. */
+  shows: ((slot: number) => number) | null = null;
+  /** Called after each tile is drawn, with the slot whose scene it drew and the camera and viewport still on it. */
+  onTile: ((slot: number, shown: number, r: Rect, camera: THREE.Camera) => void) | null = null;
 
   constructor(
     private host: HTMLElement,
@@ -256,6 +260,28 @@ export class PsxStage {
     return this.limits;
   }
 
+  /** Put the camera there, inside its limits: a flight's next place. */
+  look(c: CameraState) {
+    this.cam = { ...c, dist: Math.min(this.limits.max, Math.max(this.limits.min, c.dist)) };
+    if (this.lightFollows) this.applyLight();
+    this.requestRender();
+  }
+
+  /** What goes with a slot's models and is not one of them. */
+  addTo(i: number, o: THREE.Object3D) {
+    this.slots[i]!.scene.add(o);
+  }
+
+  /** From the camera through a place of the page, in the scene a tile draws. Null: no tile there to look through. */
+  rayAt(i: number, x: number, y: number): THREE.Ray | null {
+    const rect = this.slots[i]?.el?.getBoundingClientRect();
+    if (!rect?.width || !rect.height) return null;
+    this.aim(Math.round(rect.width) / Math.round(rect.height), this.slots[this.shows?.(i) ?? i]!);
+    const c = new THREE.Raycaster();
+    c.setFromCamera(new THREE.Vector2(((x - rect.left) / rect.width) * 2 - 1, 1 - ((y - rect.top) / rect.height) * 2), this.camera);
+    return c.ray;
+  }
+
   gesture(g: Gesture, tileHeight: number) {
     this.moved = true;
     this.cam = applyGesture(this.cam, g, tileHeight, this.limits);
@@ -349,18 +375,21 @@ export class PsxStage {
     this.renderer.setScissor(0, 0, canvas.width, canvas.height);
     this.renderer.setViewport(0, 0, canvas.width, canvas.height);
     this.renderer.clear();
-    const seen = this.slots.flatMap((s, i) => {
+    const seen = this.slots.flatMap((s, i): { i: number; r: Rect }[] => {
       if (!s.el) return [];
       const r = scissorFor(s.el.getBoundingClientRect(), canvas);
       // scrolled out of the canvas, or folded away
-      return r.w <= 0 || r.h <= 0 || r.y >= canvas.height || r.y + r.h <= 0 ? [] : [{ s, i, r }];
+      return r.w <= 0 || r.h <= 0 || r.y >= canvas.height || r.y + r.h <= 0 ? [] : [{ i, r }];
     });
     this.onPose?.(seen.map((v) => v.i));
-    for (const { s, r } of seen) {
+    for (const { i, r } of seen) {
+      const at = this.shows?.(i) ?? i;
+      const s = this.slots[at]!;
       this.aim(r.w / r.h, s);
       this.renderer.setViewport(r.x, r.y, r.w, r.h);
       this.renderer.setScissor(r.x, r.y, r.w, r.h);
       this.renderer.render(s.scene, this.camera);
+      this.onTile?.(i, at, r, this.camera);
     }
     this.onFrame?.(performance.now() - t0);
   }
