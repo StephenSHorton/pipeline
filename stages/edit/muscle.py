@@ -51,6 +51,7 @@ LEG = (1.0, 6.0)     # the outer skin of a fore leg does not slide: how firmly i
 WIDE = 2.0           # how far round an upper fore leg the trunk's skin gives way for it, in lengths of that bone
 BREAST = 1.3         # and how far round it skin that follows the neck does too: the breast, not the throat
 LAX = 0.15           # the trunk's skin round it, below the shoulder, is held to the muscle only this much of the rest
+SPOILT = 0.05        # a skin is refused when it leaves this much more of any one lower leg badly stretched than the weights it began from
 KEEP = 2e-3          # a slight pull to the weights it began from, where nothing else decides
 CALM = 200.0         # and up to this much more of it on the breast, the more the neck led the skin there
 
@@ -85,7 +86,8 @@ class _Job:
     legs: dict                       # leg -> how far up its upper bone each spot is, how far outside it, how far along
     R: np.ndarray = None
     plain: np.ndarray = None         # (poses, spots, 3) the skin of the base weights
-    look: Finder = None
+    look: Finder = None              # over the skin round the leg tops
+    lower: dict = field(default_factory=dict)      # leg -> the triangles of its fitted lower part that look leaves out
 
 
 def _job(m, parts, sk, clips, base) -> _Job:
@@ -153,7 +155,9 @@ def _job(m, parts, sk, clips, base) -> _Job:
     j = _Job(m, sk, parts, base, Pw, Qw, share, n, free | shank, allow, soft | low, shank, arm, hold, calm, beside * (1 - arm), legs)
     j.R = G.quat_mat(Qw)
     j.plain = blend(V, base, sk.pos, Pw, j.R)
-    j.look = Finder(V, m.T, free[m.T].any(1), m.height)
+    top = free[m.T].any(1)
+    j.look = Finder(V, m.T, top, m.height)
+    j.lower = {leg: np.where((shank & parts[leg])[m.T].any(1) & ~top)[0] for leg in sk.legs}
     return j
 
 
@@ -244,18 +248,21 @@ def weights_for(j: _Job, goal, on, slide) -> np.ndarray:
 def judge(j: _Job, W) -> dict:
     """What a skin does at the moments of the clips (of the fixed poses when there are none): the share of the skin round
     the leg tops stretched over 1.5 times or under 0.67, skin buried (share of the height squared, in 1/10,000), and the
-    most triangles turned over at once."""
+    most triangles turned over at once. `lower` is the share stretched of each leg's lower part, by itself: beside the leg tops'
+    gain a spoiled lower leg would not show."""
     k = slice(0, j.clips or len(j.Pw))
     T = j.m.T[j.look.look]
     X = blend(j.m.V, W, j.sk.pos, j.Pw[k], j.R[k])
     s = G.stretches(j.m.V, T, X)
+    torn = lambda s, a: round(float((((s[..., 0] > 1.5) | (s[..., 1] < 0.67)) @ (a / max(a.sum(), 1e-12))).mean()), 4)
     n0 = np.cross(j.m.V[T[:, 1]] - j.m.V[T[:, 0]], j.m.V[T[:, 2]] - j.m.V[T[:, 0]])
     n = np.cross(X[:, T[:, 1]] - X[:, T[:, 0]], X[:, T[:, 2]] - X[:, T[:, 0]])
     a, b = np.linalg.norm(n0, axis=1), np.linalg.norm(n, axis=2)
     over = ((n * n0).sum(2) < -0.5 * a * b) & (a > np.percentile(a, 10))
-    return dict(stretched=round(float((((s[..., 0] > 1.5) | (s[..., 1] < 0.67)) @ (a / a.sum())).mean()), 4),
+    return dict(stretched=torn(s, a),
                 buried=round(float(j.look.buried(j.look.find(X), len(X)).mean() / j.m.height ** 2 * 1e4), 2),
-                turned_over=int(over.sum(1).max()))
+                turned_over=int(over.sum(1).max()),
+                lower={leg: torn(G.stretches(j.m.V, j.m.T[t], X), j.look.area[t]) for leg, t in j.lower.items()})
 
 
 def _strain(m, X):
@@ -270,7 +277,10 @@ def _strain(m, X):
 
 
 def worse(now: dict, first: dict) -> bool:
-    """More skin buried, or more stretched; a third more stretched is still better when half the buried skin came out."""
+    """More skin buried, or more stretched; a third more stretched is still better when half the buried skin came out.
+    And one lower leg spoiled (SPOILT), whatever the leg tops gained."""
+    if any(now["lower"][leg] > was + SPOILT for leg, was in first["lower"].items()):
+        return True
     room = 1.33 if first["buried"] > 1 and now["buried"] < 0.5 * first["buried"] else 1.0
     return now["buried"] > first["buried"] + 0.5 or now["stretched"] > room * first["stretched"]
 

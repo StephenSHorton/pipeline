@@ -2072,6 +2072,10 @@ Decided 2026-12-30.
 - **A spot keeps the four bones whose loss changes the skin least** (`choose`), each tried with the others making up for it, not the four heaviest.
 - **The lower leg's weights are fitted too** (`SHANK`, `SOLE`), from its own leg's bones only and held to the shape it had. It has no muscle
   under it. The foot, head and tail keep the weights they came with.
+- **A spoiled lower leg is refused** (`SPOILT`). The check that keeps or refuses a skin (D60) looks round the leg tops only. Now that the lower legs
+  get new weights each is judged as well, by itself: beside what the leg tops gain, a ruined one would pass. A skin that leaves 5% more of any one lower leg badly
+  stretched than the first weights did is refused. On the three animals and the made-up one every lower leg gains but one hind leg of the pig,
+  0.3% worse; a leg ruined on purpose comes to 42 to 85%, and is refused on all four.
 - **The front paws swing 2% of hip height lower** (`CARRY`: 12% for paws, 10% for hooves), so the elbow is thrown back less.
 - **Unchanged:** joints, triangles, stride and period. At most four bones a spot, one set of numbers for every animal. The plain rule uses
   the same fit and gains as much.
@@ -2108,6 +2112,7 @@ Decided 2026-12-30.
     frames; it does not show from the side.
   - Eating buries more skin in the folds of the throat: about twice as much on the dog, two thirds more on the horse, and a little on the pig, which had none. Close up a
     small lip shows at the horse's shoulder and a small spike at the pig's neck. `eat` was not solved before either (D60). Sitting is cleaner on the dog and the pig.
+  - Skin of a lower leg that goes into the body or another leg is not looked for, in the fit or in the check: only its stretch is.
   - Settled on three animals and the made-up one, from stills and numbers. Animals skinned before this need `skin_auto`, `walk` and their inside
     parts made again; `rig_auto` is not needed.
 
