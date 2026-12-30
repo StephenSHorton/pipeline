@@ -19,6 +19,21 @@ export function moment(t: number, before: number | null, now: number | null): nu
   return seconds > 0 ? (t % seconds) / seconds : 0;
 }
 
+/** The clock at a share of a row's clip: `moment` the other way round. The end of the clip is just before its start. */
+export function clockAt(share: number, before: number | null, now: number | null): number {
+  return Math.min(1 - 1e-5, Math.max(0, share)) * (now || before || 0);
+}
+
+/** How many steps a row's clip is in: its measured moments, else frames of 1/60 s. */
+export const stepsIn = (moments: number | null, seconds: number | null): number => moments ?? Math.max(1, Math.round((seconds ?? 0) * 60));
+
+/** The share one step on or back, round the ends. A share between two steps goes to the nearer end of its own. */
+export function stepTo(share: number, steps: number, by: 1 | -1): number {
+  const x = share * steps;
+  const k = by > 0 ? Math.floor(x + 1e-3) + 1 : Math.ceil(x - 1e-3) - 1;
+  return (((k % steps) + steps) % steps) / steps;
+}
+
 /** The two lengths, when they differ by more than a frame: one moment then hides that one is faster. */
 export function lengths(before: number | null, now: number | null): [string, string] | null {
   if (!before || !now || Math.abs(before - now) < 1 / 24) return null;

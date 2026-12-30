@@ -11,6 +11,7 @@ import { DitherLab } from "./pages/DitherLab";
 import { ImageCompareLab } from "./pages/ImageCompareLab";
 import { MapChipsLab } from "./pages/MapChipsLab";
 import { PixelLoaderLab } from "./pages/PixelLoaderLab";
+import { PresentationWindowLab } from "./pages/PresentationWindowLab";
 import { PresentationLab } from "./pages/PresentationLab";
 import { PsxViewportLab } from "./pages/PsxViewportLab";
 import { StagePickerLab } from "./pages/StagePickerLab";
@@ -70,6 +71,7 @@ export const PAGES: { id: string; name: string; block: string; Page: ComponentTy
   { id: "height", name: "Real height", block: "hand-rolled", Page: HeightLab },
   { id: "lineup", name: "Lineup", block: "hand-rolled (three.js)", Page: LineupLab },
   { id: "presentation", name: "Presentation", block: "hand-rolled (three.js)", Page: PresentationLab },
+  { id: "presentation-window", name: "Presentation, whole window", block: "all of the above", Page: PresentationWindowLab },
   { id: "light-table", name: "Light table, together", block: "all of the above", Page: LightTableLab },
   { id: "sheet-tile", name: "Generating, with the drawing", block: "image-gen (ref)", Page: SheetTileLab },
   { id: "draw-four", name: "Draw 4, I'll pick", block: "hand-rolled", Page: DrawFourLab },
@@ -82,7 +84,8 @@ export const PAGES: { id: string; name: string; block: string; Page: ComponentTy
   { id: "this-mac", name: "This Mac", block: "hand-rolled", Page: ThisMacLab },
 ];
 
-const route = () => window.location.hash.replace(/^#\/?/, "") || PAGES[0]!.id;
+/** The page, and what a page takes after a second slash (`#/presentation-window/twelve`). */
+const route = () => window.location.hash.replace(/^#\/?/, "").split("/", 1)[0] || PAGES[0]!.id;
 
 export function Lab() {
   const [id, setId] = useState(route);

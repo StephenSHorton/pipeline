@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { RunDetail, SetPiece } from "../api/contract";
 import { SAMPLE_FILES, SAMPLE_LINE, SAMPLE_PICKS, SAMPLE_PRESENTATION, SAMPLE_TROUBLE } from "../api/samples";
 import { READING } from "../kit/words";
-import { asksForFiles, assetHash, attempt, backHash, backWords, baseName, besideRetry, canRedraw, checkItems, doingWords, goBackTo, heard, leadsToSettings, makingStep, modelsRefusal, needsList, nextNumber, offTrail, onTrail, parentDir, parseRoute, pickPair, presentHash, putOn, robloxNote, samePath, saying, sboxNote, setHash, settingsHash, stepLine, stepsDone, tileState, toOpen, type Trail, unpainted } from "./logic";
+import { asksForFiles, assetHash, attempt, backHash, backWords, baseName, besideRetry, canRedraw, checkItems, doingWords, goBackTo, heard, leadsToSettings, makingStep, modelsRefusal, needsList, nextNumber, offTrail, oneAtATime, onTrail, parentDir, parseRoute, pickPair, presentHash, PRESENTATIONS, putOn, robloxNote, samePath, saying, sboxNote, setHash, settingsHash, stepLine, stepsDone, tileState, toOpen, type Trail, unpainted } from "./logic";
 
 describe("routes", () => {
   test("asset and set routes round-trip; other hashes are the lab", () => {
@@ -38,6 +38,30 @@ describe("routes", () => {
     expect(backHash(onTrail(over, "settings", settingsHash()))).toBe(hen);
     // the app started with it
     expect([backHash(go(presentHash("p-1"))), backWords(go(presentHash("p-1")))]).toEqual(["#/", "Back"]);
+  });
+  test("the list of past ones is a step to go back to, and once only", () => {
+    expect(parseRoute(PRESENTATIONS)).toEqual({ kind: "presentations" });
+    const go = (...hashes: string[]) => hashes.reduce<Trail>((t, h) => onTrail(t, parseRoute(h)!.kind, h), []);
+    const hen = assetHash("/a/farm/my-hen");
+    const opened = go(hen, PRESENTATIONS, presentHash("p-1"));
+    expect([backHash(opened), backWords(opened)]).toEqual([PRESENTATIONS, "Back to Presentations"]);
+    expect(backHash(go(hen, PRESENTATIONS, presentHash("p-1"), PRESENTATIONS))).toBe(hen);
+    // another round takes the place of the one on screen
+    expect(backHash(onTrail(offTrail(opened, "p-1"), "present", presentHash("p-2")))).toBe(PRESENTATIONS);
+  });
+  test("many events make one read at a time, and one more at the end", async () => {
+    const ends: (() => void)[] = [];
+    const read = oneAtATime(() => new Promise<void>((done) => ends.push(done)));
+    for (let i = 0; i < 5; i++) read();
+    expect(ends).toHaveLength(1);
+    ends[0]!();
+    await Bun.sleep(1);
+    expect(ends).toHaveLength(2);
+    ends[1]!();
+    await Bun.sleep(1);
+    expect(ends).toHaveLength(2);
+    read();
+    expect(ends).toHaveLength(3);
   });
   test("the newest presentation that is not held opens at once", () => {
     const p = (id: string, held: boolean) => ({ ...SAMPLE_PRESENTATION, id, held });

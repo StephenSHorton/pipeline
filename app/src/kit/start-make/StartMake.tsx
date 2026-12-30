@@ -22,11 +22,13 @@ type Props = {
   /** The answer to the last Make, under the field. */
   message?: MakeMessage | null;
   onOpenSet: () => unknown;
+  /** What agents have shown, still kept (D79). Left out while there is nothing. */
+  onPresentations?: () => void;
   /** Lab only. */
   force?: Partial<Record<"field" | "make", string>>;
 };
 
-export function StartMake({ field: f, message, onOpenSet, force }: Props) {
+export function StartMake({ field: f, message, onOpenSet, onPresentations, force }: Props) {
   const ready = canStart(f);
   const words = useRef<HTMLTextAreaElement>(null);
   return (
@@ -96,6 +98,11 @@ export function StartMake({ field: f, message, onOpenSet, force }: Props) {
       <SdkButton className="stm-link stm-open" onClick={onOpenSet}>
         Open a set you already have
       </SdkButton>
+      {onPresentations && (
+        <SdkButton className="stm-link stm-past" onClick={onPresentations}>
+          Presentations
+        </SdkButton>
+      )}
     </main>
   );
 }

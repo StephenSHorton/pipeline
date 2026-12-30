@@ -1,0 +1,105 @@
+.prk {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+/* a switch: on is ink with the dithered rim, the yellow is kept for Accept */
+.prs-tog {
+  flex: none;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--hairline-em);
+  border-radius: var(--r);
+  background: var(--body);
+  font: 500 12px/1 var(--font-ui);
+  white-space: nowrap;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.prs-tog:not(:disabled):hover {
+  border-color: var(--hairline-strong);
+  background: var(--raised);
+  color: var(--ink);
+}
+.prs-tog[aria-pressed="true"],
+.prs-tog[aria-pressed="true"]:not(:disabled):hover {
+  /* the same outer size as with its hairline */
+  padding: 0 9px;
+  border: 2px solid transparent;
+  background: var(--sel-ink);
+  color: var(--on-accent);
+}
+.prs-tog:disabled {
+  cursor: default;
+}
+.prk-heat {
+  display: flex;
+}
+.prk-heat .prs-tog {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+.prk-kind {
+  /* as wide for the longest kind as for the shortest */
+  width: 100px;
+  margin-left: -1px;
+  justify-content: space-between;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+.prk-heat[data-on] .prk-kind,
+.prk-layers[data-on] {
+  color: var(--ink);
+}
+.prk-menu {
+  min-width: 170px;
+}
+.prk-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.prk-tick {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.prk-tick > * {
+  display: block;
+}
+.prk-line {
+  flex: none;
+  height: 1px;
+  margin: 2px 4px;
+  background: var(--hairline);
+}
+.prk-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 400;
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+.prk-ramp {
+  display: flex;
+  height: 8px;
+}
+.prk-ramp i {
+  width: 6px;
+  background: var(--grey);
+}
+.prk-ramp i[data-d="25"] {
+  background: conic-gradient(from 90deg at 1px 1px, var(--grey) 75%, var(--c) 0) 0 0/2px 2px;
+}
+.prk-ramp i[data-d="50"] {
+  background: repeating-conic-gradient(var(--c) 0 25%, var(--grey) 0 50%) 0 0/2px 2px;
+}
+.prk-ramp i[data-d="75"] {
+  background: conic-gradient(from 90deg at 1px 1px, var(--c) 75%, var(--grey) 0) 0 0/2px 2px;
+}
+.prk-ramp i[data-d="100"] {
+  background: var(--c);
+}

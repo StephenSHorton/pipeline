@@ -11,6 +11,7 @@ export type Route =
   | { kind: "set"; set: string }
   | { kind: "settings"; need: string[]; model: string | null }
   | { kind: "present"; id: string }
+  | { kind: "presentations" }
   | { kind: "home" };
 
 const num = (v: string | null) => (v != null && /^\d+$/.test(v) ? Number(v) : null);
@@ -24,6 +25,7 @@ export function parseRoute(hash: string): Route | null {
   if (path === "asset" && q.get("asset")) return { kind: "asset", asset: q.get("asset")!, before: num(q.get("before")), now: num(q.get("now")) };
   if (path === "set" && q.get("set")) return { kind: "set", set: q.get("set")! };
   if (path === "present" && q.get("id")) return { kind: "present", id: q.get("id")! };
+  if (path === "presentations") return { kind: "presentations" };
   if (path === "settings") return { kind: "settings", need: (q.get("need") ?? "").split(",").filter(Boolean), model: q.get("model") || null };
   if (path === "asset" || path === "set" || path === "present") return { kind: "home" };
   return null;
@@ -51,9 +53,11 @@ export function setHash(set: string): string {
 
 /** What an agent presents (D58). */
 export const presentHash = (id: string): string => `#/present?${new URLSearchParams({ id })}`;
+/** Those still kept (D79). */
+export const PRESENTATIONS = "#/presentations";
 
 /**
- * Where the person was before Settings or a presentation, nearest last. Settings is one step, however often it is opened;
+ * Where the person was before Settings, a presentation or their list, nearest last. Settings is one step, however often it is opened, and so is the list;
  * each presentation is its own, so one that comes forward over another leaves the first a step back.
  */
 export type Trail = { kind: Route["kind"]; hash: string }[];
@@ -61,8 +65,8 @@ export type Trail = { kind: Route["kind"]; hash: string }[];
 /** The trail once `kind` is open at `hash`: a place starts it again, Settings and a presentation go on it. */
 export function onTrail(trail: Trail, kind: Route["kind"], hash: string): Trail {
   const at = { kind, hash: hash || "#/" };
-  if (kind !== "settings" && kind !== "present") return [at];
-  const i = trail.findIndex((t) => t.kind === kind && (kind === "settings" || t.hash === at.hash));
+  if (kind !== "settings" && kind !== "present" && kind !== "presentations") return [at];
+  const i = trail.findIndex((t) => t.kind === kind && (kind !== "present" || t.hash === at.hash));
   return [...(i < 0 ? trail : trail.slice(0, i)), at];
 }
 
@@ -81,6 +85,7 @@ export function backWords(trail: Trail): string {
   if (r?.kind === "asset") return `Back to ${assetWords(baseName(r.asset))}`;
   if (r?.kind === "set") return `Back to ${baseName(r.set)}`;
   if (r?.kind === "present") return "Back to the last presentation";
+  if (r?.kind === "presentations") return "Back to Presentations";
   return r?.kind === "settings" ? "Back to Settings" : "Back";
 }
 
@@ -307,4 +312,20 @@ export async function attempt(say: (m: { kind: "refused"; text: string } | null)
   } catch (e) {
     say({ kind: "refused", text: String((e as Error)?.message ?? e) });
   }
+}
+
+/** Calls to the answer start `read`; calls while it runs start it once more after it. */
+export function oneAtATime(read: () => Promise<unknown>): () => void {
+  let [busy, again] = [false, false];
+  const go = () => {
+    if (busy) return void (again = true);
+    [busy, again] = [true, false];
+    void read()
+      .catch(() => undefined)
+      .then(() => {
+        busy = false;
+        if (again) go();
+      });
+  };
+  return go;
 }

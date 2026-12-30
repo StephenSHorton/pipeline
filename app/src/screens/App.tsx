@@ -1,11 +1,11 @@
 // The app (docs/design-ui.md, "Screens"): the top bar on every screen, then the Asset screen (the light table) or the
 // Set screen (the lineup). Routes: #/asset?asset=<folder>&before=N&now=M and #/set?set=<folder>; an empty hash opens
-// the last asset (no home screen in between, D16), and with nothing open the start screen: the Make field alone (D30). #/present?id=<id> is what an agent presents (D58). Everything is read from the core through src/api/client.ts:
+// the last asset (no home screen in between, D16), and with nothing open the start screen: the Make field alone (D30). #/present?id=<id> is what an agent presents (D58), #/presentations those still kept (D79). Everything is read from the core through src/api/client.ts:
 // Tauri invoke in the window, the dev bridge in a browser.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import { listenForDrops, type PickedFile, pickFile, pickFolder } from "../api/files";
-import type { AppEvent, HardwareReport, KnownSet, Making, ModelView, PendingShow, Presentation, SetPiece, Waiting } from "../api/contract";
+import type { AppEvent, HardwareReport, KeptPresentation, KnownSet, Making, ModelView, PendingShow, Presentation, SetPiece, Waiting } from "../api/contract";
 import { NEW_ASSET_SIZE } from "../kit/size-picker/sizes";
 import { canDraw, type MakeField } from "../kit/start-make/field";
 import { StartMake } from "../kit/start-make/StartMake";
@@ -18,8 +18,9 @@ import { presentLine, showLine, statusLine } from "../kit/top-bar/top";
 import { stillWaiting } from "../kit/models/models";
 import { assetWords, dropKind, SAVE_AS_PNG, shortName, startsWhen, waitingName } from "../kit/words";
 import { AssetScreen } from "./AssetScreen";
-import { assetHash, backHash, backWords, baseName, leadsToSettings, LINE_NEED, makingStep, modelsRefusal, needsList, offTrail, onTrail, parentDir, presentHash, type Route, secondsSince, setHash, settingsHash, toOpen, type Trail } from "./logic";
+import { assetHash, backHash, backWords, baseName, leadsToSettings, LINE_NEED, makingStep, modelsRefusal, needsList, offTrail, onTrail, parentDir, presentHash, PRESENTATIONS, type Route, secondsSince, setHash, settingsHash, toOpen, type Trail } from "./logic";
 import { useLicenceGate } from "./LicenceGate";
+import { PresentationsScreen } from "./PresentationsScreen";
 import { PresentScreen } from "./PresentScreen";
 import { SetScreen } from "./SetScreen";
 import { SettingsScreen } from "./SettingsScreen";
@@ -60,6 +61,8 @@ export function App({ route }: { route: Route }) {
   const [lineOpen, setLineOpen] = useState(false);
   const [shows, setShows] = useState<PendingShow[]>([]);
   const [presents, setPresents] = useState<Presentation[]>([]);
+  // those still kept, opened or not (D79)
+  const [kept, setKept] = useState<KeptPresentation[]>([]);
   const [pieces, setPieces] = useState<SetPiece[]>([]);
   const [setName, setSetName] = useState<string | null>(null);
   const [sets, setSets] = useState<KnownSet[]>([]);
@@ -99,7 +102,7 @@ export function App({ route }: { route: Route }) {
   const lastSet = useRef<string | null>(null);
   const here = route.kind === "asset" ? parentDir(route.asset) : route.kind === "set" ? route.set : null;
   if (here) lastSet.current = here;
-  const set = here ?? (route.kind === "settings" || route.kind === "present" ? lastSet.current : null);
+  const set = here ?? (route.kind === "settings" || route.kind === "present" || route.kind === "presentations" ? lastSet.current : null);
   // where Settings or a presentation was opened from: closing it goes back there (the window has no back button)
   const trail = useRef<Trail>([]);
   trail.current = onTrail(trail.current, route.kind, window.location.hash);
@@ -118,7 +121,16 @@ export function App({ route }: { route: Route }) {
     void a.dismiss_show(s.id).catch(() => undefined).then(refreshShows);
   }, [a, refreshShows]);
 
-  const refreshPresents = useCallback(() => a.pending_presentations().then(setPresents).catch(() => undefined), [a]);
+  const refreshKept = useCallback(() => a.list_presentations().then(setKept).catch(() => undefined), [a]);
+  const refreshPresents = useCallback(() => {
+    void refreshKept();
+    return a.pending_presentations().then(setPresents).catch(() => undefined);
+  }, [a, refreshKept]);
+  /** Another round in the place of the one on screen: no step on the way back. */
+  const openRound = (id: string) => {
+    trail.current = offTrail(trail.current, onScreen);
+    go(presentHash(id), true);
+  };
   const openPresent = useCallback((p: Presentation) => {
     // in the place of the one it replaces; over any other, which stays a step on the way back
     trail.current = offTrail(trail.current, p.replaces);
@@ -143,6 +155,7 @@ export function App({ route }: { route: Route }) {
   useEffect(() => {
     void refreshMaking();
     void refreshHardware();
+    void refreshKept();
     a.waiting_makes().then(setLine).catch(() => undefined);
     a.pending_show().then((l) => {
       setShows(l);
@@ -162,6 +175,8 @@ export function App({ route }: { route: Route }) {
         void refreshPresents();
         const p = toOpen([e.event]);
         if (p) openPresent(p);
+      } else if (e.channel === "presentation-event") {
+        if (e.event.what === "talk") void refreshKept();
       } else if (e.channel === "line-event") {
         setLine(e.event);
         void refreshMaking();
@@ -180,11 +195,14 @@ export function App({ route }: { route: Route }) {
       for (const s of subs.current) s(e);
     });
     return stop;
-  }, [a, refreshMaking, refreshShows, refreshSet, take, refreshHardware, refreshPresents, openPresent]);
+  }, [a, refreshMaking, refreshShows, refreshSet, take, refreshHardware, refreshPresents, refreshKept, openPresent]);
 
   useEffect(refreshSet, [refreshSet]);
   // the set menu's list: here before it is opened, and read again each time it is
-  const refreshSets = useCallback(() => void a.list_sets().then(setSets).catch(() => undefined), [a]);
+  const refreshSets = useCallback(() => {
+    void a.list_sets().then(setSets).catch(() => undefined);
+    void refreshKept();
+  }, [a, refreshKept]);
   useEffect(refreshSets, [refreshSets, set]);
 
   const refreshModels = useCallback(() => a.list_models().then(setModels).catch(() => undefined), [a]);
@@ -368,6 +386,7 @@ export function App({ route }: { route: Route }) {
     onFourChange: setFour,
     onMake: make,
   };
+  const past = kept.length > 0 ? () => go(PRESENTATIONS) : undefined;
   const starting = route.kind === "home" && nothing;
   // the newest that waits, a show or a presentation; the others are in Needs you
   const heldShow = [...shows].reverse().find((s) => s.held);
@@ -382,9 +401,9 @@ export function App({ route }: { route: Route }) {
       <div className="app" tabIndex={-1}>
         <div className="app-top">
           <TopBar
-            set={set ? { name: setName ?? baseName(set), path: set, sets, onGo: openSet, onNew: newSet, onFolder: () => openSet(), onOpening: refreshSets } : null}
+            set={set ? { name: setName ?? baseName(set), path: set, sets, onGo: openSet, onNew: newSet, onFolder: () => openSet(), onPresentations: past, onOpening: refreshSets } : null}
             assetTitle={route.kind === "asset" ? baseName(route.asset) : undefined}
-            assetName={route.kind === "asset" ? assetWords(baseName(route.asset)) : route.kind === "settings" ? "Settings" : route.kind === "present" ? "Presentation" : null}
+            assetName={route.kind === "asset" ? assetWords(baseName(route.asset)) : route.kind === "settings" ? "Settings" : route.kind === "present" ? "Presentation" : route.kind === "presentations" ? "Presentations" : null}
             make={starting ? null : field}
             status={status}
             line={
@@ -432,7 +451,8 @@ export function App({ route }: { route: Route }) {
         </div>
         {route.kind === "asset" && <AssetScreen key={route.asset} asset={route.asset} before={route.before} now={route.now} />}
         {route.kind === "set" && <SetScreen key={route.set} set={route.set} />}
-        {route.kind === "present" && <PresentScreen key={route.id} id={route.id} back={backWords(trail.current)} onBack={() => go(backHash(trail.current))} />}
+        {route.kind === "present" && <PresentScreen key={route.id} id={route.id} back={backWords(trail.current)} onBack={() => go(backHash(trail.current))} onRound={openRound} />}
+        {route.kind === "presentations" && <PresentationsScreen list={kept} back={backWords(trail.current)} onBack={() => go(backHash(trail.current))} onOpen={(id) => go(presentHash(id))} />}
         {route.kind === "settings" && (
           <SettingsScreen
             api={a}
@@ -443,16 +463,16 @@ export function App({ route }: { route: Route }) {
             onModelsChange={onModelsChange}
           />
         )}
-        {route.kind === "home" && <Home nothing={nothing} onNothing={setNothing} field={field} message={shown} onOpenSet={() => openSet()} />}
+        {route.kind === "home" && <Home nothing={nothing} onNothing={setNothing} field={field} message={shown} onOpenSet={() => openSet()} onPresentations={past} />}
       </div>
     </ShellContext.Provider>
   );
 }
 
-type HomeProps = { nothing: boolean; onNothing: (b: boolean) => void; field: MakeField; message: MakeMessage | null; onOpenSet: () => unknown };
+type HomeProps = { nothing: boolean; onNothing: (b: boolean) => void; field: MakeField; message: MakeMessage | null; onOpenSet: () => unknown; onPresentations?: () => void };
 
 /** An empty hash opens the last asset, or its set when the asset is gone; with nothing open, the start screen. */
-function Home({ nothing, onNothing, field, message, onOpenSet }: HomeProps) {
+function Home({ nothing, onNothing, field, message, onOpenSet, onPresentations }: HomeProps) {
   const a = api();
   useEffect(() => {
     // a show request at launch (`pipeline show` with the app closed) may open an asset first: then stay there
@@ -472,5 +492,5 @@ function Home({ nothing, onNothing, field, message, onOpenSet }: HomeProps) {
     if (nothing && (!at || at === document.body || at.matches(".app"))) document.querySelector<HTMLElement>(".stm-words")?.focus();
   }, [nothing]);
   if (!nothing) return <main className="app-empty" aria-busy="true" />;
-  return <StartMake field={field} message={message} onOpenSet={onOpenSet} />;
+  return <StartMake field={field} message={message} onOpenSet={onOpenSet} onPresentations={onPresentations} />;
 }
