@@ -1355,7 +1355,7 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   muscle round the thigh and upper fore leg, a sheet on the shoulder blade and a stiff trunk. It is solved in 28 moments
   of the animal's own walk and trot and 9 fixed poses (sitting, folded, grazing and so on), and the weights on the same bones, at most
   four a spot, are fitted to its skin. Nothing is added to the file. Head, throat, tail and the lower part of each leg (below 0.62 of the elbow's or
-  stifle's height) keep their weights. D62 changed how the skin of the upper fore leg is fitted. When the soft body fails or gives a worse skin than the old one in the walk and trot (the fixed
+  stifle's height) keep their weights (only the foot does since D78). D62 changed how the skin of the upper fore leg is fitted. When the soft body fails or gives a worse skin than the old one in the walk and trot (the fixed
   poses are fitted to but not judged, so a skin a little worse in `eat` or `sit` can still be kept), a plain rule is used (the outside of the
   upper leg goes with its bone, the rest relaxes), and when that is worse too, the old weights; the answer's `leg_tops` says
   which and why. Other rigs, bones placed by hand and `weights` work as before.
@@ -1491,12 +1491,12 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
 - **Tried and left out:** other joint places (an elbow at the leg's outline stretched less, but kinked the dog's leg and changed the horse's
   timing), a still shoulder blade (it takes away the shoulder that shows), a second way of fitting (it opened a lip in the horse's breast),
   and, against the corner named below, a firmer, smaller or looser breast: only the firmest helped, by half, and the horse's walk then stretched 8.1%.
-- **Costs:** 41 to 69 processor seconds for the three animals, 47 to 122 by the clock on a very busy Mac. The made-up animal of 3,980 triangles
+- **Costs** (D78 has today's)**:** 41 to 69 processor seconds for the three animals, 47 to 122 by the clock on a very busy Mac. The made-up animal of 3,980 triangles
   took 186 to 276 processor seconds (147 before). Its longest way through, both ways made and neither kept, took about 290 to 730 processor seconds and
   170 to 980 by the clock, the most on a very busy Mac. That is more than the app's old ten minutes, so it now waits twenty for `skin_auto`; the
   limit stays at 4,000 triangles.
 - **Known limits:**
-  - It is a trade. The horse's walk stretches a little more than before, its worst frame 23% (was 20%), and `check_motion` now warns of its longest edge
+  - It is a trade (D78 eased it). The horse's walk stretches a little more than before, its worst frame 23% (was 20%), and `check_motion` now warns of its longest edge
     (1.98 times, was 1.77). Skin at the right elbow stretches more on the dog (11 to 21% in the walk) and the horse (9 to 21%), less on their left.
   - The skin still lags at the very top of the forearm, only less: of its weight, the trunk and head hold 26 to 28% on the dog (was 30 to 33), 37 and 55% on the
     horse (52 and 66), 46 and 50% on the pig (53 and 56), left and right.
@@ -2059,6 +2059,62 @@ Decided 2026-12-29.
   - The light table plays no clips, so there the parts stand still; they move in a presentation.
   - An open edit session has the control in neither place: present it with `show`.
   - Seen in headless Chrome only, not in the app's own window.
+
+### D78. The skin's stretch is shared out, and a spot keeps the bones that matter
+
+Decided 2026-12-30.
+
+- **Problem:** in the walk one edge between a front leg and the chest took the whole difference between them: 2.12 times its length on
+  the pig, 1.93 on the dog, 1.83 on the horse, and others shrank to 0.28. Two causes, both in the fit (`muscle_fit.py`). Nothing held a single
+  edge: one torn edge cost less than many slightly stretched ones. And each spot kept its heaviest bones, so neighbours kept different ones
+  and the edge between them tore.
+- **An edge has a limit** (`LIMIT`, `WITHIN`): past 0.75 to 1.3 of its rest length it is pulled back, a short edge as hard as a long one.
+- **A spot keeps the four bones whose loss changes the skin least** (`choose`), each tried with the others making up for it, not the four heaviest.
+- **The lower leg's weights are fitted too** (`SHANK`, `SOLE`), from its own leg's bones only and held to the shape it had. It has no muscle
+  under it. The foot, head and tail keep the weights they came with.
+- **A spoiled lower leg is refused** (`SPOILT`). The check that keeps or refuses a skin (D60) looks round the leg tops only. Now that the lower legs
+  get new weights each is judged as well, by itself: beside what the leg tops gain, a ruined one would pass. A skin that leaves 5% more of any one lower leg badly
+  stretched than the first weights did is refused. On the three animals and the made-up one every lower leg gains but one hind leg of the pig,
+  0.3% worse; a leg ruined on purpose comes to 42 to 85%, and is refused on all four.
+- **The front paws swing 2% of hip height lower** (`CARRY`: 12% for paws, 10% for hooves), so the elbow is thrown back less.
+- **Unchanged:** joints, triangles, stride and period. At most four bones a spot, one set of numbers for every animal. The plain rule uses
+  the same fit and gains as much.
+- **Measured** on every frame, D77 to now. Bad skin is the share of the whole skin over 1.5 times or under 0.67 of its size, mean.
+  Travel is how far the outer skin of the upper fore leg moves against the trunk, in % of height.
+
+  | | edges ever over 1.8 times | most stretched edge | bad skin | fore leg travel |
+  |---|---|---|---|---|
+  | dog, walk | 1 to 0 | 1.93 to 1.57 | 1.93% to 1.26% | 3.9 to 4.0 |
+  | horse, walk | 1 to 0 | 1.83 to 1.46 | 1.52% to 1.00% | 3.0 to 3.1 |
+  | pig, walk | 6 to 0 | 2.12 to 1.78 | 1.74% to 1.47% | 4.6 to 4.9 |
+  | dog, trot | 13 to 3 | 2.44 to 2.44 | 4.95% to 4.21% | 6.1 to 6.4 |
+  | horse, trot | 3 to 0 | 2.10 to 1.75 | 3.19% to 2.75% | 4.3 to 4.7 |
+  | pig, trot | 9 to 8 | 2.75 to 2.06 | 4.25% to 3.53% | 6.2 to 6.8 |
+
+  By eye the gain is modest and shows from below; from a normal distance the walk looks the same.
+- **Inside parts (D61)** were made again on the new skin: dog 154 parts (was 155), horse 143 (was 144), pig 144. Of 5,000 random places on them
+  in each frame of the walk, one of 185,000 was outside the skin on the dog (was four), none on the horse and the pig. The first try cost the horse five parts,
+  four of them in its right foreleg. The fault was the maker's and older: where a bone has to give (`_ease`), a place well outside the skin and to one
+  side of it passed for a deep one, and the bone was led there. It now looks further. The bone parts at the horse's right elbow bend 4.1% and 3.9% of the body's
+  length (2.8 and 3.0 before), the dog's right forearm 2.0% (1.5), the pig's left 0.6% (none).
+- **Costs:** choosing the bones is a tenth of the time. The made-up animal of 3,980 triangles takes 201 processor seconds (185 before), its longest way
+  through 311 (273), 113 and 160 by the clock, and just under 1 GB as before. The three animals take 35 to 57. The app's twenty minutes and the limit of 4,000 triangles stay.
+- **Tried and left out:**
+  - More triangles in the armpit: more edges over 1.8 times on all three animals, not fewer.
+  - A lower elbow: better in the walk and the trot, but the fold at the pig's neck when it grazes got about twice as large.
+  - A fore leg led by its upper arm, as the thigh leads the hind leg: with the new weights it adds little but on the horse, and takes fore leg travel from
+    the horse and the pig. The horse does land on a straighter leg with it; that is a matter of style, and open.
+  - Less curl in the hind toes: little gain, and the horse's hooves go further into its tail.
+- **Known limits:**
+  - Armpits still stretch: the leg moves against the trunk over a narrow band of skin. The pig gains least and keeps 8 edges over 1.5 times. The
+    trot stretches about three times as much as the walk, and the dog's worst edge there, at a front foot, is as it was.
+  - The horse's tail passes through its hind legs as before, 6% more by the number. At its right elbow one small triangle folds into the leg for four of the walk's 60
+    frames; it does not show from the side.
+  - Eating buries more skin in the folds of the throat: about twice as much on the dog, two thirds more on the horse, and a little on the pig, which had none. Close up a
+    small lip shows at the horse's shoulder and a small spike at the pig's neck. `eat` was not solved before either (D60). Sitting is cleaner on the dog and the pig.
+  - Skin of a lower leg that goes into the body or another leg is not looked for, in the fit or in the check: only its stretch is.
+  - Settled on three animals and the made-up one, from stills and numbers. Animals skinned before this need `skin_auto`, `walk` and their inside
+    parts made again; `rig_auto` is not needed.
 
 ## Open (not decided)
 

@@ -274,6 +274,23 @@ def test_no_worse_skin_than_before_is_ever_kept(case, monkeypatch, fault):
     assert {"inside out": "inside out", "not a number": "did not settle", "worse": "worse"}[fault] in s.why
 
 
+def test_one_spoiled_lower_leg_is_a_worse_skin_whatever_the_leg_tops_gain(skinned, case):
+    """Fails when only the skin round the leg tops is judged, and when all of it is judged in one sum."""
+    _, m, mesh, b, sk, _ = skinned
+    base, W = case[4], spots(m, mesh)
+    j = MU._job(*case)
+    first, good = MU.judge(j, base), MU.judge(j, W)
+    assert not MU.worse(good, first), (good, first)
+    for leg, ch in sk.legs.items():
+        v = np.where(j.shank & b.parts[leg] & ~np.isin(np.arange(len(mesh.V)), mesh.T[j.look.look]))[0]
+        assert len(v) > 5 and len(j.lower[leg]) > 5
+        bad = W.copy()
+        bad[v] = 0
+        bad[v[::2], ch[0]] = bad[v[1::2], ch[3]] = 1
+        now = MU.judge(j, bad)
+        assert now["stretched"] == good["stretched"] and MU.worse(now, first), (leg, now, first)
+
+
 def test_a_model_too_large_for_the_muscle_keeps_the_skin_it_had(case, monkeypatch):
     monkeypatch.setattr(MU, "MOST", 100)
     s = MU.skin(*case)

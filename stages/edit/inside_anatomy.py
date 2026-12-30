@@ -261,8 +261,13 @@ class Body:
         """Where no stiff piece stays under the skin of a leg (skin that slides far over the bone), the line gives: it goes
         with the skin round it as little as is needed, and `bent` says how far that takes it from the stiff bone."""
         need = .005 * self.size
+
+        def under(P, W, most):
+            """As deep, but looked for further off: from close by, a place well out of the skin and to one side of it passes for a deep one."""
+            return np.minimum(self.deep(P, W, .03 * self.size), most)
+
         W = self.give[j]
-        low = self.deep(self.mid[j], W, need)
+        low = under(self.mid[j], W, need)
         ring = np.arange(8) * np.pi / 4
         e = unit(self.t[j] - self.h[j])
         x = unit(np.cross(e, [1., .3, .1]))
@@ -281,7 +286,7 @@ class Body:
             best = low[i] - .001 * self.size
             for q in (.25, .5, .75, 1.):
                 u = (1 - q) * stiff[i] + q * w
-                d = self.deep(p, u, need * 1.4) - .003 * self.size * off
+                d = under(p, u, need * 1.4) - .003 * self.size * off
                 d -= .1 * np.linalg.norm(move(p, u, self.h, self.Pw, self.R) - away, axis=2).max(0)          # and near where a stiff one goes
                 k = d.argmax()
                 if d[k] > best + .0005 * self.size:
