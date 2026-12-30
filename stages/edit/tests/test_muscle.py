@@ -23,7 +23,7 @@ import textured as TX  # noqa: E402
 import walk as WK  # noqa: E402
 from driver import Worker  # noqa: E402
 from model import Model  # noqa: E402
-from muscle_fit import Fit, blend  # noqa: E402
+from muscle_fit import Fit, blend, choose  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -152,7 +152,7 @@ def test_the_trunk_round_a_fore_leg_is_let_go(case, monkeypatch):
         on = MU.tissue_skin(j)[1].max(0)
         mp.setattr(MU, "LAX", 1.0)
         full = MU.tissue_skin(j)[1].max(0)
-    k = (j.beside > 0.9) & (full > 0)
+    k = (j.beside > 0.9) & (full > 0) & ~j.shank
     assert k.sum() > 5 and (on[k] < 0.3 * full[k]).all() and np.allclose(on[j.beside == 0], full[j.beside == 0])
 
     def core():
@@ -192,17 +192,49 @@ def test_a_spot_slides_or_goes_along_and_keeps_its_weights_as_it_is_told():
     assert min(moved(1.0, 1.0)) > 0.95
 
 
+def test_one_edge_does_not_take_the_whole_difference():
+    """A long strip, its ends each on a bone, one going away from the other: every edge between gives a little."""
+    n = 10
+    V = np.array([[x, 0.0, z] for x in range(n) for z in range(3)], float)
+    q = np.array([x * 3 + z for x in range(n - 1) for z in range(2)])
+    T = np.r_[np.c_[q, q + 1, q + 3], np.c_[q + 1, q + 4, q + 3]]
+    L, area = MESH.from_arrays(V, T).laplacian()
+    first = np.where(V[:, :1] < n / 2, [1.0, 0.0], [0.0, 1.0])
+    free = (V[:, 0] > 0) & (V[:, 0] < n - 1)
+    Pw, R = np.array([[[0, 0, 0], [2.5, 0, 0]]], float), np.tile(np.eye(3), (1, 2, 1, 1))
+
+    def longest(limit):
+        f = Fit(V, T, L, area, np.zeros((2, 3)), Pw, R, first, free, np.ones((len(V), 2), bool), np.ones(1))
+        f.limit = limit
+        on = np.where((V[:, 0] < n / 2 - 1) | (V[:, 0] > n / 2), 1.0, 0.0)[None]
+        f.sweep(blend(V, first, np.zeros((2, 3)), Pw, R), np.tile([0.0, 1, 0], (1, len(V), 1)), on, 1.0, 1e-4, 30)
+        return np.linalg.norm(f.X[0, f.I] - f.X[0, f.J], axis=1).max()
+    assert longest(8.0) < 0.8 * longest(0.0)
+
+
+def test_the_bones_kept_are_those_whose_loss_costs_least():
+    """Two bones that do the same share one spot's largest part: the heaviest two are they, the best two are not."""
+    at = np.array([[1.0, 0], [1.0, 0], [0, 1.0], [0, 0]])
+    want = at.T @ np.array([0.3, 0.3, 0.25, 0.15])
+    w = np.array([[0.3, 0.3, 0.25, 0.15]])
+    A, g = (at @ at.T + 1e-6 * np.eye(4))[None], (at @ want)[None]
+    x, mask = choose(A, g, w, np.ones((1, 4), bool), 3, 12)
+    assert mask.sum() == 3 and np.isclose(x.sum(), 1) and np.allclose(x[0] @ at, want, atol=1e-3)
+
+
 def test_weights_an_engine_can_carry_and_the_rest_left_alone(skinned):
     _, m, mesh, b, sk, before = skinned
     W = spots(m, mesh)
     assert (W > 0).sum(1).max() <= 4 and np.allclose(W.sum(1), 1) and W.min() >= 0
     keep = np.any([b.parts[k] for k in MU.SOFT if k in b.parts], 0)
     for leg, ch in sk.legs.items():
-        keep |= b.parts[leg] & (mesh.V[:, 1] < 0.6 * sk.pos[ch[1]][1])
+        keep |= b.parts[leg] & (mesh.V[:, 1] < sk.pos[ch[3]][1])
+        shank = b.parts[leg] & (mesh.V[:, 1] < 0.6 * sk.pos[ch[1]][1])
+        assert np.allclose(W[np.ix_(shank, ch)].sum(1), 1), f"the lower part of {leg} takes only its own bones"
         other = [j for q, c in sk.legs.items() if q[-2:] != leg[-2:] for j in c]
         far = b.parts[leg]
         assert W[np.ix_(far, other)].max() < 1e-9, f"{leg} follows a leg of the other side"
-    assert np.allclose(W[keep], before[keep], atol=1e-6), "head, tail, and the legs below the elbow and stifle"
+    assert np.allclose(W[keep], before[keep], atol=1e-6), "head, tail and feet"
 
 
 # the rest needs no gait: the fixed poses alone are a quarter of the work

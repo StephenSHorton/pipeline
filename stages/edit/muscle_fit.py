@@ -49,6 +49,51 @@ def descend(A, g, w, mask, steps):
     return x
 
 
+def choose(A, g, w, may, most, steps):
+    """The best `most` bones of those each small problem may take, and their weights: the bone whose loss costs the least
+    goes first, the others making up for it, and at the end any one of those left is changed for a better one outside."""
+    n, K = w.shape
+    who = np.arange(n)
+    mask = may.copy()
+
+    def tried(masks):
+        """(C, n) the cost of each of C choices, and its weights."""
+        C = len(masks)
+        m = masks.reshape(-1, K)
+        x = simplex(np.where(m, np.tile(w, (C, 1)), 0), m)
+        x = descend(np.tile(A, (C, 1, 1)), np.tile(g, (C, 1)), x, m, 3 * steps).reshape(C, n, K)
+        return 0.5 * np.einsum("cna,nab,cnb->cn", x, A, x) - np.einsum("na,cna->cn", g, x), x
+
+    w = descend(A, g, w, mask, 3 * steps)
+    while (mask.sum(1) > most).any():
+        less = np.repeat(mask[None], K, 0)
+        less[np.arange(K), :, np.arange(K)] = False
+        cost, x = tried(less)
+        cost[~mask.T] = np.inf
+        k = cost.argmin(0)
+        over = mask.sum(1) > most
+        mask[over] = less[k[over], over]
+        w[over] = x[k[over], over]
+    for _ in range(2):
+        now = 0.5 * np.einsum("na,nab,nb->n", w, A, w) - (g * w).sum(1)
+        swap, ok = [], []
+        for a in range(K):
+            for b in range(K):
+                if a != b:
+                    m = mask.copy()
+                    m[:, a], m[:, b] = False, True
+                    swap.append(m), ok.append(mask[:, a] & ~mask[:, b] & may[:, b])
+        cost, x = tried(np.array(swap))
+        cost[~np.array(ok)] = np.inf
+        k = cost.argmin(0)
+        better = cost[k, who] < now - 1e-9 * np.abs(now)
+        mask[better] = np.array(swap)[k[better], better]
+        w[better] = x[k[better], better]
+        if not better.any():
+            break
+    return w, mask
+
+
 def colours(n, E, free):
     """Free spots in groups that share no edge."""
     nb = [[] for _ in range(n)]
@@ -63,6 +108,8 @@ def colours(n, E, free):
 
 class Fit:
     sharp, turned = 2.0, 6.0
+    limit = 0.0          # how hard an edge is pulled back once it is shorter or longer than `within` of its rest length
+    within = (0.75, 1.3)
 
     def __init__(self, V, T, L, area, pos, Pw, R, W0, free, allow, weight, keep=1.0):
         """L, area: the mesh's cotangent stiffness and area a spot. W0: weights to start from and to keep where not free.
@@ -71,8 +118,8 @@ class Fit:
         self.V, self.T, self.pos, self.Pw, self.R, self.free = V, T, pos, Pw, R, free
         self.om = weight / weight.sum()
         C = L.tocoo()
-        m = (C.row != C.col) & (C.data < 0)
-        self.I, self.J, self.c = C.row[m], C.col[m], np.minimum(-C.data[m], 3.0)
+        m = C.row != C.col                               # an edge between two flat triangles asks nothing of the sheet, but may
+        self.I, self.J, self.c = C.row[m], C.col[m], np.clip(-C.data[m], 0.0, 3.0)      # not be stretched either (limit)
         by = {}
         for t, (a, b, c) in enumerate(T):
             for e in ((a, b), (b, c), (c, a)):
@@ -87,6 +134,7 @@ class Fit:
         for v in np.where(free)[0]:
             k = np.where(allow[v])[0]
             self.idx[v, :len(k)], self.mask[v, :len(k)] = k, True
+        self.may = self.mask.copy()
         self.w = np.take_along_axis(W0, self.idx, 1) * self.mask
         s = self.w.sum(1, keepdims=True)
         self.w = np.where(s > 1e-6, self.w / np.maximum(s, 1e-9), self.mask / np.maximum(self.mask.sum(1, keepdims=True), 1))
@@ -133,16 +181,29 @@ class Fit:
         turned = self.turned * np.clip(0.4 - c, 0, 1.4)
         return out + turned[:, self.beside[:, 0]] + turned[:, self.beside[:, 1]]
 
-    def sweep(self, goal, normal, on, slide, hold, sweeps, steps=12):
+    def limited(self, ce):
+        """The edges' pull with one more: an edge outside `within` is pulled back to the nearest length inside it, whichever
+        way it points now. It counts by the share of its own length, so a short edge's stretch weighs as much as a long one's."""
+        e = self.X[:, self.I] - self.X[:, self.J]
+        l0 = np.linalg.norm(self.V[self.I] - self.V[self.J], axis=1)
+        l = np.maximum(np.linalg.norm(e, axis=2), 1e-9)
+        to = np.clip(l, self.within[0] * l0, self.within[1] * l0)
+        k = self.limit * np.minimum(self.unit / np.maximum(l0, 1e-9) ** 2, 6.0) * (to != l)
+        self.want = (ce[..., None] * self.want + (k * to / l)[..., None] * e) / np.maximum(ce + k, 1e-12)[..., None]
+        return ce + k
+
+    def sweep(self, goal, normal, on, slide, hold, sweeps, steps=12, most=None):
         """goal: (F, spots, 3) the wanted skin, normal: its outside there, on: (F, spots) how much each spot is held to it,
         slide: the share of that left along the surface, one number or one a spot, hold: how much the first weights are kept.
-        steps: of each small problem."""
+        steps: of each small problem. most: bring each spot down to that many bones on the way, by what each costs."""
         om = self.om[None, :, None]
         slide = np.broadcast_to(slide, (len(self.V),))
         for _ in range(sweeps):
             self.turns()
             hit = self._active()
             ce = self.c[None] * self.strain()
+            if self.limit:
+                ce = self.limited(ce)
             deg = np.zeros((len(self.V), self.F))
             np.add.at(deg, self.I, ce.T)
             for g, nb in zip(self.groups, self.nb):
@@ -169,7 +230,10 @@ class Fit:
                 e = (hold * self.unit * self.keep[g])[:, None]
                 A += e[:, :, None] * np.eye(self.K)
                 b += e * self.prior[g]
-                self.w[g] = descend(A, b, self.w[g], self.mask[g], steps)
+                if most:
+                    self.w[g], self.mask[g] = choose(A, b, self.w[g], self.may[g], most, steps)
+                else:
+                    self.w[g] = descend(A, b, self.w[g], self.mask[g], steps)
                 self._place(g)
 
     def contacts(self, found, stiff, gap):
@@ -204,16 +268,6 @@ class Fit:
         s = self.stiff * self.om[f[h]]
         np.add.at(A, r, s[:, None, None] * k[:, :, None] * k[:, None, :])
         np.add.at(b, r, (s * (gap[h] - now))[:, None] * k)
-
-    def strongest(self, top):
-        """Keep each spot's strongest bones only."""
-        k = np.argsort(-self.w, 1, kind="stable")[:, :top]
-        m = np.zeros_like(self.mask)
-        np.put_along_axis(m, k, True, 1)
-        self.mask &= m & (self.w > 0.005)
-        self.w = self.w * self.mask
-        self.w /= np.maximum(self.w.sum(1, keepdims=True), 1e-12)
-        self._place(np.where(self.free)[0])
 
     def weights(self):
         W = self.W0.copy()
