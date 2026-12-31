@@ -24,7 +24,7 @@ import walk as WK  # noqa: E402
 from driver import Worker  # noqa: E402
 from model import Model  # noqa: E402
 from muscle_fit import Fit, blend, choose  # noqa: E402
-from muscle_mend import BAD, BENT, EDGE, WALL, Mend  # noqa: E402
+from muscle_mend import BAD, BENT, EDGE, ROOM, WALL, Mend  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -251,6 +251,13 @@ def test_a_mend_ruins_nothing_beside_it_and_buries_no_skin(monkeypatch):
     monkeypatch.setattr(m, "buried", lambda t, n=iter(range(9)): np.outer([0.0, float(next(n))], np.ones(len(t))))
     note = m.run()
     assert note["taken_back"] >= 1 and np.array_equal(m.W, a[6]), "more skin in the body: every mend is taken back"
+    # one place looked at more in a clip is no reason (a hock that brushes a tail): what all the mends bury there together is
+    for share, kept in ((0.9, True), (1.1, False)):
+        m = Mend(*a)
+        monkeypatch.setattr(m, "buried", lambda t, n=iter([0.0] + [1.0] * 9): np.outer([next(n) * share * ROOM[0] * a[2] ** 2 / len(t), 0.0], np.ones(len(t))))
+        m.under = m.buried(np.arange(len(m.T)))
+        m.first_under = m.under.sum(1)
+        assert m.mend(thin) is kept, share
     # weights at random: whatever is mended, no triangle ends past the wall that was not there before
     rng = np.random.default_rng(3)
     V, T, h, pos, Pw, R, W, free, allow, sets, look = a
@@ -311,7 +318,9 @@ def test_weights_an_engine_can_carry_and_the_rest_left_alone(skinned):
     _, m, mesh, b, sk, before = skinned
     W = spots(m, mesh)
     assert (W > 0).sum(1).max() <= 4 and np.allclose(W.sum(1), 1) and W.min() >= 0
-    keep = np.any([b.parts[k] for k in MU.SOFT if k in b.parts], 0)
+    tail = [j for j, n in enumerate(sk.names) if n.startswith("tail")]
+    follows = before[:, tail].sum(1)
+    keep = np.any([b.parts[k] for k in MU.SOFT if k in b.parts], 0) & ((follows == 0) | (follows >= MU.OWN))     # but for a tail's root
     for leg, ch in sk.legs.items():
         keep |= b.parts[leg] & (mesh.V[:, 1] < sk.pos[ch[3]][1])
         shank = b.parts[leg] & (mesh.V[:, 1] < 0.6 * sk.pos[ch[1]][1])
@@ -328,6 +337,33 @@ def test_weights_an_engine_can_carry_and_the_rest_left_alone(skinned):
 def case(skinned):
     _, _, mesh, b, sk, before = skinned
     return mesh, b.parts, sk, [], before
+
+
+def test_the_skin_of_a_tails_root_is_fitted_only_beside_the_skin_that_is(case, monkeypatch):
+    """Kept whole, a tail opened against the leg beside it in one ring of triangles: 2.3 times their width in a dog's trot."""
+    mesh, parts, sk, clips, base = case
+    tail = [j for j, n in enumerate(sk.names) if n.startswith("tail")]
+    r = sk.pos[sk.legs["back_l"][0]]
+    near = np.argsort(np.linalg.norm(mesh.V - r, axis=1))[:40]          # as if a tail hung against the thigh
+    base = base.copy()
+    base[near] = 0
+    base[np.ix_(near, [sk.ix("hips"), tail[0]])] = 0.3, 0.7
+    parts = {k: v.copy() for k, v in parts.items()}
+    for v in parts.values():
+        v[near] = False
+    parts["tail"][near] = True
+    monkeypatch.setattr(MU, "ROOT", 0)
+    kept = MU._job(mesh, parts, sk, clips, base).free
+    monkeypatch.undo()
+    j = MU._job(mesh, parts, sk, clips, base)
+    new = j.free & ~kept
+    assert not kept[near].any() and new[near].sum() > 3 and not (kept & ~j.free).any()
+    follows = base[:, tail].sum(1)
+    assert (follows[new] < MU.OWN).all() and (follows[new] > 0.5).all(), "the tail itself is left alone"
+    assert j.allow[new][:, tail[0]].all(), "and what is fitted may go on following it"
+    beside = np.zeros(len(mesh.V), bool)
+    beside[mesh.T[j.free[mesh.T].any(1)]] = True
+    assert beside[new].all()
 
 
 def test_when_the_muscle_fails_the_plain_rule_is_used_and_says_why(case, monkeypatch):

@@ -47,6 +47,9 @@ WRIST = 105.0      # degrees: the most a fore foot folds from rest
 HEEL = {"front": 22.0, "back": 24.0}
 FOOT = {"front": [(0.22, 34), (0.42, 26), (0.6, 5), (0.76, -8), (1, 0)], "back": [(0.2, 24), (0.4, 10), (0.6, -6), (0.78, -10), (1, 0)]}
 TOE = WK.TOE
+CURL = (40.0, 6.0) # degrees: a hind toe curls about this far under its own foot at the most, and how softly it stops there. The foot is
+                   # led by the thigh and tips further than FOOT says; a toe that kept TOE all the same folded 47 to 68 degrees, and
+                   # pinched the skin over its joint to a quarter of its width
 # what moves twice a cycle, in degrees from the middle:
 BEND = {"digitigrade": 2.5, "unguligrade": 1.0}        # the back, in all: most bent in the air, straightest under the load
 NOD = {"neck_1": 0.9, "head": -0.9}                    # the head rises a little less than the withers, and stays level
@@ -90,6 +93,15 @@ def _feet(rig, stride, F, carry):
         out["planted"][leg] = st
         out["reaching"][leg] = ~st & (sw > 0.5)
     return out
+
+
+def _toes_eased(rig, ft):
+    """A hind toe folded too far under its led foot gives some of it up, only while the paw is in the air."""
+    for leg, L in rig.legs.items():
+        if not L["front"]:
+            most, soft = np.radians(CURL)
+            over = (ft["toe"][leg] - ft["foot"][leg] - most) / soft
+            ft["toe"][leg] = ft["toe"][leg] - np.where(ft["planted"][leg], 0.0, soft * np.logaddexp(0, over))
 
 
 def _body(rig, F, period, plan, tail):
@@ -153,6 +165,7 @@ def trot(rig: MO.Rig, plan: str = "digitigrade", tail: float = 1.0, name: str = 
         ft["foot"], drop = MO.led(rig, local, hips_t, ft["toe_at"], ft["foot"], ft["planted"], ft["reaching"], body_len,
                                   "Trot", DUTY["back"], plan, DUTY["front"])
         WK.toes_kept(rig, ft, asked, "Trot", DUTY["front"])
+        _toes_eased(rig, ft)
         short = drop.pop("short")
         dip = float(max(d.max() for d in drop.values()))
         if (dip <= CROUCH * h and short <= 0.002 * h) or attempt == 47:

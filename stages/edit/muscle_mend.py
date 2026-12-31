@@ -5,7 +5,7 @@ hardly change. The thinnest are turned or split before the fit (slivers.py); thi
 stretches are looked at, all over the fitted skin and in every pose. From the worst one on, weight is moved from bone to bone
 at its corners and the spots next to them, for as long as that helps all the triangles there together. No mend may take a triangle
 beside it past WALL, or one that was past it a tenth further, nor put a new dent or kink in smooth skin (BENT). One that puts skin into the
-body is taken back, by itself: one bad triangle never costs the rest of the skin what it gained (docs/decisions.md D80).
+body, past a place or two in all (ROOM), is taken back, by itself: one bad triangle never costs the rest of the skin what it gained (docs/decisions.md D80, D82).
 """
 from __future__ import annotations
 
@@ -27,8 +27,9 @@ BENT = np.radians(12)    # nor turn the skin along any edge, in any pose, this m
                          # there before: a triangle can keep its width in a dent or a kink, and gain by making one
 SPREAD = 1.0             # how much all of a triangle's poses together count, by its size, beside its worst ones
 STAY = 100.0             # how much it costs a spot to leave its place (in shares of the height, squared),
-TIED = 1000.0            # and how many times that the skin of a fore leg, which goes with the leg: the trunk beside it gives way
-ROOM = 5e-5              # skin the mends together may bury in the fixed poses, as a share of the height squared; in a clip, none
+TIED = 100.0             # and how many times that the skin of a fore leg, which goes with the leg: the trunk beside it gives way
+ROOM = (2e-5, 5e-5)      # skin the mends together may bury, as shares of the height squared: in a clip, a place or two of those looked at
+                         # (with none, a hock that brushes a tail could not be mended at all), and in the fixed poses
 BESIDE = 0.02            # how near, in shares of the height, skin has to come to a mend to be looked at for that
 MOST = 150               # mends, the worst triangles first: a bound on the time
 STEPS = (0.2, 0.1, 0.05, 0.025, 0.0125)      # how much weight goes from one bone to another at once, coarse to fine
@@ -174,8 +175,8 @@ class Mend:
         k = self._beside(np.isin(self.T, moved).any(1))
         now = self.buried(k)
         more = (now - self.under[:, k]).sum(1)
-        room = self.first_under + ROOM * self.h ** 2 - self.under[-1].sum()
-        if (more[:-1] > 1e-12).any() or more[-1] > max(room, 1e-12):
+        room = self.first_under + np.r_[[ROOM[0]] * (len(more) - 1), ROOM[1]] * self.h ** 2 - self.under.sum(1)
+        if (more > np.maximum(room, 1e-12)).any():
             self.W[spots], self.X[spots] = W, X
             return False
         self.under[:, k] = now
@@ -210,7 +211,7 @@ class Mend:
     def run(self) -> dict:
         """Every bad triangle once; one that another's mend has put right is passed over."""
         self.under = self.buried(np.arange(len(self.T)))
-        self.first_under = self.under[-1].sum()
+        self.first_under = self.under.sum(1)
         todo, back = self.bad(), 0
         for t in todo[:MOST]:
             if t in self.bad():

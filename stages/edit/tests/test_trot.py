@@ -122,6 +122,14 @@ def test_the_thighs_swing_and_the_head_is_quiet(made):
     assert head < 1.1 * chest and np.ptp(P[:, sk.ix("head"), 0]) < 0.05 * rig.hip_h
 
 
+def test_a_hind_toe_does_not_fold_under_its_led_foot(made):
+    """It folded 69 to 74 degrees here, and pinched the skin over its joint."""
+    sk, _, c, *_ = made
+    for z in "lr":
+        curl = np.degrees(2 * np.arccos(np.clip(np.abs(c.local[:, sk.ix(f"back_toe_{z}"), 3]), 0, 1)))
+        assert 25 < curl.max() < sum(TR.CURL), (z, curl.round())
+
+
 def test_the_bounce_is_a_fall_and_a_push():
     """In the air the body falls as anything does; over the whole step it neither gains nor loses height or speed."""
     T, g = 0.7, 9.81

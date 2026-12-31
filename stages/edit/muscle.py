@@ -29,15 +29,17 @@ from muscle_mend import Mend
 SOFT = ("tail", "head", "jaw", "ear_l", "ear_r")    # the parts that keep the weights they came with
 NECK = 0.3           # so does skin that follows the neck or head more than this, but for the breast (BREAST): the throat folds
                      # when the head goes down
+ROOT = 2             # the skin of a tail's root is fitted all the same, this many spots deep, where it meets fitted skin of the legs or trunk
+OWN = 0.95           # and follows the tail less than this: kept, all the way from the tail to a leg opened in one ring of triangles
 LOW = 0.62           # below this share of its elbow's or stifle's height a leg has no tissue: its skin keeps the shape it had,
-SHANK = 0.3          # held to it this firmly, and finds new weights among the leg's own bones only,
+SHANK = 1.0          # held to it this firmly, and finds new weights among the leg's own bones only,
 SOLE = 1.2           # down to this many heights of the toe's joint; the foot under it keeps the weights it came with
 HOLD = 6.0           # how firmly the skin stays on the muscle, against keeping its own shape
 SLIDE = 0.15         # the share of that along the surface: skin slides over muscle
 LOOSE = 0.3          # where the muscle's surface is strained this much, the skin holds to it half as firmly: loose skin
 OUTER = {"back": 5.0, "front": 0.7}   # held this much more: the outside of the thigh and upper fore leg, where muscle shows
 FIRM = 0.1           # below the elbow and stifle the skin keeps its own shape more than it follows the muscle's
-SHARP = 2.0          # how much more a badly stretched edge counts than a slightly stretched one
+SHARP = 3.0          # how much more a badly stretched edge counts than a slightly stretched one
 LIMIT = 8.0          # how hard an edge is pulled back once it is past these shares of its rest length, a short edge as hard as
 WITHIN = (0.75, 1.3)   # a long one: SHARP alone lets one edge take the whole difference between a leg and the trunk
 TURN = 6.0           # and an edge of a triangle about to turn over
@@ -101,9 +103,12 @@ def _job(m, parts, sk, clips, base) -> _Job:
         n, ends = len(Pc), np.cumsum([len(PO.moments([c])[0]) for c in clips]).tolist()
         share = np.r_[np.full(n, (1 - FIXED) / n), share * FIXED]
         Pw, Qw = np.concatenate([Pc, Pw]), np.concatenate([Qc, Qw])
+    tail = [j for j, x in enumerate(names) if x.startswith("tail")]
     soft = np.any([parts[k] for k in SOFT if k in parts] or [np.zeros(len(V), bool)], 0)
-    soft = soft | (base[:, [j for j, x in enumerate(names) if x.startswith("tail")]].sum(1) > 0.5)
+    soft = soft | (base[:, tail].sum(1) > 0.5)
     neck = [names.index(x) for x in ("neck_1", "neck_2", "head", "jaw") if x in names]    # kept where a spot has some
+    follows = base[:, tail].sum(1)
+    root = soft & (follows > 0.5) & (follows < OWN)
     high = base[:, neck].sum(1) > NECK
     low, shank = np.zeros(len(V), bool), np.zeros(len(V), bool)
     for leg, ch in sk.legs.items():
@@ -114,6 +119,7 @@ def _job(m, parts, sk, clips, base) -> _Job:
     allow = np.zeros((len(V), len(names)), bool)
     allow[:, [sk.ix(x) for x in ("hips", "spine_1", "spine_2", "chest")]] = True
     allow[:, neck] = base[:, neck] > 0.02
+    allow[:, tail] = base[:, tail] > 0.02      # and the tail: skin beside it that let go of it tore from the tail's own, which is kept
     legs, near = {}, np.zeros(len(V), bool)
     arm, hold, beside, calm = (np.zeros(len(V)) for _ in range(4))
     hind = [leg for leg in sk.legs if leg.startswith("back")]
@@ -150,6 +156,10 @@ def _job(m, parts, sk, clips, base) -> _Job:
             allow[np.ix_(breast & ~fore, [i for i in neck if names[i].startswith("neck")])] = True
             allow[np.ix_(breast & (V[:, 1] < r[1]), [i for i in neck if not names[i].startswith("neck")])] = False
     free = near & ~soft & ~low & ~high
+    for _ in range(ROOT):
+        by = np.zeros(len(V), bool)
+        by[m.T[free[m.T].any(1)]] = True
+        free |= root & by & near & ~low & ~high
     allow[~free] = False
     shank &= ~soft
     for leg, ch in sk.legs.items():

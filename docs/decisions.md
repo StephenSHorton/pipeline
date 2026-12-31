@@ -2209,7 +2209,7 @@ Decided 2026-12-30.
   does hold. No corner is moved. The head is left alone.
 - **What the fit still leaves is mended, a few spots at a time** (`muscle_mend.py`). From the worst triangle on, weight is moved between bones at its corners and the spots
   next to them, for as long as the triangles there gain together. No mend may take a neighbour past 2 times its width or under half of it, or one that is already past that more than a tenth
-  further (`WALL`, `SLACK`), pull an edge past 1.8 times its length (`EDGE`), or put skin into the body in the walk or the trot. Each is kept or taken back by itself.
+  further (`WALL`, `SLACK`), pull an edge past 1.8 times its length (`EDGE`), or put skin into the body in the walk or the trot (D82: but for a place or two). Each is kept or taken back by itself.
 - **And no mend may dent the skin** (`BENT`): in no pose may it turn the skin along an edge more than 12 degrees further from how it lies at rest than it was turned there before. The first version had no such
   limit. It hollowed the horse's chest for a fifth of every step and put a kink in the dog's right hind foot, both smooth before, and every number called that a gain: a triangle can keep its width in a dent. It
   was found by looking. The limit costs little: bad skin in the walk 0.82, 0.61 and 1.05% without it, 0.98, 0.64 and 1.01% now. Counted from rest instead of from before the mend, it stopped nearly all mending at
@@ -2312,6 +2312,44 @@ Decided 2026-12-31.
 - **Known limits:** the dog's and the pig's elbows fold further than before, and their hind legs differ 11 and 12 degrees left to right, as in the walk. A horse's tail is held out a little so that
   it stays off the ground, which stretches the skin at its root. An animal of 0.2 m has few keys in a cycle, so its feet turn far between two. Judged from stills, not
   watched playing.
+
+### D82. The skin fits the new trot: a tail's root is fitted too, and one buried place no longer stops a mend
+
+Decided 2026-12-31. Builds on D78, D80 and D81.
+
+- **Problem:** with the trot of D81 and the skin's rules unchanged, some triangles still went to a third of their width or less in the trot, and no more of them were mended when more were tried.
+- **Causes, each found by letting one limit go at a time:**
+  - **The motion:** a hind toe did not follow its led foot, and folded 47 to 71 degrees under it. It now gives way past about 40 (`trot.CURL`). The paw's path, the stride and every
+    other angle are the same.
+  - **The skin of a tail's root was kept** while the skin beside it was fitted to the legs, so one ring of triangles took the whole difference (under the dog's hips, at the root of the horse's
+    tail). It is fitted two spots deep (`ROOT`, `OWN`), and skin beside it may go on following the tail.
+  - **Mends were taken back for one buried place** of those looked at: a hock that brushes the tail, a folded paw against the leg. All mends together may now bury two hundred-thousandths of
+    the height squared in a clip (`ROOM`); the fixed poses keep the five they had.
+  - **The skin of a fore leg was tied ten times too hard** in the mends (`TIED` 1000 to 100).
+  - Edges at their worst count more (`SHARP` 2 to 3) and the lower leg keeps its shape more (`SHANK` 0.3 to 1).
+  - `MOST`, the bound on mends, was not a cause: two animals have half as many bad triangles as it allows, and the third two more.
+- **Measured** on the saved files, main before D81 to now, worst over every key:
+
+  | | dog | horse | pig |
+  |---|---|---|---|
+  | trot, bad skin, mean % | 3.41 to 2.47 | 2.11 to 1.18 | 2.97 to 2.13 |
+  | trot, most squashed | 0.26 to 0.36 | 0.17 to 0.43 | 0.31 to 0.38 |
+  | trot, most stretched | 2.63 to 1.86 | 2.85 to 1.89 | 2.76 to 1.89 |
+  | trot, longest edge | 2.46 to 1.66 | 1.77 to 1.43 | 2.01 to 1.62 |
+  | walk, bad skin, mean % | 0.93 to 0.49 | 0.45 to 0.43 | 0.99 to 0.91 |
+  | walk, most squashed | 0.40 to 0.36 | 0.47 to 0.53 | 0.42 to 0.41 |
+  | walk, most stretched | 2.02 to 1.73 | 1.86 to 1.85 | 2.14 to 2.12 |
+  | `skin_auto`, processor seconds, before and after this entry on the same trot | 87 to 88 | 69 to 75 | 88 to 98 |
+
+- **Known limits:**
+  - The crease inside a folded elbow stays at about 0.36 to 0.41 of its width in the trot (dog, pig): the elbow folds to 72 degrees, and more room there needs a dent, which D80 forbids.
+  - A little worse in the walk: one small triangle over the dog's right hind toe (0.40 to 0.36) and one on the pig's (0.47 to 0.41).
+  - Skin along a tail's root and the back of a hock turns 20 to 27 degrees further along single edges than before in the walk, up to 35 in the trot. In the fixed poses a few go much further
+    (the pig's hock and jaw, 60 to 120), while about as many turn less.
+  - The pig's fixed poses are a little worse (7.9 to 8.3% bad skin) and its grazing pose buries more skin at the throat. The dog's and the horse's are better.
+  - Tail poses no clip has yet (25 degrees to the side, 30 up) stretch the root of a horse's or pig's tail to about 1.8 times.
+- **Tried and left out:** the fit's edge limit set harder and tighter (better in the mean, single triangles far worse), `SHARP` 4 and 6 (the pig's hind toes in the walk), a third ring of the tail
+  (the horse's), a second pass of mends and a lower lift of the fore paw (little gain each).
 
 ## Open (not decided)
 
