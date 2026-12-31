@@ -133,8 +133,8 @@ class _Pairs:
         return out
 
 
-def _pass(m, where):
-    """(edges turned, edges split, where over the triangles there are now)"""
+def _pass(m, where, room):
+    """(edges turned, edges split, where over the triangles there are now); room: how many triangles may be added."""
     x = _Pairs(m)
     todo = [int(i) for i in np.argsort(-x.thin, kind="stable") if x.thin[i] > THIN and where[i]]
     changed, left, turned = np.zeros(len(x.T), bool), [], 0
@@ -152,7 +152,7 @@ def _pass(m, where):
     keep, new, parent = np.ones(len(x.T), bool), SH.New(m), []
     for i in left:
         pair = x.across(i) if keep[i] and x.thin[i] > WORST else None
-        if pair is None or not keep[pair[1]]:
+        if pair is None or not keep[pair[1]] or len(parent) // 2 + 2 > room:
             continue
         for t, P, U, src in x.halves(i, *pair) or []:
             new.add(P, U, src=src)
@@ -167,14 +167,15 @@ def _pass(m, where):
     return turned, len(parent) // 4, np.r_[where[keep], where[parent]] if parent else where
 
 
-def mend(m, where) -> dict:
+def mend(m, where, most: int) -> dict:
     """Turn and split the slivers of model m among its triangles `where` (a mask), until none is left that can be helped. Every
     corner stays where it is, and weights the model had are dropped: a skin is made after this.
+    most: how many triangles the model may have in the end. A split adds two, so past that they are only turned.
     Answers how many edges were turned and how many split."""
     m.W = None
     turned = split = 0
     for _ in range(PASSES):
-        t, s, where = _pass(m, where)
+        t, s, where = _pass(m, where, most - len(m.F))
         turned, split = turned + t, split + s
         if not t + s:
             break

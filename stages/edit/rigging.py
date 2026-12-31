@@ -28,6 +28,7 @@ import walk as WK
 from model import Model, Refused, good_name
 
 FOUR_LEGGED = ("animal",)
+AGAIN = 4                            # times the thin triangles are looked for at most: usually none is left after one or two
 
 
 def _r(v):
@@ -227,10 +228,14 @@ def skin_auto(m: Model, args: dict, muscle: bool = True) -> dict:
             needed = {"hips", "head", "jaw", "neck_2", "chest"}
             if needed <= set(sk.names) and set(sk.legs) == set(body.legs):
                 if muscle and len(mesh.T) <= MU.MOST:          # the head, ears and tail keep their triangles, as their weights
-                    still = np.any([body.parts[k] for k in MU.SOFT if k in body.parts], 0)
-                    thin = SL.mend(m, ~still[mesh.corner_of[m.F]].all(1))
-                    mesh = surface(m)
-                    body = B.read(mesh, m.rig.get("words"))
+                    for _ in range(AGAIN):                     # which those are is read off the mesh, so again on the new one
+                        still = np.any([body.parts[k] for k in MU.SOFT if k in body.parts], 0)
+                        now = SL.mend(m, ~still[mesh.corner_of[m.F]].all(1), MU.MOST)
+                        mesh = surface(m)                      # its corners stand apart now, whatever was found
+                        if not any(now.values()):
+                            break
+                        thin = {k: thin[k] + now[k] for k in thin}
+                        body = B.read(mesh, m.rig.get("words"))
                 Ws, rep = SKIN.weights(mesh, sk, body)
                 how = "heat diffusion per body part (each part takes only its own bones)"
             else:

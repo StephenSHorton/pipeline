@@ -3,8 +3,9 @@
 The fit (muscle_fit.py) holds edges, and a thin triangle can lose its height, or gain twice as much, while its three edges
 hardly change. The thinnest are turned or split before the fit (slivers.py); this is for what is left. Each triangle's own two
 stretches are looked at, all over the fitted skin and in every pose. From the worst one on, weight is moved from bone to bone
-at its corners and the spots next to them, for as long as that helps all the triangles there together. None may end past a limit it was not past before, and a mend that puts skin into the body is
-taken back, by itself: one bad triangle never costs the rest of the skin what it gained (docs/decisions.md D80).
+at its corners and the spots next to them, for as long as that helps all the triangles there together. No mend may take a triangle
+beside it past WALL, or one that was past it a tenth further, nor put a new dent or kink in smooth skin (BENT). One that puts skin into the
+body is taken back, by itself: one bad triangle never costs the rest of the skin what it gained (docs/decisions.md D80).
 """
 from __future__ import annotations
 
@@ -22,6 +23,8 @@ WALL = 2.0               # no mend may stretch or squash a triangle more than th
 SLACK = 1.1              # or, where it was past that already, this many times what it was: neighbours have to give a little
 EDGE = 1.8               # nor may it pull an edge past this many times its length, or past what it was where it was longer: the
                          # fit shared those out (D78), and a triangle is quickly helped by one long edge
+BENT = np.radians(12)    # nor turn the skin along any edge, in any pose, this much further from how it lies at rest than it was turned
+                         # there before: a triangle can keep its width in a dent or a kink, and gain by making one
 SPREAD = 1.0             # how much all of a triangle's poses together count, by its size, beside its worst ones
 STAY = 100.0             # how much it costs a spot to leave its place (in shares of the height, squared),
 TIED = 300.0             # and how many times that the skin of a fore leg, which goes with the leg: the trunk beside it gives way
@@ -31,6 +34,19 @@ MOST = 150               # mends, the worst triangles first: a bound on the time
 STEPS = (0.2, 0.1, 0.05, 0.025, 0.0125)      # how much weight goes from one bone to another at once, coarse to fine
 LEAST = 0.03             # a triangle flatter than this is flat; turned over it is worse than flat
 TINY = 0.004             # a bone with less weight than this is let go
+
+
+def _folds(T):
+    """(edges, 4) each edge two triangles share: its two spots, and the third spot of either triangle."""
+    side = {(int(t[k]), int(t[k - 2])): int(t[k - 1]) for t in T for k in range(3)}
+    return np.array([(a, b, c, side[b, a]) for (a, b), c in side.items() if a < b and (b, a) in side], int).reshape(-1, 4)
+
+
+def _angle(P):
+    """The angle between the two triangles of each edge, with its side; P: (edges, 4, poses, 3)."""
+    e, c, d = P[:, 1] - P[:, 0], P[:, 2] - P[:, 0], P[:, 3] - P[:, 0]
+    n, o = G.cross(e, c), G.cross(d, e)
+    return np.arctan2((G.cross(n, o) * e).sum(-1), (n * o).sum(-1) * np.linalg.norm(e, axis=-1))
 
 
 class Mend:
@@ -55,6 +71,10 @@ class Mend:
         was = self.worst(*self.stretch(np.arange(len(T))))
         self.wall = np.where(was > WALL, SLACK * was, WALL)
         self.long = np.maximum(self.edges(np.arange(len(T))), EDGE)
+        self.folds = _folds(T)
+        self.lies = _angle(V[self.folds][:, :, None])
+        self.give = self.bent(np.arange(len(self.folds))) + BENT
+        self.about = [np.where((self.folds == v).any(1))[0] for v in range(len(V))]
 
     def stretch(self, t, P=None):
         """(..., triangles, poses) the largest stretch of each and the smallest, below 0 when it is turned over. P: its
@@ -74,6 +94,12 @@ class Mend:
         l = np.sqrt(((P - np.roll(P, -1, -3)) ** 2).sum(-1).max(-1))
         V = self.V[self.T[t]]
         return l / np.linalg.norm(V - np.roll(V, -1, 1), axis=2)
+
+    def bent(self, e, P=None):
+        """(edges, poses) how far the skin along each edge is turned from how it lies at rest. P: the edges' four spots
+        (edges, 4, poses, 3), or as they are now."""
+        d = _angle(self.X[self.folds[e]] if P is None else P) - self.lies[e]
+        return np.abs((d + np.pi) % (2 * np.pi) - np.pi)
 
     def worst(self, big, small):
         """(..., triangles, clips) how many times each is ever stretched or squashed in each clip, whichever is more."""
@@ -111,8 +137,15 @@ class Mend:
         i, k = np.where(self.T[t] == v)
         P[:, i, k] = x[:, None]
         c = self.cost(t, P).sum(1) + self._stay(v, x)
-        m = int(c.argmin())
-        return cost[t].sum() + self._stay(v, self.X[v]) - c[m], new[m]
+        now, e = cost[t].sum() + self._stay(v, self.X[v]), self.about[v]
+        P, k = self.X[self.folds[e]], self.folds[e] == v
+        for m in np.argsort(c, kind="stable"):
+            if c[m] >= now:
+                break
+            P[k] = x[m]
+            if (self.bent(e, P) <= self.give[e] + 1e-9).all():
+                return now - c[m], new[m]
+        return 0.0, w
 
     def mend(self, seed) -> bool:
         """Mends one triangle with the skin next to it; False when that would bury skin, and all is as it was."""

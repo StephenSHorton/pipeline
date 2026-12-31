@@ -31,8 +31,8 @@ def pair(low: float, bent: float = 0.0) -> Model:
     return m
 
 
-def mend(m):
-    return SL.mend(m, np.ones(len(m.F), bool))
+def mend(m, most=100):
+    return SL.mend(m, np.ones(len(m.F), bool), most)
 
 
 def test_a_flat_sliver_is_turned_and_nothing_shows():
@@ -62,6 +62,27 @@ def test_a_sliver_on_a_crease_is_split_and_the_shape_stays():
     t = m.topo()
     assert len(t["V"]) == 5 and t["crowded_edges"] == 0 and t["open_edges"] == 4
     assert SL.thinness(m.P[m.F[s]]).max() < SL.GAIN * 10
+
+
+def test_no_split_takes_the_model_past_its_most():
+    """The muscle is made for so many triangles, and a model just under that would lose it (muscle.MOST)."""
+    m = pair(0.1, bent=0.5)
+    assert mend(m, 3) == {"turned": 0, "split": 0} and len(m.F) == 2
+    assert mend(m, 4) == {"turned": 0, "split": 1} and len(m.F) == 4
+    assert mend(pair(0.15), 2) == {"turned": 1, "split": 0}, "turning adds none"
+
+
+def test_skin_auto_leaves_a_model_near_the_limit_under_it(tmp_path, monkeypatch):
+    made = TX.master(tmp_path / "made")
+    m = Model.from_master(made / "master.glb", made / "asset.json", "dog", "animal", 0.7, None)
+    RG.rig_auto(m, {})
+    n, seen = len(m.F), []
+    monkeypatch.setattr(MU, "skin", lambda mesh, parts, sk, clips, base, muscle=True: seen.append(len(mesh.T)) or MU.Skin(base, "base", "left out here"))
+    monkeypatch.setattr(MU, "MOST", n + 5)
+    for k, v in dict(THIN=1.0, WORST=1.5, GAIN=2.0, FLAT=-1.0).items():         # every triangle is one to split
+        monkeypatch.setattr(SL, k, v)
+    assert RG.skin_auto(m, {})["thin"] == {"turned": 0, "split": 2}
+    assert len(m.F) == n + 4 and seen == [n + 4]
 
 
 @pytest.mark.parametrize("change", ["seam", "opening", "apart", "usual"])

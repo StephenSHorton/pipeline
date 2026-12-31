@@ -24,7 +24,7 @@ import walk as WK  # noqa: E402
 from driver import Worker  # noqa: E402
 from model import Model  # noqa: E402
 from muscle_fit import Fit, blend, choose  # noqa: E402
-from muscle_mend import BAD, EDGE, WALL, Mend  # noqa: E402
+from muscle_mend import BAD, BENT, EDGE, WALL, Mend  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -264,6 +264,23 @@ def test_a_mend_ruins_nothing_beside_it_and_buries_no_skin(monkeypatch):
     assert (now <= np.maximum(WALL, 1.1 * was) + 1e-6).all() and not np.array_equal(m.W, W)
 
 
+def test_a_mend_makes_no_new_dent():
+    """A spot that would leave the plane to give its triangles room: seen by no measure of width, so it is held by itself."""
+    (V, T, h, _, Pw, _, W, free, _, sets, look), thin = sliver()
+    Pw = np.concatenate([Pw, np.zeros((2, 1, 3))], 1)
+    Pw[1, 2, 1] = 0.4                                           # a third bone, that lifts what takes it out of the sheet
+    W, can = np.c_[W, np.zeros(len(V))], np.tile([False, True, True], (len(V), 1))
+    m = Mend(V, T, h, np.zeros((3, 3)), Pw, np.tile(np.eye(3), (2, 3, 1, 1)), W, free, can, sets, look)
+    edges, start = np.arange(len(m.folds)), m.W.copy()
+    was = m.bent(edges)
+    m.run()
+    assert not np.array_equal(m.W, start) and (m.bent(edges) <= was + BENT + 1e-3).all()
+    m = Mend(V, T, h, np.zeros((3, 3)), Pw, np.tile(np.eye(3), (2, 3, 1, 1)), W, free, can, sets, look)
+    m.give[:] = np.inf
+    m.run()
+    assert (m.bent(edges) - was).max() > 2 * BENT, "without the limit it does make one"
+
+
 def test_skin_auto_mends_and_says_how_many(skinned):
     """This animal's skin is stairs, where few of the worst can be helped: that it is done and told, not how much it gains."""
     note = skinned[0]["leg_tops"]["mended"]
@@ -387,6 +404,23 @@ def test_a_ruined_triangle_anywhere_is_counted_and_makes_a_worse_skin(skinned, c
     now = MU.judge(j, bad)
     assert all(now[k] == good[k] for k in ("stretched", "lower")), "the shares do not see it"
     assert now["ruined"] > first["ruined"] and now["narrowest"] <= good["narrowest"] and MU.worse(now, first), (now, first)
+
+
+def test_a_skin_that_ruins_more_is_mended_before_it_is_judged(skinned, case, monkeypatch):
+    """And refused when the mends do not bring it down."""
+    _, m, mesh, _, sk, _ = skinned
+    j, good = MU._job(*case), spots(m, mesh)
+    seen = np.unique(np.r_[mesh.T[j.look.look].ravel(), *[mesh.T[t].ravel() for t in j.lower.values()]])
+    ends = np.setdiff1d(np.where(mesh.V[:, 1] > np.percentile(mesh.V[:, 1], 80))[0], seen)
+    bad = good.copy()
+    bad[ends[::3]] = np.eye(len(sk.names))[sk.ix("hips")]
+    monkeypatch.setattr(MU, "weights_for", lambda *a: bad)
+    monkeypatch.setattr(MU, "mended", lambda j, W: (good, {}))
+    s = MU.skin(*case, muscle=False)
+    assert s.used == "tied" and np.array_equal(s.weights, good)
+    monkeypatch.setattr(MU, "mended", lambda j, W: (W, {}))
+    s = MU.skin(*case, muscle=False)
+    assert s.used == "base" and "ruined" in s.why
 
 
 def test_a_model_too_large_for_the_muscle_keeps_the_skin_it_had(case, monkeypatch):
