@@ -77,7 +77,7 @@ def test_skin_auto_leaves_a_model_near_the_limit_under_it(tmp_path, monkeypatch)
     m = Model.from_master(made / "master.glb", made / "asset.json", "dog", "animal", 0.7, None)
     RG.rig_auto(m, {})
     n, seen = len(m.F), []
-    monkeypatch.setattr(MU, "skin", lambda mesh, parts, sk, clips, base, muscle=True: seen.append(len(mesh.T)) or MU.Skin(base, "base", "left out here"))
+    monkeypatch.setattr(MU, "skin", lambda mesh, parts, sk, clips, base, muscle=True, moves=(): seen.append(len(mesh.T)) or MU.Skin(base, "base", "left out here"))
     monkeypatch.setattr(MU, "MOST", n + 5)
     for k, v in dict(THIN=1.0, WORST=1.5, GAIN=2.0, FLAT=-1.0).items():         # every triangle is one to split
         monkeypatch.setattr(SL, k, v)
@@ -103,7 +103,7 @@ def test_what_is_left_alone(change):
 
 def test_skin_auto_mends_the_body_and_leaves_the_head(tmp_path, monkeypatch):
     """Two corners of the made-up animal pushed in their own plane, one on its flank and one on its head, each making a sliver."""
-    monkeypatch.setattr(MU, "skin", lambda m, parts, sk, clips, base, muscle=True: MU.Skin(base, "base", "left out here"))
+    monkeypatch.setattr(MU, "skin", lambda m, parts, sk, clips, base, muscle=True, moves=(): MU.Skin(base, "base", "left out here"))
     made = TX.master(tmp_path / "made")
     m = Model.from_master(made / "master.glb", made / "asset.json", "dog", "animal", 0.7, None)
     RG.rig_auto(m, {})
