@@ -260,6 +260,24 @@ def test_a_hoof_lands_on_an_open_hock(made, tmp_path, gait):
         assert a[(down & (u < 0.7 * duty)) | (sw > 0.9)].min() > 134, (z, a.round())
 
 
+@pytest.mark.parametrize("plan", ["digitigrade", "unguligrade"])
+def test_a_fore_leg_lands_and_bears_on_a_straight_wrist(made, tmp_path, plan):
+    """The wrist keeps its standing bend from landing until the heel comes up, and folds to swing through; the upper arm still
+    swings, and nothing snaps between two keys."""
+    _, m, sk = skeleton(made, tmp_path)
+    _, c, P = made_gait(sk, "Walk", plan)
+    lean = lambda p, a, b: np.degrees(np.arctan2(p[..., sk.ix(b), 2] - p[..., sk.ix(a), 2], p[..., sk.ix(a), 1] - p[..., sk.ix(b), 1]))
+    for z in "lr":
+        up, lo, ft, toe = (f"front_{n}_{z}" for n in ("upper", "lower", "foot", "toe"))
+        bend = lambda p: lean(p, lo, ft) - lean(p, ft, toe)
+        fold = bend(P) - bend(sk.pos)
+        u, down, sw = MO.cycle("Walk", f"front_{z}", len(P) - 1, WK.DUTY["front"])
+        assert np.abs(fold[down & (u < 0.55 * WK.DUTY["front"])]).max() < 4, (z, fold.round())
+        assert fold.max() > 35 and 0.1 < sw[np.argmax(fold)] < 0.7, (z, fold.round())
+        assert np.ptp(lean(P, up, lo)) > 35, "the upper arm is not held stiff"
+        assert np.abs(np.diff(fold, 2)).max() < 14, (z, fold.round())
+
+
 @pytest.mark.parametrize("gait,most", [("Walk", 22), ("Trot", 27)])
 def test_the_shoulder_blade_turns_as_far_as_a_real_one(made, tmp_path, gait, most):
     _, m, sk = skeleton(made, tmp_path)

@@ -186,7 +186,9 @@ GAITS = {
 # a shoulder blade's turn: its share of the paw's lean along the stride, and the most back and forward in radians. It comes to
 # 18 to 20 degrees in all in the walk and 19 to 24 in the trot. Published: dogs 17 and 21, then 24 and 23 (skin markers,
 # right and left, doi 10.17221/178/2019-VETMED); one pony by X-ray 28, then 23
-BLADE = {"Walk": (0.3, -0.2, 0.1), "Trot": (0.45, -0.3, 0.15)}
+# A hooved animal's walk takes 21 to 24, nearer the pony's
+BLADE = {("Walk", "digitigrade"): (0.3, -0.2, 0.1), ("Walk", "unguligrade"): (0.35, -0.26, 0.11),
+         ("Trot", "digitigrade"): (0.45, -0.3, 0.15), ("Trot", "unguligrade"): (0.45, -0.3, 0.15)}
 
 # how the thigh swings through the stride, by gait and body plan: its lean in degrees (+ : knee ahead of the hip) at
 # landing, a quarter, half and three quarters of the stance, and at lift-off and the same quarters of the swing.
@@ -207,12 +209,21 @@ HOCK = {"digitigrade": (100.0, 160.0), "unguligrade": (112.0, 165.0)}
 # hock looks sickle-hocked (a walking horse's hock keeps between 134 and 170: this is near the middle). The thigh makes up for it
 HOCK_DOWN = {"digitigrade": 100.0, "unguligrade": 150.0}
 LAND_AT = (0.5, 0.85)      # of the swing: where that begins to hold, and holds fully
+# the walk's upper fore leg: how far it leans from where it stands, in degrees (+ : elbow forward), at the same eight moments.
+# On the ground a straight wrist settles most of it; the swing's half is what carries the leg's skin along. FOLD: how far the
+# wrist folds from its standing bend: not at all from landing until HEEL_UP (a standing fore leg is a straight post from elbow
+# to paw), a little by lift-off, then over the swing (share of it, degrees), straight again before it lands. Both
+# curves are picks, read on a dog, a horse and a pig: no published curve was followed
+ARM = {"Walk": (24.0, 13.0, 2.0, -13.0, -26.0, -34.0, -10.0, 24.0)}
+HEEL_UP = 0.6              # of the stance
+FOLD = [(0, 22.0), (0.3, 52.0), (0.5, 48.0), (0.72, 22.0), (0.9, 2.0), (1, 0.0)]
+ARM_GIVE, FOLD_GIVE = 8.0, (5.0, 8.0)      # how freely each may leave its curve, in degrees; the wrist on the ground, in the swing
 
 
-def blade_turn(gait_name, dz, length):
+def blade_turn(gait_name, plan, dz, length):
     """How far a shoulder blade turns with its fore paw `dz` ahead of where it stands: back freely, forward a little
     (turned forward, a blade that slopes forward lifts the shoulder joint as it brings it forward)."""
-    share, back, fwd = BLADE[gait_name]
+    share, back, fwd = BLADE[gait_name, plan]
     return np.clip(np.arctan2(dz, max(length, 1e-6)) * share, back, fwd)
 
 
@@ -264,14 +275,58 @@ def lead_thighs(rig, local, hips_t, toe_at, foot, gait_name, duty, plan):
                 + (np.maximum(STIFLE_LEAST[plan] - stifle, 0) / THIGH_GIVE) ** 2
                 + ((np.maximum(low - hock, 0) + np.maximum(hock - high, 0)) / THIGH_GIVE) ** 2
                 + (np.maximum(far - leg_limit(rig, L), 0) / (0.002 * rig.hip_h)) ** 2)
-        # the best try, between tries too, then evened out over the loop
-        k = np.clip(np.argmin(cost, 1), 1, len(tries) - 2)
-        a, b, c = (cost[np.arange(F), k + i] for i in (-1, 0, 1))
-        best = tries[k] + np.clip((a - c) / np.maximum(2 * (a - 2 * b + c), 1e-9), -0.5, 0.5) * (tries[1] - tries[0])
-        w = np.exp(-0.5 * (((np.arange(F) + F // 2) % F - F // 2) / (0.03 * F)) ** 2)
-        best = np.real(np.fft.ifft(np.fft.fft(best) * np.fft.fft(w / w.sum())))
-        out[leg] = np.r_[best, best[0]]
+        out[leg] = best_try(cost, tries)
     return out
+
+
+def lead_arms(rig, local, hips_t, toe_at, foot, gait_name, duty):
+    """The feet's turns with the fore ones chosen so that the upper fore legs swing as ARM says and the wrists fold as FOLD
+    says. As in lead_thighs the paw's path is not touched, and where the leg cannot do both, both give a little."""
+    if gait_name not in ARM:
+        return foot
+    F = len(hips_t) - 1
+    Pw, Qw = fk(rig.sk, local, hips_t)
+    tries = np.radians(np.arange(-60.0, 95.0, 1.0))
+    lean_of = lambda v: np.arctan2(v[..., 2], -v[..., 1])
+    corner = lambda a, b, c: np.arccos(np.clip((a * a + b * b - c * c) / (2 * a * b), -1, 1))
+    at = [duty * k for k in (0, 0.25, 0.5, 0.75)] + [duty + (1 - duty) * k for k in (0, 0.25, 0.5, 0.75)]
+    chest = rig.sk.ix("chest")
+    tip = np.arctan2(*(Q.rot(Qw[:-1, chest], Z)[:, [1, 2]].T))                    # the chest's own tip: + nose up
+    fore = [rig.legs[f"front_{s}"] for s in "lr"]
+    rest = np.mean([lean_of(p["K"] - p["R"]) for p in fore])
+    out = dict(foot)
+    for leg, L in rig.legs.items():
+        if not L["front"]:
+            continue
+        u, down, sw = (x[:-1] for x in cycle(gait_name, leg, F, duty))
+        want = rest + np.radians(keys(u, list(zip(at, ARM[gait_name])), period=1.0)) + tip
+        l1, l2 = L["l1"], L["l2"]
+        T = toe_at[leg][:-1, None]
+        A = T + Q.rot(Q.axis(X, tries), L["A"] - L["T"])[None]
+        v = A - Pw[:-1, L["chain"][0]][:, None]
+        far = np.linalg.norm(v, axis=2)
+        d = np.clip(far, abs(l1 - l2) + 1e-6, 0.9999 * (l1 + l2))
+        lean = lean_of(v) - corner(l1, d, l2)                                     # the elbow points back
+        shin = v - l1 * np.stack([0 * lean, -np.cos(lean), np.sin(lean)], -1)
+        bent = np.degrees(lean_of(shin) - lean_of(L["A"] - L["K"]) - (lean_of(T - A) - lean_of(L["T"] - L["A"])))   # + folded
+        fold = np.where(down, FOLD[0][1] * smooth((u / duty - HEEL_UP) / (1 - HEEL_UP)), keys(sw, FOLD))[:, None]
+        firm = np.where(down, 1.0, 1 - np.clip(np.minimum(sw, 1 - sw) / 0.2, 0, 1))[:, None]         # 1 on the ground
+        give = FOLD_GIVE[1] + (FOLD_GIVE[0] - FOLD_GIVE[1]) * firm
+        cost = ((np.degrees(lean - want[:, None]) / ARM_GIVE) ** 2 + ((bent - fold) / give) ** 2
+                + (np.maximum(far - leg_limit(rig, L), 0) / (0.002 * rig.hip_h)) ** 2)
+        out[leg] = best_try(cost, tries)
+    return out
+
+
+def best_try(cost, tries):
+    """The best try of each key, between tries too, then evened out over the loop; key F is key 0 again."""
+    F = len(cost)
+    k = np.clip(np.argmin(cost, 1), 1, len(tries) - 2)
+    a, b, c = (cost[np.arange(F), k + i] for i in (-1, 0, 1))
+    best = tries[k] + np.clip((a - c) / np.maximum(2 * (a - 2 * b + c), 1e-9), -0.5, 0.5) * (tries[1] - tries[0])
+    w = np.exp(-0.5 * (((np.arange(F) + F // 2) % F - F // 2) / (0.03 * F)) ** 2)
+    best = np.real(np.fft.ifft(np.fft.fft(best) * np.fft.fft(w / w.sum())))
+    return np.r_[best, best[0]]
 
 
 def lowered(rig, local, hips_t, drop, body_len):
@@ -282,13 +337,14 @@ def lowered(rig, local, hips_t, drop, body_len):
     return hips_t, local
 
 
-def led(rig, local, hips_t, toe_at, foot, planted, reaching, body_len, gait_name, duty, plan):
+def led(rig, local, hips_t, toe_at, foot, planted, reaching, body_len, gait_name, duty, plan, fore_duty=None):
     """The feet's turns with the thighs led, and the drop of the body that goes with them: the thighs hang from hips that
     the legs' reach lowers, so the two are found in turn."""
     drop = {"front": np.zeros(len(hips_t)), "back": np.zeros(len(hips_t))}
     for _ in range(3):
         low, tipped = lowered(rig, local, hips_t, drop, body_len)
         turned = lead_thighs(rig, tipped, low, toe_at, foot, gait_name, duty, plan)
+        turned = lead_arms(rig, tipped, low, toe_at, turned, gait_name, fore_duty or duty)
         drop = body_drop(rig, local, hips_t, toe_at, planted, body_len, turned, reaching)
     return turned, drop
 
@@ -458,7 +514,7 @@ def gait(rig: Rig, name: str, speed_scale: float = 1.0, crouch_budget: float = 0
                 sc = sk.ix("front_shoulder_" + leg[-1])
                 sc_len = float(np.linalg.norm(L["R"] - sk.pos[sc]))
                 dz = toe_at[leg][:, 2] - L["T"][2]
-                turn(local, sk, sk.names[sc], Q.axis(X, -blade_turn(name, dz, sc_len)))
+                turn(local, sk, sk.names[sc], Q.axis(X, -blade_turn(name, plan, dz, sc_len)))
         # reach: key by key, the hips and the shoulders come down as far as a planted leg there needs (a leg reaching
         # forward or back is longer than one standing under its hip), so the body rides high mid-stance and low at
         # the stride's ends, as a real one does; the stride is cut only past the crouch budget

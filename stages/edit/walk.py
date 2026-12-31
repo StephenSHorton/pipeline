@@ -12,7 +12,8 @@ resting foot angle. Lengths are shares of the hip height, times are shares of th
   - the hips swing towards the hind paw that is down and turn with it, the back turning it off again along its length so the
     shoulders face ahead
   - the hind legs are led by the thigh, which swings as a published walk's does (motion.THIGH); the foot turns to fit, the paw
-    stays on its path. The shoulder blade turns about as far as a real one (motion.BLADE)
+    stays on its path. So are the fore legs by the upper arm (motion.ARM), on a wrist straight while the paw is down.
+    The shoulder blade turns about as far as a real one (motion.BLADE)
   - the body is carried a little low, which leaves the legs reach to spare; what they still lack comes from
     motion.body_drop, and only then is the stride cut
 
@@ -221,9 +222,15 @@ def walk(rig: MO.Rig, bend: float = BEND["digitigrade"], tail: float = 1.0, name
             if L["front"]:
                 sc = sk.ix("front_shoulder_" + leg[-1])
                 dz = ft["toe_at"][leg][:, 2] - L["T"][2]
-                MO.turn(local, sk, sk.names[sc], Q.axis(X, -MO.blade_turn("Walk", dz, float(np.linalg.norm(L["R"] - sk.pos[sc])))))
+                MO.turn(local, sk, sk.names[sc], Q.axis(X, -MO.blade_turn("Walk", plan, dz, float(np.linalg.norm(L["R"] - sk.pos[sc])))))
+        asked = ft["foot"]
         ft["foot"], drop = MO.led(rig, local, hips_t, ft["toe_at"], ft["foot"], ft["planted"], ft["reaching"], body_len,
-                                  "Walk", DUTY["back"], plan)
+                                  "Walk", DUTY["back"], plan, DUTY["front"])
+        # a curled toe keeps its place under a foot that was led, and is its own again before the paw nears the ground
+        for leg, L in rig.legs.items():
+            if L["front"]:
+                _, st, sw = MO.cycle("Walk", leg, F, DUTY["front"])
+                ft["toe"][leg] = ft["toe"][leg] + np.where(st, 0.0, np.sin(np.pi * np.minimum(sw / 0.75, 1))) * (ft["foot"][leg] - asked[leg])
         short = drop.pop("short")
         dip = float(max(d.max() for d in drop.values()))
         if (dip <= CROUCH * h and short <= 0.002 * h) or attempt == 95:
