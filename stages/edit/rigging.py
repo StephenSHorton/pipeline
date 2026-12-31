@@ -231,11 +231,11 @@ def skin_auto(m: Model, args: dict, muscle: bool = True) -> dict:
                     for _ in range(AGAIN):                     # which those are is read off the mesh, so again on the new one
                         still = np.any([body.parts[k] for k in MU.SOFT if k in body.parts], 0)
                         now = SL.mend(m, ~still[mesh.corner_of[m.F]].all(1), MU.MOST)
-                        mesh = surface(m)                      # its corners stand apart now, whatever was found
+                        mesh = surface(m)                      # its corners stand apart now, whatever was found, so its spots
+                        body = B.read(mesh, m.rig.get("words"))    # are in another order: the parts have to be read again too
                         if not any(now.values()):
                             break
                         thin = {k: thin[k] + now[k] for k in thin}
-                        body = B.read(mesh, m.rig.get("words"))
                 Ws, rep = SKIN.weights(mesh, sk, body)
                 how = "heat diffusion per body part (each part takes only its own bones)"
             else:
