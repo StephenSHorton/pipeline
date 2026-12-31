@@ -27,7 +27,7 @@ BENT = np.radians(12)    # nor turn the skin along any edge, in any pose, this m
                          # there before: a triangle can keep its width in a dent or a kink, and gain by making one
 SPREAD = 1.0             # how much all of a triangle's poses together count, by its size, beside its worst ones
 STAY = 100.0             # how much it costs a spot to leave its place (in shares of the height, squared),
-TIED = 300.0             # and how many times that the skin of a fore leg, which goes with the leg: the trunk beside it gives way
+TIED = 1000.0            # and how many times that the skin of a fore leg, which goes with the leg: the trunk beside it gives way
 ROOM = 5e-5              # skin the mends together may bury in the fixed poses, as a share of the height squared; in a clip, none
 BESIDE = 0.02            # how near, in shares of the height, skin has to come to a mend to be looked at for that
 MOST = 150               # mends, the worst triangles first: a bound on the time
