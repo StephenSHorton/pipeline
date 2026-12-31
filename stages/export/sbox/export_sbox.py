@@ -492,7 +492,7 @@ def build(export_dir: Path, s: dict, height: float | None = None) -> tuple[dict[
     if rigged:
         cm = 100 * grow
         try:
-            baked, _ = rigs.bake(rigs.read(g), R, cm)
+            baked, _ = rigs.bake(rigs.read(g).grown(grow), R, cm)
             made = fbx.skinned_fbx(baked, {"POSITION": P @ R.T * cm, "NORMAL": N @ R.T, "TEXCOORD_0": UV, "indices": F}, name,
                                    texture=f"../../../textures/{s['folder']}/{name}/{name}_color.png",
                                    creator=f"{EXPORTER} v{VERSION}")
@@ -570,7 +570,7 @@ def build(export_dir: Path, s: dict, height: float | None = None) -> tuple[dict[
             "axes": "Y up, +Z front, X right (the FBX says so); s&box's import converts to Z up", "vertices": made.points,
             "uv": "FBX UV = (u, 1 - v) of glTF TEXCOORD_0", "tangents": "not written; s&box makes its own",
             "bones": made.bones, "max_weights": fbx.MAX_WEIGHTS, "fps": made.fps, "bind_pose_is_rest_pose": made.bind_is_rest,
-            "clips": made.clips})
+            "clips": [{**c, **rigs.said(next(x.extras for x in baked.clips if x.name == c["name"]))} for c in made.clips]})
         manifest["verify_in_engine"] = RIG_CHECKS + [c for c in ENGINE_CHECKS if "OBJ Y-up" not in c and "OBJ +Z" not in c]
         if asset.get("inside"):
             manifest["inside"] = {"written": False, "file": asset["inside"]["file"],

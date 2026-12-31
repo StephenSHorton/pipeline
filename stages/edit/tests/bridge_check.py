@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import replay  # noqa: E402
 
 WORKER = ["look", "measure", "slice", "paint_at", "select", "selections", "cut", "rig_auto", "bone_add", "bone_set",
-          "skin_auto", "weights", "clip", "keys", "walk", "trot", "frames", "check_motion",
+          "skin_auto", "weights", "clip", "keys", "walk", "trot", "make_move", "frames", "check_motion",
           # Slice 3: shape edits that keep the paint
           "transform", "smooth", "thicken", "extrude", "inset", "delete", "add", "subdivide", "weld", "symmetrize", "fill", "reduce",
           # Slice 4: new colours
@@ -259,6 +259,16 @@ def run(c: Check, asset: str, frm: int) -> None:
     rows = {r["check"]: r for r in (c.works("check_motion", {"session": s, "clip": "Trot"}) or {"rows": []})["rows"]}
     c.must(all(rows.get(k, {}).get("status") == "ok" for k in ("in_air", "pairs", "landing", "loop", "loop_speed", "ground", "foot_front_l", "foot_back_r")),
            "check_motion finds a trot in it", rows)
+    c.refused("make_move", {"session": s, "move": "moonwalk"}, "a move it does not know (the schema)", "no such value")
+    c.refused("make_move", {"session": s, "move": "kick"}, "a kick for an animal with paws", "paws")
+    gl = c.works("make_move", {"session": s, "move": "gallop"})
+    c.must(bool(gl) and gl["clips"] == ["Bark", "Walk", "Trot", "Gallop"] and gl["clip"]["speed_m_per_s"] > tr["clip"]["speed_m_per_s"] > tr["clip"]["change_up_m_per_s"]
+           > gl["clip"]["change_down_m_per_s"] > wk["clip"]["change_up_m_per_s"], "the gallop is the fastest, and a dog changes to it before its trot's own speed", gl)
+    c.works("make_move", {"session": s, "move": "jump"})
+    rows = {r["check"]: r for r in (c.works("check_motion", {"session": s, "clip": "Jump"}) or {"rows": []})["rows"]}
+    c.must("loop" not in rows and all(rows.get(k, {}).get("status") == "ok" for k in ("in_air", "ends", "starts_from", "ground")), "check_motion lets a jump leave the ground", rows)
+    c.works("undo", {"session": s})
+    c.must((c.works("make_move", {"session": s, "move": "idle"}) or {}).get("clips") == ["Bark", "Walk", "Trot", "Gallop", "Idle"], "undo took the jump back")
     cm = c.works("check_motion", {"session": s, "clip": "Bark"})
     c.must(bool(cm) and "rows" in json.dumps(cm), "check_motion gives its rows", cm)
 

@@ -12,6 +12,8 @@ rules) plays every clip and measures what went wrong in earlier rounds of moving
   - speed:    a walking clip says its speed in extras
   - trot:     a clip whose extras say it is one has a moment in the air twice a cycle, with the body highest then, the
               feet of each diagonal pair come down and leave together, and the fore feet land on a straight wrist (D83)
+  - moves:    a clip whose extras say which ready-made move it is (moves.py, D84) is held to what that move is: a gallop and
+              a jump leave the ground, a death ends lying still, a one-shot ends as it starts and need not loop
 
     $PY stages/animate/check.py ANIMATED.glb [--report check.json]
 """
@@ -46,6 +48,15 @@ RISE = 0.035              # share of hip height a trotting body rises at least (
 APART = 0.12              # share of a trot's cycle one foot of a diagonal pair may be down without the other
 LANDS = 15.0              # degrees: a fore foot folded further than this as it comes down reads as a leg that buckles
 TROT_WRIST = 107.0        # degrees: how far a trotting fore foot folds from rest in the air (trot.WRIST and what the easing leaves)
+STILL = 0.15              # share of height a second: a body that lies dead moves less than this at the clip's end (its tail and ears may still sink)
+LIES = 0.6                # and its trunk is on the ground, with its middle under this share of how high it stands
+LEAP = 0.2                # share of a jump with no foot down, in one go, at the least
+# what each ready-made move may do. down: the least share of the clip each foot is on the ground (1: it never leaves it). folds: how far, in
+# degrees from rest, a fore foot and any other bone may turn; picks, a little past what the moves the owner accepted reach on a dog, a horse and a pig
+MOVES = {"gallop": dict(down=0.12, folds=(155, 100)), "jump": dict(down=0.05, folds=(155, 110)), "bite": dict(down=0.2, folds=(155, 100)),
+         "headbutt": dict(down=0.2, folds=(100, 100)), "kick": dict(down=0.2, folds=(100, 110)), "flinch": dict(down=1, folds=(100, 100)),
+         "death": dict(down=0, folds=(110, 100)), "idle": dict(down=1, folds=(100, 100)), "eat": dict(down=1, folds=(100, 100))}
+DOWN_THERE = ("death", "eat")  # moves in which more than the feet may come to the ground: the trunk, the muzzle
 STRETCH = 1.8             # an edge longer than this many times its rest length is a warn
 
 
@@ -113,14 +124,15 @@ def turn_of(a, b) -> np.ndarray:
     return q[:3] * (np.degrees(2 * np.arctan2(s, q[3])) / s if s > 1e-12 else 0.0)
 
 
-def join_speed(pl: Player, times, ovs, H: float) -> list[dict]:
+def join_speed(pl: Player, times, ovs, H: float, gallop: bool = False) -> list[dict]:
     """The bones whose speed changes suddenly where a loop's end meets its start, the worst first: the pose may meet and the
     motion still hitch. A sudden change is one that is JOIN_TURN / JOIN_MOVE more than the changes just before and after it
     lead to, and larger than either (a quick move that runs over the join changes speed as much on both sides of it).
     Method: loop_check.py of EL4CTEO's blender-skills (MIT; NOTICE), here in speeds, on each bone in its parent. Ours: a
     foot is set down with just such a jerk, and a gait may start at one; so a jerk that the same bone, or its twin on the
     other side, also makes elsewhere in the clip is the motion's own and no fault of the join. Those two are compared over
-    steps of three keys, so that one that falls between two keys counts as much as one that falls on a key."""
+    steps of three keys, so that one that falls between two keys counts as much as one that falls on a key. In a gallop the
+    feet do not go in like pairs, and one leg snaps up off the ground at the join: it is held against what any leg does."""
     n = len(times) - 1  # steps; the last pose is the first again
     if n < 4:
         return []
@@ -142,12 +154,16 @@ def join_speed(pl: Player, times, ovs, H: float) -> list[dict]:
             v = np.array([np.asarray(o.get(j, {}).get(path, pl.nodes[j].get(path)), float) for o in ovs])
             turn = path == "rotation"
             here, beside = jerk(v, 0, 1, turn)
+            # from m + 1 keys off the join on: nearer, the change at the join itself would be taken for the motion's own; there it counts half at the most
             said[(pl.names[j], path)] = {"here": here if here > beside else 0.0, "unit": unit, "most": most, "wide": jerk(v, 0, m, turn)[0],
-                                         "own": max((jerk(v, k, m, turn)[0] for k in range(2 * m, n - 2 * m + 1)), default=0.0)}
+                                         "own": max((jerk(v, k, m, turn)[0] for k in range(m + 1, n - m)), default=0.0)}
+    legs = [w["own"] for (bone, path), w in said.items() if path == "rotation" and bone.startswith(("front_", "back_"))]
     out = {}
     for (bone, path), w in said.items():
         twin = bone[:-1] + {"l": "r", "r": "l"}[bone[-1]] if bone.endswith(("_l", "_r")) else bone
         own = max(w["own"], said.get((twin, path), w)["own"])
+        if gallop and path == "rotation" and bone.startswith(("front_", "back_")):
+            own = max(legs)
         over = w["here"] / w["most"]
         if over > 1 and w["wide"] > 1.5 * own and over > out.get(bone, {"over": 0})["over"]:
             out[bone] = {"bone": bone, "change": round(w["here"], 3), "unit": w["unit"], "over": round(over, 2)}
@@ -195,6 +211,50 @@ def trot_rows(t: dict) -> list[tuple]:
             ("pairs", apart, apart <= APART, f"{pair} are down one without the other for {apart:.0%} of the trot"
              + ("" if apart <= APART else ": the two of a diagonal pair should land and leave together")),
             ("landing", bend, bend <= LANDS, f"{leg} lands with its wrist {bend:.0f} degrees from straight" + ("" if bend <= LANDS else ": the leg buckles"))]
+
+
+def move_facts(move: str, Xs, y: dict, trunk, loose, stand: float, H: float, times) -> dict:
+    """What a ready-made move does. Xs: the skin at each key; y: leg -> how high the lowest point of its paw is; trunk, loose: which corners are the
+    trunk's, and the tail's and ears'; stand: how high the trunk's middle is at rest."""
+    up = ~np.any([v < v.min() + RESTING * H for v in y.values()], 0)[:-1]
+    if move == "gallop" and not up.all():                    # a loop: a flight that runs over the join is one
+        up = np.roll(up, -int(np.argmin(up)))
+    runs = np.diff(np.flatnonzero(np.diff(np.r_[0, up.astype(int), 0])))[::2]
+    mid = Xs[:, trunk, 1].mean(1)
+    last = np.linalg.norm(Xs[-1] - Xs[-2], axis=1) / (times[-1] - times[-2]) / H
+    return {"move": move, "air_share": round(float(up.mean()), 3), "flight_s": round(float(max(runs, default=0) * (times[-1] - times[0]) / len(up)), 3),
+            "flight_share": round(float(max(runs, default=0) / len(up)), 3), "rises": round(float((mid.max() - mid[0]) / H), 3),
+            "ends_high": round(float(mid[-1] / stand), 3), "trunk_low": round(float(Xs[-1, trunk, 1].min() / H), 4), "end_speed": round(float(last[~loose].max()), 3)}
+
+
+def move_rows(t: dict, seam_mm: float) -> list[tuple]:
+    """(check, value, all right or not, words) for check and check_motion."""
+    move = t["move"]
+    if move == "gallop":
+        ok = t["air_share"] >= AIR
+        return [("in_air", t["air_share"], ok, f"no foot is down for {t['air_share']:.0%} of the gallop" + ("" if ok else f", and a gallop has at least {AIR:.0%}"))]
+    if move == "death":
+        ok = t["ends_high"] <= LIES and t["trunk_low"] <= TOUCH
+        return [("lies", t["ends_high"], ok, f"at the end the trunk's middle is at {t['ends_high']:.0%} of the height it stands at, its lowest point {t['trunk_low']:.1%} of the animal's height off the ground"
+                 + ("" if ok else ": it does not lie down")),
+                ("rests", t["end_speed"], t["end_speed"] <= STILL, f"body and legs move {t['end_speed']:.0%} of the animal's height a second as the clip ends"
+                 + (": its last moment can be held" if t["end_speed"] <= STILL else ": holding its last moment stops them short"))]
+    if move not in MOVES or move in ("idle", "eat"):         # they loop, and the loop's own rows say if they close
+        return []
+    out = []
+    if move == "jump":
+        ok = t["flight_share"] >= LEAP
+        out.append(("in_air", t["flight_share"], ok, f"it is off the ground for {t['flight_s']:.2f} s and the trunk rises {t['rises']:.0%} of the animal's height" + ("" if ok else ": it does not leave the ground as a jump does")))
+    out.append(("ends", seam_mm, seam_mm < 0.1, f"plays once, and ends within {seam_mm:.3f} mm of how it starts" if seam_mm < 0.1 else
+                f"plays once, but ends {seam_mm:.1f} mm from how it starts, so what plays before and after it will jump"))
+    return out
+
+
+def feet_kept(f: dict, move: str | None, moving: bool) -> bool:
+    """Whether a foot is on the ground as long as its clip asks, and keeps still there."""
+    rule = MOVES.get(move, dict(down=0.2 if moving else 1))["down"]
+    slide = f["slide_cm_s_p90"] if moving else f["slide_cm_s_max"]
+    return f["contact_share"] >= min(rule, 0.999) and (not moving or f["contact_share"] < 0.999) and (slide or 0) <= SLIDE_CM_S
 
 
 def ruined_words(c: dict) -> str:
@@ -265,18 +325,29 @@ def check(path) -> dict:
         c = {"frames": len(times), "speed_m_per_s": speed, "seam_mm": round(seam * 1000, 3),
              "lowest_cm": round(low_all * 100, 2), "body_lowest_cm": round(body_low * 100, 2), "feet": {}}
         name = anim["name"]
-        row("ok" if seam < 1e-4 else "FAIL", name, f"loop seam {seam * 1000:.3f} mm")
+        move = ex.get("move")
+        if ex.get("loop", True):
+            row("ok" if seam < 1e-4 else "FAIL", name, f"loop seam {seam * 1000:.3f} mm")
         if ex.get("loop", moving) and seam < 1e-4:
-            c["join"] = join_speed(pl, times, ovs, H)
+            c["join"] = join_speed(pl, times, ovs, H, move == "gallop")
             row("warn" if c["join"] else "ok", name, join_words(c["join"]))
         if moving and "speed_m_per_s" not in ex:
             row("FAIL", name, "a walking clip with no speed in its extras")
         fl, il = np.unravel_index(np.argmin(Xs[:, :, 1]), Xs.shape[:2])
         row("ok" if low_all > -UNDER * H else "FAIL", name, f"lowest point {low_all * 100:.2f} cm (ground at 0), on {dom[il]} at key {fl}")
-        row("ok" if body_low > 0.0 else "FAIL", name, f"the body's lowest point {body_low * 100:.2f} cm")
+        if move not in DOWN_THERE:
+            row("ok" if body_low > 0.0 else "FAIL", name, f"the body's lowest point {body_low * 100:.2f} cm")
+        falls = len(times)                                     # the key at which a dying animal's trunk comes to the ground
+        trunk = np.isin(dom, ("hips", "spine_1", "spine_2", "chest"))
+        if move in MOVES and len(times) > 4 and trunk.any() and paws and all(map(len, paws.values())):
+            if move == "death" and (Xs[:, trunk, 1].min(1) < TOUCH * H).any():
+                falls = int(np.argmax(Xs[:, trunk, 1].min(1) < TOUCH * H)) + 1
+            loose = np.array([n.startswith(("tail", "ear")) for n in dom])
+            c["move"] = move_facts(move, Xs, {leg: Xs[:, ix, 1].min(1) for leg, ix in paws.items()}, trunk, loose, float(P[trunk, 1].mean()), H, times)
+            for _, _, ok, text in move_rows(c["move"], c["seam_mm"]):
+                row("ok" if ok else "warn", name, text)
         if ex.get("gait") == "trot" and len(times) > 4 and set(paws) == {"front_l", "front_r", "back_l", "back_r"} and all(map(len, paws.values())) \
                 and {"front_foot_l", "front_foot_r", "back_thigh_l", "back_thigh_r"} <= set(pl.names):
-            trunk = np.isin(dom, ("hips", "spine_1", "spine_2", "chest"))
             c["trot"] = trot_beats(pl, ovs, {leg: Xs[:, ix, 1].min(1) for leg, ix in paws.items()}, Xs[:, trunk if trunk.any() else body, 1].mean(1), H)
             for _, _, ok, text in trot_rows(c["trot"]):
                 row("ok" if ok else "warn", name, text)
@@ -293,7 +364,7 @@ def check(path) -> dict:
             # the mesh is set down on the ground, and on the way down it is still in the air at its rest height
             down = Xs[:, sole, 1] < Xs[:, sole, 1].min(0) + RESTING * H
             sl = []
-            for k in range(len(times) - 1):
+            for k in range(min(falls, len(times)) - 1):        # a dead animal's feet may be dragged once it is down
                 both = down[k] & down[k + 1]
                 if both.any():
                     d = Xs[k + 1, sole[both]][:, [0, 2]] - Xs[k, sole[both]][:, [0, 2]]
@@ -304,14 +375,14 @@ def check(path) -> dict:
                  "slide_cm_s_max": round(float(sl.max()), 2) if len(sl) else None, "slide_keys": len(sl)}
             c["feet"][leg] = f
             if moving:
-                if f["contact_share"] < 0.2:
+                if f["contact_share"] < MOVES.get(move, {"down": 0.2})["down"]:
                     row("FAIL", name, f"{leg} touches the ground in only {f['contact_share']:.0%} of the cycle")
                 elif f["slide_cm_s_p90"] is not None and f["slide_cm_s_p90"] > SLIDE_CM_S:
                     row("FAIL", name, f"{leg} slides {f['slide_cm_s_p90']:.1f} cm/s while planted (90th percentile)")
                 if f["lift_cm"] < 0.02 * H * 100:
                     row("warn", name, f"{leg} lifts only {f['lift_cm']:.1f} cm")
-            elif f["contact_share"] < 0.999 or (f["slide_cm_s_max"] or 0) > SLIDE_CM_S:
-                row("warn", name, f"{leg} leaves or slides on the ground in a standing clip "
+            elif not feet_kept(f, move, False):
+                row("warn", name, f"{leg} leaves or slides on the ground in {'a standing clip' if move not in MOVES else 'the ' + move} "
                                    f"(down {f['contact_share']:.0%}, slide up to {f['slide_cm_s_max']} cm/s)")
         Xw = Xs[:, first]
         Ls = np.linalg.norm(Xw[:, edges[:, 0]] - Xw[:, edges[:, 1]], axis=2) / np.maximum(L0, 1e-9)

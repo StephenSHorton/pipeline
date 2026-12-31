@@ -30,8 +30,9 @@ EASES = ("linear", "in", "out", "inout", "hold", "step", "back", "spring")
 CHANNELS = ("rx", "ry", "rz", "x", "y", "z")
 BACK = 1.70158
 # what a clip says of itself beside its loop and speed, kept in the session and in the saved file's extras (pack.py): which gait it is, the speeds at which
-# a game goes over to the next faster and the next slower one (metres of the file, as speed_m_per_s), and which ready-made move (moves.py)
-SAYS = ("gait", "change_up_m_per_s", "change_down_m_per_s", "move")
+# a game goes over to the next faster and the next slower one (metres of the file, as speed_m_per_s), which ready-made move (moves.py), and when in a
+# gallop the left hind foot lands, which is where a walk and a trot start
+SAYS = ("gait", "change_up_m_per_s", "change_down_m_per_s", "move", "left_hind_lands_s")
 
 
 def ease(name: str, u):

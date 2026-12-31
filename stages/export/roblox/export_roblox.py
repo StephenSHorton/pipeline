@@ -284,7 +284,8 @@ def build_mesh(g: GLB, s: dict, front: str, height: float | None = None) -> tupl
         raise SystemExit(f"{tris} triangles, over Roblox's {s['max_triangles']} per mesh")
     R, deg = turn_about_y(front, s["target_front"])
     k = 1.0 / float(s["metres_per_stud"]) if s["mesh_units"] == "studs" else 1.0
-    k *= factor(height, P)
+    grow = factor(height, P)
+    k *= grow
     out = {
         "POSITION": ((P @ R.T) * k).astype(np.float32),
         "NORMAL": (N @ R.T).astype(np.float32),
@@ -301,7 +302,7 @@ def build_mesh(g: GLB, s: dict, front: str, height: float | None = None) -> tupl
                    "max": [round(float(x), 4) for x in out["POSITION"].max(0)]},
     }
     info["size"] = [round(b - a, 4) for a, b in zip(info["bounds"]["min"], info["bounds"]["max"])]
-    info["_turn"], info["_k"] = R, k
+    info["_turn"], info["_k"], info["_grow"] = R, k, grow
     return out, info
 
 
@@ -341,13 +342,13 @@ CUT_HOW = ("Set Transparency 1 on every skin_, cap_ and inside_ MeshPart after t
            "lost skin_ MeshParts stay hidden. inside_ MeshParts stay hidden unless the skin is taken off as well.")
 
 
-def write_inside_glb(mesh: dict, g: GLB, got: tuple, R: np.ndarray, k: float, maps: dict, mat_name: str,
+def write_inside_glb(mesh: dict, g: GLB, got: tuple, R: np.ndarray, k: float, grow: float, maps: dict, mat_name: str,
                      s: dict, occlusion: np.ndarray | None, asset: dict) -> tuple[bytes, dict]:
     """<stem>_with_inside.glb (D61): the skin's file again with every inside mesh on the same bones, a MeshPart each, so one
     import brings both and a script hides or removes a limb's insides by name."""
     import with_inside as WI
     gi, ps = got
-    skin, rigs = WI.baked(rig.read(g), ps, R, k, root_at_origin=True)
+    skin, rigs = WI.baked(rig.read(g).grown(grow), ps, R, k, root_at_origin=True)
     out = GLB.read(write_rigged_glb(mesh, skin, maps, mat_name, s, occlusion))
     b = rig.Builder()
     b.blob, b.views, b.accessors = bytearray(out.bin), out.J["bufferViews"], out.J["accessors"]
@@ -527,12 +528,12 @@ def export(export_dir: Path, s: dict, out: Path | None = None, height: float | N
         raise SystemExit("asset.json says up is not +y; the master contract is glTF Y-up")
 
     mesh, mesh_info = build_mesh(g, s, front, height)
-    R, k = mesh_info.pop("_turn"), mesh_info.pop("_k")
+    R, k, grow = (mesh_info.pop(x) for x in ("_turn", "_k", "_grow"))
     rigged = bool(asset.get("rig") or g.J.get("skins"))
     baked = rig_info = None
     if rigged:
         try:
-            baked, rig_how = rig.bake(rig.read(g), R, k, root_at_origin=True)
+            baked, rig_how = rig.bake(rig.read(g).grown(grow), R, k, root_at_origin=True)
         except rig.RigError as e:
             raise SystemExit(f"rig: {e}")
     maps, map_log = build_maps(g, mat, s)
@@ -571,7 +572,7 @@ def export(export_dir: Path, s: dict, out: Path | None = None, height: float | N
     if rigged and asset.get("inside"):
         import with_inside as WI
         try:
-            both, inside = write_inside_glb(mesh, g, WI.read(export_dir, asset), R, k, maps, mat.get("name", stem), s, occl, asset)
+            both, inside = write_inside_glb(mesh, g, WI.read(export_dir, asset), R, k, grow, maps, mat.get("name", stem), s, occl, asset)
         except (rig.RigError, ValueError) as e:
             raise SystemExit(f"inside parts: {e}")
         names["with_inside"] = inside["file"] = f"{stem}_with_inside.glb"

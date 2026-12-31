@@ -81,6 +81,17 @@ class Channel:
     values: np.ndarray  # (n, k), or (3n, k) for CUBICSPLINE (in-tangent, value, out-tangent per key)
 
 
+# what a clip says of its speed, and of when a game changes gait (docs/edit-worker.md, D84), in metres of the file a second
+SPEEDS = ("speed_m_per_s", "change_up_m_per_s", "change_down_m_per_s")
+# and what else of it a game needs that an engine's own file does not hold, so it goes in the manifest
+SAYS = ("move", "gait", *SPEEDS, "left_hind_lands_s")
+
+
+def said(extras: dict | None) -> dict:
+    """What a manifest says of a clip beside its name and length. A speed of 0 is that of a clip that stands, and is left out."""
+    return {k: extras[k] for k in SAYS if extras and extras.get(k) is not None and not (k == "speed_m_per_s" and not extras[k])}
+
+
 @dataclass
 class Clip:
     name: str
@@ -110,6 +121,12 @@ class Rig:
     @property
     def joints(self) -> list[int]:
         return list(self.skin["joints"])
+
+    def grown(self, grow: float) -> "Rig":
+        """This rig, the speeds its clips say made those of a model `grow` times as tall: still metres a second, now of the model as exported."""
+        for c in self.clips:
+            c.extras = {k: round(v * grow, 4) if k in SPEEDS and isinstance(v, (int, float)) else v for k, v in c.extras.items()} if c.extras else c.extras
+        return self
 
     def root(self) -> int:
         """The skeleton's root joint: the skin's `skeleton` if it is a joint, else the one joint whose parent is no joint."""
@@ -489,12 +506,12 @@ def skinned_doc(b: Builder, rig: Rig, mesh: dict, name: str, generator: str) -> 
 
 # ------------------------------------------------------------------------------------------------------- checking
 def clips_of(rig: Rig) -> list[dict]:
-    """What each clip is, for a manifest: name, seconds, frames per second and loop (from the clip's extras, else null)."""
+    """What each clip is, for a manifest: name, seconds, frames per second and loop (from the clip's extras, else null), and `said`."""
     out = []
     for c in rig.clips:
         e = c.extras or {}
         out.append({"name": c.name, "seconds": round(c.seconds, 6), "fps": e.get("fps"), "loop": e.get("loop"),
-                    "channels": len(c.channels)})
+                    **said(e), "channels": len(c.channels)})
     return out
 
 
