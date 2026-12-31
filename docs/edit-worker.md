@@ -214,6 +214,10 @@ The arguments are the table's (`GET /api/<name>`), which is the source of truth 
 
 Rotations are degrees; times are seconds.
 
+A clip from `walk` or `trot` also says when a game should change gait (D84), in the session, the answer's `clip` and the saved clip's extras: `change_up_m_per_s`, the speed from which the next faster gait
+is played, and `change_down_m_per_s`, the speed below which the next slower one is. Both are in the file's metres, as `speed_m_per_s` is. A walk has only the first, a gallop only the second. An animal
+with paws goes over to its gallop sooner for its size than one with hooves.
+
 `look` also takes `show` (D61): `skin` (default), `inside` (the inside parts alone), `half` (the skin of the model's right
 side, the inside parts showing on its left) or `cut` (the limbs drawn off along their cuts, D64), posed by `clip` and `time` as the skin is. Without `colour_by` or `highlight`.
 

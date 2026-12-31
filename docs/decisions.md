@@ -2407,6 +2407,52 @@ Decided 2026-12-31.
 - **`frames`** draws the whole animal for a clip that goes somewhere. It zoomed in on the legs of a walk and cut a horse's nose off.
 - **Known limit:** the engine files are grown to real height, but the speed in a clip's extras stays in the master's metres, for the walk as well. Use `speed_at_real_height_m_per_s` from the answer.
 
+### D84. Gallop, jump, attacks, flinch and death are carried over from ready-made motion
+
+Decided 2026-12-31. The owner saw a first try on the horse ("they look wonderful") and the trot of D81 ("the trot is good", but the dog "would transition to a run sooner").
+
+- **Problem:** the edit session could make an animal walk and trot, and nothing else. A first try with ready-made motion looked right but put hooves in the ground, let them slide, bent the tail's root far too
+  much, pulled a kicking hind leg out of its hip, and had a seam in the gallop.
+- **What:** `stages/edit/moves.py`, for any four-legged skeleton `rig_auto` makes. Paws get Gallop, Jump, Bite, Flinch and Death; hooves Gallop, Jump, Headbutt, Kick, Flinch and Death; both the Idle and Eat that
+  `motion.py` already had. No Kick for paws: the source dog has none, and a dog does not kick. It is a module so far, not yet a command.
+- **Source:** Quaternius's Horse and Shiba Inu, CC0 (NOTICE), kept as curves (89 kB, `tools/moves_extract.py`), no mesh and no skeleton. The bull was measured too and is not used: nothing in the skeleton tells which hooved
+  animal is more like a bull.
+- **How:** turns are carried over, never foot places. In the air a leg takes the source's lean and how far it is drawn up, so it cannot leave its hip. On the ground its foot is locked, over no more ground than the leg can
+  sweep, and the body comes down as far as the legs need. Where the source's legs stretch, the foot lets go sooner. Then everything is lifted by its own lowest skin. The gallop is worked out as a ring, the jump starts
+  and ends on the gallop's first key, standing moves start and end as Idle starts, and a fallen body is laid on its side by its skin. The tail follows on springs, at most 25 degrees a bone.
+- **Speeds and sizes are picks:** a gallop goes 2.2 hip heights a cycle; its time goes with the hip height to the power .36 (0.60 s horse, 0.45 s dog and pig). A dog's jump takes 1.2 times the source's time, which is
+  what its height asks of gravity.
+- **When to change gait** is in the clips' extras, `change_up_m_per_s` and `change_down_m_per_s`, in the file's metres. Walk to trot is at Froude 0.35 (speed squared over 9.81 times real hip height), published for horses
+  (Griffin and others 2004, doi 10.1242/jeb.01277) and taken for all. Trot to gallop is a pick: 1.1 for hooves, **0.55 for paws**, so that the dog runs just before its trot's own speed, as the owner asked. Real animals
+  change later, near 2 to 3; the trot would play twice as fast by then. Going down each is 10% lower, so that an animal at the border does not flicker.
+
+  | real speed, m/s | dog | horse | pig |
+  |---|---|---|---|
+  | walk to trot | 1.2 | 2.1 | 1.4 |
+  | the trot's own speed | 1.6 | 2.8 | 1.9 |
+  | trot to gallop | 1.5 | 3.75 | 2.5 |
+  | the gallop's own speed | 2.0 | 4.8 | 2.8 |
+
+- **Eat** shares the bend over the chest and two neck joints. The neck's root alone turned about 100 degrees on the horse and the dog, which folded the throat; now 64 to 70. The body tips up
+  to 14 degrees (12 before), so that the nose comes to 1 to 4% of h above the ground.
+- **The keys of Walk and Trot are the same to the last byte.** Only words are added.
+- **Measured** on saved files of the dog, the horse and the pig, h being the hip height:
+
+  | | now | target |
+  |---|---|---|
+  | a foot that is down moves over the ground, Gallop and Jump | nothing while it is locked; up to 0.4% by its skin, but at the horse's and pig's landing with the left fore up to 4.2% in the last part of a key | 1.0% |
+  | the same, standing moves | up to 0.5%; Kick 1.3 to 2.4% as one hind foot lands | 0.5% |
+  | feet, tail and body under the ground | up to 0.6% in the gallop, 1.1% in the dog's jump, 0.8% the horse's tail in the jump | 0.5% |
+  | a leg leaves its hip | 0 | 0.1% |
+  | the most a bone turns in 1/60 s | gallop 29 (horse), 33 (dog), 34 (pig) degrees; jump 38 | 30, dog 40; jump 40 |
+  | the gallop's last key against its first | 0 | the same |
+- **Still bad:**
+  - The skin was fitted to walking and trotting. In the big moves it tears and folds: 7 to 12% of it is badly bent on average in the gallop and 12 to 19% in the jump, against 1 to 3% in the trot. Fitting it to these poses is the next step.
+  - Feet slip as an animal falls dead (3 to 15% of h).
+  - Between two keys a hind foot can dip into the ground as it pushes off, most in the dog's jump (1.1% of h, half a centimetre).
+  - The dog's jump gathers all four feet in the air before it pushes off, as the source's does.
+- **Not checked:** other animals than these three, a cat, a figure on two legs, any game engine, and the change from gait to gait as it plays.
+
 ## Open (not decided)
 
 - **Triangle count per asset class.** Settled for six kinds by D34; a finer split (a small prop against a large one) is open.

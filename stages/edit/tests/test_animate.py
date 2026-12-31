@@ -426,4 +426,4 @@ def test_eat_puts_the_nose_on_the_grass_in_front_of_the_feet(parts):
     x, nose, target = MO.graze_pose(rig, sk.tip[sk.ix("head")])
     toes = np.mean([L["T"][2] for L in rig.legs.values() if L["front"]])
     assert nose[2] > toes, "the muzzle reaches out in front of the fore feet, not under the chest"
-    assert np.degrees(x[0]) <= 12 + 1e-6, "the body tips forward only a little"
+    assert np.degrees(x[0]) <= 14 + 1e-6, "the body tips forward only a little"

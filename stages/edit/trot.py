@@ -177,7 +177,7 @@ def trot(rig: MO.Rig, plan: str = "digitigrade", tail: float = 1.0, name: str = 
     local = _tail_up(rig, local, hips_t)
     speed = stride * MO.GAIT_FPS / F
     extras = dict(loop=True, fps=MO.GAIT_FPS, frames=F, locomotion="in_place", speed_m_per_s=round(float(speed), 4),
-                  speed_at_real_height_m_per_s=round(float(speed * rig.scale), 4), gait="trot", note=WK.LOCKED)
+                  speed_at_real_height_m_per_s=round(float(speed * rig.scale), 4), gait="trot", **MO.change_speeds(rig, plan, "trot"), note=WK.LOCKED)
     info = dict(hip_height_m=round(float(h), 4), period_s=round(F / MO.GAIT_FPS, 3), stride_m=round(float(stride), 4), stride_over_hip=round(float(stride / h), 3),
                 stride_cut=round(k, 3), froude=round(float((speed * rig.scale) ** 2 / (MO.G * h * rig.scale)), 3), back_bend_degrees=BEND[plan], duty=DUTY,
                 rise_share_of_hip=round(float(np.ptp(hips_t[:, 1]) / h), 4),

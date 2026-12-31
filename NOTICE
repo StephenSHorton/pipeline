@@ -78,6 +78,14 @@ The MIT licence of both:
   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
   SOFTWARE.
 
+== Animal moves, Quaternius (stages/edit/moves_data/) ==
+
+Motion curves measured from the Horse and the Shiba Inu of the Ultimate Animated Animal Pack by Quaternius
+(https://quaternius.com/packs/ultimateanimatedanimals.html), CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/;
+the pack's page says so). Only curves are kept: how the body and the legs turn and when the feet are down. No mesh, skeleton or
+picture of the pack is in this repository. tools/moves_extract.py made them, from the copies of the two files in the
+bloodlathe repository; none of that repository's code is used. CC0 asks for no credit; it is given gladly.
+
 == Python packages (requirements.txt, requirements-marigold.txt) ==
 Installed by the user, not bundled: numpy, scipy, Pillow, opencv-python, pytest; for the opt-in delight step torch,
 diffusers, transformers, accelerate, safetensors, huggingface_hub. Each keeps its own licence. Not re-read for this

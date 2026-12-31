@@ -174,6 +174,26 @@ GAITS = {
 }
 
 
+# When a game changes gait, as Froude numbers of the real animal. Walk to trot: horses of 90 to 720 kg change near 0.35 (Griffin and others
+# 2004, doi 10.1242/jeb.01277), taken for every animal. Trot to gallop: a pick, below what is published (2 to 3), as the trot would play twice as
+# fast by then. An animal with paws goes over to its run sooner, just under the speed its trot is made for. Going slower it changes
+# back at BACK of that speed, so that one kept at the border does not flicker between the two
+CHANGE = {"trot": {"digitigrade": 0.35, "unguligrade": 0.35}, "gallop": {"digitigrade": 0.55, "unguligrade": 1.1}}
+BACK = 0.9
+ORDER = ("walk", "trot", "gallop")
+
+
+def change_speeds(rig, plan: str, gait: str) -> dict:
+    """For a gait's extras: the speed (file metres a second) from which a game plays the next faster one, and below which the next slower."""
+    at = lambda g: float(np.sqrt(CHANGE[g][plan] * G * rig.hip_h * rig.scale) / rig.scale)
+    k, out = ORDER.index(gait), {}
+    if k + 1 < len(ORDER):
+        out["change_up_m_per_s"] = round(at(ORDER[k + 1]), 4)
+    if k:
+        out["change_down_m_per_s"] = round(BACK * at(gait), 4)
+    return out
+
+
 # a shoulder blade's turn: its share of the paw's lean along the stride, and the most back and forward in radians. It comes to
 # 18 to 20 degrees in all in the walk and 19 to 24 in the trot. Published: dogs 17 and 21, then 24 and 23 (skin markers,
 # right and left, doi 10.17221/178/2019-VETMED); one pony by X-ray 28, then 23
@@ -578,8 +598,9 @@ def bark(rig: Rig) -> Clip:
 def graze_pose(rig: Rig, nose_rest: np.ndarray):
     """The grazing pose, solved: the body tips forward a little over straight fore legs, the neck reaches forward and
     down and the head hangs with the muzzle pointing at the grass, so the nose rests just above the ground a little
-    in front of the fore hooves. Returns the four angles (radians: body pitch, neck root, neck middle, head) and
-    where the nose ends up."""
+    in front of the fore hooves. The bend is shared out over the chest, the neck's root and its middle, so that the
+    throat does not fold at one joint. Returns the five angles (radians: body pitch, chest, neck root, neck middle,
+    head) and where the nose ends up."""
     from scipy.optimize import minimize
     sk = rig.sk
     fronts = [L for L in rig.legs.values() if L["front"]]
@@ -587,7 +608,7 @@ def graze_pose(rig: Rig, nose_rest: np.ndarray):
     hj = sk.ix("head")
     reach = float(nose_rest[2] - toe_z)
     target = np.array([nose_rest[0], 0.03 * rig.hip_h, toe_z + 0.35 * max(reach, 0.0)])
-    want = np.array([0.0, -0.85, 0.5]) / np.linalg.norm([0.0, -0.85, 0.5])   # the muzzle points down and forward
+    want = np.array([0.0, -0.94, 0.34])                    # the muzzle points down and a little forward
 
     def pose(x):
         l1, h1 = rig.blank(1)
@@ -600,11 +621,12 @@ def graze_pose(rig: Rig, nose_rest: np.ndarray):
         nose, d = pose(x)
         d = d / max(np.linalg.norm(d), 1e-9)
         return (np.sum((nose - target) ** 2) / rig.hip_h ** 2 * 100 + 0.5 * (1 - d @ want)
-                + 0.02 * float(np.sum(np.square(x))) + 2.0 * x[0] ** 2)       # tip the body only as far as needed
+                + 0.02 * float(np.sum(np.square(x))) + 1.0 * x[0] ** 2 + 0.5 * x[1] ** 2     # tip the body only as far as needed
+                + 0.10 * (x[2] - 1.4 * x[3]) ** 2)
 
-    bounds = [(0.0, np.radians(12)), (0.0, np.radians(100)), (0.0, np.radians(45)), (np.radians(-90), np.radians(70))]
+    bounds = [(0.0, np.radians(14)), (0.0, np.radians(18)), (0.0, np.radians(70)), (0.0, np.radians(60)), (np.radians(-80), np.radians(70))]
     best = None
-    for x0 in ([0.05, 0.8, 0.4, 0.3], [0.1, 1.1, 0.6, 0.6], [0.0, 0.6, 0.2, 0.9]):
+    for x0 in ([0.05, 0.1, 0.7, 0.5, 0.3], [0.1, 0.2, 0.9, 0.7, -0.6], [0.0, 0.0, 0.5, 0.3, 0.9]):
         r = minimize(cost, x0, bounds=bounds, method="L-BFGS-B")
         if best is None or r.fun < best.fun:
             best = r
@@ -612,10 +634,11 @@ def graze_pose(rig: Rig, nose_rest: np.ndarray):
     return best.x, nose, target
 
 
-def graze_turns(local, sk, pitch, n1, n2, hd):
-    """Apply the grazing turns (scalars or (F,) arrays): the body tips nose-down at the hips, the neck bends down at
-    its root and middle, the head at the poll."""
+def graze_turns(local, sk, pitch, chest, n1, n2, hd):
+    """Apply the grazing turns (scalars or (F,) arrays): the body tips nose-down at the hips and the chest, the neck
+    bends down at its root and middle, the head at the poll."""
     turn(local, sk, "hips", Q.axis(X, pitch))
+    turn(local, sk, "chest", Q.axis(X, chest))
     turn(local, sk, "neck_1", Q.axis(X, n1))
     turn(local, sk, "neck_2", Q.axis(X, n2))
     turn(local, sk, "head", Q.axis(X, hd))

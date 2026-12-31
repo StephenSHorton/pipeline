@@ -618,7 +618,7 @@ class Worker:
         did = "remade" if c["name"] in m.clip_names() else "made"
         m.clips = [x for x in m.clips if x["name"] != c["name"]] + [c]
         real, high = m.meta.get("height_m"), float(np.ptp(m.P[np.unique(m.F), 1]))
-        return did, {"clip": {k: c[k] for k in ("name", "seconds", "fps", "loop", "locomotion", "speed_m_per_s")},
+        return did, {"clip": {k: c[k] for k in ("name", "seconds", "fps", "loop", "locomotion", "speed_m_per_s", *CL.SAYS) if k in c},
                      "speed_at_real_height_m_per_s": round(c["speed_m_per_s"] * real / high, 4) if real else None, **info, "clips": m.clip_names()}
 
     def c_trot(self, m: Model, a):

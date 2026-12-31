@@ -279,7 +279,7 @@ def walk(rig: MO.Rig, bend: float = BEND["digitigrade"], tail: float = 1.0, name
     local, reach = wrists_eased(rig, local, hips_t, ft, WRIST)
     speed = stride * MO.GAIT_FPS / F
     extras = dict(loop=True, fps=MO.GAIT_FPS, frames=F, locomotion="in_place", speed_m_per_s=round(float(speed), 4),
-                  speed_at_real_height_m_per_s=round(float(speed * rig.scale), 4), gait="walk", note=LOCKED)
+                  speed_at_real_height_m_per_s=round(float(speed * rig.scale), 4), gait="walk", **MO.change_speeds(rig, plan, "walk"), note=LOCKED)
     info = dict(hip_height_m=round(float(h), 4), period_s=round(F / MO.GAIT_FPS, 3), stride_m=round(float(stride), 4), stride_over_hip=round(float(stride / h), 3),
                 stride_cut=round(k / STRIDE, 3), back_bend_degrees=round(float(bend), 2), duty=DUTY,
                 crouch_share_of_hip=round(carry["sink"] + dip / h, 4), short_share_of_hip=round(float(short / h), 4),

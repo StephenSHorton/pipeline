@@ -29,6 +29,9 @@ import quat as Q  # noqa: E402
 EASES = ("linear", "in", "out", "inout", "hold", "step", "back", "spring")
 CHANNELS = ("rx", "ry", "rz", "x", "y", "z")
 BACK = 1.70158
+# what a clip says of itself beside its loop and speed, kept in the session and in the saved file's extras (pack.py): which gait it is, the speeds at which
+# a game goes over to the next faster and the next slower one (metres of the file, as speed_m_per_s), and which ready-made move (moves.py)
+SAYS = ("gait", "change_up_m_per_s", "change_down_m_per_s", "move")
 
 
 def ease(name: str, u):
@@ -176,8 +179,8 @@ def keyed(sk, clip) -> dict:
     move = clip.hips_t - (sk.pos[sk.ix("hips")] - sk.pos[sk.ix("root")])
     for i, k in enumerate("xyz"):
         ch.setdefault("hips", {})[k] = [[tt, round(float(v), 6), "linear"] for tt, v in zip(t, move[:, i])]
-    return {"name": clip.name, "seconds": F / clip.fps, "fps": clip.fps, "loop": True, "channels": ch,
-            **{k: clip.extras[k] for k in ("locomotion", "speed_m_per_s", "gait") if k in clip.extras}}
+    return {"name": clip.name, "seconds": F / clip.fps, "fps": clip.fps, "loop": clip.extras.get("loop", True), "channels": ch,
+            **{k: clip.extras[k] for k in ("locomotion", "speed_m_per_s", *SAYS) if k in clip.extras}}
 
 
 def clip_of(m, name: str) -> dict:
