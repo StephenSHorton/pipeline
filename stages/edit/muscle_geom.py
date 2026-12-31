@@ -133,6 +133,25 @@ def stretches(V, T, X):
     return np.sqrt(np.maximum(np.stack([tr / 2 + r, tr / 2 - r], -1), 0))
 
 
+RUINED = (0.35, 2.0)     # a triangle narrower or longer than these shares of itself at rest is ruined: collapsed, or badly sheared
+LOW = 0.01               # a triangle lower at rest than this share of the model's height is too small to see, and any move ruins it
+
+
+def ruined(V, T, X, height):
+    """What a sum over skin or a look at edges cannot see: single triangles that collapse or shear, anywhere. Answers
+    (the triangles ever past RUINED; every triangle's largest stretch; its smallest; where in X each is worst). A triangle too low
+    to see counts as 1."""
+    s = stretches(V, T, X)
+    P = V[T]
+    long = np.linalg.norm(P - P[:, [1, 2, 0]], axis=2).max(1)
+    low = np.linalg.norm(np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]), axis=1) < LOW * height * long
+    s[:, low] = 1
+    big, small = s[..., 0], s[..., 1]
+    when = np.maximum(np.log(big), -np.log(np.maximum(small, 1e-9))).argmax(0)
+    big, small = big.max(0), small.min(0)
+    return np.where((small < RUINED[0]) | (big > RUINED[1]))[0], big, small, when
+
+
 def normals(V, T):
     """(spots, 3) the skin's outside at each spot, 0 where no triangle meets it."""
     n = np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]])

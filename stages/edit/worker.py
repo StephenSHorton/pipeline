@@ -737,6 +737,7 @@ class Worker:
                 f"{leg} down {f['contact_share']:.0%} of the clip, slides up to {mm:.2f} mm a frame")
         row("stretch", cc["stretch_max"], "ok" if cc["stretch_max"] < CK.STRETCH else "warn",
             f"edges stretch up to {cc['stretch_max']:.2f}x their rest length (at {cc['stretch_at']}), shrink to {cc['squash_min']:.2f}x")
+        row("triangles", cc["ruined"], "warn" if cc["ruined"] else "ok", CK.ruined_words(cc))
         row("turned_over", cc["turned_over_max"], "ok" if cc["turned_over_max"] == 0 else "warn",
             f"{cc['turned_over_max']} triangles turned inside out at worst")
         # tearing: corners that are one spot at rest, apart in the clip

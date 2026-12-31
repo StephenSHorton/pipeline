@@ -24,6 +24,7 @@ import walk as WK  # noqa: E402
 from driver import Worker  # noqa: E402
 from model import Model  # noqa: E402
 from muscle_fit import Fit, blend, choose  # noqa: E402
+from muscle_mend import BAD, EDGE, WALL, Mend  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -212,6 +213,73 @@ def test_one_edge_does_not_take_the_whole_difference():
     assert longest(8.0) < 0.8 * longest(0.0)
 
 
+def sliver():
+    """A flat sheet with one thin triangle in it, whose point is given to a bone that goes a little way across its long side:
+    its three edges hardly change, and it is as good as flat. (the arguments of Mend, the thin triangle)"""
+    V = np.array([[x, 0.0, z] for x in range(5) for z in range(5)], float)
+    q = np.array([x * 5 + z for x in range(4) for z in range(4)])
+    T = np.r_[np.c_[q, q + 1, q + 5], np.c_[q + 1, q + 6, q + 5]]
+    thin = int(np.where((T == [7, 12, 11]).all(1))[0][0])
+    V[12] = (V[7] + V[11]) / 2 + 0.12 * np.array([1, 0, 1]) / np.sqrt(2)           # beside the middle of the long side
+    Pw, R = np.zeros((2, 2, 3)), np.tile(np.eye(3), (2, 2, 1, 1))
+    Pw[1, 1] = -0.115 * np.array([1, 0, 1]) / np.sqrt(2)
+    W = np.tile([1.0, 0.0], (len(V), 1))
+    W[12] = 0, 1
+    free = (V[:, [0, 2]] > 0.5).all(1) & (V[:, [0, 2]] < 3.5).all(1)
+    look = MC.Finder(V, T, np.ones(len(T), bool), 4.0)
+    return (V, T, 4.0, np.zeros((2, 3)), Pw, R, W, free, np.ones(W.shape, bool), [slice(0, 1), slice(1, 2)], look), thin
+
+
+def test_a_thin_triangle_whose_edges_hardly_change_is_seen_and_mended():
+    a, thin = sliver()
+    V, T, _, pos, Pw, R, W, free, *_ = a
+    X = blend(V, W, pos, Pw, R)
+    E = T[thin][[[0, 1], [1, 2], [2, 0]]]
+    long = np.linalg.norm(X[1][E[:, 0]] - X[1][E[:, 1]], axis=1) / np.linalg.norm(V[E[:, 0]] - V[E[:, 1]], axis=1)
+    assert G.stretches(V, T, X)[1, thin, 1] < 0.1 and (abs(long - 1) < 0.05).all(), "what the limit on edges cannot see"
+    m = Mend(*a)
+    assert m.bad()[0] == thin
+    note = m.run()
+    s = G.stretches(V, T, blend(V, m.W, pos, Pw, R))
+    assert note["bad_triangles"] >= 1 and note["still_bad"] == 0 and s[..., 1].min() > BAD[0] and s[..., 0].max() < BAD[1], (note, s[1])
+    assert np.array_equal(m.W[~free], W[~free]) and np.allclose(m.W.sum(1), 1) and m.W.min() >= 0
+
+
+def test_a_mend_ruins_nothing_beside_it_and_buries_no_skin(monkeypatch):
+    a, thin = sliver()
+    m = Mend(*a)
+    monkeypatch.setattr(m, "buried", lambda t, n=iter(range(9)): np.outer([0.0, float(next(n))], np.ones(len(t))))
+    note = m.run()
+    assert note["taken_back"] >= 1 and np.array_equal(m.W, a[6]), "more skin in the body: every mend is taken back"
+    # weights at random: whatever is mended, no triangle ends past the wall that was not there before
+    rng = np.random.default_rng(3)
+    V, T, h, pos, Pw, R, W, free, allow, sets, look = a
+    Pw = Pw * 6
+    W = rng.dirichlet([1, 1], len(V))
+    m = Mend(V, T, h, pos, Pw, R, W, free, allow, sets, look)
+    was, long = m.worst(*m.stretch(np.arange(len(T)))), m.edges(np.arange(len(T)))
+    m.run()
+    assert (m.edges(np.arange(len(T))) <= np.maximum(EDGE, long) + 1e-3).all(), "nor an edge"
+    now = m.worst(*m.stretch(np.arange(len(T))))
+    assert (now <= np.maximum(WALL, 1.1 * was) + 1e-6).all() and not np.array_equal(m.W, W)
+
+
+def test_skin_auto_mends_and_says_how_many(skinned):
+    """This animal's skin is stairs, where few of the worst can be helped: that it is done and told, not how much it gains."""
+    note = skinned[0]["leg_tops"]["mended"]
+    assert 0 < note["still_bad"] < note["bad_triangles"] and "left_out" not in note, note
+
+
+def test_mends_that_spoil_the_skin_are_left_out_and_the_skin_is_kept(skinned, case, monkeypatch):
+    good = spots(skinned[1], skinned[2])
+    bad = np.zeros_like(good)
+    bad[np.arange(len(bad)), np.arange(len(bad)) % good.shape[1]] = 1
+    monkeypatch.setattr(MU, "weights_for", lambda *a: good)
+    monkeypatch.setattr(MU, "mended", lambda j, W: (bad, {}))
+    s = MU.skin(*case, muscle=False)
+    assert s.used == "tied" and s.report["mended"]["left_out"] and np.array_equal(s.weights, good)
+
+
 def test_the_bones_kept_are_those_whose_loss_costs_least():
     """Two bones that do the same share one spot's largest part: the heaviest two are they, the best two are not."""
     at = np.array([[1.0, 0], [1.0, 0], [0, 1.0], [0, 0]])
@@ -289,6 +357,36 @@ def test_one_spoiled_lower_leg_is_a_worse_skin_whatever_the_leg_tops_gain(skinne
         bad[v[::2], ch[0]] = bad[v[1::2], ch[3]] = 1
         now = MU.judge(j, bad)
         assert now["stretched"] == good["stretched"] and MU.worse(now, first), (leg, now, first)
+
+
+def test_a_thin_triangle_that_goes_flat_is_ruined_though_its_edges_hardly_change():
+    """And one that shears; one too low to see is not counted, nor one that is well."""
+    V = np.array([[-1, 0, 0], [1, 0, 0], [0, 0.2, 0], [0, -1, 0], [0, 0.205, 0]], float)
+    T = np.array([[0, 1, 2], [1, 0, 3], [0, 2, 4]])
+    flat, sheared = V.copy(), V.copy()
+    flat[2, 1], sheared[3, 0] = 0.01, 2.5
+    edge = np.linalg.norm(flat[2] - flat[0]) / np.linalg.norm(V[2] - V[0])
+    assert edge > 0.97
+    bad, wide, narrow, when = G.ruined(V, T, np.stack([V, flat, V]), 1.2)
+    assert list(bad) == [0] and narrow[0] < 0.06 and when[0] == 1 and wide.max() < 1.01
+    bad, wide, narrow, _ = G.ruined(V, T, np.stack([V, sheared]), 1.2)
+    assert list(bad) == [1] and wide[1] > 2 and narrow[1] < 0.5
+    assert not len(G.ruined(V, T, V[None], 1.2)[0]) and narrow[2] == wide[2] == 1, "too low to see"
+
+
+def test_a_ruined_triangle_anywhere_is_counted_and_makes_a_worse_skin(skinned, case):
+    """Fails when the skin is judged by shares of the skin round the leg tops and of the lower legs alone, as it was."""
+    _, m, mesh, _, sk, _ = skinned
+    j, W = MU._job(*case), spots(m, mesh)
+    first, good = MU.judge(j, case[4]), MU.judge(j, W)
+    assert good["ruined"] <= first["ruined"] and not MU.worse(good, first)
+    seen = np.unique(np.r_[mesh.T[j.look.look].ravel(), *[mesh.T[t].ravel() for t in j.lower.values()]])
+    ends = np.setdiff1d(np.where(mesh.V[:, 1] > np.percentile(mesh.V[:, 1], 80))[0], seen)
+    bad = W.copy()
+    bad[ends[::3]] = np.eye(len(sk.names))[sk.ix("hips")]       # spots of the head left behind
+    now = MU.judge(j, bad)
+    assert all(now[k] == good[k] for k in ("stretched", "lower")), "the shares do not see it"
+    assert now["ruined"] > first["ruined"] and now["narrowest"] <= good["narrowest"] and MU.worse(now, first), (now, first)
 
 
 def test_a_model_too_large_for_the_muscle_keeps_the_skin_it_had(case, monkeypatch):

@@ -10,8 +10,11 @@ import pytest
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
+import check as CK  # noqa: E402
 import clips as CL  # noqa: E402
 import motion as MO  # noqa: E402
+import muscle_geom as G  # noqa: E402
+import pack  # noqa: E402
 import quat as Q  # noqa: E402
 import rigging as RG  # noqa: E402
 import textured as TX  # noqa: E402
@@ -78,6 +81,45 @@ def test_a_paw_that_is_down_stays_on_its_spot_and_none_drops(walked):
     rows = {x["check"]: x for x in w.ok("check_motion", clip="Walk")["rows"]}
     assert not [x for x in rows.values() if x["status"] == "fail"], rows
     assert all(rows[f"foot_{leg}"]["status"] == "ok" for leg in sk.legs), rows
+
+
+def test_check_motion_names_a_single_ruined_triangle(walked, tmp_path):
+    """A body all of one bone, but for one spot that follows a paw a little: no edge gets long, but a triangle collapses."""
+    m = Model.load(walked[0].session / "model")
+    c, t = CL.clip_of(m, "Walk"), m.topo()
+    V, T, H = t["V"], t["T"], np.ptp(t["V"][:, 1])
+    first = np.zeros(len(V), int)
+    first[t["corner_of"][::-1]] = np.arange(len(m.P))[::-1]
+    times = CL.frame_times(c)
+    names = [b["name"] for b in m.bones]
+    chest, toe = (np.tile(np.eye(len(names))[names.index(n)], (len(m.P), 1)) for n in ("chest", "front_toe_l"))
+    Pw, Qw = CL.world(m, *CL.sample(m, c, times)[1:])
+    X, paw = (CL.skin(m, Pw, Qw, W=W)[:, first] for W in (chest, toe))
+
+    def spoiled():
+        """(a spot, how much of the paw it takes)"""
+        for v in range(len(V)):
+            ring = T[(T == v).any(1)]
+            e = ring[:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2)
+            for f in (0.02, 0.05, 0.1, 0.2, 0.3):
+                Y = X.copy()
+                Y[:, v] = (1 - f) * X[:, v] + f * paw[:, v]
+                long = (np.linalg.norm(Y[:, e[:, 0]] - Y[:, e[:, 1]], axis=2) / np.linalg.norm(V[e[:, 0]] - V[e[:, 1]], axis=1)).max()
+                if long < 1.5 and len(G.ruined(V, ring, Y, H)[0]):
+                    return v, f
+    v, f = spoiled()
+    here = (t["corner_of"] == v)[:, None]
+    said = []
+    for W in (chest, np.where(here, (1 - f) * chest + f * toe, chest)):
+        m.W = W
+        path = tmp_path / "one.glb"
+        path.write_bytes(pack.glb_bytes(m, ["Walk"]))
+        said.append(CK.check(path)["clips"]["Walk"])
+    was, now = said
+    assert now["ruined"] > was["ruined"] == 0 and now["stretch_max"] < CK.STRETCH and now["ruined_at"] == "chest", now
+    assert f"{now['ruined']} go under 0.35x or over 2x" in CK.ruined_words(now) and "go under" not in CK.ruined_words(was)
+    row = {x["check"]: x for x in walked[0].ok("check_motion", clip="Walk")["rows"]}["triangles"]
+    assert row["value"] > 0 and row["status"] == "warn", "the plain skin of this animal has some"
 
 
 def test_the_back_bends_the_same_on_every_step(walked):

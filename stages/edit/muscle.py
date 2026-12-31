@@ -5,8 +5,8 @@ in a fixed set of poses (muscle_poses.py), and finds the weights on those same b
 blend comes nearest the skin over that tissue (muscle_fit.py), pushed clear of the body where it would go in
 (muscle_contact.py). The outer skin of a fore leg goes with the leg from the middle of the upper arm down, and the flank,
 chest and breast round it give way (docs/decisions.md D62). No single edge is left to take the whole stretch between a leg
-and the trunk, and the lower leg is fitted too, from its own bones (D78). Nothing is added to the file: no bones, no shapes, nothing an
-engine must know about.
+and the trunk, and the lower leg is fitted too, from its own bones (D78). A triangle that is ruined all the same is mended by
+itself (muscle_mend.py, D80). Nothing is added to the file: no bones, no shapes, nothing an engine must know about.
 
 When the tissue cannot be made, does not settle, or gives a worse skin in the clips than the weights it began from (the
 fixed poses are fitted to but not judged), the plain rule is used: the outer skin of the thigh and upper fore leg goes with its bone and the rest relaxes round it; and when that is
@@ -24,6 +24,7 @@ import muscle_poses as PO
 import muscle_tissue as TS
 from muscle_contact import Finder
 from muscle_fit import Fit, blend
+from muscle_mend import Mend
 
 SOFT = ("tail", "head", "jaw", "ear_l", "ear_r")    # the parts that keep the weights they came with
 NECK = 0.3           # so does skin that follows the neck or head more than this, but for the breast (BREAST): the throat folds
@@ -75,6 +76,7 @@ class _Job:
     Qw: np.ndarray
     share: np.ndarray                # (poses,) how much each counts
     clips: int                       # how many of the poses are moments of the clips
+    ends: list                       # where each clip's moments end
     free: np.ndarray                 # (spots,) weights to find
     allow: np.ndarray                # (spots, bones) which bones each may take
     left: np.ndarray                 # (spots,) no tissue under these
@@ -93,10 +95,10 @@ class _Job:
 def _job(m, parts, sk, clips, base) -> _Job:
     V, names = m.V, sk.names
     Pw, Qw = PO.fixed(sk)
-    share, n = np.full(len(Pw), 1 / len(Pw)), 0
+    share, n, ends = np.full(len(Pw), 1 / len(Pw)), 0, []
     if clips:
         Pc, Qc = PO.moments(clips)
-        n = len(Pc)
+        n, ends = len(Pc), np.cumsum([len(PO.moments([c])[0]) for c in clips]).tolist()
         share = np.r_[np.full(n, (1 - FIXED) / n), share * FIXED]
         Pw, Qw = np.concatenate([Pc, Pw]), np.concatenate([Qc, Qw])
     soft = np.any([parts[k] for k in SOFT if k in parts] or [np.zeros(len(V), bool)], 0)
@@ -152,7 +154,7 @@ def _job(m, parts, sk, clips, base) -> _Job:
     shank &= ~soft
     for leg, ch in sk.legs.items():
         allow[np.ix_(shank & parts[leg], ch)] = True
-    j = _Job(m, sk, parts, base, Pw, Qw, share, n, free | shank, allow, soft | low, shank, arm, hold, calm, beside * (1 - arm), legs)
+    j = _Job(m, sk, parts, base, Pw, Qw, share, n, ends, free | shank, allow, soft | low, shank, arm, hold, calm, beside * (1 - arm), legs)
     j.R = G.quat_mat(Qw)
     j.plain = blend(V, base, sk.pos, Pw, j.R)
     top = free[m.T].any(1)
@@ -245,11 +247,21 @@ def weights_for(j: _Job, goal, on, slide) -> np.ndarray:
     return f.weights()
 
 
+def mended(j: _Job, W) -> tuple[np.ndarray, dict]:
+    """Those weights with the triangles they ruin, anywhere on the fitted skin, mended (muscle_mend.py), and how many there were."""
+    ends = [0, *j.ends, len(j.Pw)]
+    m = Mend(j.m.V, j.m.T, j.m.height, j.sk.pos, j.Pw, j.R, W, j.free, j.allow, [slice(a, b) for a, b in zip(ends, ends[1:])],
+             Finder(j.m.V, j.m.T, j.free[j.m.T].any(1), j.m.height), j.arm)
+    note = m.run()
+    return m.W, note
+
+
 def judge(j: _Job, W) -> dict:
     """What a skin does at the moments of the clips (of the fixed poses when there are none): the share of the skin round
     the leg tops stretched over 1.5 times or under 0.67, skin buried (share of the height squared, in 1/10,000), and the
     most triangles turned over at once. `lower` is the share stretched of each leg's lower part, by itself: beside the leg tops'
-    gain a spoiled lower leg would not show."""
+    gain a spoiled lower leg would not show. `ruined` counts the single triangles that collapse or shear, anywhere on the model:
+    one is too little skin to show in any of these shares, and its edges may hardly change (D80); `narrowest` and `widest` are the worst."""
     k = slice(0, j.clips or len(j.Pw))
     T = j.m.T[j.look.look]
     X = blend(j.m.V, W, j.sk.pos, j.Pw[k], j.R[k])
@@ -259,7 +271,8 @@ def judge(j: _Job, W) -> dict:
     n = np.cross(X[:, T[:, 1]] - X[:, T[:, 0]], X[:, T[:, 2]] - X[:, T[:, 0]])
     a, b = np.linalg.norm(n0, axis=1), np.linalg.norm(n, axis=2)
     over = ((n * n0).sum(2) < -0.5 * a * b) & (a > np.percentile(a, 10))
-    return dict(stretched=torn(s, a),
+    bad, wide, narrow, _ = G.ruined(j.m.V, j.m.T, X, j.m.height)
+    return dict(stretched=torn(s, a), ruined=len(bad), narrowest=round(float(narrow.min()), 2), widest=round(float(wide.max()), 2),
                 buried=round(float(j.look.buried(j.look.find(X), len(X)).mean() / j.m.height ** 2 * 1e4), 2),
                 turned_over=int(over.sum(1).max()),
                 lower={leg: torn(G.stretches(j.m.V, j.m.T[t], X), j.look.area[t]) for leg, t in j.lower.items()})
@@ -278,7 +291,9 @@ def _strain(m, X):
 
 def worse(now: dict, first: dict) -> bool:
     """More skin buried, or more stretched; a third more stretched is still better when half the buried skin came out.
-    And one lower leg spoiled (SPOILT), whatever the leg tops gained."""
+    And one lower leg spoiled (SPOILT), or more single triangles ruined than before, whatever the leg tops gained."""
+    if now["ruined"] > first["ruined"]:
+        return True
     if any(now["lower"][leg] > was + SPOILT for leg, was in first["lower"].items()):
         return True
     room = 1.33 if first["buried"] > 1 and now["buried"] < 0.5 * first["buried"] else 1.0
@@ -310,7 +325,14 @@ def skin(m, parts, sk, clips, base, muscle: bool = True) -> Skin:
         if not np.isfinite(W).all() or worse(now, first):
             whys.append(f"the {name} skin was worse than the one before ({now} against {first})")
             return None
-        return W
+        better, rep["mended"] = mended(j, W)
+        after = judge(j, better)
+        # the mends are left out then, not the skin. A mend may put the triangle beside it just past the count's limit: only against first
+        if worse(after | {"ruined": min(after["ruined"], now["ruined"])}, now) or worse(after, first):
+            rep["mended"]["left_out"] = True
+            return W
+        rep[name] = after
+        return better
 
     def tissue():
         goal, on, note = tissue_skin(j)

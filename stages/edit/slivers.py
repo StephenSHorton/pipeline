@@ -1,4 +1,4 @@
-"""Long thin triangles made better before a skin is fitted to them (docs/decisions.md D78: a skin's stretch).
+"""Long thin triangles made better before a skin is fitted to them (docs/decisions.md D80).
 
 A sliver's three edges can keep their lengths while its height goes to nothing or doubles, so a fit that holds edges
 cannot hold it. Where two triangles share a sliver's long edge there are two ways out, and neither moves a corner:

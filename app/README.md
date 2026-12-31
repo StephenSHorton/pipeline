@@ -446,7 +446,7 @@ other readers, never opened in s&box). A rigged version saved before that has no
 | `keys` | Animate | **`bone`**, **`channel`**, **`clip`**, **`keys`**, **`session`** | everywhere | Key one channel of one bone in a clip (changes the model) |
 | `walk` | Animate | `back_bend`, `name`, **`session`** | everywhere | Make a walk for a four-legged animal, or a slow heavy one for a two-legged figure, from its own legs and real size (changes the model) |
 | `frames` | Animate | **`clip`**, `count`, **`session`**, `view` | everywhere | One sheet of the posed, textured model through a clip |
-| `check_motion` | Animate | **`clip`**, **`session`** | everywhere | Tearing, stretch, foot slide, loop ends (that they meet, and at one speed) and joint ranges, each ok, warn or fail |
+| `check_motion` | Animate | **`clip`**, **`session`** | everywhere | Tearing, stretch, single triangles gone flat or wide, foot slide, loop ends (that they meet, and at one speed) and joint ranges, each ok, warn or fail |
 <!-- end of the commands table -->
 
 ## Where sets live (D30)

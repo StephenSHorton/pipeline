@@ -7,7 +7,8 @@ rules) plays every clip and measures what went wrong in earlier rounds of moving
   - ground:   no part of the skin goes under the ground, and the body (all but the feet) never touches it
   - feet:     in a walking clip, each foot touches the ground for part of every cycle and does not slide while it
               does (the clip's speed added, as the game moves the model)
-  - skin:     how far any edge stretches or shrinks, and how many triangles turn over (inside out)
+  - skin:     how far any edge stretches or shrinks, which triangles collapse or shear between edges that hardly change (D80),
+              and how many turn over (inside out)
   - speed:    a walking clip says its speed in extras
 
     $PY stages/animate/check.py ANIMATED.glb [--report check.json]
@@ -24,6 +25,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "export" / "master"))
+import muscle_geom as G  # noqa: E402
 import quat as Q  # noqa: E402
 from glb import GLB, node_matrix  # noqa: E402
 from mesh import inside, weld  # noqa: E402,F401
@@ -154,6 +156,13 @@ def join_words(bad: list[dict]) -> str:
     return f"the pose meets but the motion jerks at the loop's join: {w['bone']} changes speed by {said} there{more}; ease the ends alike"
 
 
+def ruined_words(c: dict) -> str:
+    """The narrowest and the widest any single triangle gets, and where."""
+    said = (f"the most squashed triangle is {c['triangle_squash_min']:.2f}x as wide as at rest, the most stretched {c['triangle_stretch_max']:.2f}x; "
+            f"the worst is on {c['ruined_at']} at {c['ruined_time']:.2f} s")
+    return f"{said}; {c['ruined']} go under {G.RUINED[0]}x or over {G.RUINED[1]:g}x" if c["ruined"] else said
+
+
 def check(path) -> dict:
     pl = Player(path)
     if pl.g.J["meshes"][0].get("name", "").startswith("inside_"):
@@ -269,7 +278,16 @@ def check(path) -> dict:
         worst = int(np.argmax(Ls[:, real].max(0)))
         c["stretch_at"] = str(dom[first[edges[real][worst, 0]]])
         c["turned_over_max"] = int(flips.sum(1).max())
+        bad, wide, thin, when = G.ruined(V, T, Xw, H)
+        c["ruined"] = len(bad)
+        c["triangle_stretch_max"], c["triangle_squash_min"] = round(float(wide.max()), 3), round(float(thin.min()), 3)
+        t = int(np.maximum(np.log(np.maximum(wide, 1e-9)), -np.log(np.maximum(thin, 1e-9))).argmax())
+        held = np.zeros(len(pl.joints))
+        np.add.at(held, pl.Jn[first[T[t]]], pl.Wt[first[T[t]]])
+        c["ruined_at"] = pl.names[pl.joints[held.argmax()]]
+        c["ruined_time"] = round(float(times[when[t]]), 3)
         row("ok" if c["stretch_max"] < STRETCH else "warn", name, f"edges stretch up to {c['stretch_max']:.2f}x (at {c['stretch_at']}), shrink to {c['squash_min']:.2f}x")
+        row("ok" if not c["ruined"] else "warn", name, ruined_words(c))
         row("ok" if c["turned_over_max"] == 0 else "warn", name, f"{c['turned_over_max']} triangles turned over at worst")
         clips[name] = c
     fails = sum(r["status"] == "FAIL" for r in rows)

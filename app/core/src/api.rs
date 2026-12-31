@@ -1244,7 +1244,7 @@ to see it, check_motion to check it (read `notes` first: it names a paw or a str
             props(json!({"session": session(), "clip": t("string", ""), "count": {"type": "integer", "minimum": 1, "maximum": 64, "description": "default 8"},
                 "view": {"anyOf": [one_of(&VIEWS, "")]}}), &["session", "clip"]),
             "{pictures}", json!({"session": "dog-1a2b3c", "clip": "Bark", "count": 8, "view": "right"}), worker).by_worker(),
-        row("check_motion", "Animate", "Tearing, stretch, foot slide, loop ends (that they meet, and at one speed) and joint ranges, each ok, warn or fail",
+        row("check_motion", "Animate", "Tearing, stretch, single triangles gone flat or wide, foot slide, loop ends (that they meet, and at one speed) and joint ranges, each ok, warn or fail",
             props(json!({"session": session(), "clip": t("string", "")}), &["session", "clip"]),
             "{rows: [{check, value, status, text}]}", json!({"session": "dog-1a2b3c", "clip": "Bark"}), worker).by_worker(),
     ]
