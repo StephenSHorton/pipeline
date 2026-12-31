@@ -1240,8 +1240,8 @@ These follow from the decisions above and the corrections below.
 ### D55. `walk` makes a walk for any four-legged rig
 
 - **What:** one edit command makes a looping walk from the animal's own legs and real height (`stages/edit/walk.py`). It
-  replaces the walk in the animate step too, where the tail also swings on that step's springs. The trot is still the old
-  one.
+  replaces the walk in the animate step too, where the tail also swings on that step's springs. (The trot was still the old
+  one then; it has a maker of its own since D81.)
 - **Even:** both sides do the same thing half a cycle apart. A generated model stands its feet unevenly, and a walk built
   on that limps, so a pair of legs shares one place to stand and one resting foot angle.
 - **Paws:** one smooth arc over the ground, the heel up before the paw leaves. The walks before this let a paw hang and
@@ -1339,7 +1339,7 @@ on average, was 8.3; horse 5.5, was 5.1; pig 7.2, was 7.5), and the pig's stride
   "insanely better".
 - **Joints** (`upper_joints` in `stages/edit/body.py`): shoulder, elbow, hip and stifle at a plan's proportions and standing
   angles, each side by itself, at least half the leg's half width under the skin where there is room.
-- **Motion** (`motion.py`, used by the walk and the trot): the blade turns about half as far in the walk, two thirds in
+- **Motion** (`motion.py`, used by the walk and the trot; for the trot D81 has replaced the footfalls, the paws' paths, the fore legs and some limits): the blade turns about half as far in the walk, two thirds in
   the trot. The thigh follows a curve per gait and plan (`THIGH`): paws, a Whippet by X-ray; hooves, keys inside a horse's published
   range and turning points, because no full curve is open. The paw keeps its path; the foot's own turn makes the thigh's lean
   fit (`lead_thighs`), and where the leg cannot reach the thigh gives way. Footfalls and stance shares are as before. A dog's hind
@@ -2113,7 +2113,7 @@ Decided 2026-12-30.
   - Less curl in the hind toes: little gain, and the horse's hooves go further into its tail.
 - **Known limits:**
   - Armpits still stretch: the leg moves against the trunk over a narrow band of skin. The pig gains least and keeps 5 edges over 1.5 times. The
-    trot stretches two to four times as much as the walk, and the dog's worst edge there, at a front foot, is as it was.
+    trot stretches two to four times as much as the walk, and the dog's worst edge there, at a front foot, is as it was (a new trot and D82 ended that one: 1.66 times now).
   - The horse's tail passes through its hind legs as before, 11% more by the number. At its right elbow one
     triangle is squashed to 0.07 of its width in the walk (0.26 before), a crease that shows from the side. The pig has the same behind its left front leg. This was first
     written down as a small fold that does not show; D80 says why it was missed, and mends it.
@@ -2271,47 +2271,75 @@ Decided 2026-12-30.
 - **Known limits:**
   - The inner side of the horse's right elbow is better than with D78 but not as good as before it: 0.69 before, 0.39 with D78, 0.47 now in the walk; 0.61, 0.10 and 0.17 in the trot. It shows only from between the legs.
   - Edges over 1.5 times come back a little, most on the pig and in the trot. Single small triangles elsewhere are worse than before while more of them are better.
-  - `check_motion` still warns of one triangle on the dog and one on the pig in the walk. The trot and the fixed poses keep a few flat triangles.
+  - `check_motion` still warns of one triangle on the dog and one on the pig in the walk. The trot and the fixed poses keep a few flat triangles (the trot none since D82).
   - Sitting, eating and the other fixed poses are mended too, but skin may go into the body there a little more than before (`ROOM`). The deepest fold of the grazing pig is
     8.4% of its height, 8.9% with D78 and 8.8% before it. It does not show in pictures from the side or the front.
   - Some bends stay: up to 12 degrees new in a mend, a trace of the kink in the dog's right hind foot among them, and what the fit itself bends is neither held nor counted. No check sees a dent: `check_motion` and the count of ruined
     triangles look at widths only. The grazing pig has one fold under its neck that goes flat, 0.01 of its width: 0.12 with D78, 0.05 before it.
     Mends without the limit opened it to 0.17.
   - A skin is refused for ruined triangles only against its own first weights, which ruin many more. One as bad as D78's is told, not refused.
-  - The dog's worst edge in the trot, at a front foot, is as it was. The back of its right front toes is squashed to 0.47 in the walk, by the straight fore leg and not by the skin.
+  - The dog's worst edge in the trot, at a front foot, is as it was (gone with D81's trot). The back of its right front toes is squashed to 0.47 in the walk, by the straight fore leg and not by the skin.
   - The head's triangles are not turned or split. Settled on three animals and the made-up one, from stills and numbers, not watched playing. Animals skinned before this need `skin_auto`, `walk` and
     their inside parts made again.
 
 ### D81. The trot has a maker of its own
 
-Decided 2026-12-31.
+Decided 2026-12-31. The skin made for it is D82, the command D83. The numbers here are of all three together, from models made by the edit commands `rig_auto`, `skin_auto`, `walk`, `trot` and `inside_make`.
 
 - **Problem:** the walk was made anew in D55, D60 and D78, the trot was still the first maker. Its stride was cut to 0.70, 0.52 and 0.56 of what it asked for (dog,
   horse, pig), because a swinging paw was held out over its landing spot before the body had got there; it landed on a wrist folded 24 to 42 degrees; and the
-  body was highest just after a landing, not in the air. Every skin is fitted to the walk and the trot, so the trot shapes the walk's skin too.
-- **What:** `stages/edit/trot.py`, built as `walk.py` is, one set of numbers by plan and size. `walk.poses` (the skin, the inside parts) and the animate step use it. The old
+  body was highest just after a landing, not in the air. It looked like a quick shuffle. Every skin is fitted to the walk and the trot, so the trot shapes the walk's skin too.
+- **What:** `stages/edit/trot.py`, built as `walk.py` is, one set of numbers by plan (paws or hooves) and size. `walk.poses` (the skin, the inside parts), the command and the animate step use it. The old
   maker is gone from `motion.py`.
-- **The bounce is worked out, not picked** (`bounce`): from gravity, the cycle's time and the share of it a foot is down (0.38), with a half sine of push while a pair is down and a free fall
-  while none is.
-- **A paw is over its spot just as it lands.** With that the whole stride fits all three: 1.8 times the hip height for paws, 1.65 for hooves.
-- **Fore legs led by the upper arm on a straight wrist**, as in the walk (`ARM`, `FOLD`). The tables both gaits share now have a row for each; the walk's rows and its keys are the same to the last bit.
-- **The paw's height has a flat top** (`LIFT`), so all four are clear of the ground in the air without a higher peak, which would fold elbow and stifle further.
-- **A longer moment in the air than a real horse's** (about 12% of the cycle, twice; published 2 to 9), so that it is seen. The stride, the lift and the upper arm's curve are picks by eye.
-- **Measured** on the saved files, the skin made again but not tuned, before to now:
+- **What a trot is now:**
+  - **Two beats.** A hind foot and the fore foot across from it land on the same key, for 0.38 of the cycle, and the other pair half a cycle later. Between them no foot is down.
+  - **The bounce is worked out, not picked** (`bounce`): from gravity, the cycle's time and the share of it a foot is down, with a half sine of push while a pair is down and a free fall
+    while none is. Lowest in mid stance, highest in the air.
+  - **A paw is over its spot just as it lands.** With that the whole stride fits all three: 1.8 times the hip height for paws, 1.65 for hooves.
+  - **Fore legs led by the upper arm on a straight wrist**, as in the walk (`ARM`, `FOLD`), hind legs by the thigh. The tables both gaits share have a row for each.
+  - **The paw's height has a flat top** (`LIFT`), so all four are clear of the ground in the air without a higher peak, which would fold elbow and stifle further.
+  - The trunk stays level, the head is quiet, the tail rides a little behind the bounce.
+- **The walk is the same:** every key of it to the last bit, and no bone of it moved in the saved files. Its skin is better in the mean on all three (D82).
+- **Sources:** dogs' stance share, hind joint angles and the thigh's curve, Fischer and others 2018 (doi 10.1038/s41598-018-34310-0); dogs' fore leg joints at the walk and trot (doi 10.17221/178/2019-VETMED);
+  horses' cycle time, moment in the air and withers' rise (doi 10.3390/ani12213053); horses' stance share, collected (doi 10.3390/ani9100763); a horse's thigh swing (Hodson and others 2001,
+  doi 10.2746/042516401776767485). No open curve of a pig's trot was found: its angles are the hooved ones. The stride, the lift, the upper arm's curve and the time of a paws' cycle are picks by eye.
+- **Longer in the air than a real horse** (about 10% of the cycle, twice; published 2 to 9), so that it is seen.
+- **Measured** on the saved files, before to now:
 
   | trot | dog | horse | pig |
   |---|---|---|---|
   | stride, hip heights | 1.47 to 1.80 | 1.09 to 1.65 | 1.17 to 1.65 |
+  | one cycle, seconds | 0.42 to 0.47 | 0.63 to 0.77 | 0.43 to 0.50 |
+  | speed at real height, m/s | 1.45 to 1.58 | 2.24 to 2.79 | 1.54 to 1.88 |
   | no foot down, % of the cycle | 12 to 22 | 6 to 20 | 11 to 21 |
   | hips' rise, % of hip height | 3.5 to 7.6 | 3.5 to 6.1 | 3.1 to 6.8 |
   | wrist at landing, worse side, degrees | 32 to 1 | 42 to 0 | 33 to 1 |
+  | thigh's swing, degrees | 50 to 52 | 41 to 51 | 39 to 41 |
+  | largest turn from one key to the next, degrees | 23 to 19 | 15 to 13 | 18 to 17 |
   | tightest elbow, degrees | 82 to 72 | 86 to 93 | 80 to 73 |
-  | bad skin, mean % | 3.41 to 3.32 | 2.11 to 1.74 | 2.97 to 2.37 |
-  | the same in the walk | 0.93 to 0.85 | 0.45 to 0.46 | 0.99 to 1.03 |
+  | tightest stifle; hock, degrees | 96 to 86; 88 to 85 | 99 to 91; 93 to 79 | 100 to 93; 96 to 85 |
+  | bad skin, mean % (worst key) | 3.41 to 2.47 (6.56 to 4.20) | 2.11 to 1.18 (3.32 to 2.11) | 2.97 to 2.13 (5.65 to 3.52) |
+  | triangles ever under 0.35 or over 2 times | 8 to 0 | 10 to 0 | 13 to 0 |
+  | bad skin in the walk, mean % | 0.93 to 0.49 | 0.45 to 0.43 | 0.99 to 0.91 |
 
-- **Known limits:** the dog's and the pig's elbows fold further than before, and their hind legs differ 11 and 12 degrees left to right, as in the walk. A horse's tail is held out a little so that
-  it stays off the ground, which stretches the skin at its root. An animal of 0.2 m has few keys in a cycle, so its feet turn far between two. Judged from stills, not
-  watched playing.
+  Feet slide 0.1% of hip height or less while down and go 0.3% or less into the ground, as before.
+- **Inside parts** made again: as many as before (154, 144, 144), fitted to both clips. On the dog a core of the right upper arm is back and the small muscle at the right elbow is out. Of 5,000 random
+  places on them in each frame of the walk and the trot, one or none in a whole clip is outside the skin, by 0.17% of the body's length at most. The parts at the elbow are thinner: the dog's and the horse's
+  left one has under half the volume it had.
+- **From walk to trot in a game:** both clips start as the left hind foot lands, so they are played at the same share of their cycle, never started afresh, and faded one into the other while the speed
+  goes from one clip's to the other's. The hips stand 0.4 to 1.1% of hip height apart at the first key and 1.6 to 3.4% lower in the trot in the mean, which a fade hides. The fore feet cannot match: a fore
+  foot lands a quarter of a cycle after the hind foot on its side in a walk, half a cycle after it in a trot. At the first key they are 23 to 30% of hip height apart. The poses are nearest at about a third
+  and five sixths of the cycle, so a fade is best centred there. It was worked out from the clips, not tried in an engine.
+- **Costs:** making the clip takes a third of a second. `skin_auto` takes 75 to 95 processor seconds on the three (D82). The inside parts take 100 to 210.
+- **Tried and left out:** a longer time for the body to give before the stride is cut (no gain: the reach late in the swing was the limit); 1.75 hip heights for hooves (the horse's thigh swings too far);
+  a higher peak of the swing (tighter elbows and stifles); a hind toe that keeps its own curve under the led foot (it pinches the skin, D82).
+- **Known limits:**
+  - The dog's and the pig's elbows, and every stifle and hock, fold further than before. The skin inside those elbows is squashed to 0.36 to 0.41.
+  - Bad skin is two to three times that of the walk on the horse and the pig and five times on the dog, whose walk gained more than its trot.
+  - The dog's and the pig's hind legs differ 11 and 12 degrees left to right, as in the walk. Rigged feet that stand unevenly are the likely reason; it was not traced.
+  - A horse's tail is held out a little so that it stays off the ground, and hangs straight in the walk: 15 degrees between the two. Hind legs still pass through it (D78).
+  - An animal of 0.2 m has few keys in a cycle, so its feet turn up to 29 degrees from one to the next.
+  - Settled on three animals and the made-up one, from stills and numbers, not watched playing. Animals skinned before this need `skin_auto`, `walk`, `trot` and their inside parts made again.
 
 ### D82. The skin fits the new trot: a tail's root is fitted too, and one buried place no longer stops a mend
 

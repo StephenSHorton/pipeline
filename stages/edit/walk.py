@@ -251,12 +251,12 @@ def walk(rig: MO.Rig, bend: float = BEND["digitigrade"], tail: float = 1.0, name
     body_len = abs(sk.pos[sk.ix("chest")][2] - sk.pos[sk.ix("hips")][2])
     k = STRIDE
     for attempt in range(96):
-        # a stride too long for these legs is cut, and the step quickens with its square root (as motion.gait)
+        # a stride too long for these legs is cut, and the step quickens with its square root (as in trot.py)
         F = max(12, 4 * int(round(period0 * np.sqrt(k) * MO.GAIT_FPS / 4)))   # every landing falls on a key
         stride = v * period0 * k
         ft = _feet(rig, stride, F, carry)
         local, hips_t = _body(rig, F, bend, tail, carry)
-        for leg, L in rig.legs.items():                      # the shoulder blades swing with the fore legs (motion.gait)
+        for leg, L in rig.legs.items():                      # the shoulder blades swing with the fore legs (trot.py's too)
             if L["front"]:
                 sc = sk.ix("front_shoulder_" + leg[-1])
                 dz = ft["toe_at"][leg][:, 2] - L["T"][2]
