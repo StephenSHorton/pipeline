@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import replay  # noqa: E402
 
 WORKER = ["look", "measure", "slice", "paint_at", "select", "selections", "cut", "rig_auto", "bone_add", "bone_set",
-          "skin_auto", "weights", "clip", "keys", "walk", "frames", "check_motion",
+          "skin_auto", "weights", "clip", "keys", "walk", "trot", "frames", "check_motion",
           # Slice 3: shape edits that keep the paint
           "transform", "smooth", "thicken", "extrude", "inset", "delete", "add", "subdivide", "weld", "symmetrize", "fill", "reduce",
           # Slice 4: new colours
@@ -252,6 +252,13 @@ def run(c: Check, asset: str, frm: int) -> None:
     wk = c.works("walk", {"session": s})
     c.must(bool(wk) and wk["clip"]["speed_m_per_s"] > 0 and wk["clip"]["loop"] and wk["notes"] == [], "walk makes a looping clip with its speed", wk)
     c.refused("walk", {"session": s, "back_bend": 40}, "a back bend past 15 degrees")
+    tr = c.works("trot", {"session": s})
+    c.must(bool(tr) and tr["clip"]["name"] == "Trot" and tr["clip"]["speed_m_per_s"] > 1.5 * wk["clip"]["speed_m_per_s"] and tr["notes"] == []
+           and tr["clips"] == ["Bark", "Walk", "Trot"], "trot makes a second, faster clip beside the walk", tr)
+    c.refused("trot", {"session": s, "back_bend": 5}, "an argument only the walk has")
+    rows = {r["check"]: r for r in (c.works("check_motion", {"session": s, "clip": "Trot"}) or {"rows": []})["rows"]}
+    c.must(all(rows.get(k, {}).get("status") == "ok" for k in ("in_air", "pairs", "landing", "loop", "loop_speed", "ground", "foot_front_l", "foot_back_r")),
+           "check_motion finds a trot in it", rows)
     cm = c.works("check_motion", {"session": s, "clip": "Bark"})
     c.must(bool(cm) and "rows" in json.dumps(cm), "check_motion gives its rows", cm)
 

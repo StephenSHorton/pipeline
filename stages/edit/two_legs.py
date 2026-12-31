@@ -154,6 +154,6 @@ def walk(m: Model, name: str = "Walk") -> tuple[dict, dict]:
     for i, c in enumerate("xyz"):
         channels[body][c] = [[tt, round(float(v), 6), "linear"] for tt, v in zip(t, move[:, i])]
     speed = stride / (n / FPS)
-    clip = {"name": name, "seconds": n / FPS, "fps": FPS, "loop": True, "channels": channels, "locomotion": "in_place", "speed_m_per_s": round(float(speed), 6)}
+    clip = {"name": name, "seconds": n / FPS, "fps": FPS, "loop": True, "channels": channels, "locomotion": "in_place", "speed_m_per_s": round(float(speed), 6), "gait": "walk"}
     notes = [] if cut >= 0.999 else [f"the stride was cut to {cut:.0%}: the legs reach no further"]
     return clip, {"stride_m": round(float(stride), 4), "leg_m": round(long, 4), "sinks_m": round(float(drop), 4), "real_height_m": real, "notes": notes}

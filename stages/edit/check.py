@@ -10,6 +10,8 @@ rules) plays every clip and measures what went wrong in earlier rounds of moving
   - skin:     how far any edge stretches or shrinks, which triangles collapse or shear between edges that hardly change (D80),
               and how many turn over (inside out)
   - speed:    a walking clip says its speed in extras
+  - trot:     a clip whose extras say it is one has a moment in the air twice a cycle, with the body highest then, the
+              feet of each diagonal pair come down and leave together, and the fore feet land on a straight wrist (D83)
 
     $PY stages/animate/check.py ANIMATED.glb [--report check.json]
 """
@@ -39,6 +41,11 @@ RESTING = 0.0015          # share of height: a paw point this close to where it 
                           # rolling off its toes lifts its heel points past this at once)
 JOIN_TURN = 15.0          # degrees a second: a bone's turn may change speed by this much across a loop's join, unseen
 JOIN_MOVE = 0.03          # share of height a second: the same for a bone's place
+AIR = 0.04                # share of a trot's cycle with no foot down: the least published for horses is 2% twice
+RISE = 0.035              # share of hip height a trotting body rises at least (a horse's withers: 47 mm or more, trot.py)
+APART = 0.12              # share of a trot's cycle one foot of a diagonal pair may be down without the other
+LANDS = 15.0              # degrees: a fore foot folded further than this as it comes down reads as a leg that buckles
+TROT_WRIST = 107.0        # degrees: how far a trotting fore foot folds from rest in the air (trot.WRIST and what the easing leaves)
 STRETCH = 1.8             # an edge longer than this many times its rest length is a warn
 
 
@@ -156,6 +163,40 @@ def join_words(bad: list[dict]) -> str:
     return f"the pose meets but the motion jerks at the loop's join: {w['bone']} changes speed by {said} there{more}; ease the ends alike"
 
 
+def trot_beats(pl: Player, ovs, y: dict, body, H: float) -> dict:
+    """What makes a trot one. y: leg -> how high the lowest point of its paw is, at each key; body: how high the trunk is."""
+    still = pl.world({})
+    hip = float(np.mean([still[pl.names.index(f"back_thigh_{s}")][1, 3] for s in "lr"]))
+    n = len(ovs) - 1                                         # a loop: the last pose is the first again
+    on = {leg: v[:n] < v[:n].min() + RESTING * H for leg, v in y.items()}
+    air = ~np.any(list(on.values()), 0)
+    out = {"air_share": round(float(air.mean()), 3), "rise_of_hip": round(float(np.ptp(body)) / hip, 4),
+           "pairs_apart": {f"{a} and {b}": round(float((on[a] != on[b]).mean()), 3) for a, b in (("front_l", "back_r"), ("front_r", "back_l"))}}
+    top = int(np.argmax(body[:n]))
+    out["highest_in_air"] = bool(air[[top - 1, top, (top + 1) % n]].any())
+    lands = {}
+    for leg in ("front_l", "front_r"):
+        j = pl.names.index(f"front_foot_{leg[-1]}")
+        rest = np.asarray(pl.nodes[j].get("rotation", [0, 0, 0, 1]), float)
+        at = np.where(on[leg] & ~np.roll(on[leg], 1))[0]
+        lands[leg] = round(max((float(np.linalg.norm(turn_of(rest, ovs[k].get(j, {}).get("rotation", rest)))) for k in at), default=0.0), 1)
+    out["wrist_at_landing"] = lands
+    return out
+
+
+def trot_rows(t: dict) -> list[tuple]:
+    """(check, value, all right or not, words) for check and check_motion."""
+    pair, apart = max(t["pairs_apart"].items(), key=lambda x: x[1])
+    leg, bend = max(t["wrist_at_landing"].items(), key=lambda x: x[1])
+    flies, high, up = t["air_share"] >= AIR, t["highest_in_air"], t["rise_of_hip"] >= RISE
+    return [("in_air", t["air_share"], flies and high and up, f"no foot is down for {t['air_share']:.0%} of the trot"
+             + ("" if flies else f", and a trot has at least {AIR:.0%}: it shuffles") + f"; the body rises {t['rise_of_hip']:.1%} of the hip height" + ("" if up else f", under the {RISE:.1%} of a trot that springs")
+             + (", highest in the air" if high else ", but is not highest in the air, so it does not spring")),
+            ("pairs", apart, apart <= APART, f"{pair} are down one without the other for {apart:.0%} of the trot"
+             + ("" if apart <= APART else ": the two of a diagonal pair should land and leave together")),
+            ("landing", bend, bend <= LANDS, f"{leg} lands with its wrist {bend:.0f} degrees from straight" + ("" if bend <= LANDS else ": the leg buckles"))]
+
+
 def ruined_words(c: dict) -> str:
     """The narrowest and the widest any single triangle gets, and where."""
     said = (f"the most squashed triangle is {c['triangle_squash_min']:.2f}x as wide as at rest, the most stretched {c['triangle_stretch_max']:.2f}x; "
@@ -233,6 +274,12 @@ def check(path) -> dict:
         fl, il = np.unravel_index(np.argmin(Xs[:, :, 1]), Xs.shape[:2])
         row("ok" if low_all > -UNDER * H else "FAIL", name, f"lowest point {low_all * 100:.2f} cm (ground at 0), on {dom[il]} at key {fl}")
         row("ok" if body_low > 0.0 else "FAIL", name, f"the body's lowest point {body_low * 100:.2f} cm")
+        if ex.get("gait") == "trot" and len(times) > 4 and set(paws) == {"front_l", "front_r", "back_l", "back_r"} and all(map(len, paws.values())) \
+                and {"front_foot_l", "front_foot_r", "back_thigh_l", "back_thigh_r"} <= set(pl.names):
+            trunk = np.isin(dom, ("hips", "spine_1", "spine_2", "chest"))
+            c["trot"] = trot_beats(pl, ovs, {leg: Xs[:, ix, 1].min(1) for leg, ix in paws.items()}, Xs[:, trunk if trunk.any() else body, 1].mean(1), H)
+            for _, _, ok, text in trot_rows(c["trot"]):
+                row("ok" if ok else "warn", name, text)
         dt = np.diff(times)
         for leg, ix in paws.items():
             if not len(ix):

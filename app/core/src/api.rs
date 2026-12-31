@@ -1233,18 +1233,28 @@ of its width and no other part is touched. `stops`: what ends it. `sinks` and `o
         row("walk", "Animate", "Make a walk for a four-legged animal, or a slow heavy one for a two-legged figure, from its own legs and real size",
             props(json!({"session": session(), "name": t("string", "the clip's name (default Walk)"),
                 "back_bend": {"type": "number", "minimum": 0, "maximum": 15, "description": "degrees the back bends each step; default 7 for an animal with paws, 3 for one with hooves"}}), &["session"]),
-            "{clip, stride_m, period_s, back_bend_degrees, max_reach, notes, plan, summary}", json!({"session": "dog-1a2b3c"}), worker)
+            "{clip, speed_at_real_height_m_per_s, stride_m, period_s, back_bend_degrees, max_reach, notes, plan, summary}", json!({"session": "dog-1a2b3c"}), worker)
             .help("Needs rig_auto and skin_auto first; or, for two legs, the bones thigh_l, shin_l and foot_l (and _r), each hung from the one before and both thighs from one \
 body bone, with stiff or skin_auto done (upper_arm_, forearm_ and head swing too when there; no back_bend). Adds a looping clip that walks in place; made again, it replaces the clip of that \
 name. Both sides step alike, half a cycle apart. `speed_m_per_s` is how fast the game must move the model for the feet to stay \
 still on the ground; it is saved in the file with the clip. The step's timing comes from the asset's real height. Then: frames \
-to see it, check_motion to check it (read `notes` first: it names a paw or a stride that did not fit), keys to change one bone (a channel keyed by hand replaces the walk's own).")
+to see it, check_motion to check it (read `notes` first: it names a paw or a stride that did not fit), keys to change one bone (a channel keyed by hand replaces the walk's own). For a faster gait: trot.")
+            .changes().by_worker(),
+        row("trot", "Animate", "Make a trot for a four-legged animal from its own legs and real size: diagonal pairs, with a moment in the air",
+            props(json!({"session": session(), "name": t("string", "the clip's name (default Trot)")}), &["session"]),
+            "{clip, speed_at_real_height_m_per_s, stride_m, stride_cut, period_s, rise_share_of_hip, max_reach, notes, plan, summary}", json!({"session": "dog-1a2b3c"}), worker)
+            .help("Needs rig_auto and skin_auto first. Only for four legs: a figure on two is refused. Adds a looping clip that trots in place, beside the walk; made again, it \
+replaces the clip of that name. A front foot and the hind foot across from it land and leave together, and twice a cycle no foot is down. `clip.speed_m_per_s` is how fast \
+the game must move the model, in the file's own metres, for the feet to stay still on the ground; it is saved in the file with the clip. `speed_at_real_height_m_per_s` is the same \
+for a model shown at its real height, as the exports for the engines are. Bounce and timing come from the asset's real height, so a small animal trots quicker. skin_auto makes the skin for this trot \
+too: a skin made by an older Pipeline was made for another, so run skin_auto again on one. Then: frames to see it, check_motion to check it (`in_air`, `pairs` and `landing` say whether it is a trot; \
+read `notes` first: it names a paw or a stride that did not fit), keys to change one bone.")
             .changes().by_worker(),
         row("frames", "Animate", "One sheet of the posed, textured model through a clip",
             props(json!({"session": session(), "clip": t("string", ""), "count": {"type": "integer", "minimum": 1, "maximum": 64, "description": "default 8"},
                 "view": {"anyOf": [one_of(&VIEWS, "")]}}), &["session", "clip"]),
             "{pictures}", json!({"session": "dog-1a2b3c", "clip": "Bark", "count": 8, "view": "right"}), worker).by_worker(),
-        row("check_motion", "Animate", "Tearing, stretch, single triangles gone flat or wide, foot slide, loop ends (that they meet, and at one speed) and joint ranges, each ok, warn or fail",
+        row("check_motion", "Animate", "Tearing, stretch, single triangles gone flat or wide, foot slide, a trot's beat, loop ends (that they meet, and at one speed) and joint ranges, each ok, warn or fail",
             props(json!({"session": session(), "clip": t("string", "")}), &["session", "clip"]),
             "{rows: [{check, value, status, text}]}", json!({"session": "dog-1a2b3c", "clip": "Bark"}), worker).by_worker(),
     ]
@@ -1512,11 +1522,14 @@ pub fn recipes() -> Value {
             {"name": "select", "args": {"name": "head_not_jaw", "where": {"and": [{"box": "the head"}, {"not": {"selection": "lower_jaw"}}, {"not": {"selection": "lower_jaw_cap"}}]}}},
             {"name": "weights", "args": {"bone": "jaw", "select": "head_not_jaw", "value": 0}, "why": "nothing but the jaw follows the jaw"}
         ]},
-        {"ask": "make an animal walk", "calls": [
+        {"ask": "make an animal walk and trot", "calls": [
             {"name": "rig_auto"}, {"name": "skin_auto"},
             {"name": "walk", "why": "one call: the steps are sized to this animal's legs and its real height"},
             {"name": "frames", "args": {"clip": "Walk", "count": 8, "view": "right"}},
-            {"name": "check_motion", "args": {"clip": "Walk"}, "why": "stretch names the bone where the skin pulls most"}
+            {"name": "check_motion", "args": {"clip": "Walk"}, "why": "stretch names the bone where the skin pulls most"},
+            {"name": "trot", "why": "the faster gait, one call too: a second clip beside the walk. Leave out whichever was not asked for"},
+            {"name": "frames", "args": {"clip": "Trot", "count": 12, "view": "right"}},
+            {"name": "check_motion", "args": {"clip": "Trot"}, "why": "in_air, pairs and landing: that it is a trot; the skin is pulled further than in the walk, so look where triangles says"}
         ]},
         {"ask": "rig a robot or a golem (solid parts, no bending)", "calls": [
             {"name": "look", "args": {"views": ["front", "right"], "ticks": true, "sheet": true}, "why": "where each joint is, in the model's own metres"},
@@ -1791,6 +1804,7 @@ mod tests {
             "clip",
             "keys",
             "walk",
+            "trot",
             "frames",
             "check_motion",
             "transform",
@@ -1923,6 +1937,13 @@ mod tests {
         assert!(check(st, &json!({"session": "s", "swing": 200}), "").is_err());
         assert!(check(st, &json!({"session": "s", "joints": [{"at": [0, 0, 0]}]}), "").is_err());
         assert!(find("stiff").unwrap().changes_model && !find("joint_sweep").unwrap().changes_model);
+        // the gaits (D55, D83): a trot takes a name and nothing else
+        let tr = find("trot").unwrap();
+        check(&tr.args, &json!({"session": "s", "name": "Trot"}), "").unwrap();
+        check(&find("walk").unwrap().args, &json!({"session": "s", "back_bend": 5}), "").unwrap();
+        assert!(check(&tr.args, &json!({"session": "s", "back_bend": 5}), "").is_err());
+        assert!(check(&tr.args, &json!({}), "").is_err());
+        assert!(tr.changes_model && tr.worker);
         let pk = &find("pick").unwrap().args;
         assert!(check(pk, &json!({"session": "s", "view": "front"}), "").is_err());
         assert!(find("paint").unwrap().changes_model && find("recolour").unwrap().changes_model && !find("pick").unwrap().changes_model);

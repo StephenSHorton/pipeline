@@ -1041,22 +1041,29 @@ def check(shapes, skin, Pw, R, B):
 # ------------------------------------------------------------------------------------------ an edit session's model
 
 def _poses(m) -> tuple[dict, list]:
-    """What the parts are fitted to: the session's clips, and the walk and trot this skeleton makes (a walk that is there
-    stands for its own). At most MOMENTS in all, fewer
+    """What the parts are fitted to: the session's clips, and the walk and trot this skeleton makes (a walk or a trot that is
+    there stands for its own). At most MOMENTS in all, fewer
     for a large skin (WORK), spread evenly over each clip. ({name: (joint places, turns)}, the names)"""
     every = {}
     for c in m.clips:
         _, rot, trans = CL.sample(m, c)
         n = len(rot) - 1 if c.get("loop") else len(rot)              # a loop's last frame is its first
         every[c["name"]] = CL.world(m, rot[:n], trans[:n])
-    walk, trot = WK.poses(m)
-    if not any(c.get("locomotion") == "in_place" for c in m.clips):
-        every["its own walk"] = walk
-    every["its own trot"] = trot
+    there = {}
+    for c in m.clips:
+        if c.get("locomotion") == "in_place":
+            there.setdefault(c.get("gait", "walk"), c["name"])   # a clip from before gaits were named is a walk
+    for gait, own in zip(("walk", "trot"), WK.poses(m)):
+        if gait not in there:
+            there[gait] = f"its own {gait}"
+            every[there[gait]] = own
     most = min(MOMENTS, int(WORK / len(m.F)))
     names = list(every)
-    if len(names) > most:                       # more clips than moments: the last two (its own walk and trot), and others evenly
-        names = [names[i] for i in np.linspace(0, len(names) - 2, most - 2, endpoint=False).astype(int)] + names[-2:]
+    if len(names) > most:                       # more clips than moments: a walk and a trot, and others evenly
+        gaits = [there["walk"], there["trot"]]
+        others = [n for n in names if n not in gaits]
+        kept = {others[i] for i in np.linspace(0, len(others), most - 2, endpoint=False).astype(int)} | set(gaits)
+        names = [n for n in names if n in kept]
     size = np.array([len(every[n][0]) for n in names])
     least = np.minimum(size, min(4, most // len(names)))
     free = most - least.sum()

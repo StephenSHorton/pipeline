@@ -55,7 +55,7 @@ class Worker:
         self.asset = self.dir.parent.parent
         self.m: Model | None = None
         self.id = 0
-        self.changing = {"select", "cut", "rig_auto", "bone_add", "bone_set", "skin_auto", "weights", "clip", "keys", "walk",
+        self.changing = {"select", "cut", "rig_auto", "bone_add", "bone_set", "skin_auto", "weights", "clip", "keys", "walk", "trot",
                          # Slice 3: shape edits that keep the paint (shape.py)
                          "transform", "smooth", "thicken", "extrude", "inset", "delete", "add", "subdivide", "weld",
                          "symmetrize", "fill", "reduce",
@@ -590,26 +590,52 @@ class Worker:
         import two_legs as TL
         if not m.rig.get("legs") and TL.fits(m):
             return self._walk_on_two(m, a, name)
-        if set(m.rig.get("legs") or {}) != {"front_l", "front_r", "back_l", "back_r"}:
-            raise Refused("walk is for four-legged animals rigged by rig_auto, and for two-legged figures whose legs are the bones thigh_l, shin_l and foot_l "
-                          "(and _r), each hung from the one before and both thighs from one body bone")
-        lost = sorted(set(WK.NEEDS) - set(m.bone_names()))
-        if lost:
-            raise Refused(f"walk needs the bones rig_auto makes; missing: {', '.join(lost)}")
-        if WK.unfit(m):
-            raise Refused(WK.unfit(m))
-        if not good_name(name):
-            raise Refused(f"{name!r} is not a clip name: use letters, digits, _ and -")
+        self._four_legs(m, name, "walk", "walk is for four-legged animals rigged by rig_auto, and for two-legged figures whose legs are the bones thigh_l, "
+                        "shin_l and foot_l (and _r), each hung from the one before and both thighs from one body bone")
         bend = a.get("back_bend")
         if bend is not None and not 0 <= float(bend) <= WK.MOST_BEND:
             raise Refused(f"back_bend is from 0 to {WK.MOST_BEND:g} degrees")
         c, info = WK.on_model(m, name, bend)
-        again = name in m.clip_names()
-        m.clips = [x for x in m.clips if x["name"] != name] + [c]
-        return ({"clip": {k: c[k] for k in ("name", "seconds", "fps", "loop", "locomotion", "speed_m_per_s")}, **info,
-                 "clips": m.clip_names()},
-                f"{'remade' if again else 'made'} {name}: {info['stride_m'] * 100:.0f} cm a stride, {c['speed_m_per_s']:.2f} m/s, "
+        did, told = self._gait_kept(m, c, info)
+        return (told, f"{did} {name}: {info['stride_m'] * 100:.0f} cm a stride, {c['speed_m_per_s']:.2f} m/s, "
                 f"back bends {info['back_bend_degrees']:g} degrees" + "".join("; " + n for n in info["notes"]))
+
+    def _four_legs(self, m: Model, name: str, gait: str, whose: str) -> None:
+        """Refuses a gait on what is not a whole four-legged rig, in the gait's own name."""
+        import walk as WK
+        if set(m.rig.get("legs") or {}) != {"front_l", "front_r", "back_l", "back_r"}:
+            raise Refused(whose)
+        lost = sorted(set(WK.NEEDS) - set(m.bone_names()))
+        if lost:
+            raise Refused(f"{gait} needs the bones rig_auto makes; missing: {', '.join(lost)}")
+        if WK.unfit(m):
+            raise Refused(WK.unfit(m).replace("walk needs", f"{gait} needs"))
+        if not good_name(name):
+            raise Refused(f"{name!r} is not a clip name: use letters, digits, _ and -")
+
+    def _gait_kept(self, m: Model, c: dict, info: dict) -> tuple[str, dict]:
+        """Puts a gait's clip in the model, in the place of one of its name: (made or remade, the command's answer)."""
+        did = "remade" if c["name"] in m.clip_names() else "made"
+        m.clips = [x for x in m.clips if x["name"] != c["name"]] + [c]
+        real, high = m.meta.get("height_m"), float(np.ptp(m.P[np.unique(m.F), 1]))
+        return did, {"clip": {k: c[k] for k in ("name", "seconds", "fps", "loop", "locomotion", "speed_m_per_s")},
+                     "speed_at_real_height_m_per_s": round(c["speed_m_per_s"] * real / high, 4) if real else None, **info, "clips": m.clip_names()}
+
+    def c_trot(self, m: Model, a):
+        import trot as TR
+        import two_legs as TL
+        name = a.get("name") or "Trot"
+        if not m.rig.get("legs") and TL.fits(m):
+            raise Refused("a trot is a gait of four legs, a front foot and the hind foot across from it coming down together: a figure on two legs has none. "
+                          "Use walk, or make a run of your own with clip and keys")
+        if m.W is None or not m.bones:
+            raise Refused("trot moves a skinned model: rig_auto and skin_auto first")
+        self._four_legs(m, name, "trot", "trot is for four-legged animals rigged by rig_auto")
+        c, info = TR.on_model(m, name)
+        did, told = self._gait_kept(m, c, info)
+        life = told["speed_at_real_height_m_per_s"]
+        return (told, f"{did} {name}: {info['stride_m'] * 100:.0f} cm a stride, {c['speed_m_per_s']:.2f} m/s in the file's metres"
+                + (f", {life:.2f} m/s at its real height of {info['real_height_m']:g} m" if life else "") + "".join("; " + n for n in info["notes"]))
 
     def _walk_on_two(self, m: Model, a, name: str):
         import two_legs as TL
@@ -618,10 +644,8 @@ class Worker:
         if a.get("back_bend") is not None:
             raise Refused("back_bend is for four-legged animals: leave it out")
         c, info = TL.walk(m, name)
-        again = name in m.clip_names()
-        m.clips = [x for x in m.clips if x["name"] != name] + [c]
-        return ({"clip": {k: c[k] for k in ("name", "seconds", "fps", "loop", "locomotion", "speed_m_per_s")}, **info, "clips": m.clip_names()},
-                f"{'remade' if again else 'made'} {name} on two legs: {info['stride_m'] * 100:.0f} cm a stride, {c['speed_m_per_s']:.2f} m/s" + "".join("; " + x for x in info["notes"]))
+        did, told = self._gait_kept(m, c, info)
+        return (told, f"{did} {name} on two legs: {info['stride_m'] * 100:.0f} cm a stride, {c['speed_m_per_s']:.2f} m/s" + "".join("; " + x for x in info["notes"]))
 
     def c_keys(self, m: Model, a):
         c = CL.clip_of(m, a["clip"])
@@ -670,11 +694,12 @@ class Worker:
         lo = np.minimum(np.array(m.meta["frame"]["min"]), Xs[:, used].min((0, 1)))
         hi = np.maximum(np.array(m.meta["frame"]["max"]), Xs[:, used].max((0, 1)))
         cam = RA.named(view, lo, hi, m.front())
-        # zoomed on what moves (a bark moves the head, not the whole dog), unless most of the model moves
+        # zoomed on what moves (a bark moves the head, not the whole dog), unless most of the model moves, or it goes
+        # somewhere: a walk or a trot is judged whole
         all_t = CL.posed(m, c["name"], CL.frame_times(c))[:, used]
         disp = np.linalg.norm(all_t - m.P[used][None], axis=2).max(0)
         moved = disp > max(0.005 * float((hi - lo).max()), 0.3 * float(disp.max()))
-        zoom = moved.any() and moved.mean() < 0.6
+        zoom = moved.any() and moved.mean() < 0.6 and c.get("locomotion") != "in_place"
         if zoom:
             mv = all_t[:, moved].reshape(-1, 3)
             mlo, mhi = mv.min(0), mv.max(0)
@@ -735,6 +760,8 @@ class Worker:
                 ok = f["contact_share"] >= 0.999 and (f["slide_cm_s_max"] or 0) <= CK.SLIDE_CM_S
             row(f"foot_{leg}", round(mm, 3), "ok" if ok else "warn",
                 f"{leg} down {f['contact_share']:.0%} of the clip, slides up to {mm:.2f} mm a frame")
+        for tag, value, ok, text in CK.trot_rows(cc["trot"]) if "trot" in cc else []:
+            row(tag, value, "ok" if ok else "warn", text)
         row("stretch", cc["stretch_max"], "ok" if cc["stretch_max"] < CK.STRETCH else "warn",
             f"edges stretch up to {cc['stretch_max']:.2f}x their rest length (at {cc['stretch_at']}), shrink to {cc['squash_min']:.2f}x")
         row("triangles", cc["ruined"], "warn" if cc["ruined"] else "ok", CK.ruined_words(cc))
@@ -767,7 +794,8 @@ class Worker:
             if not any(k in c["channels"].get(b["name"], {}) for k in ("rx", "ry", "rz")):
                 continue
             ang = float(np.degrees(CL.Q.angle(rot[:, j])).max())
-            row(f"range_{b['name']}", round(ang, 1), "ok" if ang <= 100 else ("warn" if ang <= 170 else "fail"),
+            most = CK.TROT_WRIST if c.get("gait") == "trot" and b["name"].startswith("front_foot_") else 100
+            row(f"range_{b['name']}", round(ang, 1), "ok" if ang <= most else ("warn" if ang <= 170 else "fail"),
                 f"{b['name']} turns up to {ang:.1f} degrees from rest")
         fails = sum(r["status"] == "fail" for r in rows)
         warns = sum(r["status"] == "warn" for r in rows)
