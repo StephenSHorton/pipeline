@@ -322,7 +322,8 @@ def skin(m, parts, sk, clips, base, muscle: bool = True) -> Skin:
             whys.append(f"the {name} skin could not be made ({type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''})")
             return None
         rep[name] = now
-        if not np.isfinite(W).all() or worse(now, first):
+        ruins = now["ruined"] > first["ruined"]                # not yet a reason: the mends are for that
+        if not np.isfinite(W).all() or worse(now | {"ruined": 0}, first):
             whys.append(f"the {name} skin was worse than the one before ({now} against {first})")
             return None
         better, rep["mended"] = mended(j, W)
@@ -330,7 +331,9 @@ def skin(m, parts, sk, clips, base, muscle: bool = True) -> Skin:
         # the mends are left out then, not the skin. A mend may put the triangle beside it just past the count's limit: only against first
         if worse(after | {"ruined": min(after["ruined"], now["ruined"])}, now) or worse(after, first):
             rep["mended"]["left_out"] = True
-            return W
+            if ruins:
+                whys.append(f"the {name} skin ruined more triangles than the one before ({now} against {first})")
+            return None if ruins else W
         rep[name] = after
         return better
 
