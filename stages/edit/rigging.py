@@ -5,7 +5,7 @@ animate work); other kinds are refused by name in Slice 1. bone_add and bone_set
 rest turn is zero (as skeleton.py has it), so a bone is its head, its tail (where it points) and its parent.
 
 skin_auto weights every corner: on a rig_auto skeleton by heat diffusion per body part (skin.py), each part taking
-only its own bones, and then round the tops of the legs by a muscle the bones move (muscle.py); on any other skeleton by the same heat diffusion with every bone allowed. Bones the body reader
+only its own bones, and then round the tops of the legs by a muscle the bones move (muscle.py), after its long thin triangles were made better (slivers.py); on any other skeleton by the same heat diffusion with every bone allowed. Bones the body reader
 has no part for (added by hand) take no weight from it: give them weight with `weights`.
 
 weights sets one bone's weight on a selection. Every spot (welded corner) of the selection's triangles takes `value`;
@@ -22,6 +22,7 @@ import body as B
 import mesh as M
 import muscle as MU
 import skeleton as SK
+import slivers as SL
 import skin as SKIN
 import walk as WK
 from model import Model, Refused, good_name
@@ -217,7 +218,7 @@ def skin_auto(m: Model, args: dict, muscle: bool = True) -> dict:
     mesh = surface(m)
     sk = _skeleton(m)
     how = "heat diffusion, every bone allowed"
-    Ws, body = None, None
+    Ws, body, thin = None, None, {"turned": 0, "split": 0}
     leg_tops = {"used": "heat", "why": "only a four-legged rig from rig_auto has muscle" if muscle else "left out"}
     changed = {"used": "heat", "why": "the body or the bones are no longer as rig_auto read them: run rig_auto again"} if muscle else leg_tops
     if m.rig.get("auto"):
@@ -225,6 +226,11 @@ def skin_auto(m: Model, args: dict, muscle: bool = True) -> dict:
             body = B.read(mesh, m.rig.get("words"))
             needed = {"hips", "head", "jaw", "neck_2", "chest"}
             if needed <= set(sk.names) and set(sk.legs) == set(body.legs):
+                if muscle and len(mesh.T) <= MU.MOST:          # the head, ears and tail keep their triangles, as their weights
+                    still = np.any([body.parts[k] for k in MU.SOFT if k in body.parts], 0)
+                    thin = SL.mend(m, ~still[mesh.corner_of[m.F]].all(1))
+                    mesh = surface(m)
+                    body = B.read(mesh, m.rig.get("words"))
                 Ws, rep = SKIN.weights(mesh, sk, body)
                 how = "heat diffusion per body part (each part takes only its own bones)"
             else:
@@ -241,7 +247,7 @@ def skin_auto(m: Model, args: dict, muscle: bool = True) -> dict:
     m.W = W
     used = np.unique(m.F)
     return {"corners_weighted": int((W[used].sum(1) > 0.5).sum()), "corners": int(len(used)),
-            "largest_jump": largest_jump(m, W), "how": how, "leg_tops": leg_tops,
+            "largest_jump": largest_jump(m, W), "how": how, "leg_tops": leg_tops, "thin": thin,
             "bones_used": [n for n, v in zip(m.bone_names(), W[used].max(0)) if v > 0]}
 
 
