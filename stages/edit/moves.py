@@ -800,9 +800,12 @@ def on_model(m, move: str, name: str | None = None):
 
 
 def poses(m, gallop: Move | None = None) -> dict:
-    """Every move this model's skeleton makes, as {name: (joint places, turns)}: what a skin may be fitted to. Without the Idle and Eat."""
+    """Every move this model's skeleton makes, as {name: (joint places, turns)}: what a skin may be fitted to. With the Eat,
+    which bends the neck further than any of them, and without the Idle."""
     import walk as WK
     sk, scale, sole, plan = WK._measured(m)
     rig, skin = MO.Rig(sk, scale, sole, 1.0), Skin(sk, m.P, m.W)
     g = gallop or gallop_of(rig, skin, plan)
-    return {n: MO.fk(sk, k.turned, k.hips_t) for n in MOVES[plan] for k in [made(rig, skin, plan, n, g)]}
+    out = {n: MO.fk(sk, k.turned, k.hips_t) for n in MOVES[plan] for k in [made(rig, skin, plan, n, g)]}
+    e = own(rig, skin, "Eat", sk.tip[sk.ix("head")])
+    return {**out, "Eat": MO.fk(sk, e.local, e.hips_t)}

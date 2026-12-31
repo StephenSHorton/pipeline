@@ -6,7 +6,8 @@ blend comes nearest the skin over that tissue (muscle_fit.py), pushed clear of t
 (muscle_contact.py). The outer skin of a fore leg goes with the leg from the middle of the upper arm down, and the flank,
 chest and breast round it give way (docs/decisions.md D62). No single edge is left to take the whole stretch between a leg
 and the trunk, and the lower leg is fitted too, from its own bones (D78). A triangle that is ruined all the same is mended by
-itself (muscle_mend.py, D80). Nothing is added to the file: no bones, no shapes, nothing an engine must know about.
+itself (muscle_mend.py, D80). A few moments of the big ready-made moves (moves.py) are fitted to as well, lightly, and the skin of the neck, tail and
+ears where those tear it; the walk and the trot come first (D85). Nothing is added to the file: no bones, no shapes, nothing an engine must know about.
 
 When the tissue cannot be made, does not settle, or gives a worse skin in the clips than the weights it began from (the
 fixed poses are fitted to but not judged), the plain rule is used: the outer skin of the thigh and upper fore leg goes with its bone and the rest relaxes round it; and when that is
@@ -48,8 +49,17 @@ ROUNDS = (None, 4, 4, 4)     # how many bones a spot may keep, round after round
                      # changes the skin least, not the heaviest (neighbours then kept different bones, and the edge between tore)
 PRESS = 8.0          # how hard skin found inside the body is pushed out; much more pinches the leg
 GAP = 0.002          # and how far, as a share of the height
+TORN = (0.55, 1.8)   # skin with no part in all this (neck, tail, ears, toes) is fitted where the weights it came with stretch it past these,
+AROUND = 2           # this many spots round,
+HANG = 2.0           # and held this firmly to where they put it: less, and the neck's base gets corners when the head goes down,
+STAND = 0.7          # but for the sole, below this many heights of the toe's joint: what stands on the ground does not move
+FACE = (0.15, 0.6)   # nor the face: this far along the head's bone, and led by the skull's bones more than this
+PICKS = 12           # how many moments of the ready-made moves, those least like the walk, the trot and each other,
+BIG = 0.07           # and how much they count together, beside the walk's and the trot's 1 - FIXED and the fixed poses' FIXED: more helps them
+                     # hardly at all, for the folds are what they are, and costs the trot
 FIXED = 0.35         # how much the fixed poses count together, beside the clips
 MOST = 4000          # triangles: past this the time runs towards the twenty minutes the app waits (docs/decisions.md D62)
+MOVED = 2500         # and past this only the walk and the trot are fitted to: with the big moves 4,000 took thirteen minutes on a busy Mac
 LEG = (1.0, 6.0)     # the outer skin of a fore leg does not slide: how firmly it stays on the muscle, upper arm and forearm
 WIDE = 2.0           # how far round an upper fore leg the trunk's skin gives way for it, in lengths of that bone
 BREAST = 1.3         # and how far round it skin that follows the neck does too: the breast, not the throat
@@ -79,8 +89,10 @@ class _Job:
     share: np.ndarray                # (poses,) how much each counts
     clips: int                       # how many of the poses are moments of the clips
     ends: list                       # where each clip's moments end
+    big: tuple                       # from which pose to which the moves' moments are
     free: np.ndarray                 # (spots,) weights to find
     allow: np.ndarray                # (spots, bones) which bones each may take
+    torn: np.ndarray                 # (spots,) of the skin that is otherwise kept, what the weights it came with tear in some pose (none without big moves)
     left: np.ndarray                 # (spots,) no tissue under these
     shank: np.ndarray                # (spots,) of those, the lower leg's, whose weights are still found
     arm: np.ndarray                  # (spots,) how much each is the outer skin of a fore leg, below the middle of its upper arm
@@ -94,7 +106,7 @@ class _Job:
     lower: dict = field(default_factory=dict)      # leg -> the triangles of its fitted lower part that look leaves out
 
 
-def _job(m, parts, sk, clips, base) -> _Job:
+def _job(m, parts, sk, clips, base, moves=()) -> _Job:
     V, names = m.V, sk.names
     Pw, Qw = PO.fixed(sk)
     share, n, ends = np.full(len(Pw), 1 / len(Pw)), 0, []
@@ -103,6 +115,11 @@ def _job(m, parts, sk, clips, base) -> _Job:
         n, ends = len(Pc), np.cumsum([len(PO.moments([c])[0]) for c in clips]).tolist()
         share = np.r_[np.full(n, (1 - FIXED) / n), share * FIXED]
         Pw, Qw = np.concatenate([Pc, Pw]), np.concatenate([Qc, Qw])
+    if len(moves):
+        Pm, Qm = PO.furthest(sk, moves, Qw, PICKS)
+        ends.append(n + len(Pm))
+        share = np.r_[share[:n], np.full(len(Pm), BIG / len(Pm)), share[n:]]
+        Pw, Qw = np.concatenate([Pw[:n], Pm, Pw[n:]]), np.concatenate([Qw[:n], Qm, Qw[n:]])
     tail = [j for j, x in enumerate(names) if x.startswith("tail")]
     soft = np.any([parts[k] for k in SOFT if k in parts] or [np.zeros(len(V), bool)], 0)
     soft = soft | (base[:, tail].sum(1) > 0.5)
@@ -164,13 +181,48 @@ def _job(m, parts, sk, clips, base) -> _Job:
     shank &= ~soft
     for leg, ch in sk.legs.items():
         allow[np.ix_(shank & parts[leg], ch)] = True
-    j = _Job(m, sk, parts, base, Pw, Qw, share, n, ends, free | shank, allow, soft | low, shank, arm, hold, calm, beside * (1 - arm), legs)
-    j.R = G.quat_mat(Qw)
-    j.plain = blend(V, base, sk.pos, Pw, j.R)
+    R = G.quat_mat(Qw)
+    plain = blend(V, base, sk.pos, Pw, R)
+    sole = np.zeros(len(V), bool)
+    for leg, ch in sk.legs.items():
+        sole |= parts[leg] & (V[:, 1] < STAND * sk.pos[ch[3]][1])
+    torn, takes = np.zeros(len(V), bool), allow.copy()
+    if len(moves):
+        torn, takes = _torn(m, base, plain, free | shank, sole | _face(V, sk, base))
+    legs_own = [j for ch in sk.legs.values() for j in ch]
+    takes[:, legs_own] &= base[:, legs_own] > 0.02                                       # a tail beside a leg must not begin to walk with it
+    allow[torn] = takes[torn]
+    j = _Job(m, sk, parts, base, Pw, Qw, share, n, ends, (n, ends[-1] if len(moves) else n), free | shank | torn, allow, torn, soft | low, shank, arm, hold, calm, beside * (1 - arm), legs)
+    j.R, j.plain = R, plain
     top = free[m.T].any(1)
     j.look = Finder(V, m.T, top, m.height)
     j.lower = {leg: np.where((shank & parts[leg])[m.T].any(1) & ~top)[0] for leg in sk.legs}
     return j
+
+
+def _torn(m, base, plain, fitted, sole):
+    """(spots,) the skin that keeps its weights but should not: what stands near a triangle they tear; and the bones each spot may take,
+    those of the skin round it."""
+    s = G.stretches(m.V, m.T, plain)
+    bad = (s[..., 0].max(0) > TORN[1]) | (s[..., 1].min(0) < TORN[0])
+    near, has = np.zeros(len(m.V), bool), base > 0.02
+    near[m.T[bad]] = True
+    for k in range(AROUND):
+        by, more = near.copy(), has.copy()
+        for a in range(3):
+            by[m.T[near[m.T].any(1), a]] = True
+            np.logical_or.at(more, m.T[:, a], has[m.T].any(1))
+        near, has = by, more
+    return near & ~fitted & ~sole, has
+
+
+def _face(V, sk, base):
+    """(spots,) the skin on the skull, from a little before the head's joint on: a cheek or a chin that begins to follow the neck squeezes the
+    face as the head goes down, and no measure of single triangles sees it."""
+    k = sk.ix("head")
+    a = sk.tip[k] - sk.pos[k]
+    skull = [j for j, x in enumerate(sk.names) if x.startswith(("head", "jaw", "ear"))]
+    return ((V - sk.pos[k]) @ a > FACE[0] * (a @ a)) & (base[:, skull].sum(1) > FACE[1])
 
 
 def _arm(V, part, shoulder, elbow, wrist, side, mid):
@@ -226,7 +278,7 @@ def tissue_skin(j: _Job):
     loose = 1 / (1 + (_strain(m, goal) / LOOSE) ** 2)
     firm = HOLD * under * j.free * ~lost * ((loose + outer) * (1 - shank) + FIRM * shank)
     # a fore leg's own skin goes with it; the trunk's beside it gives way
-    return goal, firm * (1 - j.arm) * (1 - (1 - LAX) * j.beside) + under * j.free * j.firm + SHANK * j.shank, note
+    return goal, firm * (1 - j.arm) * (1 - (1 - LAX) * j.beside) + under * j.free * j.firm + SHANK * j.shank + HANG * j.torn, note
 
 
 def tied_skin(j: _Job):
@@ -238,7 +290,7 @@ def tied_skin(j: _Job):
         b = j.sk.legs[leg][0]
         goal[:, k] = np.einsum("fab,vb->fva", j.R[:, b], j.m.V[k] - j.sk.pos[b]) + j.Pw[:, None, b]
         on[k] = TIED
-    on[j.shank] = SHANK
+    on[j.shank], on[j.torn] = SHANK, HANG
     return goal, np.tile(on, (len(j.Pw), 1))
 
 
@@ -257,22 +309,26 @@ def weights_for(j: _Job, goal, on, slide) -> np.ndarray:
     return f.weights()
 
 
-def mended(j: _Job, W) -> tuple[np.ndarray, dict]:
-    """Those weights with the triangles they ruin, anywhere on the fitted skin, mended (muscle_mend.py), and how many there were."""
-    ends = [0, *j.ends, len(j.Pw)]
-    m = Mend(j.m.V, j.m.T, j.m.height, j.sk.pos, j.Pw, j.R, W, j.free, j.allow, [slice(a, b) for a, b in zip(ends, ends[1:])],
-             Finder(j.m.V, j.m.T, j.free[j.m.T].any(1), j.m.height), j.arm)
+def mended(j: _Job, W, moves: bool = False) -> tuple[np.ndarray, dict]:
+    """Those weights with the triangles they ruin, anywhere on the fitted skin, mended (muscle_mend.py), and how many there were: in the
+    clips and the fixed poses, or with `moves` in the big moves too, where the clips' own triangles may lose nothing past what a mend is for."""
+    k = np.arange(len(j.Pw))
+    if not moves:
+        k = k[(k < j.big[0]) | (k >= j.big[1])]
+    ends = [0, *[e for e in j.ends if moves or e <= j.big[0]], len(k)]
+    m = Mend(j.m.V, j.m.T, j.m.height, j.sk.pos, j.Pw[k], j.R[k], W, j.free, j.allow, [slice(a, b) for a, b in zip(ends, ends[1:])],
+             Finder(j.m.V, j.m.T, j.free[j.m.T].any(1), j.m.height), j.arm, first=len(ends) - 3 if moves else 0)
     note = m.run()
     return m.W, note
 
 
-def judge(j: _Job, W) -> dict:
-    """What a skin does at the moments of the clips (of the fixed poses when there are none): the share of the skin round
+def judge(j: _Job, W, k: slice | None = None) -> dict:
+    """What a skin does at the moments of the clips (of the fixed poses when there are none; or at the poses k): the share of the skin round
     the leg tops stretched over 1.5 times or under 0.67, skin buried (share of the height squared, in 1/10,000), and the
     most triangles turned over at once. `lower` is the share stretched of each leg's lower part, by itself: beside the leg tops'
     gain a spoiled lower leg would not show. `ruined` counts the single triangles that collapse or shear, anywhere on the model:
     one is too little skin to show in any of these shares, and its edges may hardly change (D80); `narrowest` and `widest` are the worst."""
-    k = slice(0, j.clips or len(j.Pw))
+    k = k or slice(0, j.clips or len(j.Pw))
     T = j.m.T[j.look.look]
     X = blend(j.m.V, W, j.sk.pos, j.Pw[k], j.R[k])
     s = G.stretches(j.m.V, T, X)
@@ -310,10 +366,11 @@ def worse(now: dict, first: dict) -> bool:
     return now["buried"] > first["buried"] + 0.5 or now["stretched"] > room * first["stretched"]
 
 
-def skin(m, parts, sk, clips, base, muscle: bool = True) -> Skin:
+def skin(m, parts, sk, clips, base, muscle: bool = True, moves=()) -> Skin:
     """m: the welded mesh (mesh.Mesh). parts: body.read's part masks over its spots. sk: the skeleton, joints at rest.
     clips: (joint places (frames, bones, 3), turns (frames, bones, 4)) of each clip, in the model's space; may be empty.
     base: (spots, bones) weights to begin from (skin.weights), kept on the head, tail and feet.
+    moves: clips too, big ones (moves.py), of which a few moments are fitted to beside those.
     muscle: False goes straight to the plain rule."""
     clock = time.process_time()
     if len(m.T) > MOST:
@@ -345,6 +402,13 @@ def skin(m, parts, sk, clips, base, muscle: bool = True) -> Skin:
                 whys.append(f"the {name} skin ruined more triangles than the one before ({now} against {first})")
             return None if ruins else W
         rep[name] = after
+        if j.big[1] > j.big[0]:                                # and the big moves' own, for as long as the clips lose nothing by it
+            more, rep["mended_moves"] = mended(j, better, True)
+            last = judge(j, more)
+            if worse(last, first) or last["ruined"] > after["ruined"]:
+                rep["mended_moves"]["left_out"] = True
+            else:
+                rep[name], better = last, more
         return better
 
     def tissue():
@@ -358,17 +422,21 @@ def skin(m, parts, sk, clips, base, muscle: bool = True) -> Skin:
 
     used, W = "base", base
     try:
-        j = _job(m, parts, sk, clips, base)
+        j = _job(m, parts, sk, clips, base, moves)
         if not j.free.any():
             raise ValueError("no skin round the leg tops was found")
         first = judge(j, base)
     except (ValueError, IndexError, MemoryError) as e:
         return Skin(base, "base", f"the skin could not be posed ({type(e).__name__}: {e})")
     rep.update(poses=len(j.Pw), spots=int(j.free.sum()), before=first)
+    if j.big[1] > j.big[0]:
+        rep["moves_before"] = judge(j, base, slice(*j.big))
     for name, make in ([("muscle", tissue)] if muscle else []) + [("tied", lambda: weights_for(j, *tied_skin(j), 1.0))]:
         found = made(name, make)
         if found is not None:
             used, W = name, found
             break
+    if "moves_before" in rep:
+        rep["moves"] = judge(j, W, slice(*j.big))
     rep["cpu_seconds"] = round(time.process_time() - clock, 1)
     return Skin(W, used, "" if used == "muscle" else "; ".join(whys), rep)

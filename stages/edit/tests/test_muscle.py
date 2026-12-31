@@ -14,9 +14,11 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 import body as B  # noqa: E402
 import mesh as MESH  # noqa: E402
+import moves as MV  # noqa: E402
 import muscle as MU  # noqa: E402
 import muscle_contact as MC  # noqa: E402
 import muscle_geom as G  # noqa: E402
+import muscle_poses as PO  # noqa: E402
 import rigging as RG  # noqa: E402
 import skin as SKIN  # noqa: E402
 import textured as TX  # noqa: E402
@@ -63,7 +65,9 @@ def faults(mesh, sk, W, clip, look):
 def test_the_leg_tops_fold_and_stretch_less_in_every_gait(skinned):
     """Fails on the skin before it (D59), whose fore legs went into the flank."""
     ans, m, mesh, b, sk, before = skinned
-    assert ans["leg_tops"]["used"] == "muscle", ans["leg_tops"]
+    top = ans["leg_tops"]
+    assert top["used"] == "muscle", top
+    assert "moves" not in top and "2500" in top["without_moves"], "this one is too large for the bigger moves, and is told so"
     W = spots(m, mesh)
     look = MU._job(mesh, b.parts, sk, [], before).look
     for name, clip in zip(("walk", "trot"), WK.poses(m)):
@@ -299,7 +303,7 @@ def test_mends_that_spoil_the_skin_are_left_out_and_the_skin_is_kept(skinned, ca
     bad = np.zeros_like(good)
     bad[np.arange(len(bad)), np.arange(len(bad)) % good.shape[1]] = 1
     monkeypatch.setattr(MU, "weights_for", lambda *a: good)
-    monkeypatch.setattr(MU, "mended", lambda j, W: (bad, {}))
+    monkeypatch.setattr(MU, "mended", lambda j, W, moves=False: (bad, {}))
     s = MU.skin(*case, muscle=False)
     assert s.used == "tied" and s.report["mended"]["left_out"] and np.array_equal(s.weights, good)
 
@@ -364,6 +368,87 @@ def test_the_skin_of_a_tails_root_is_fitted_only_beside_the_skin_that_is(case, m
     beside = np.zeros(len(mesh.V), bool)
     beside[mesh.T[j.free[mesh.T].any(1)]] = True
     assert beside[new].all()
+
+
+def test_skin_that_is_kept_is_fitted_only_where_a_pose_tears_it():
+    """A strip on two bones with one hard step between them: the spots near the step are let go, never the sole, and may take what is round them."""
+    x = np.arange(8.0)
+    V = np.concatenate([np.c_[x, 0 * x, 0 * x], np.c_[x, 0 * x, 0 * x + 1]])
+    T = np.concatenate([[[i, i + 1, i + 8], [i + 1, i + 9, i + 8]] for i in range(7)])
+    base = np.zeros((16, 2))
+    base[np.arange(16), (V[:, 0] > 3.5).astype(int)] = 1
+    pose = lambda far: (V + (V[:, :1] > 3.5) * np.array([far, 0, 0]))[None]
+    m, no = SimpleNamespace(V=V, T=T), np.zeros(16, bool)
+    assert not MU._torn(m, base, pose(0.2), no, no)[0].any(), "stretched a little: kept"
+    near, takes = MU._torn(m, base, pose(2.0), no, no)
+    assert near[[3, 4, 11, 12]].all() and not near[[0, 7]].any() and takes[[3, 4, 11, 12]].all()
+    sole = V[:, 0] > 3.5
+    assert not (MU._torn(m, base, pose(2.0), no, sole)[0] & sole).any()
+
+
+def test_the_bigger_moves_are_fitted_to_lightly_and_never_the_face(skinned, case, monkeypatch):
+    _, m, mesh, b, sk, before = skinned
+    moves = MV.poses(m)
+    assert {"Gallop", "Jump", "Eat"} <= set(moves) and "Idle" not in moves
+    given = {}
+    monkeypatch.setattr(MU, "skin", lambda *a, moves=(): given.update(moves=moves) or MU.Skin(a[4], "base"))
+    monkeypatch.setattr(MU, "MOVED", len(mesh.T))
+    ans = RG._muscled(copy.copy(m), mesh, b, sk, before)[1]
+    assert len(given["moves"]) == len(moves) and "without_moves" not in ans
+    monkeypatch.setattr(MV, "poses", lambda m: (_ for _ in ()).throw(ValueError("made to fail")))
+    ans = RG._muscled(copy.copy(m), mesh, b, sk, before)[1]
+    assert not len(given["moves"]) and "made to fail" in ans["without_moves"]
+    clips = WK.poses(m)
+    j = MU._job(mesh, b.parts, sk, clips, before, given["moves"] or list(moves.values()))
+    a, z = j.big
+    assert z - a == MU.PICKS and a == j.clips and j.ends[-1] == z
+    assert np.isclose(j.share[a:z].sum(), MU.BIG) and np.isclose(j.share[:a].sum(), 1 - MU.FIXED)
+    face = MU._face(mesh.V, sk, before)
+    assert face.sum() > 5 and j.torn.any() and not (j.torn & face).any()
+    legs = [i for ch in sk.legs.values() for i in ch]
+    assert not (j.allow & (before <= 0.02))[np.ix_(j.torn, legs)].any(), "nor does it begin to follow a leg"
+    # mended for the clips alone, then for the moves, each over its own poses
+    seen = []
+
+    class Seen:
+        def __init__(self, V, T, h, pos, Pw, R, W, free, allow, sets, look, tied, first=0):
+            self.W = W
+            seen.append((len(Pw), [s.stop - s.start for s in sets], first))
+
+        def run(self):
+            return {}
+    monkeypatch.setattr(MU, "Mend", Seen)
+    MU.mended(j, before), MU.mended(j, before, True)
+    n, fixed = [len(PO.moments([c])[0]) for c in clips], len(PO.POSES)
+    assert seen == [(sum(n) + fixed, [*n, fixed], 0), (sum(n) + MU.PICKS + fixed, [*n, MU.PICKS, fixed], 2)]
+
+
+def test_the_moments_picked_from_the_moves_are_those_least_like_the_rest(case):
+    sk = case[2]
+    P, Q = PO.fixed(sk)
+    names = list(PO.POSES)
+    at = [names.index(k) for k in ("stand", "folded", "grazing")]
+    got = PO.furthest(sk, [(P, Q)], Q[at[:1]], 2)[1]
+    assert not any(np.array_equal(q, Q[at[0]]) for q in got) and not np.array_equal(got[0], got[1])
+    assert len(PO.furthest(sk, [(P[:3], Q[:3])], Q, 9)[0]) == 3
+    assert np.array_equal(got, PO.furthest(sk, [(P, Q)], Q[at[:1]], 2)[1])
+
+
+def test_a_mend_for_a_move_costs_the_walk_nothing():
+    """The same sheet, bent in one more pose: what is mended for that pose may not take a triangle of the first past what a mend is for."""
+    (V, T, h, pos, Pw, R, _, free, allow, _, look), _ = sliver()
+    W = np.random.default_rng(3).dirichlet([1, 1], len(V))
+    Pw = np.concatenate([Pw[:1], 3 * Pw[1:], 8 * Pw[1:], Pw[:1]])
+    sets = [slice(i, i + 1) for i in range(4)]
+    every, turns = np.arange(len(T)), np.tile(np.eye(3), (4, 2, 1, 1))
+    m = Mend(V, T, h, pos, Pw, turns, W, free, allow, sets, look, first=2)
+    was = m.worst(*m.stretch(every))
+    m.run()
+    now = m.worst(*m.stretch(every))
+    assert not np.array_equal(m.W, W) and (now[:, :2] <= np.maximum(was[:, :2], BAD[1]) + 1e-3).all()
+    # the others may be taken further than that, to the wall
+    free_wall = Mend(V, T, h, pos, Pw, turns, W, free, allow, sets, look).wall
+    assert (m.wall[:, 2:] == free_wall[:, 2:]).all() and (m.wall[:, :2] < free_wall[:, :2]).all()
 
 
 def test_when_the_muscle_fails_the_plain_rule_is_used_and_says_why(case, monkeypatch):

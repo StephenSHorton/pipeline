@@ -2453,6 +2453,52 @@ Decided 2026-12-31. The owner saw a first try on the horse ("they look wonderful
   - The dog's jump gathers all four feet in the air before it pushes off, as the source's does.
 - **Not checked:** other animals than these three, a cat, a figure on two legs, any game engine, and the change from gait to gait as it plays.
 
+### D85. The skin is fitted, lightly, to the bigger moves as well
+
+Decided 2026-12-31. Continues D80 and D82, and takes up the first "still bad" of D84.
+
+- **Problem:** the skin was made for the walk and the trot alone. In the gallop, jump, attacks, flinch, death and eating it tore and folded.
+- **Causes, looked for before anything was tuned:**
+  - *The fit.* The neck, ears and tail kept the weights they first got, which nothing had tried in these poses: one triangle of the horse's tail tip came out 20 times too wide, and the tail fanned open.
+  - *The motion.* Wrists fold 86 to 151 degrees in the gallop, jump and kick (97 in the trot), hocks up to 107. With four bones to a corner and plain blending, skin inside such a fold is crushed however it is fitted: a fit made almost only
+    for these moves still ruined 130, 84 and 196 triangles (dog, horse, pig), about as many as are left now.
+  - *Too few triangles* is not the main cause: the ruined ones are no thinner and no smaller than the others.
+- **What:** `skin_auto` makes the moves of D84 and Eat, and picks the 12 moments least like the walk, the trot and each other. All 12 together weigh 7% in the fit.
+  - Skin the fit used to leave alone is let go only where some pose tears it. It may not take up a leg's bone, and the face is never let go: fitted, the pig's jaw was squeezed as its head went down, which no measure of single triangles showed.
+  - Bad triangles are mended in two rounds: for the walk and the trot exactly as before, then for the moves. A mend of the second round may not push a triangle past the limits in the walk or the trot.
+  - Whether the muscle skin is used at all is still judged on the walk and the trot.
+  - Above 2,500 triangles, or when the moves cannot be made for a skeleton, only the walk and the trot are used, and `leg_tops.without_moves` says so. An animal of 3,980 triangles took 13 minutes with the moves on a busy Mac.
+- **Walk and trot against before** ("bad" is the share of skin stretched past 1.5 or under .67 of its width, over all keys; "ruined" is a triangle ever under .35 or over 2 times its width). Their keys have not changed.
+
+  | | dog | horse | pig |
+  |---|---|---|---|
+  | walk, bad % | 0.49, now 0.55 | 0.43, now 0.42 | 0.91, now 0.87 |
+  | walk, narrowest to widest | .36 to 1.73, now .41 to 1.63 | .53 to 1.85, now .50 to 1.86 | .41 to 2.12, now .42 to 2.18 |
+  | trot, bad % | 2.47, now 2.65 | 1.18, now 1.31 | 2.13, now 2.09 |
+  | trot, narrowest to widest | .36 to 1.86, now .37 to 1.81 | .43 to 1.89, now .45 to 1.95 | .38 to 1.89, now .37 to 1.94 |
+  | ruined, walk and trot | 0, now 0 | 0, now 0 | 1, now 1 |
+
+- **The bigger moves**, bad % and ruined triangles, both skins on the same keys:
+
+  | | dog | horse | pig |
+  |---|---|---|---|
+  | Gallop | 8.8, 38; now 7.2, 23 | 7.2, 30; now 4.1, 5 | 12.4, 40; now 9.5, 24 |
+  | Jump | 13.8, 112; now 12.1, 77 | 12.5, 101; now 9.6, 54 | 18.9, 133; now 15.2, 96 |
+  | Bite or Headbutt | 8.1, 53; now 5.9, 24 | 1.6, 11; now 0.6, 3 | 4.5, 23; now 3.6, 9 |
+  | Kick | none | 3.3, 23; now 2.3, 6 | 6.5, 61; now 5.7, 44 |
+  | Flinch | 2.0, 15; now 1.7, 6 | 3.3, 21; now 1.5, 4 | 2.9, 6; now 1.8, 1 |
+  | Death | 10.1, 64; now 7.7, 44 | 9.2, 56; now 6.1, 21 | 15.5, 54; now 11.2, 32 |
+  | Eat | 7.3, 22; now 6.1, 8 | 7.0, 15; now 5.4, 2 | 5.3, 4; now 3.9, 4 |
+
+- **Cost:** about twice the time: `skin_auto` took 85, 74 and 105 s of processor time before (dog, horse, pig) and 168, 165 and 181 s now, run side by side.
+- **Tails swing a little differently** in the bigger moves, because a tail is lifted off the ground by its own skin. The horse's was held too high by its torn tip.
+- **The inside** (D61) still fits: 130, 128 and 127 parts (126, 121 and 125 before), at most 0.03% of their places outside the skin in any move, the deepest 1% of the body's length (pig, jump).
+- **Still bad:**
+  - The jump: 10 to 15% bad. The dog's legs bunch into its chest as it gathers, and the insides of folded wrists and hocks are crushed. That needs gentler folds in the motion or another way of blending, not more fitting.
+  - A small corner at the dog's withers as it eats, and a strand of the horse's mane that sticks out under its throat, as before.
+  - Some folds in the pig's throat are sharper than before in Eat, Headbutt and Death.
+- **Not checked:** other animals than these three, a cat, a real animal of 1,200 to 2,500 triangles (its time is not known), and any game engine.
+
 ## Open (not decided)
 
 - **Triangle count per asset class.** Settled for six kinds by D34; a finer split (a small prop against a large one) is open.

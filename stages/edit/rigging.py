@@ -20,6 +20,7 @@ import numpy as np
 
 import body as B
 import mesh as M
+import moves as MV
 import muscle as MU
 import skeleton as SK
 import slivers as SL
@@ -202,13 +203,21 @@ def _heat(mesh: M.Mesh, sk: SK.Skeleton) -> np.ndarray:
 
 
 def _muscled(m: Model, mesh: M.Mesh, body: B.Body, sk: SK.Skeleton, Ws: np.ndarray) -> tuple[np.ndarray, dict]:
-    """The skin round the leg tops made over muscle in this animal's own walk and trot, and what was used and why."""
+    """The skin round the leg tops made over muscle in this animal's own walk, trot and bigger moves, and what was used and why."""
     moved = WK.unfit(m)
     if moved:
         return Ws, {"used": "heat", "why": moved}
     m.W = Ws[mesh.corner_of]                            # the gaits read from it how high each paw stands
-    s = MU.skin(mesh, body.parts, sk, WK.poses(m), Ws)
-    return s.weights, {"used": "heat" if s.used == "base" else s.used, "why": s.why or None, **s.report}
+    big, none = (), {}
+    if len(mesh.T) > MU.MOVED:
+        none = {"without_moves": f"the model has {len(mesh.T)} triangles, and the bigger moves are fitted to up to {MU.MOVED}: its skin is made for its walk and trot"}
+    else:
+        try:
+            big = list(MV.poses(m).values())
+        except (ValueError, KeyError, IndexError, np.linalg.LinAlgError) as e:      # an odd skeleton: its walk and trot are enough
+            none = {"without_moves": f"the ready-made moves could not be made for this skeleton ({type(e).__name__}: {e})"}
+    s = MU.skin(mesh, body.parts, sk, WK.poses(m), Ws, moves=big)
+    return s.weights, {"used": "heat" if s.used == "base" else s.used, "why": s.why or None, **s.report, **none}
 
 
 def skin_auto(m: Model, args: dict, muscle: bool = True) -> dict:

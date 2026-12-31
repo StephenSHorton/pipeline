@@ -1165,7 +1165,7 @@ the hinge) and move it with bone_set; look colour_by bone shows the parts once s
         row("skin_auto", "Rig", "Weight every corner to the skeleton", props(json!({"session": session()}), &["session"]),
             "{corners_weighted, largest_jump, leg_tops: {used, why}, thin: {turned, split}, summary}", json!({"session": "dog-1a2b3c"}), worker)
             .help("Weights each corner by nearness to the bones. On a four-legged animal from rig_auto the skin round the tops of the legs is then \
-made over muscle, for its own walk and trot, which takes about a minute; `leg_tops` says whether it was, and why not. Long thin triangles \
+made over muscle, for its own walk, trot and bigger moves (gallop, jump, eat...), which takes two or three minutes; `leg_tops` says whether it was, and why not. Long thin triangles \
 of its body are turned or split first (`thin` counts them), so the triangle count may rise a little. It sets every corner \
 again, so do it before weights. Near a mouth that leaves partial jaw weight on the upper muzzle, the \
 throat and the palate (the inside cap): look colour_by weight:jaw (acid yellow is 1, red partial, blue none) and fix it with \

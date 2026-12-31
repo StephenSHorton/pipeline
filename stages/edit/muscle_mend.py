@@ -51,10 +51,11 @@ def _angle(P):
 
 
 class Mend:
-    def __init__(self, V, T, height, pos, Pw, R, W, free, allow, sets, look, tied=None, most=4):
+    def __init__(self, V, T, height, pos, Pw, R, W, free, allow, sets, look, tied=None, most=4, first=0):
         """W: the weights to mend, where `free`, each spot from the bones it is allowed or has. sets: which poses are each clip's, as
         slices, the fixed poses last. look: the finder of buried skin (muscle_contact.py). tied: (spots,) how much each is the skin of a
-        fore leg, that goes with it. most: bones a spot."""
+        fore leg, that goes with it. most: bones a spot. first: how many of the sets, from the front, come before the others: no mend
+        for the others' sake may take one of their triangles past BAD."""
         self.V, self.T, self.h, self.W, self.most = V, T, height, W.copy(), most
         self.free, self.allow, self.sets, self.look = free, allow | (W > 0), sets, look
         self.at = np.einsum("fjab,vjb->vfja", R, V[:, None] - pos[None], optimize=True) + Pw[None]     # where each bone alone carries each spot
@@ -71,6 +72,7 @@ class Mend:
         self.share = np.concatenate([np.full(k.stop - k.start, 1 / (k.stop - k.start)) for k in sets])
         was = self.worst(*self.stretch(np.arange(len(T))))
         self.wall = np.where(was > WALL, SLACK * was, WALL)
+        self.wall[:, :first] = np.maximum(was[:, :first], BAD[1])
         self.long = np.maximum(self.edges(np.arange(len(T))), EDGE)
         self.folds = _folds(T)
         self.lies = _angle(V[self.folds][:, :, None])

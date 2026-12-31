@@ -80,3 +80,23 @@ def moments(clips, most: int = 14) -> tuple[np.ndarray, np.ndarray]:
         k = np.unique(np.linspace(0, len(Pw), min(most, len(Pw)), endpoint=False).round().astype(int))
         P.append(Pw[k]), Q.append(Qw[k])
     return np.concatenate(P), np.concatenate(Q)
+
+
+def furthest(sk, clips, have, most: int) -> tuple[np.ndarray, np.ndarray]:
+    """The `most` moments of these clips that are least like the poses there are (have: their turns) and like each other, by how the
+    trunk, neck and legs are turned against the hips. The same skeleton gives the same moments."""
+    P, Q = (np.concatenate([c[k] for c in clips]) for k in (0, 1))
+    hips = sk.names.index("hips")
+    use = [j for j, x in enumerate(sk.names) if sk.deform[j] and not x.startswith(("tail", "ear", "jaw", "hips"))]
+
+    def against(q):                                # the turns of the bones in the hips' own frame, as matrices
+        R = G.quat_mat(q)
+        return np.einsum("fba,fjbc->fjac", R[:, hips], R[:, use]).reshape(len(q), -1)
+
+    A, B = against(Q), against(np.asarray(have))
+    far = np.min([((A - b) ** 2).sum(1) for b in B], 0)
+    keep = []
+    for _ in range(min(most, len(A))):
+        keep.append(int(far.argmax()))
+        far = np.minimum(far, ((A - A[keep[-1]]) ** 2).sum(1))
+    return P[keep], Q[keep]
