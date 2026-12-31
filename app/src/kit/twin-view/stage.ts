@@ -89,11 +89,18 @@ export class PsxStage {
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.setScissorTest(true);
+    this.renderer.domElement.addEventListener("webglcontextrestored", this.drawAgain);
     this.renderer.domElement.className = "psx-stage-canvas";
     host.appendChild(this.renderer.domElement);
     for (let i = 0; i < count; i++) this.slots.push(this.makeSlot());
     this.resize();
   }
+
+  /** The graphics process stopped and is back: three.js forgets that tiles are cut out, and nothing else asks for a frame. */
+  private drawAgain = () => {
+    this.renderer.setScissorTest(true);
+    this.requestRender();
+  };
 
   private makeSlot(): Slot {
     const scene = new THREE.Scene();
@@ -418,6 +425,7 @@ export class PsxStage {
 
   dispose() {
     cancelAnimationFrame(this.raf);
+    this.renderer.domElement.removeEventListener("webglcontextrestored", this.drawAgain);
     this.renderer.dispose();
     // a browser keeps only so many contexts: give this one back now, not when its canvas is collected
     this.renderer.forceContextLoss();

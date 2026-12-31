@@ -103,6 +103,8 @@ export const PsxViewport = forwardRef<ViewportHandle, Props>(function PsxViewpor
     };
     three.current = t;
     controls.addEventListener("change", t.render);
+    // the graphics process stopped and is back: nothing else asks for a frame
+    renderer.domElement.addEventListener("webglcontextrestored", t.render);
     const fit = () => {
       const w = el.clientWidth || 1;
       const h = el.clientHeight || 1;
