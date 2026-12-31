@@ -2452,10 +2452,10 @@ Decided 2026-12-31. The owner saw a first try on the horse ("they look wonderful
   any of its legs: a horse's fore foot happens to leave the ground at the join.
 - **The exports now say the speeds.** They grew the model to its real height and left the speeds in the clips' extras as they were, so a 2.1 m horse's file said 1.6 m/s for a gallop of 4.8. The speeds grow with the model now, and
   every engine's `manifest.json` has them, as an FBX cannot hold them.
-- **Tried** on the dog, the horse and the pig over the app's own HTTP commands: rig, skin, every move, undo, `check_motion`, save and the three exports. The only failed check is the horse's Jump: skin at the tip of its tail, held by the tail's first
-  bone, goes 0.34 cm into the ground (0.29 is allowed).
+- **Tried** on the dog, the horse and the pig over the app's own HTTP commands: rig, skin, every move, undo, `check_motion`, save and the three exports. The only failed check was the horse's Jump: skin at the tip of its tail, held by the tail's first
+  bone, went 0.34 cm into the ground (0.29 is allowed). With the skin of D85 no check fails on the three.
 - **Still bad:**
-  - The skin was fitted to walking and trotting. In the big moves it tears and folds: 7 to 12% of it is badly bent on average in the gallop and 12 to 19% in the jump, against 1 to 3% in the trot. Fitting it to these poses is the next step.
+  - The skin was fitted to walking and trotting. In the big moves it tears and folds: 7 to 12% of it is badly bent on average in the gallop and 12 to 19% in the jump, against 1 to 3% in the trot. D85 fits it to these poses and mends part of it.
   - Feet slip as an animal falls dead (3 to 15% of h).
   - Between two keys a hind foot can dip into the ground as it pushes off, most in the dog's jump (1.1% of h, half a centimetre).
   - The dog's jump gathers all four feet in the air before it pushes off, as the source's does.
@@ -2500,11 +2500,15 @@ Decided 2026-12-31. Continues D80 and D82, and takes up the first "still bad" of
 
 - **Cost:** about twice the time: `skin_auto` took 85, 74 and 105 s of processor time before (dog, horse, pig) and 168, 165 and 181 s now, run side by side.
 - **Tails swing a little differently** in the bigger moves, because a tail is lifted off the ground by its own skin. The horse's was held too high by its torn tip.
-- **The inside** (D61) still fits: 130, 128 and 127 parts (126, 121 and 125 before), at most 0.03% of their places outside the skin in any move, the deepest 1% of the body's length (pig, jump).
+- **The inside** (D61) stays under the skin: at most 0.03% of its places come out in any clip, the deepest 1.6% of the body's length (pig, kick). **It pays for it.** Made with every clip there, Idle too, it has 134, 118 and 121
+  parts (dog, horse, pig), where the models of D81, with the walk and the trot alone, have 154, 144 and 144; and 68, 76 and 80% of their volume. What is lost is mostly in the legs and often on one side only (the dog's left shin bone and knee, the horse's left forearm bone); the pig's jaw bone goes too.
+  Crushed skin in a fold leaves no room. Which parts go changes with the clips: without the Idle the horse kept 128. Of the 115 or so moments looked at, Idle and Eat take a third or more, being the longest clips.
 - **Still bad:**
   - The jump: 10 to 15% bad. The dog's legs bunch into its chest as it gathers, and the insides of folded wrists and hocks are crushed. That needs gentler folds in the motion or another way of blending, not more fitting.
   - A small corner at the dog's withers as it eats, and a strand of the horse's mane that sticks out under its throat, as before.
   - Some folds in the pig's throat are sharper than before in Eat, Headbutt and Death.
+  - A strand at the tip of the horse's tail bends up away from the rest in the jump, the flinch and as it falls dead.
+  - The inside loses parts to the bigger moves (above).
 - **Not checked:** other animals than these three, a cat, a real animal of 1,200 to 2,500 triangles (its time is not known), and any game engine.
 
 ## Open (not decided)
