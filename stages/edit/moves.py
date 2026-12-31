@@ -778,7 +778,7 @@ def clip_of(move: Move, plan: str, name: str | None = None) -> MO.Clip:
         extras.update(speed_at_real_height_m_per_s=round(float(v * scale), 4), gait=move.name.lower())
         info.update(stride_over_hip=STRIDE, froude=round(float((v * scale) ** 2 / (MO.G * h * scale)), 3))
     if move.ring:
-        extras.update(MO.change_speeds(move.rig, plan, "gallop"))
+        extras.update(MO.change_speeds(move.rig, plan, "gallop"), left_hind_lands_s=round(move.down["back_l"][0][0] / FPS, 4))
     info["notes"] = move.told()
     return MO.Clip(name or move.name, FPS, move.turned, move.hips_t, extras, move.on, info)
 

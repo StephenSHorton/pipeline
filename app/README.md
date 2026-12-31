@@ -446,8 +446,9 @@ other readers, never opened in s&box). A rigged version saved before that has no
 | `keys` | Animate | **`bone`**, **`channel`**, **`clip`**, **`keys`**, **`session`** | everywhere | Key one channel of one bone in a clip (changes the model) |
 | `walk` | Animate | `back_bend`, `name`, **`session`** | everywhere | Make a walk for a four-legged animal, or a slow heavy one for a two-legged figure, from its own legs and real size (changes the model) |
 | `trot` | Animate | `name`, **`session`** | everywhere | Make a trot for a four-legged animal from its own legs and real size: diagonal pairs, with a moment in the air (changes the model) |
+| `make_move` | Animate | **`move`**, `name`, **`session`** | everywhere | Give a four-legged animal a ready-made move: gallop, jump, bite or headbutt, kick, flinch, death, idle or eat (changes the model) |
 | `frames` | Animate | **`clip`**, `count`, **`session`**, `view` | everywhere | One sheet of the posed, textured model through a clip |
-| `check_motion` | Animate | **`clip`**, **`session`** | everywhere | Tearing, stretch, single triangles gone flat or wide, foot slide, a trot's beat, loop ends (that they meet, and at one speed) and joint ranges, each ok, warn or fail |
+| `check_motion` | Animate | **`clip`**, **`session`** | everywhere | Tearing, stretch, single triangles gone flat or wide, foot slide, a trot's beat, what a ready-made move is held to, loop ends (that they meet, and at one speed) and joint ranges, each ok, warn or fail |
 <!-- end of the commands table -->
 
 ## Where sets live (D30)

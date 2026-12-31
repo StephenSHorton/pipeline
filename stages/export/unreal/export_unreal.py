@@ -420,7 +420,7 @@ def export(asset_dir: Path, settings: dict, out: Path | None = None, height: flo
     grow = factor(height, P)
     if rigged:
         try:
-            baked, baked_how = rig.bake(rig.read(g), R, grow)
+            baked, baked_how = rig.bake(rig.read(g).grown(grow), R, grow)
         except rig.RigError as e:
             raise ExportError(f"rig: {e}") from e
         mesh_bytes = skinned_glb(g, baked, R, mesh_name, mat_name, factors, grow)

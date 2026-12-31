@@ -55,7 +55,7 @@ class Worker:
         self.asset = self.dir.parent.parent
         self.m: Model | None = None
         self.id = 0
-        self.changing = {"select", "cut", "rig_auto", "bone_add", "bone_set", "skin_auto", "weights", "clip", "keys", "walk", "trot",
+        self.changing = {"select", "cut", "rig_auto", "bone_add", "bone_set", "skin_auto", "weights", "clip", "keys", "walk", "trot", "make_move",
                          # Slice 3: shape edits that keep the paint (shape.py)
                          "transform", "smooth", "thicken", "extrude", "inset", "delete", "add", "subdivide", "weld",
                          "symmetrize", "fill", "reduce",
@@ -618,8 +618,11 @@ class Worker:
         did = "remade" if c["name"] in m.clip_names() else "made"
         m.clips = [x for x in m.clips if x["name"] != c["name"]] + [c]
         real, high = m.meta.get("height_m"), float(np.ptp(m.P[np.unique(m.F), 1]))
+        grown = lambda v: round(v * real / high, 4) if real else None
         return did, {"clip": {k: c[k] for k in ("name", "seconds", "fps", "loop", "locomotion", "speed_m_per_s", *CL.SAYS) if k in c},
-                     "speed_at_real_height_m_per_s": round(c["speed_m_per_s"] * real / high, 4) if real else None, **info, "clips": m.clip_names()}
+                     "speed_at_real_height_m_per_s": grown(c["speed_m_per_s"]),
+                     **{f"{k}_at_real_height_m_per_s": grown(c[f"{k}_m_per_s"]) for k in ("change_up", "change_down") if f"{k}_m_per_s" in c},
+                     **info, "clips": m.clip_names()}
 
     def c_trot(self, m: Model, a):
         import trot as TR
@@ -636,6 +639,44 @@ class Worker:
         life = told["speed_at_real_height_m_per_s"]
         return (told, f"{did} {name}: {info['stride_m'] * 100:.0f} cm a stride, {c['speed_m_per_s']:.2f} m/s in the file's metres"
                 + (f", {life:.2f} m/s at its real height of {info['real_height_m']:g} m" if life else "") + "".join("; " + n for n in info["notes"]))
+
+    def c_make_move(self, m: Model, a):
+        import moves as MV
+        import two_legs as TL
+        import walk as WK
+        move = str(a["move"]).lower()
+        every = [n.lower() for n in dict.fromkeys(sum(MV.MOVES.values(), ()) + MV.OWN)]
+        if move not in every:
+            raise Refused(f"no move {a['move']!r}", every)
+        name = a.get("name") or move.capitalize()
+        if not m.rig.get("legs") and TL.fits(m):
+            raise Refused(f"the ready-made moves are for four legs: make a {move} for a figure on two with clip and keys")
+        if m.W is None or not m.bones:
+            raise Refused("make_move moves a skinned model: rig_auto and skin_auto first")
+        self._four_legs(m, name, "make_move", "make_move is for four-legged animals rigged by rig_auto")
+        mine = [n.lower() for n in MV.offered(WK._measured(m)[3])]
+        if move not in mine:
+            raise Refused(f"no {move} for an animal with {'paws' if 'bite' in mine else 'hooves'}: it has {' and '.join(n for n in mine if n in ('bite', 'headbutt', 'kick'))}", mine)
+        c, info = MV.on_model(m, move.capitalize(), name)
+        info["moves"] = mine
+        did, told = self._gait_kept(m, c, info)
+        life = told["speed_at_real_height_m_per_s"]
+        return (told, f"{did} {name}: {c['seconds']:.2f} s, {'loops' if c['loop'] else 'plays once'}"
+                + (f", {c['speed_m_per_s']:.2f} m/s in the file's metres" + (f", {life:.2f} m/s at its real height of {info['real_height_m']:g} m" if life else "")
+                   if c.get("locomotion") == "in_place" else ", standing") + "".join("; " + n for n in info["notes"]))
+
+    def _meets(self, m: Model, c: dict) -> tuple | None:
+        """How far a one-shot starts from the clip it plays out of (a jump from the gallop, the others from the idle): (which move that is, its clip
+        or None, metres or None)."""
+        if c.get("move") not in ("jump", "bite", "headbutt", "kick", "flinch", "death"):
+            return None
+        want = "gallop" if c["move"] == "jump" else "idle"
+        other = next((x for x in m.clips if x.get("move") == want and any(x["channels"].values())), None)
+        if other is None:
+            return want, None, None
+        a, b = (CL.posed(m, x["name"], [0.0])[0] for x in (c, other))
+        used = np.unique(m.F)
+        return want, other["name"], float(np.linalg.norm(a[used] - b[used], axis=1).max())
 
     def _walk_on_two(self, m: Model, a, name: str):
         import two_legs as TL
@@ -749,19 +790,24 @@ class Worker:
         row("ground", round(low, 4), "ok" if low > -CK.UNDER * H else "fail",
             f"lowest point {low * 100:.2f} cm (ground at 0; {CK.UNDER * H * 100:.2f} cm under it is allowed)")
         import two_legs as TL
-        if m.rig.get("legs") or TL.fits(m):
+        if c.get("move") not in CK.DOWN_THERE and (m.rig.get("legs") or TL.fits(m)):
             body = cc["body_lowest_cm"] / 100
             row("body_off_ground", round(body, 4), "ok" if body > 0 else "fail", f"the body's lowest point (all but legs and tail) {body * 100:.2f} cm")
         for leg, f in cc["feet"].items():
             mm = (f["slide_cm_s_max"] or 0) * 10 / c["fps"]
-            if c.get("locomotion") == "in_place":      # a gait: paws lift, and those that are down keep still on the ground
-                ok = 0.2 <= f["contact_share"] < 0.999 and (f["slide_cm_s_p90"] or 0) <= CK.SLIDE_CM_S
-            else:
-                ok = f["contact_share"] >= 0.999 and (f["slide_cm_s_max"] or 0) <= CK.SLIDE_CM_S
-            row(f"foot_{leg}", round(mm, 3), "ok" if ok else "warn",
-                f"{leg} down {f['contact_share']:.0%} of the clip, slides up to {mm:.2f} mm a frame")
+            # a gait: paws lift, and those that are down keep still on the ground; a ready-made move: as that move does (check.MOVES)
+            row(f"foot_{leg}", round(mm, 3), "ok" if CK.feet_kept(f, c.get("move"), c.get("locomotion") == "in_place") else "warn",
+                f"{leg} down {f['contact_share']:.0%} of the clip, slides up to {mm:.2f} mm a frame" + (" before the body is down" if c.get("move") == "death" else ""))
         for tag, value, ok, text in CK.trot_rows(cc["trot"]) if "trot" in cc else []:
             row(tag, value, "ok" if ok else "warn", text)
+        for tag, value, ok, text in CK.move_rows(cc["move"], cc["seam_mm"]) if "move" in cc else []:
+            row(tag, value, "ok" if ok else "warn", text)
+        met = self._meets(m, c)
+        if met:
+            want, other, gap = met
+            row("starts_from", None if gap is None else round(gap / H, 4), "warn" if gap is not None and gap > 0.02 * H else "ok",
+                f"the session has no {want} to hold its first moment against" if gap is None else
+                f"starts {gap / H:.1%} of the animal's height from the first moment of {other}" + (f": make it again, so that {other} runs into it" if gap > 0.02 * H else ""))
         row("stretch", cc["stretch_max"], "ok" if cc["stretch_max"] < CK.STRETCH else "warn",
             f"edges stretch up to {cc['stretch_max']:.2f}x their rest length (at {cc['stretch_at']}), shrink to {cc['squash_min']:.2f}x")
         row("triangles", cc["ruined"], "warn" if cc["ruined"] else "ok", CK.ruined_words(cc))
@@ -794,7 +840,8 @@ class Worker:
             if not any(k in c["channels"].get(b["name"], {}) for k in ("rx", "ry", "rz")):
                 continue
             ang = float(np.degrees(CL.Q.angle(rot[:, j])).max())
-            most = CK.TROT_WRIST if c.get("gait") == "trot" and b["name"].startswith("front_foot_") else 100
+            fore = b["name"].startswith("front_foot_")
+            most = CK.TROT_WRIST if c.get("gait") == "trot" and fore else CK.MOVES.get(c.get("move"), {"folds": (100, 100)})["folds"][0 if fore else 1]
             row(f"range_{b['name']}", round(ang, 1), "ok" if ang <= most else ("warn" if ang <= 170 else "fail"),
                 f"{b['name']} turns up to {ang:.1f} degrees from rest")
         fails = sum(r["status"] == "fail" for r in rows)

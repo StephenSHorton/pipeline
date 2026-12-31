@@ -2405,7 +2405,7 @@ Decided 2026-12-31.
 - **Exports:** nothing assumed one clip or the name Walk. The master with its inside parts and the files for Unreal, Roblox and s&box carry both clips; a test takes two through all of them, with each
   exporter's own checks. None was opened in an engine.
 - **`frames`** draws the whole animal for a clip that goes somewhere. It zoomed in on the legs of a walk and cut a horse's nose off.
-- **Known limit:** the engine files are grown to real height, but the speed in a clip's extras stays in the master's metres, for the walk as well. Use `speed_at_real_height_m_per_s` from the answer.
+- **Known limit:** the engine files are grown to real height, but the speed in a clip's extras stays in the master's metres, for the walk as well. Use `speed_at_real_height_m_per_s` from the answer. (Mended in D84: the speeds now grow with the model.)
 
 ### D84. Gallop, jump, attacks, flinch and death are carried over from ready-made motion
 
@@ -2414,7 +2414,7 @@ Decided 2026-12-31. The owner saw a first try on the horse ("they look wonderful
 - **Problem:** the edit session could make an animal walk and trot, and nothing else. A first try with ready-made motion looked right but put hooves in the ground, let them slide, bent the tail's root far too
   much, pulled a kicking hind leg out of its hip, and had a seam in the gallop.
 - **What:** `stages/edit/moves.py`, for any four-legged skeleton `rig_auto` makes. Paws get Gallop, Jump, Bite, Flinch and Death; hooves Gallop, Jump, Headbutt, Kick, Flinch and Death; both the Idle and Eat that
-  `motion.py` already had. No Kick for paws: the source dog has none, and a dog does not kick. It is a module so far, not yet a command.
+  `motion.py` already had. No Kick for paws: the source dog has none, and a dog does not kick.
 - **Source:** Quaternius's Horse and Shiba Inu, CC0 (NOTICE), kept as curves (89 kB, `tools/moves_extract.py`), no mesh and no skeleton. The bull was measured too and is not used: nothing in the skeleton tells which hooved
   animal is more like a bull.
 - **How:** turns are carried over, never foot places. In the air a leg takes the source's lean and how far it is drawn up, so it cannot leave its hip. On the ground its foot is locked, over no more ground than the leg can
@@ -2446,6 +2446,14 @@ Decided 2026-12-31. The owner saw a first try on the horse ("they look wonderful
   | a leg leaves its hip | 0 | 0.1% |
   | the most a bone turns in 1/60 s | gallop 29 (horse), 33 (dog), 34 (pig) degrees; jump 38 | 30, dog 40; jump 40 |
   | the gallop's last key against its first | 0 | the same |
+- **One command, `make_move`, told which move,** beside `walk` and `trot`, which keep their own. A name beats nine commands: an agent reads one help text, and the answer lists what this animal has.
+- **`check_motion` holds each move to what it is** (docs/edit-worker.md has the table): a jump may leave the ground, a death may lie down, and a move played once need not loop but must end as it starts. The limits are picks, just past what
+  the dog, the horse and the pig reach. To tell a jerk at a loop's join from one the motion makes itself, the rest of the clip is now looked at nearer to the join (from 4 keys off, not 6), and a gallop's legs are held against
+  any of its legs: a horse's fore foot happens to leave the ground at the join.
+- **The exports now say the speeds.** They grew the model to its real height and left the speeds in the clips' extras as they were, so a 2.1 m horse's file said 1.6 m/s for a gallop of 4.8. The speeds grow with the model now, and
+  every engine's `manifest.json` has them, as an FBX cannot hold them.
+- **Tried** on the dog, the horse and the pig over the app's own HTTP commands: rig, skin, every move, undo, `check_motion`, save and the three exports. The only failed check is the horse's Jump: skin at the tip of its tail, held by the tail's first
+  bone, goes 0.34 cm into the ground (0.29 is allowed).
 - **Still bad:**
   - The skin was fitted to walking and trotting. In the big moves it tears and folds: 7 to 12% of it is badly bent on average in the gallop and 12 to 19% in the jump, against 1 to 3% in the trot. Fitting it to these poses is the next step.
   - Feet slip as an animal falls dead (3 to 15% of h).
