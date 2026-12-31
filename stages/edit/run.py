@@ -31,6 +31,7 @@ import body as B  # noqa: E402
 import check as C  # noqa: E402
 import mesh as M  # noqa: E402
 import motion as MO  # noqa: E402
+import trot as TR  # noqa: E402
 import walk as WK  # noqa: E402
 import openings as OP  # noqa: E402
 import skeleton as SK  # noqa: E402
@@ -140,8 +141,8 @@ def make(model: Path, out: Path, words: str | None = None, real_height: float | 
         if c == "Walk":
             clip = WK.fitted(sk, scale, sole, WK.BEND[b.plan.name], WK.HANGING if any("hangs down" in n for n in b.notes) else 1.0,
                              plan=b.plan.name)
-        elif c in MO.GAITS:
-            clip = MO.gait(rig, c, plan=b.plan.name)
+        elif c == "Trot":
+            clip = TR.fitted(sk, scale, sole, WK.HANGING if any("hangs down" in n for n in b.notes) else 1.0, plan=b.plan.name)
         elif c == "Idle":
             clip = MO.idle(rig)
         elif c == "Sit":

@@ -2282,6 +2282,37 @@ Decided 2026-12-30.
   - The head's triangles are not turned or split. Settled on three animals and the made-up one, from stills and numbers, not watched playing. Animals skinned before this need `skin_auto`, `walk` and
     their inside parts made again.
 
+### D81. The trot has a maker of its own
+
+Decided 2026-12-31.
+
+- **Problem:** the walk was made anew in D55, D60 and D78, the trot was still the first maker. Its stride was cut to 0.70, 0.52 and 0.56 of what it asked for (dog,
+  horse, pig), because a swinging paw was held out over its landing spot before the body had got there; it landed on a wrist folded 24 to 42 degrees; and the
+  body was highest just after a landing, not in the air. Every skin is fitted to the walk and the trot, so the trot shapes the walk's skin too.
+- **What:** `stages/edit/trot.py`, built as `walk.py` is, one set of numbers by plan and size. `walk.poses` (the skin, the inside parts) and the animate step use it. The old
+  maker is gone from `motion.py`.
+- **The bounce is worked out, not picked** (`bounce`): from gravity, the cycle's time and the share of it a foot is down (0.38), with a half sine of push while a pair is down and a free fall
+  while none is.
+- **A paw is over its spot just as it lands.** With that the whole stride fits all three: 1.8 times the hip height for paws, 1.65 for hooves.
+- **Fore legs led by the upper arm on a straight wrist**, as in the walk (`ARM`, `FOLD`). The tables both gaits share now have a row for each; the walk's rows and its keys are the same to the last bit.
+- **The paw's height has a flat top** (`LIFT`), so all four are clear of the ground in the air without a higher peak, which would fold elbow and stifle further.
+- **A longer moment in the air than a real horse's** (about 12% of the cycle, twice; published 2 to 9), so that it is seen. The stride, the lift and the upper arm's curve are picks by eye.
+- **Measured** on the saved files, the skin made again but not tuned, before to now:
+
+  | trot | dog | horse | pig |
+  |---|---|---|---|
+  | stride, hip heights | 1.47 to 1.80 | 1.09 to 1.65 | 1.17 to 1.65 |
+  | no foot down, % of the cycle | 12 to 22 | 6 to 20 | 11 to 21 |
+  | hips' rise, % of hip height | 3.5 to 7.6 | 3.5 to 6.1 | 3.1 to 6.8 |
+  | wrist at landing, worse side, degrees | 32 to 1 | 42 to 0 | 33 to 1 |
+  | tightest elbow, degrees | 82 to 72 | 86 to 93 | 80 to 73 |
+  | bad skin, mean % | 3.41 to 3.32 | 2.11 to 1.74 | 2.97 to 2.37 |
+  | the same in the walk | 0.93 to 0.85 | 0.45 to 0.46 | 0.99 to 1.03 |
+
+- **Known limits:** the dog's and the pig's elbows fold further than before, and their hind legs differ 11 and 12 degrees left to right, as in the walk. A horse's tail is held out a little so that
+  it stays off the ground, which stretches the skin at its root. An animal of 0.2 m has few keys in a cycle, so its feet turn far between two. Judged from stills, not
+  watched playing.
+
 ## Open (not decided)
 
 - **Triangle count per asset class.** Settled for six kinds by D34; a finer split (a small prop against a large one) is open.

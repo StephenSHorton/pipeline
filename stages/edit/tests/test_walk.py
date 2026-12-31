@@ -18,6 +18,7 @@ import pack  # noqa: E402
 import quat as Q  # noqa: E402
 import rigging as RG  # noqa: E402
 import textured as TX  # noqa: E402
+import trot as TR  # noqa: E402
 import walk as WK  # noqa: E402
 from driver import Worker  # noqa: E402
 from glb import GLB  # noqa: E402
@@ -206,7 +207,7 @@ def thigh_of(sk, P, side="l"):
 
 def made_gait(sk, gait, plan):
     rig = MO.Rig(sk, 1.0, {}, 1.0)
-    c = WK.walk(rig, plan=plan) if gait == "Walk" else MO.gait(rig, gait, plan=plan)
+    c = WK.walk(rig, plan=plan) if gait == "Walk" else TR.trot(rig, plan)
     return rig, c, MO.fk(sk, c.local, c.hips_t)[0]
 
 
@@ -228,12 +229,11 @@ def test_the_thigh_swings_as_published(made, tmp_path, gait, off):
     _, m, sk = skeleton(made, tmp_path)
     rig, c, P = made_gait(sk, gait, "digitigrade")
     F = len(P) - 1
-    duty = WK.DUTY["back"] if gait == "Walk" else MO.GAITS[gait]["duty"]
+    duty = (WK if gait == "Walk" else TR).DUTY["back"]
     lean = thigh_of(sk, P)
     u, down, sw = MO.cycle(gait, "back_l", F, duty)
     want = np.degrees(MO.thigh_lean(rig, "back_l", F, gait, duty, "digitigrade"))
     assert np.abs(lean - want)[(sw > 0.35) & (sw < 0.8)].max() < off
-    # one frame is 0.07 of a trot's swing here: 0.71 with the trot at 23 frames, 0.65 at the 24 the lower shoulder gives it
     assert sw[np.argmax(lean)] > 0.64 or down[np.argmax(lean)]
     toe = P[:, sk.ix("back_toe_l")][down & (u < duty * 0.7)]
     assert np.ptp(toe[:, 1]) < 1e-3, "a paw that is down stays down"
@@ -246,18 +246,18 @@ def corner(a, b, c):
 
 @pytest.mark.parametrize("gait", ["Walk", "Trot"])
 def test_a_hoof_lands_on_an_open_hock(made, tmp_path, gait):
-    """As it lands and while it bears weight the hock keeps to a walking horse's range (134 to 170), so the hoof is not reached
-    far ahead of a folded hock."""
+    """As it lands and while it bears weight the hock keeps to a walking horse's range (134 to 170; the trot lets it give a
+    little more), so the hoof is not reached far ahead of a folded hock."""
     _, m, sk = skeleton(made, tmp_path)
     for z in "lr":                       # this animal stands on posts: give it a hind leg with an angle to fold
         sk.pos[sk.ix(f"back_foot_{z}")][2] -= 0.06
         sk.tip[sk.ix(f"back_shin_{z}")][2] -= 0.06
     _, c, P = made_gait(sk, gait, "unguligrade")
-    duty = WK.DUTY["back"] if gait == "Walk" else MO.GAITS[gait]["duty"]
+    duty = (WK if gait == "Walk" else TR).DUTY["back"]
     for z in "lr":
         a = corner(*(P[:, sk.ix(f"back_{x}_{z}")] for x in ("shin", "foot", "toe")))
         u, down, sw = MO.cycle(gait, f"back_{z}", len(P) - 1, duty)
-        assert a[(down & (u < 0.7 * duty)) | (sw > 0.9)].min() > 134, (z, a.round())
+        assert a[(down & (u < 0.7 * duty)) | (sw > 0.9)].min() > (134 if gait == "Walk" else 122), (z, a.round())
 
 
 @pytest.mark.parametrize("plan", ["digitigrade", "unguligrade"])

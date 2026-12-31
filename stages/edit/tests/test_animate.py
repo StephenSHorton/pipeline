@@ -24,6 +24,7 @@ import run as R  # noqa: E402
 import skeleton as SK  # noqa: E402
 import skin as SKIN  # noqa: E402
 import views as VW  # noqa: E402
+import trot as TR  # noqa: E402
 import walk as WK  # noqa: E402
 
 
@@ -203,21 +204,10 @@ def test_froude_timing_slows_a_bigger_animal(parts):
     vb, pb, _ = MO.stride(big, MO.GAITS["Walk"])
     assert pb > ps * 1.5, "three times the size: a slower step (period ~ sqrt(size))"
     assert vs * ps == pytest.approx(vb * pb, rel=0.05), "in the file's own metres both strides are the same share of the body"
-    vt, pt, _ = MO.stride(small, MO.GAITS["Trot"])
-    assert pt < ps and MO.GAITS["Trot"]["duty"] < 0.5 < min(WK.DUTY.values())
+    assert TR.trot(small).info["period_s"] < ps and max(TR.DUTY.values()) < 0.5 < min(WK.DUTY.values())
 
 
-def test_principles_are_in_the_curves():
-    s = np.linspace(0, 1, 401)
-    back = 0.3
-    z = MO.swing_z(s, back)
-    assert z[0] == pytest.approx(0) and z[-1] == pytest.approx(1)
-    assert z.max() > 1.03, "the foot reaches past its landing spot (overshoot)"
-    dz = np.gradient(z, s)
-    assert dz[0] == pytest.approx(-back, abs=0.02) and dz[-1] == pytest.approx(-back, abs=0.05), \
-        "it leaves and lands moving back with the ground: still in the game"
-    y = MO.swing_y(s)
-    assert y[0] == 0 and y[-1] == pytest.approx(0) and np.gradient(y, s)[1] > 2, "off the ground at once"
+def test_a_keyed_curve_never_swings_past_its_keys():
     # keyed curves never swing past their keys: an overshoot is exactly as large as its key
     t = np.linspace(0, 1, 101)
     k = MO.keys(t, [(0, 0), (0.5, 1.1), (0.7, 1.0), (1, 1.0)])
@@ -261,7 +251,7 @@ def test_the_made_file_passes_its_checks(made):
     for c in ("Idle", "Bark", "Sit"):
         assert clips[c]["speed_m_per_s"] == 0
     info = doc["clips"]
-    assert info["Trot"]["crouch_share_of_hip"] <= 0.08 + 1e-9, "the body sinks at most 8% of hip height, where a leg reaches"
+    assert info["Trot"]["crouch_share_of_hip"] <= max(c["sink"] for c in TR.CARRY.values()) + TR.CROUCH + 1e-4
     assert info["Walk"]["crouch_share_of_hip"] <= max(c["sink"] for c in WK.CARRY.values()) + WK.CROUCH + 1e-4, "carried low, then dips at most CROUCH"
     assert info["Sit"]["body_tip_deg"] > 5 and info["Sit"]["depth"] > 0
 
@@ -335,9 +325,9 @@ def test_our_own_gaits_do_not_jerk_at_the_join(made):
 
 
 def test_the_trots_nod_runs_round_the_loop(parts):
-    """The head follows the shoulders a few keys late, also across the join: its last key is its first again."""
+    """The head gives a little to the bounce, also across the join: its last key is its first again."""
     m, b, sk = parts
-    c = MO.gait(MO.Rig(sk, 1.0, {}, 1.0), "Trot", plan=b.plan.name)
+    c = TR.trot(MO.Rig(sk, 1.0, {}, 1.0), b.plan.name)
     for bone in ("neck_1", "head"):
         q = c.local[:, sk.ix(bone)]
         step = np.array([np.linalg.norm(C.turn_of(x, y)) for x, y in zip(q, q[1:])])

@@ -29,6 +29,8 @@ from motion import X, Y
 
 BEND = {"digitigrade": 7.0, "unguligrade": 3.0}   # degrees, least to most, by body plan
 MOST_BEND = 15.0
+LOCKED = ("Feet are locked to the ground at this forward speed: move the model forward at speed_m_per_s "
+          "(file metres) while it plays.")
 NEEDS = ("root", "hips", "spine_1", "spine_2", "chest", "neck_1", "neck_2", "head", "front_shoulder_l", "front_shoulder_r")
 DUTY = {"front": 0.60, "back": 0.58}              # share of the cycle a paw is down
 STRIDE = 0.8       # the longest stride tried, as a share of Alexander's for this size (motion.stride)
@@ -99,9 +101,10 @@ def on_model(m, name="Walk", bend=None):
 def poses(m) -> list:
     """The walk and the trot this model's skeleton makes, as (joint places, turns) over one cycle: what its skin is made
     for (muscle.py). Needs weights only to tell how high each paw stands."""
+    import trot as TR
     sk, scale, sole, plan = _measured(m)
     out = []
-    for clip in (fitted(sk, scale, sole, BEND[plan], _hanging(m), plan=plan), MO.gait(MO.Rig(sk, scale, sole, 1.0), "Trot", plan=plan)):
+    for clip in (fitted(sk, scale, sole, BEND[plan], _hanging(m), plan=plan), TR.fitted(sk, scale, sole, _hanging(m), plan=plan)):
         Pw, Qw = MO.fk(sk, clip.local, clip.hips_t)
         out.append((Pw[:-1], Qw[:-1]))
     return out
@@ -109,19 +112,24 @@ def poses(m) -> list:
 
 def fitted(sk, scale: float, sole: dict, bend: float, tail: float, name: str = "Walk",
            plan: str = "digitigrade") -> MO.Clip:
-    """The walk with a stride worth the name. sole: how high each paw stands at rest. Every paw is set down on the
-    ground, but one that stands high on a short leg cannot get there and stride too: then each paw is set down only
-    part of the way, and the clip's info says in `notes` which paw stays up and by how much."""
+    """The walk with a stride worth the name. sole: how high each paw stands at rest."""
+    return settled(lambda s: walk(MO.Rig(sk, scale, s, 1.0), bend, tail, name, plan), sole, SHUFFLE)
+
+
+def settled(make, sole: dict, shuffle: float) -> MO.Clip:
+    """A gait made by `make` from how high each paw stands. Every paw is set down on the ground, but one that stands high on a
+    short leg cannot get there and stride too: then each paw is set down only part of the way, and the clip's info says in
+    `notes` which paw stays up and by how much. shuffle: the share of its stride a gait must keep."""
     for share in (1.0, 0.75, 0.5, 0.25, 0.0):
-        clip = walk(MO.Rig(sk, scale, {k: v * share for k, v in sole.items()}, 1.0), bend, tail, name, plan)
-        if clip.info["stride_cut"] >= SHUFFLE:
+        clip = make({k: v * share for k, v in sole.items()})
+        if clip.info["stride_cut"] >= shuffle:
             break
     notes = []
     if share < 1:
         up = {k: v * (1 - share) for k, v in sole.items() if v * (1 - share) > 0.002 * clip.info["hip_height_m"]}
         notes += [f"{k} stands high in the model and its leg is too short to reach the ground in a stride: it stays "
                   f"{v * 1000:.0f} mm up when it is down" for k, v in up.items()]
-    if clip.info["stride_cut"] < SHUFFLE:
+    if clip.info["stride_cut"] < shuffle:
         notes.append(f"the legs do not reach a normal stride: it was cut to {clip.info['stride_cut']:.0%}, a shuffle. "
                      "Look at the leg bones (look colour_by bone) and move one that is out of place with bone_set")
     clip.info["notes"] = notes
@@ -148,11 +156,15 @@ def _wave(ph, k, amp, peak):
     return amp * np.cos(2 * np.pi * k * (ph - peak))
 
 
+def stand(L) -> float:
+    """Where along the body a leg's stance is centred: mostly under its hip or shoulder joint, partly where the model stands it."""
+    return 0.3 * L["T"][2] + 0.7 * (L["R"][2] + L["T"][2] - L["A"][2])
+
+
 def _feet(rig, stride, F, carry):
     """Per leg over F + 1 keys: the toe joint's place, the foot's and the toe's turn, down or not, reaching or not."""
     h = rig.hip_h
     out = {k: {} for k in ("toe_at", "foot", "toe", "planted", "reaching")}
-    stand = lambda L: 0.3 * L["T"][2] + 0.7 * (L["R"][2] + L["T"][2] - L["A"][2])
     for leg, L in rig.legs.items():
         end = "front" if L["front"] else "back"
         pair = [rig.legs[f"{end}_{s}"] for s in "lr"]
@@ -205,6 +217,32 @@ def _body(rig, F, bend, tail, carry):
     return local, hips_t
 
 
+def toes_kept(rig, ft, asked, gait_name, duty):
+    """A fore toe that is curled keeps its place under a foot that was led (asked: the foot's turn before), and is its own again
+    before the paw nears the ground."""
+    for leg, L in rig.legs.items():
+        if L["front"]:
+            _, st, sw = MO.cycle(gait_name, leg, len(asked[leg]) - 1, duty)
+            ft["toe"][leg] = ft["toe"][leg] + np.where(st, 0.0, np.sin(np.pi * np.minimum(sw / 0.75, 1))) * (ft["foot"][leg] - asked[leg])
+
+
+def wrists_eased(rig, local, hips_t, ft, most):
+    """The legs set on their paws' paths; a wrist folded past `most` degrees has its foot's turn eased. (turns, reach)"""
+    before = local
+    for _ in range(6):
+        local, reach = rig.legs_ik(before.copy(), hips_t, ft["toe_at"], ft["foot"], ft["toe"])
+        worst = 0.0
+        for leg, L in rig.legs.items():
+            if L["front"]:
+                a = np.degrees(Q.angle(local[:, L["chain"][2]]))
+                worst = max(worst, float(a.max()))
+                s = np.where(ft["planted"][leg], 1.0, np.minimum(1.0, most / np.maximum(a, 1e-9)))
+                ft["foot"][leg] = ft["foot"][leg] * s
+        if worst <= most + 0.5:
+            break
+    return local, reach
+
+
 def walk(rig: MO.Rig, bend: float = BEND["digitigrade"], tail: float = 1.0, name: str = "Walk",
          plan: str = "digitigrade") -> MO.Clip:
     """bend: the back's, in degrees. plan: how it carries itself (CARRY). tail: how much of its sway the tail makes (a tail hanging on the hind legs: little)."""
@@ -226,34 +264,17 @@ def walk(rig: MO.Rig, bend: float = BEND["digitigrade"], tail: float = 1.0, name
         asked = ft["foot"]
         ft["foot"], drop = MO.led(rig, local, hips_t, ft["toe_at"], ft["foot"], ft["planted"], ft["reaching"], body_len,
                                   "Walk", DUTY["back"], plan, DUTY["front"])
-        # a curled toe keeps its place under a foot that was led, and is its own again before the paw nears the ground
-        for leg, L in rig.legs.items():
-            if L["front"]:
-                _, st, sw = MO.cycle("Walk", leg, F, DUTY["front"])
-                ft["toe"][leg] = ft["toe"][leg] + np.where(st, 0.0, np.sin(np.pi * np.minimum(sw / 0.75, 1))) * (ft["foot"][leg] - asked[leg])
+        toes_kept(rig, ft, asked, "Walk", DUTY["front"])
         short = drop.pop("short")
         dip = float(max(d.max() for d in drop.values()))
         if (dip <= CROUCH * h and short <= 0.002 * h) or attempt == 95:
             break
         k *= 0.98
     hips_t, local = MO.lowered(rig, local, hips_t, drop, body_len)
-    before = local
-    for _ in range(6):                                       # a wrist folded past WRIST has its foot's turn eased
-        local, reach = rig.legs_ik(before.copy(), hips_t, ft["toe_at"], ft["foot"], ft["toe"])
-        worst = 0.0
-        for leg, L in rig.legs.items():
-            if L["front"]:
-                a = np.degrees(Q.angle(local[:, L["chain"][2]]))
-                worst = max(worst, float(a.max()))
-                s = np.where(ft["planted"][leg], 1.0, np.minimum(1.0, WRIST / np.maximum(a, 1e-9)))
-                ft["foot"][leg] = ft["foot"][leg] * s
-        if worst <= WRIST + 0.5:
-            break
+    local, reach = wrists_eased(rig, local, hips_t, ft, WRIST)
     speed = stride * MO.GAIT_FPS / F
     extras = dict(loop=True, fps=MO.GAIT_FPS, frames=F, locomotion="in_place", speed_m_per_s=round(float(speed), 4),
-                  speed_at_real_height_m_per_s=round(float(speed * rig.scale), 4), gait="walk",
-                  note="Feet are locked to the ground at this forward speed: move the model forward at speed_m_per_s "
-                       "(file metres) while it plays.")
+                  speed_at_real_height_m_per_s=round(float(speed * rig.scale), 4), gait="walk", note=LOCKED)
     info = dict(hip_height_m=round(float(h), 4), period_s=round(F / MO.GAIT_FPS, 3), stride_m=round(float(stride), 4), stride_over_hip=round(float(stride / h), 3),
                 stride_cut=round(k / STRIDE, 3), back_bend_degrees=round(float(bend), 2), duty=DUTY,
                 crouch_share_of_hip=round(carry["sink"] + dip / h, 4), short_share_of_hip=round(float(short / h), 4),

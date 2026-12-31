@@ -5,8 +5,8 @@ feet locked to the ground by inverse kinematics, and springs on the tail and ear
 Timing comes from the animal's real size (its height in metres, docs/decisions.md D31) by dynamic similarity
 (R. McN. Alexander, "The gaits of bipedal and quadrupedal animals", 1984): animals of different sizes walk alike at
 the same Froude number Fr = v^2 / (g h), h the hip height, and their stride length follows lambda / h = 2.3 Fr^0.3.
-A walk is taken at Fr 0.2 and a trot at Fr 0.75; the walk is a lateral sequence (hind, fore on the same side, a
-quarter cycle apart), the trot diagonal pairs. Speeds are written into each clip's extras in the file's metres.
+A walk is taken at Fr 0.2, a trot comes to about 0.6; the walk is a lateral sequence (hind, fore on the same side, a
+quarter cycle apart), the trot diagonal pairs (walk.py, trot.py). Speeds are written into each clip's extras in the file's metres.
 
 Clips play in place: the model's root never moves, a planted foot slides backwards at exactly the clip's speed, so
 in the game, moved forward at extras.speed_m_per_s, the foot stays still on the ground.
@@ -56,13 +56,6 @@ def keys(t, pts, period=None):
 def smooth(x):
     x = np.clip(x, 0, 1)
     return x * x * (3 - 2 * x)
-
-
-def settle(s, k=10.0, w=14.0):
-    """The body's answer to a foot landing s seconds ago: a dip that overshoots a little and settles (a damped
-    spring), 0 before the landing."""
-    s = np.asarray(s, float)
-    return np.where(s >= 0, np.exp(-k * s) * np.sin(w * s), 0.0)
 
 
 # ---------------------------------------------------------------------------------------------- forward kinematics
@@ -174,12 +167,10 @@ class Rig:
 # ---------------------------------------------------------------------------------------------- gaits
 
 GAITS = {
-    # Froude number, duty factor (share of the cycle a foot is down), footfall phase per leg, swing lift (share of
-    # hip height), body bob (share of hip height), and the lowest body point after each footfall
-    # The walk itself is walk.py's; its speed and footfalls are kept here with the trot's
+    # when each foot comes down, as a share of the cycle, and the walk's Froude number. What else a gait is made of stands
+    # with its maker (walk.py, trot.py)
     "Walk": dict(fr=0.2, phase=dict(back_l=0.0, front_l=0.25, back_r=0.5, front_r=0.75)),
-    "Trot": dict(fr=0.75, duty=0.40, phase=dict(back_l=0.0, front_r=0.02, back_r=0.5, front_l=0.52), lift=0.14, bob=0.03,
-                 roll=2.0, yaw=1.0, nod=2.5, fold=0.85),
+    "Trot": dict(phase=dict(back_l=0.0, front_r=0.0, back_r=0.5, front_l=0.5)),
 }
 
 
@@ -203,20 +194,25 @@ THIGH = {("Walk", "digitigrade"): (44.0, 32.6, 21.4, 7.7, 2.4, 14.1, 32.0, 44.3)
 # what else a led hind leg keeps to, in degrees: how freely the thigh and the foot may leave their own curves, the least
 # the stifle closes to (the tightest published at a walk: dog 103, horse 134, pig 102), and the hock's least and most
 THIGH_GIVE, FOOT_GIVE = 3.0, 18.0
-STIFLE_LEAST = {"digitigrade": 103.0, "unguligrade": 112.0}
-HOCK = {"digitigrade": (100.0, 160.0), "unguligrade": (112.0, 165.0)}
+STIFLE_LEAST = {("Walk", "digitigrade"): 103.0, ("Walk", "unguligrade"): 112.0,
+                ("Trot", "digitigrade"): 88.0, ("Trot", "unguligrade"): 100.0}      # the tightest published at a trot: dog 88
+HOCK = {("Walk", "digitigrade"): (100.0, 160.0), ("Walk", "unguligrade"): (112.0, 165.0),
+        ("Trot", "digitigrade"): (88.0, 160.0), ("Trot", "unguligrade"): (95.0, 165.0)}
 # and its least while the foot is down, and over the last part of the swing before it: a hoof reached far ahead of a folded
 # hock looks sickle-hocked (a walking horse's hock keeps between 134 and 170: this is near the middle). The thigh makes up for it
-HOCK_DOWN = {"digitigrade": 100.0, "unguligrade": 150.0}
+HOCK_DOWN = {("Walk", "digitigrade"): 100.0, ("Walk", "unguligrade"): 150.0,
+             ("Trot", "digitigrade"): 100.0, ("Trot", "unguligrade"): 135.0}
 LAND_AT = (0.5, 0.85)      # of the swing: where that begins to hold, and holds fully
-# the walk's upper fore leg: how far it leans from where it stands, in degrees (+ : elbow forward), at the same eight moments.
+# the upper fore leg: how far it leans from where it stands, in degrees (+ : elbow forward), at the same eight moments.
 # On the ground a straight wrist settles most of it; the swing's half is what carries the leg's skin along. FOLD: how far the
 # wrist folds from its standing bend: not at all from landing until HEEL_UP (a standing fore leg is a straight post from elbow
 # to paw), a little by lift-off, then over the swing (share of it, degrees), straight again before it lands. Both
 # curves are picks, read on a dog, a horse and a pig: no published curve was followed
-ARM = {"Walk": (24.0, 13.0, 2.0, -13.0, -26.0, -34.0, -10.0, 24.0)}
+ARM = {"Walk": (24.0, 13.0, 2.0, -13.0, -26.0, -34.0, -10.0, 24.0),
+       "Trot": (20.0, 12.0, 4.0, -6.0, -14.0, -20.0, -2.0, 21.0)}
 HEEL_UP = 0.6              # of the stance
-FOLD = [(0, 22.0), (0.3, 52.0), (0.5, 48.0), (0.72, 22.0), (0.9, 2.0), (1, 0.0)]
+FOLD = {"Walk": [(0, 22.0), (0.3, 52.0), (0.5, 48.0), (0.72, 22.0), (0.9, 2.0), (1, 0.0)],
+        "Trot": [(0, 14.0), (0.32, 88.0), (0.53, 90.0), (0.78, 30.0), (0.92, 3.0), (1, 0.0)]}
 ARM_GIVE, FOLD_GIVE = 8.0, (5.0, 8.0)      # how freely each may leave its curve, in degrees; the wrist on the ground, in the swing
 
 
@@ -268,11 +264,12 @@ def lead_thighs(rig, local, hips_t, toe_at, foot, gait_name, duty, plan):
         stifle = np.degrees(corner(l1, l2, d))
         shin = v - l1 * np.stack([0 * lean, -np.cos(lean), np.sin(lean)], -1)
         hock = 180 - np.degrees(lean_of(T - A) - lean_of(shin))
-        low, high = HOCK[plan]
+        low, high = HOCK[gait_name, plan]
         _, down, sw = (x[:-1] for x in cycle(gait_name, leg, F, duty))
-        low = np.where(down, HOCK_DOWN[plan], low + (HOCK_DOWN[plan] - low) * smooth((sw - LAND_AT[0]) / (LAND_AT[1] - LAND_AT[0])))[:, None]
+        firm = HOCK_DOWN[gait_name, plan]
+        low = np.where(down, firm, low + (firm - low) * smooth((sw - LAND_AT[0]) / (LAND_AT[1] - LAND_AT[0])))[:, None]
         cost = ((np.degrees(lean - want[:, None]) / THIGH_GIVE) ** 2 + (np.degrees(tries - own[:, None]) / FOOT_GIVE) ** 2
-                + (np.maximum(STIFLE_LEAST[plan] - stifle, 0) / THIGH_GIVE) ** 2
+                + (np.maximum(STIFLE_LEAST[gait_name, plan] - stifle, 0) / THIGH_GIVE) ** 2
                 + ((np.maximum(low - hock, 0) + np.maximum(hock - high, 0)) / THIGH_GIVE) ** 2
                 + (np.maximum(far - leg_limit(rig, L), 0) / (0.002 * rig.hip_h)) ** 2)
         out[leg] = best_try(cost, tries)
@@ -282,9 +279,7 @@ def lead_thighs(rig, local, hips_t, toe_at, foot, gait_name, duty, plan):
 def lead_arms(rig, local, hips_t, toe_at, foot, gait_name, duty):
     """The feet's turns with the fore ones chosen so that the upper fore legs swing as ARM says and the wrists fold as FOLD
     says. As in lead_thighs the paw's path is not touched, and where the leg cannot do both, both give a little."""
-    if gait_name not in ARM:
-        return foot
-    F = len(hips_t) - 1
+    F, folded = len(hips_t) - 1, FOLD[gait_name]
     Pw, Qw = fk(rig.sk, local, hips_t)
     tries = np.radians(np.arange(-60.0, 95.0, 1.0))
     lean_of = lambda v: np.arctan2(v[..., 2], -v[..., 1])
@@ -309,7 +304,7 @@ def lead_arms(rig, local, hips_t, toe_at, foot, gait_name, duty):
         lean = lean_of(v) - corner(l1, d, l2)                                     # the elbow points back
         shin = v - l1 * np.stack([0 * lean, -np.cos(lean), np.sin(lean)], -1)
         bent = np.degrees(lean_of(shin) - lean_of(L["A"] - L["K"]) - (lean_of(T - A) - lean_of(L["T"] - L["A"])))   # + folded
-        fold = np.where(down, FOLD[0][1] * smooth((u / duty - HEEL_UP) / (1 - HEEL_UP)), keys(sw, FOLD))[:, None]
+        fold = np.where(down, folded[0][1] * smooth((u / duty - HEEL_UP) / (1 - HEEL_UP)), keys(sw, folded))[:, None]
         firm = np.where(down, 1.0, 1 - np.clip(np.minimum(sw, 1 - sw) / 0.2, 0, 1))[:, None]         # 1 on the ground
         give = FOLD_GIVE[1] + (FOLD_GIVE[0] - FOLD_GIVE[1]) * firm
         cost = ((np.degrees(lean - want[:, None]) / ARM_GIVE) ** 2 + ((bent - fold) / give) ** 2
@@ -357,28 +352,6 @@ def stride(rig: Rig, g: dict):
     frames = max(12, int(round(period * GAIT_FPS)))
     period = frames / GAIT_FPS
     return v_real / rig.scale, period, frames
-
-
-def swing_z(s, back, over=0.03, still=0.06):
-    """Where a swinging foot is along the stride, 0 (lift-off) to 1 (landing), over the swing s in 0..1. It leaves
-    and lands moving backwards as fast as the ground goes by in place (`back`, in strides per swing), so in the game it
-    is still at both ends. Over the ground (the game's frame) it eases from where it lifted to where it lands,
-    reaching a little past that spot (`over` of the way, overshoot) and settling back on it, and is done the last
-    `still` of the swing: the paw then comes straight down onto its spot, never skating as it touches. The
-    overshoot is a share of the stride."""
-    s = np.asarray(s, float)
-    u = np.clip(s / (1 - still), 0, 1)
-    ease = u ** 3 * (10 - 15 * u + 6 * u * u)
-    bump = u ** 4 * (1 - u) ** 2 / ((2 / 3) ** 4 * (1 / 3) ** 2)
-    return ease * (1 + back) + over * bump - back * s
-
-
-def swing_y(s):
-    """Swing height 0..1: the foot comes straight up off the ground (fast at first, so no toe is dragged forward),
-    is highest early, and comes down over the last half."""
-    s = np.asarray(s, float)
-    rise = 1 - (1 - np.clip(s / 0.3, 0, 1)) ** 2
-    return rise * smooth((1 - s) / 0.5)
 
 
 def leg_limit(rig: Rig, L) -> float:
@@ -439,102 +412,6 @@ def body_drop(rig: Rig, local, hips_t, toe_at, planted, body_len, fp=None, reach
             short = max(short, float(np.where(reaching[leg], d - (L["l1"] + L["l2"]), 0.0).max()))
     drop["short"] = short
     return drop
-
-
-def gait(rig: Rig, name: str, speed_scale: float = 1.0, crouch_budget: float = 0.08, plan: str = "digitigrade") -> Clip:
-    """A gait built from GAITS' numbers: the trot. The walk has its own maker (walk.py)."""
-    g = GAITS[name]
-    sk = rig.sk
-    v, period0, _ = stride(rig, g)
-    for attempt in range(24):
-        # a stride too long for these legs is cut, and the step quickens as it shortens (an animal hurries with
-        # shorter, quicker steps): the stride length goes with speed_scale, the period with its square root
-        F = max(12, int(round(period0 * np.sqrt(speed_scale) * GAIT_FPS)))
-        period = F / GAIT_FPS
-        t = np.arange(F + 1) / GAIT_FPS
-        vv = v * period0 * speed_scale / period
-        local, hips_t = rig.blank(F + 1)
-        toe_at, fp, tp, planted, reaching = {}, {}, {}, {}, {}
-        dips = {"front": np.zeros(F + 1), "back": np.zeros(F + 1)}
-        for leg, L in rig.legs.items():
-            u = np.mod(t / period - g["phase"][leg], 1.0)
-            st = u < g["duty"]
-            s_len = vv * period * g["duty"]
-            # the stride is centred mostly under the hip or shoulder joint (where a straight leg reaches farthest both
-            # ways), partly where the model stands its foot
-            z0 = 0.3 * L["T"][2] + 0.7 * (L["R"][2] + L["T"][2] - L["A"][2])
-            zs = np.where(st, z0 + s_len / 2 - (u / g["duty"]) * s_len, 0.0)
-            sw = np.clip((u - g["duty"]) / (1 - g["duty"]), 0, 1)
-            # the ground goes by at vv; over the swing that is vv * swing time, in strides
-            back = vv * period * (1 - g["duty"]) / max(s_len, 1e-9)
-            zw = z0 - s_len / 2 + s_len * swing_z(sw, back)
-            lift = g["lift"] * rig.hip_h
-            y = np.where(st, L["down"][1], L["down"][1] + lift * swing_y(sw))
-            p = np.stack([np.full(F + 1, L["T"][0]), y, np.where(st, zs, zw)], 1)
-            planted[leg] = st & (u < g["duty"] * 0.999)
-            reaching[leg] = ~st & (sw > 0.5)
-            # the paw peels at the end of the stance, anticipating the lift: it rolls over the tip of its toes (the
-            # tip stays where it is, the heel and the toe joint rise), and the wrist or hock bends first; in the swing
-            # the foot folds under and the toe curls, and both are straight again as it lands
-            roll = smooth((u / g["duty"] - 0.75) / 0.25) * st
-            toe_roll = 0.35 * np.where(st, roll, 1 - smooth(sw / 0.3))
-            tip = L["E"] - L["T"]
-            p = p + tip - Q.rot(Q.axis(X, toe_roll), tip)   # the toe joint rides up as the paw rolls on its tip
-            toe_at[leg] = p
-            fold = np.sin(np.pi * sw) ** 1.5 * (~st) * rig.fold * g["fold"] * (1.0 if L["front"] else -0.45)
-            fp[leg] = 0.15 * roll + np.where(st, 0, 0.15 * (1 - smooth(sw / 0.3))) + fold
-            tp[leg] = toe_roll - np.where(st, 0.0, 0.4 * np.sin(np.pi * np.clip(sw / 0.85, 0, 1)) ** 2)
-            land = np.mod(t / period - g["phase"][leg], 1.0) * period  # seconds since this foot landed
-            dips["front" if L["front"] else "back"] += settle(land) + settle(land + period)
-        # body: bob twice a cycle plus a settle after each footfall, a little roll towards the foot that is down,
-        # a little yaw, and the head nodding a beat behind the shoulders (follow through)
-        bob = g["bob"] * rig.hip_h
-        back_dy = -bob * dips["back"] / max(np.abs(dips["back"]).max(), 1e-9)
-        front_dy = -bob * dips["front"] / max(np.abs(dips["front"]).max(), 1e-9)
-        hips_t[:, 1] += back_dy
-        body_len = abs(sk.pos[sk.ix("chest")][2] - sk.pos[sk.ix("hips")][2])
-        pitch = np.arctan2(front_dy - back_dy, body_len)
-        turn(local, sk, "hips", Q.axis(X, -pitch))
-        ph = 2 * np.pi * t / period
-        roll = np.radians(g["roll"]) * np.sin(ph)
-        yaw = np.radians(g["yaw"]) * np.sin(ph + 0.5)
-        turn(local, sk, "hips", Q.axis(Z, roll))
-        turn(local, sk, "hips", Q.axis(Y, yaw))
-        turn(local, sk, "spine_2", Q.axis(Y, -yaw * 0.8))
-        turn(local, sk, "chest", Q.axis(Y, -yaw * 0.6))
-        turn(local, sk, "chest", Q.axis(X, pitch * 0.5))
-        lag = int(round(0.08 * GAIT_FPS))
-        nod = np.radians(g["nod"]) * front_dy[(np.arange(F + 1) - lag) % F] / max(bob, 1e-9)  # round the loop: its last key is its first
-        turn(local, sk, "neck_1", Q.axis(X, -nod * 0.6))
-        turn(local, sk, "head", Q.axis(X, nod * 0.9))
-        # the shoulder blades swing with the front legs (a horse's straight fore leg reaches by its shoulder, not
-        # its elbow): each turns the shoulder joint part of the way towards where its paw is along the stride
-        for leg, L in rig.legs.items():
-            if L["front"]:
-                sc = sk.ix("front_shoulder_" + leg[-1])
-                sc_len = float(np.linalg.norm(L["R"] - sk.pos[sc]))
-                dz = toe_at[leg][:, 2] - L["T"][2]
-                turn(local, sk, sk.names[sc], Q.axis(X, -blade_turn(name, plan, dz, sc_len)))
-        # reach: key by key, the hips and the shoulders come down as far as a planted leg there needs (a leg reaching
-        # forward or back is longer than one standing under its hip), so the body rides high mid-stance and low at
-        # the stride's ends, as a real one does; the stride is cut only past the crouch budget
-        fp, drop = led(rig, local, hips_t, toe_at, fp, planted, reaching, body_len, name, g["duty"], plan)
-        short = drop.pop("short")
-        if (max(d.max() for d in drop.values()) <= crouch_budget * rig.hip_h and short <= 0.002 * rig.hip_h) \
-                or attempt == 23:
-            break
-        speed_scale *= 0.93
-    hips_t, local = lowered(rig, local, hips_t, drop, body_len)
-    local, reach = rig.legs_ik(local, hips_t, toe_at, fp, tp)
-    extras = dict(loop=True, fps=GAIT_FPS, frames=F, locomotion="in_place", speed_m_per_s=round(float(vv), 4),
-                  speed_at_real_height_m_per_s=round(float(vv * rig.scale), 4), gait=name.lower(),
-                  note="Feet are locked to the ground at this forward speed: move the model forward at speed_m_per_s "
-                       "(file metres) while it plays.")
-    info = dict(period_s=round(period, 3), froude=g["fr"], duty=g["duty"], speed_scale=round(speed_scale, 3),
-                crouch_m=round(float(max(d.max() for d in drop.values())), 4),
-                crouch_share_of_hip=round(float(max(d.max() for d in drop.values())) / rig.hip_h, 4),
-                max_reach={k: round(float(r.max()), 3) for k, r in reach.items()})
-    return Clip(name, GAIT_FPS, local, hips_t, extras, planted, info)
 
 
 # ---------------------------------------------------------------------------------------------- standing clips
