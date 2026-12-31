@@ -2313,6 +2313,23 @@ Decided 2026-12-31.
   it stays off the ground, which stretches the skin at its root. An animal of 0.2 m has few keys in a cycle, so its feet turn far between two. Judged from stills, not
   watched playing.
 
+### D82. `trot` is a command beside `walk`
+
+Decided 2026-12-31.
+
+- **Problem:** only the command-line step made a trot, so a model edited in the app could have a walk and nothing faster.
+- **What:** the edit command `trot` (D81's maker) for a four-legged rig from `rig_auto`, made and remade as `walk` is, with a `name` and no other argument. A figure on two legs is
+  refused, with why. Its answer, and now the walk's too, gives the speed twice: in the file's metres, and for a model shown at its real height, as the engine exports are.
+- **A clip says its gait** (`gait`: `walk` or `trot`, in the session and in the saved clip's extras). The inside parts read it: a clip that is a walk or a trot stands for the skeleton's own, each on
+  its own. Before, any clip that moved in place stood for the walk. A clip without the word is taken for a walk.
+- **`check_motion` knows a trot.** Three rows more, warnings only: `in_air`, `pairs` and `landing` (the limits are in `check.py`; docs/edit-worker.md lists them). A fore foot may fold to 107 degrees from
+  rest, as far as the maker lets it. Everything else is judged as in a walk. The three trots made before D81 fail two of the new rows each (`landing`: 22 to 35 degrees; `in_air`: the body rises 2.6 to
+  3.0% of hip height); the new ones pass all three. The rows see the beat, not the beauty.
+- **Exports:** nothing assumed one clip or the name Walk. The master with its inside parts and the files for Unreal, Roblox and s&box carry both clips; a test takes two through all of them, with each
+  exporter's own checks. None was opened in an engine.
+- **`frames`** draws the whole animal for a clip that goes somewhere. It zoomed in on the legs of a walk and cut a horse's nose off.
+- **Known limit:** the engine files are grown to real height, but the speed in a clip's extras stays in the master's metres, for the walk as well. Use `speed_at_real_height_m_per_s` from the answer.
+
 ## Open (not decided)
 
 - **Triangle count per asset class.** Settled for six kinds by D34; a finer split (a small prop against a large one) is open.

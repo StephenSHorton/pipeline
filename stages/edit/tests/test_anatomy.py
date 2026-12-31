@@ -163,6 +163,21 @@ def test_however_many_clips_the_moments_are_capped(made, monkeypatch):
         assert sum(n) <= most and min(n) >= 1 and list(clips) == names and names[-1] == "its own trot"
 
 
+def test_a_gait_that_is_there_stands_for_its_own(made, monkeypatch):
+    """However many other clips there are, the walk and the trot are among what the parts are fitted to, each once."""
+    m = copy.deepcopy(made[1])
+    walk = m.clips[0]
+    trot = {**walk, "name": "Fast", "gait": "trot"}
+    names = lambda *clips: (setattr(m, "clips", list(clips)), AN._poses(m)[1])[1]
+    assert names(walk, trot) == ["Walk", "Fast"] and names(trot) == ["Fast", "its own walk"]
+    old = {k: v for k, v in walk.items() if k != "gait"}         # made before a clip said its gait
+    assert names(old) == ["Walk", "its own trot"]
+    monkeypatch.setattr(AN, "MOMENTS", 5)
+    other = [{**walk, "name": f"clip_{i}", "locomotion": "stationary"} for i in range(9)]
+    got = names(*other[:4], walk, trot, *other[4:])
+    assert len(got) == 5 and {"Walk", "Fast"} <= set(got)
+
+
 def test_a_clip_nothing_fits_does_not_make_it_run_on(made, monkeypatch):
     monkeypatch.setattr(AN, "MOMENTS", 6)
     monkeypatch.setattr(AN, "LOOKS", 1)

@@ -267,6 +267,7 @@ def glb_bytes(m: Model, clip_names: list[str] | None = None, inside: bool = Fals
                           "extras": {"loop": bool(c["loop"]), "fps": int(c["fps"]), "frames": int(len(times) - 1),
                                      "seconds": float(c["seconds"]), "locomotion": c.get("locomotion", "stationary"),
                                      "speed_m_per_s": float(c.get("speed_m_per_s", 0.0)),
+                                     **({"gait": c["gait"]} if c.get("gait") else {}),
                                      "made_by": "edit session keys"}})
         if anims:
             J["animations"] = anims

@@ -177,7 +177,7 @@ def keyed(sk, clip) -> dict:
     for i, k in enumerate("xyz"):
         ch.setdefault("hips", {})[k] = [[tt, round(float(v), 6), "linear"] for tt, v in zip(t, move[:, i])]
     return {"name": clip.name, "seconds": F / clip.fps, "fps": clip.fps, "loop": True, "channels": ch,
-            "locomotion": clip.extras["locomotion"], "speed_m_per_s": clip.extras["speed_m_per_s"]}
+            **{k: clip.extras[k] for k in ("locomotion", "speed_m_per_s", "gait") if k in clip.extras}}
 
 
 def clip_of(m, name: str) -> dict:
