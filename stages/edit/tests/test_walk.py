@@ -317,6 +317,14 @@ def test_a_high_paw_keeps_the_stride_and_is_named(made, tmp_path):
     assert len(c.info["notes"]) == 1 and c.info["notes"][0].startswith("front_l stands high")
 
 
+def test_a_leg_asked_too_far_is_named():
+    """The bones of a leg in the wrong place: the answer says which leg, and says nothing of legs that reach."""
+    clip = lambda reach: MO.Clip("Trot", 60, None, None, {}, {}, dict(hip_height_m=1.0, stride_cut=1.0, max_reach=reach))
+    said = WK.settled(lambda s: clip({"front_l": 0.98, "back_l": 1.018}), {}, 0.7).info["notes"]
+    assert len(said) == 1 and said[0].startswith("back_l would have to be longer") and "101.8%" in said[0]
+    assert WK.settled(lambda s: clip({"front_l": 0.98, "back_l": 1.002}), {}, 0.7).info["notes"] == []
+
+
 def test_a_bone_added_by_hand(made, tmp_path):
     """In the trunk it changes nothing; inside a leg, or above the hips, it is refused by name."""
     w, _, _ = skeleton(made, tmp_path)

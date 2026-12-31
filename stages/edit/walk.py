@@ -43,6 +43,7 @@ CARRY = {"digitigrade": dict(front=0.12, back=0.09, sink=0.046, behind=0.06, lag
 FRONT_BACK = 0.077  # of hip height: the fore paws' stance is centred this much further back
 CROUCH = 0.05      # of hip height: the most the body may dip below that before the stride is cut
 SHUFFLE = 0.6      # a stride cut below this share of STRIDE is no walk
+TOO_FAR = 1.01     # of its length: a leg asked to reach further is told in the notes, as its bones are likely in the wrong place
 DOWN = 0.94        # of the swing: the paw is over its spot by then, and comes straight down
 WRIST = 80.0       # degrees: the most a fore foot folds from rest
 # the foot's and the toe's turn over the swing, degrees (+ : heel up, toe curled under), from lift-off (0) to landing
@@ -132,6 +133,10 @@ def settled(make, sole: dict, shuffle: float) -> MO.Clip:
     if clip.info["stride_cut"] < shuffle:
         notes.append(f"the legs do not reach a normal stride: it was cut to {clip.info['stride_cut']:.0%}, a shuffle. "
                      "Look at the leg bones (look colour_by bone) and move one that is out of place with bone_set")
+    far = {k: v for k, v in clip.info["max_reach"].items() if v > TOO_FAR}
+    if far:
+        notes.append(f"{', '.join(far)} would have to be longer than it is to follow its path ({max(far.values()):.1%} of its length): "
+                     "its foot may miss the ground or go into it. Look at the leg bones (look colour_by bone) and move one that is out of place with bone_set")
     clip.info["notes"] = notes
     return clip
 

@@ -4,7 +4,7 @@ Two beats a cycle: a hind foot and the fore foot across from it come down togeth
 no foot is down at all. The left and right sides do the same thing half a cycle apart. As in walk.py, lengths are shares
 of the hip height h, times are shares of the cycle or of the swing, and the paws' paths come first:
 
-  - the stride and its time go with the size alone (STRIDE, PERIOD), so animals of all sizes trot alike. A foot is down for
+  - the stride and its time go with the size alone (STRIDE, PERIOD), so animals of all sizes trot alike (but see LEAST). A foot is down for
     a little over a third of the time: over the ground it covers then the legs reach no further than in the walk, and the
     rest of the long stride goes by while the foot is in the air
   - the body's rise and fall is not picked but follows from that (`bounce`): the legs push it up as a spring does, a
@@ -31,7 +31,8 @@ from motion import X, Y
 
 STRIDE = {"digitigrade": 1.8, "unguligrade": 1.65}     # of hip height: how far one cycle goes
 PERIOD = {"digitigrade": 2.35, "unguligrade": 2.1}      # one cycle's time, in units of the square root of h / g
-LEAST = 18         # keys: a very small animal's cycle would be over in so few that its paws jump from one to the next
+LEAST = 18         # keys: a very small animal's cycle would be over in so few that its paws jump from one to the next. Held at this many,
+                   # an animal under about 0.3 m trots slower for its size (at 0.2 m a Froude number of about 0.4)
 DUTY = {"front": 0.38, "back": 0.38}                   # share of the cycle a paw is down
 # how each body plan carries itself, in shares of hip height, as walk.CARRY: how high a paw swings (front, back), how much
 # lower than standing the body is carried as a pair lands, and how much further back than the model stands them the hind

@@ -1247,7 +1247,8 @@ to see it, check_motion to check it (read `notes` first: it names a paw or a str
 replaces the clip of that name. A front foot and the hind foot across from it land and leave together, and twice a cycle no foot is down. `clip.speed_m_per_s` is how fast \
 the game must move the model, in the file's own metres, for the feet to stay still on the ground; it is saved in the file with the clip. `speed_at_real_height_m_per_s` is the same \
 for a model shown at its real height, as the exports for the engines are. Bounce and timing come from the asset's real height, so a small animal trots quicker. skin_auto makes the skin for this trot \
-too: a skin made by an older Pipeline was made for another, so run skin_auto again on one. Then: frames to see it, check_motion to check it (`in_air`, `pairs` and `landing` say whether it is a trot; \
+too: a skin made by an older Pipeline was made for another, so run skin_auto again on one. Walk and trot both start as the left hind foot lands: in a game play them at the same \
+share of the cycle and fade from one to the other, never start the second afresh. Then: frames to see it, check_motion to check it (`in_air`, `pairs` and `landing` say whether it is a trot; \
 read `notes` first: it names a paw or a stride that did not fit), keys to change one bone.")
             .changes().by_worker(),
         row("frames", "Animate", "One sheet of the posed, textured model through a clip",

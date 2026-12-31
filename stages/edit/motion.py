@@ -5,7 +5,7 @@ feet locked to the ground by inverse kinematics, and springs on the tail and ear
 Timing comes from the animal's real size (its height in metres, docs/decisions.md D31) by dynamic similarity
 (R. McN. Alexander, "The gaits of bipedal and quadrupedal animals", 1984): animals of different sizes walk alike at
 the same Froude number Fr = v^2 / (g h), h the hip height, and their stride length follows lambda / h = 2.3 Fr^0.3.
-A walk is taken at Fr 0.2, a trot comes to about 0.6; the walk is a lateral sequence (hind, fore on the same side, a
+A walk is taken at Fr 0.2, a trot comes to about 0.6 (less under 0.3 m: trot.LEAST); the walk is a lateral sequence (hind, fore on the same side, a
 quarter cycle apart), the trot diagonal pairs (walk.py, trot.py). Speeds are written into each clip's extras in the file's metres.
 
 Clips play in place: the model's root never moves, a planted foot slides backwards at exactly the clip's speed, so
@@ -184,18 +184,18 @@ BLADE = {("Walk", "digitigrade"): (0.3, -0.2, 0.1), ("Walk", "unguligrade"): (0.
 # how the thigh swings through the stride, by gait and body plan: its lean in degrees (+ : knee ahead of the hip) at
 # landing, a quarter, half and three quarters of the stance, and at lift-off and the same quarters of the swing.
 # Paws: a Whippet, X-ray based (Fischer and others 2018, table 1, PMC6242825). Hooves: no full curve is published in the open,
-# so these are keys with a horse's range (25 to 30 at a walk, 33 at a trot) and its turning points: most back as the foot
-# leaves, most forward shortly before it lands (Hodson and others 2001, doi 10.2746/042516401776767485); their leans
-# are told from the animal's own standing thigh
+# so these are keys: 27 degrees of swing at a walk (D60 has 25 to 30 as published) and 33 at a trot, a pick: no source was
+# found for it. The turning points are a walking horse's: most back as the foot leaves, most forward shortly before it lands (Hodson
+# and others 2001, a walk only, doi 10.2746/042516401776767485). Their leans are told from the animal's own standing thigh
 THIGH = {("Walk", "digitigrade"): (44.0, 32.6, 21.4, 7.7, 2.4, 14.1, 32.0, 44.3),
          ("Trot", "digitigrade"): (43.7, 35.1, 26.2, 15.1, 1.5, 1.0, 31.6, 51.3),
          ("Walk", "unguligrade"): (15.0, 8.0, 0.0, -7.5, -12.0, -7.0, 6.0, 14.5),
          ("Trot", "unguligrade"): (15.0, 9.0, 1.0, -8.0, -15.0, -14.0, 5.0, 18.0)}
 # what else a led hind leg keeps to, in degrees: how freely the thigh and the foot may leave their own curves, the least
-# the stifle closes to (the tightest published at a walk: dog 103, horse 134, pig 102), and the hock's least and most
+# the stifle closes to (published at a walk: a Whippet 103, a French bulldog 93, horse 134, pig 102), and the hock's least and most
 THIGH_GIVE, FOOT_GIVE = 3.0, 18.0
 STIFLE_LEAST = {("Walk", "digitigrade"): 103.0, ("Walk", "unguligrade"): 112.0,
-                ("Trot", "digitigrade"): 88.0, ("Trot", "unguligrade"): 100.0}      # the tightest published at a trot: dog 88
+                ("Trot", "digitigrade"): 88.0, ("Trot", "unguligrade"): 100.0}      # published at a trot: a Whippet 88, a French bulldog 71
 HOCK = {("Walk", "digitigrade"): (100.0, 160.0), ("Walk", "unguligrade"): (112.0, 165.0),
         ("Trot", "digitigrade"): (88.0, 160.0), ("Trot", "unguligrade"): (95.0, 165.0)}
 # and its least while the foot is down, and over the last part of the swing before it: a hoof reached far ahead of a folded

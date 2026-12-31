@@ -2301,8 +2301,8 @@ Decided 2026-12-31. The skin made for it is D82, the command D83. The numbers he
   - The trunk stays level, the head is quiet, the tail rides a little behind the bounce.
 - **The walk is the same:** every key of it to the last bit, and no bone of it moved in the saved files. Its skin is better in the mean on all three (D82).
 - **Sources:** dogs' stance share, hind joint angles and the thigh's curve, Fischer and others 2018 (doi 10.1038/s41598-018-34310-0); dogs' fore leg joints at the walk and trot (doi 10.17221/178/2019-VETMED);
-  horses' cycle time, moment in the air and withers' rise (doi 10.3390/ani12213053); horses' stance share, collected (doi 10.3390/ani9100763); a horse's thigh swing (Hodson and others 2001,
-  doi 10.2746/042516401776767485). No open curve of a pig's trot was found: its angles are the hooved ones. The stride, the lift, the upper arm's curve and the time of a paws' cycle are picks by eye.
+  horses' cycle time, moment in the air and withers' rise (doi 10.3390/ani12213053); horses' stance share, collected (doi 10.3390/ani9100763). When a hooved thigh is most forward and most back is a walking horse's
+  (Hodson and others 2001, a walk only, doi 10.2746/042516401776767485); how far it swings in a trot, 33 degrees in `THIGH`, is a pick with no source. No open curve of a pig's trot was found: its angles are the hooved ones. The stride, the lift, the upper arm's curve and the time of a paws' cycle are picks by eye.
 - **Longer in the air than a real horse** (about 10% of the cycle, twice; published 2 to 9), so that it is seen.
 - **Measured** on the saved files, before to now:
 
@@ -2335,10 +2335,21 @@ Decided 2026-12-31. The skin made for it is D82, the command D83. The numbers he
   a higher peak of the swing (tighter elbows and stifles); a hind toe that keeps its own curve under the led foot (it pinches the skin, D82).
 - **Known limits:**
   - The dog's and the pig's elbows, and every stifle and hock, fold further than before. The skin inside those elbows is squashed to 0.36 to 0.41.
+  - **The dog's elbow folds much tighter than a real one's:** 72 degrees in the swing; eleven real dogs have a median of 110 and 117 (left, right), the tightest of them 78 (table 2 of doi 10.17221/178/2019-VETMED). Its walk
+    closes to 86 to 88. A wrist that folds less does not help, it folds the elbow further (`FOLD` at 77 degrees: dog 71, horse 87, pig 70); one that folds 100 gains 1 to 6 degrees and turns the foot faster. A paw swung
+    lower (0.08) gains 4 to 6, but the fore paws already swing low.
+  - **The fore legs give under the load.** They land straight, then the elbow closes while the foot is down: dog 153 and 157 to 115 and 111 degrees, horse 154 to 124, pig 152 and 156 to 117 and 110. The leg gets 15 to 17%, 9% and 12 to 15% shorter (the old trot 11 to 12, 6 and 8 to 10); real dogs'
+    elbows stay near 150 (the same table). The wrist does not fold. It reads as a deep, soft step. It comes from the long reach on these legs: a body carried higher, a longer time down and a quicker
+    cycle each gained 5 degrees or less, and some of them cost stride.
+  - The dog's fore legs, and the pig's right one, work mostly ahead of the body: the dog's lean 24 to 26 degrees ahead at landing and only 3 to 6 behind at lift-off. Its walk does the same. Feet set down further back (`before` 0.10) gain 2 degrees and land the leg 4 to 5 less straight.
+  - The fore paws swing lower than in the walk (8 to 9% of hip height at the highest, 11 to 13 in the walk), the hind paws higher.
+  - The horse's thigh swings 47 to 51 degrees where `THIGH` asks for 33, because the stride is long.
+  - The head does not turn at all, it only rides up and down with the body. Next to the nodding walk it may look stiff.
   - Bad skin is two to three times that of the walk on the horse and the pig and five times on the dog, whose walk gained more than its trot.
   - The dog's and the pig's hind legs differ 11 and 12 degrees left to right, as in the walk. Rigged feet that stand unevenly are the likely reason; it was not traced.
   - A horse's tail is held out a little so that it stays off the ground, and hangs straight in the walk: 15 degrees between the two. Hind legs still pass through it (D78).
-  - An animal of 0.2 m has few keys in a cycle, so its feet turn up to 29 degrees from one to the next.
+  - Under about 0.3 m the cycle is held at 18 keys (`LEAST`): the animal trots slower for its size (at 0.2 m a Froude number of about 0.4, against 0.6), and its feet turn up to 33 degrees from one key to the next.
+  - Bones in the wrong place make a broken gait. An answer's `notes` now name a leg asked to reach past 101% of its length, in the walk too; other faults only show in `check_motion`.
   - Settled on three animals and the made-up one, from stills and numbers, not watched playing. Animals skinned before this need `skin_auto`, `walk`, `trot` and their inside parts made again.
 
 ### D82. The skin fits the new trot: a tail's root is fitted too, and one buried place no longer stops a mend
