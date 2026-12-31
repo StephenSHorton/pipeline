@@ -2202,8 +2202,15 @@ Decided 2026-12-30.
   paint hardly move. Where they would, and only for the thinnest, the edge gets a corner where the height stands on it, so that the height is an edge, which the fit
   does hold. No corner is moved. The head is left alone.
 - **What the fit still leaves is mended, a few spots at a time** (`muscle_mend.py`). From the worst triangle on, weight is moved between bones at its corners and the spots
-  next to them, for as long as the triangles there gain together. No mend may spoil a neighbour, pull an edge past 1.8 times its length (`EDGE`), or put skin into the body in the walk or
-  the trot. Each is kept or taken back by itself.
+  next to them, for as long as the triangles there gain together. No mend may take a neighbour past 2 times its width or under half of it, or one that is already past that more than a tenth
+  further (`WALL`, `SLACK`), pull an edge past 1.8 times its length (`EDGE`), or put skin into the body in the walk or the trot. Each is kept or taken back by itself.
+- **And no mend may dent the skin** (`BENT`): in no pose may it turn the skin along an edge more than 12 degrees further from how it lies at rest than it was turned there before. The first version had no such
+  limit. It hollowed the horse's chest for a fifth of every step and put a kink in the dog's right hind foot, both smooth before, and every number called that a gain: a triangle can keep its width in a dent. It
+  was found by looking. The limit costs little: bad skin in the walk 0.82, 0.61 and 1.05% without it, 0.98, 0.64 and 1.01% now. Counted from rest instead of from before the mend, it stopped nearly all mending at
+  12 degrees and let dents of 25 through at 30.
+- **The skin of an upper fore leg stays with the leg** (D62) through the mends (`TIED`): it slipped 2 to 3 hundredths more after them on the made-up animal, now half a hundredth.
+- **The splits stop at the most triangles the muscle is made for** (`MOST` in `muscle.py`, 4,000). Without that a horse of 3,998 went to 4,054 and lost its muscle altogether. Turning adds none and goes on. What is thin is looked for
+  again on the new mesh until nothing is found, so that a second `skin_auto` does not change the mesh under the inside parts.
 - **A ruined triangle is counted, all over the body** (`muscle_geom.ruined`): ever under 0.35 of its rest width or over 2 times it, whatever its edges do. `skin_auto` gives
   how many there are with the first weights and now, and refuses a skin with more than the first weights had. `check_motion` has a row, `triangles`: one is enough
   for a warning, with the bone, the size and the time. Triangles lower at rest than 1% of the model's height are left out of this count, as too small to see. The measurements below leave out none.
@@ -2211,32 +2218,34 @@ Decided 2026-12-30.
 
   | the named places, smallest to largest stretch | before D78 | D78 | now |
   |---|---|---|---|
-  | horse, right elbow, outer side, walk | 0.26 to 1.13 | 0.07 to 1.59 | 0.64 to 1.22 |
-  | the same, trot | 0.09 to 1.59 | 0.08 to 1.89 | 0.56 to 1.39 |
-  | pig, belly behind the left front leg, walk | 0.76 to 1.43 | 0.43 to 2.66 | 0.58 to 1.59 |
-  | the same, trot | 0.60 to 1.51 | 0.25 to 3.43 | 0.46 to 1.57 |
-  | pig, left front toes, walk | 0.48 to 1.69 | 0.29 to 1.79 | 0.85 to 1.15 |
-  | pig, under the hips, walk | 0.53 to 1.40 | 0.35 to 1.56 | 0.75 to 1.30 |
+  | horse, right elbow, outer side, walk | 0.26 to 1.13 | 0.07 to 1.59 | 0.64 to 1.24 |
+  | the same, trot | 0.09 to 1.59 | 0.08 to 1.89 | 0.54 to 1.41 |
+  | pig, belly behind the left front leg, walk | 0.76 to 1.43 | 0.43 to 2.66 | 0.63 to 1.63 |
+  | the same, trot | 0.60 to 1.51 | 0.25 to 3.43 | 0.48 to 1.83 |
+  | pig, left front toes, walk | 0.48 to 1.69 | 0.29 to 1.79 | 0.84 to 1.16 |
+  | pig, under the hips, walk | 0.53 to 1.40 | 0.35 to 1.56 | 0.75 to 1.19 |
 
   | the whole body: dog, horse, pig | before D78 | D78 | now |
   |---|---|---|---|
   | triangles ever under 0.35, walk | 3, 9, 10 | 1, 2, 3 | 0, 0, 0 |
-  | triangles ever over 2 times, walk | 1, 3, 7 | 0, 1, 3 | 0, 1, 1 |
-  | bad skin, mean %, walk | 1.89, 1.36, 1.67 | 1.24, 0.94, 1.41 | 0.82, 0.61, 1.05 |
+  | triangles ever over 2 times, walk | 1, 3, 7 | 0, 1, 3 | 1, 0, 1 |
+  | bad skin, mean %, walk | 1.89, 1.36, 1.67 | 1.24, 0.94, 1.41 | 0.98, 0.64, 1.01 |
   | edges ever over 1.8 times, walk | 1, 1, 6 | 0, 0, 0 | 0, 0, 0 |
-  | edges ever over 1.5 times, walk | 8, 4, 16 | 3, 0, 8 | 3, 2, 13 |
+  | edges ever over 1.5 times, walk | 8, 4, 16 | 3, 0, 8 | 2, 1, 10 |
   | fore leg travel, % of height, walk | 3.9, 3.0, 4.6 | 4.0, 3.1, 4.9 | 4.0, 3.0, 5.0 |
-  | triangles ever under 0.35, trot | 21, 12, 17 | 10, 9, 11 | 2, 4, 4 |
-  | bad skin, mean %, trot | 4.51, 2.75, 4.04 | 3.80, 2.31, 3.27 | 3.32, 2.02, 2.97 |
+  | triangles ever under 0.35, trot | 21, 12, 17 | 10, 9, 11 | 4, 3, 5 |
+  | triangles ever over 2 times, trot | 19, 13, 13 | 5, 10, 7 | 5, 7, 8 |
+  | bad skin, mean %, trot | 4.51, 2.75, 4.04 | 3.80, 2.31, 3.27 | 3.35, 2.14, 2.92 |
   | edges ever over 1.8 times, trot | 13, 3, 9 | 3, 0, 8 | 3, 0, 9 |
 
   Bad skin was measured again here for all three, and comes out a little different from D78's own table.
   By eye the creases at the elbow and the belly are gone in close pictures. From a normal distance the animals look as they did with D78.
-- **Costs:** the triangle count rises by twice the edges split: 14 on the dog, 26 on the horse, 12 on the pig. The three animals take 63 to 95 processor seconds (46 to 65 with D78). The made-up animal of 3,980
-  triangles has none to turn or split and more bad ones (430) than are mended (150, `MOST`), and costs 325 (208 with D78), 268 by the clock on a busy Mac.
-- **Inside parts (D61)** were made again on the new skin: dog 153 parts (154 with D78: the block at its right elbow, which folds up on the new skin, is left out), horse 144 (143), pig 144. Of 5,000 random
-  places on them in each frame of the walk one is outside the skin on the dog, none on the horse and one on the pig, by 0.09% of the body's length at most. In the fixed poses 0.5%, 0.2% and 0.4% are, by up to
-  3.3%; that was not counted for D78.
+- **Costs:** the triangle count rises by twice the edges split: 14 on the dog, 30 on the horse, 12 on the pig. The three animals take 72 to 100 processor seconds (46 to 65 with D78). The made-up animal of 3,980
+  triangles has none to turn or split and more bad ones (430) than are mended (150, `MOST` in `muscle_mend.py`), and costs 220 to 290, the more the busier the Mac (208 with D78). A real horse brought to 3,998 triangles costs about 500, 377 by the clock,
+  and 1.3 GB; with D78's code it was 345 and as much memory, so the 1 GB written there was low for it. The app waits 1,200 seconds.
+- **Inside parts (D61)** were made again on the new skin: dog 154 parts (154 with D78), horse 144 (143), pig 144 (144): none is lost. Of 5,000 random
+  places on them in each frame of the walk none is outside the skin on any of the three. In the fixed poses 0.5%, 0.2% and 0.3% are, by up to
+  3.0%; that was not counted for D78.
 - **Tried and left out:**
   - Holding the height of a thin triangle inside the fit, as an edge is held. Alone it left the horse's elbow at 0.36 and the pig's belly as it was (0.37 to 2.56): the fit moves whole neighbourhoods, and these
     are single triangles. With the turned triangles it is the simpler pair, but gains less than mending.
@@ -2244,11 +2253,14 @@ Decided 2026-12-30.
   - Turning and splitting alone: every named place is mended by it, but the inner side of the horse's elbow stays at 0.10 in the trot, and a fold at the grazing pig's neck stays flat.
   - A mend without the limit on edges: 6 edges over 1.8 times on the dog's trot and 2 on the horse's. With the limit at 1.5 the inner side of the horse's elbow is not mended.
 - **Known limits:**
-  - The inner side of the horse's right elbow is better than with D78 but not as good as before it: 0.69 before, 0.38 with D78, 0.47 now in the walk; 0.61, 0.10 and 0.21 in the trot. It shows only from between the legs.
+  - The inner side of the horse's right elbow is better than with D78 but not as good as before it: 0.69 before, 0.38 with D78, 0.45 now in the walk; 0.61, 0.10 and 0.17 in the trot. It shows only from between the legs.
   - Edges over 1.5 times come back a little, most on the pig and in the trot. Single small triangles elsewhere are worse than before while more of them are better.
-  - `check_motion` still warns of one triangle on the horse and one on the pig in the walk. The trot and the fixed poses keep a few flat triangles.
+  - `check_motion` still warns of one triangle on the dog and one on the pig in the walk. The trot and the fixed poses keep a few flat triangles.
   - Sitting, eating and the other fixed poses are mended too, but skin may go into the body there a little more than before (`ROOM`). The deepest fold of the grazing pig is
-    8.1% of its height, 5.2% with D78 and 8.8% before it. It does not show in pictures from the side or the front.
+    8.4% of its height, 5.2% with D78 and 8.8% before it. It does not show in pictures from the side or the front.
+  - Some bends stay: up to 12 degrees new in a mend, a trace of the kink in the dog's right hind foot among them, and what the fit itself bends is neither held nor counted. No check sees a dent: `check_motion` and the count of ruined
+    triangles look at widths only. The grazing pig has one fold under its neck that goes flat, 0.01 of its width: 0.15 with D78, 0.05 before it.
+    Mends without the limit opened it to 0.17.
   - A skin is refused for ruined triangles only against its own first weights, which ruin many more. One as bad as D78's is told, not refused.
   - The dog's worst edge in the trot, at a front foot, is as it was.
   - The head's triangles are not turned or split. Settled on three animals and the made-up one, from stills and numbers, not watched playing. Animals skinned before this need `skin_auto`, `walk` and
