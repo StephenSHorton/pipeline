@@ -120,5 +120,11 @@ export function freeModel(p: Prepared) {
 }
 
 export function parseGlb(glb: ArrayBuffer): Promise<GLTF> {
-  return new Promise((res, rej) => new GLTFLoader().parse(glb.slice(0), "", res, (e) => rej(e)));
+  const loader = new GLTFLoader();
+  // an image bitmap is lost with the web view's graphics process, and its model comes back black: an image element is read again
+  loader.register((parser) => {
+    parser.textureLoader = new THREE.TextureLoader(parser.options.manager);
+    return { name: "PIPELINE_kept_images" };
+  });
+  return new Promise((res, rej) => loader.parse(glb.slice(0), "", res, (e) => rej(e)));
 }
