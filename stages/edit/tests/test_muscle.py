@@ -296,6 +296,7 @@ def test_skin_auto_mends_and_says_how_many(skinned):
     """This animal's skin is stairs, where few of the worst can be helped: that it is done and told, not how much it gains."""
     note = skinned[0]["leg_tops"]["mended"]
     assert 0 < note["still_bad"] < note["bad_triangles"] and "left_out" not in note, note
+    assert "eased" not in skinned[0]["leg_tops"]               # past MOVED triangles the big moves are not looked at, so nothing is eased for them
 
 
 def test_mends_that_spoil_the_skin_are_left_out_and_the_skin_is_kept(skinned, case, monkeypatch):

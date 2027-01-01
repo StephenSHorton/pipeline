@@ -7,7 +7,8 @@ blend comes nearest the skin over that tissue (muscle_fit.py), pushed clear of t
 chest and breast round it give way (docs/decisions.md D62). No single edge is left to take the whole stretch between a leg
 and the trunk, and the lower leg is fitted too, from its own bones (D78). A triangle that is ruined all the same is mended by
 itself (muscle_mend.py, D80). A few moments of the big ready-made moves (moves.py) are fitted to as well, lightly, and the skin of the neck, tail and
-ears where those tear it; the walk and the trot come first (D85). Nothing is added to the file: no bones, no shapes, nothing an engine must know about.
+ears where those tear it; the walk and the trot come first (D85). At last all weights move together on what those moves crush and draw out (muscle_ease.py, D87).
+Nothing is added to the file: no bones, no shapes, nothing an engine must know about.
 
 When the tissue cannot be made, does not settle, or gives a worse skin in the clips than the weights it began from (the
 fixed poses are fitted to but not judged), the plain rule is used: the outer skin of the thigh and upper fore leg goes with its bone and the rest relaxes round it; and when that is
@@ -23,7 +24,8 @@ import numpy as np
 import muscle_geom as G
 import muscle_poses as PO
 import muscle_tissue as TS
-from muscle_contact import Finder
+from muscle_contact import AT, Finder
+from muscle_ease import RATE, Ease, around
 from muscle_fit import Fit, blend
 from muscle_mend import Mend
 
@@ -57,6 +59,11 @@ FACE = (0.15, 0.6)   # nor the face: this far along the head's bone, and led by 
 PICKS = 12           # how many moments of the ready-made moves, those least like the walk, the trot and each other,
 BIG = 0.07           # and how much they count together, beside the walk's and the trot's 1 - FIXED and the fixed poses' FIXED: more helps them
                      # hardly at all, for the folds are what they are, and costs the trot
+RINGS = 2            # at the end all weights are eased together for those moves (muscle_ease.py): a spot may take the bones of the skin this many spots round it,
+RATES = (RATE, 0.02)     # first in steps this large, then, when that is no better than the skin there was, in these; then that skin is kept
+SAME = 0.05          # how much more of the skin the walk or the trot may leave badly stretched for it, as a share of what it was,
+UNDER = (0.1, 1.25)  # how much more skin may be buried in them (share of the height squared, in 1/10,000), and how many times as much where a tail lies
+                     # against the legs: it hangs there, and swings a little into them before this too; no picture shows a little more or less of that
 FIXED = 0.35         # how much the fixed poses count together, beside the clips
 MOST = 4000          # triangles: past this the time runs towards the twenty minutes the app waits (docs/decisions.md D62)
 MOVED = 2500         # and past this only the walk and the trot are fitted to: with the big moves 4,000 took thirteen minutes on a busy Mac
@@ -322,6 +329,74 @@ def mended(j: _Job, W, moves: bool = False) -> tuple[np.ndarray, dict]:
     return m.W, note
 
 
+def eased(j: _Job, W, clips, moves) -> tuple[np.ndarray, dict]:
+    """Those weights with every triangle's width looked after in all the clips at once (muscle_ease.py). The sole and the face stay as they are. They are
+    kept when the moves have fewer ruined triangles for it and the clips and the fixed poses lose nothing; `tried` says what was wrong with any that were not."""
+    m, sk = j.m, j.sk
+    sole, lower = (np.any([j.parts[leg] & (m.V[:, 1] < top * sk.pos[ch[i]][1]) for leg, ch in sk.legs.items()], 0) for i, top in ((3, STAND), (1, LOW)))
+    allow = around(m.T, W > 0.02, RINGS)
+    allow[:, ~sk.deform] = False
+    own, legs_own = W > 0.02, [i for ch in sk.legs.values() for i in ch]
+    soft = np.any([j.parts[k] for k in SOFT if k in j.parts] or [np.zeros(len(W), bool)], 0)
+    allow[np.ix_(soft, legs_own)] &= own[np.ix_(soft, legs_own)]                         # a tail or an ear beside a leg must not begin to walk with it,
+    for leg, ch in sk.legs.items():                                                      # nor one leg with another
+        others = [i for i in legs_own if i not in ch]
+        allow[np.ix_(j.parts[leg], others)] &= own[np.ix_(j.parts[leg], others)]
+    turned = lambda sets: [(P, G.quat_mat(q)) for P, q in sets]
+    sets = turned(clips), turned(moves), [(j.Pw[j.big[1]:], j.R[j.big[1]:])]
+    e = Ease(m.V, m.T, m.height, sk.pos, *sets, W, ~sole & ~_face(m.V, sk, W), allow, lower, j.arm, _core(j))
+    tail = (W[:, [i for i, x in enumerate(sk.names) if x.startswith("tail")]].sum(1) > 0.5)[m.T].any(1)
+
+    def look(W):
+        """Over every key: the ruined triangles of the clips, the moves and the fixed poses; the share of each clip's skin badly
+        stretched; the skin buried at the moments judge() looks at, without what a tail and another part bury of each other, and that."""
+        ruins, bad = [0, 0, 0], []
+        for i, those in enumerate(sets):
+            for P, R in those:
+                s = G.stretches(m.V, m.T, blend(m.V, W, sk.pos, P, R))
+                ruins[i] += int(((s[..., 0] > G.RUINED[1]) | (s[..., 1] < G.RUINED[0])).any(0).sum())
+                if not i:
+                    bad.append(float((((s[..., 0] > 1.5) | (s[..., 1] < 0.67)) @ (j.look.area / j.look.area.sum())).mean()))
+        k = slice(0, j.clips or len(j.Pw))
+        found = j.look.find(blend(m.V, W, sk.pos, j.Pw[k], j.R[k]))
+        by = tail[found[1]] | tail[found[3]]
+        size = j.look.area[found[1]] / len(AT) / k.stop / m.height ** 2 * 1e4
+        return dict(ruined=ruins, bad=bad, buried=[round(float(size[x].sum()), 2) for x in (~by, by)])
+
+    was, tried = look(W), []
+    for rate in RATES:
+        new, note = e.run(rate)
+        if not np.isfinite(new).all():
+            tried.append("not a number")
+            continue
+        now = look(new)
+        note |= dict(rate=rate, ruined_before=was["ruined"], ruined=now["ruined"], buried_before=was["buried"], buried=now["buried"])
+        why = [x for x, no in (
+            (f"ruined {now['ruined']} triangles (clips, moves, fixed poses) against {was['ruined']}",
+             now["ruined"][1] >= was["ruined"][1] or any(now["ruined"][i] > was["ruined"][i] for i in (0, 2))),
+            ("stretched more of a clip's skin", any(b > (1 + SAME) * a + 5e-4 for a, b in zip(was["bad"], now["bad"]))),
+            (f"buried {now['buried']} (the body, a tail) against {was['buried']}",
+             now["buried"][0] > was["buried"][0] + UNDER[0] or now["buried"][1] > max(UNDER[1] * was["buried"][1], UNDER[0]))) if no]
+        if not why:
+            return new, note | dict(tried=tried)
+        tried.append("; ".join(why))
+    return W, dict(left_out=True, tried=tried, ruined_before=was["ruined"], buried_before=was["buried"])
+
+
+def _core(j: _Job):
+    """(spots,) the leg bone that each spot of a leg lies round, -1 elsewhere, and (spots, 3) which way is out from it."""
+    V, pos = j.m.V, j.sk.pos
+    bone, out, near = np.full(len(V), -1), np.zeros((len(V), 3)), np.full(len(V), np.inf)
+    for leg, ch in j.sk.legs.items():
+        for b, to in zip(ch, ch[1:]):
+            a = pos[to] - pos[b]
+            way = V - pos[b] - np.clip((V - pos[b]) @ a / max(a @ a, 1e-12), 0, 1)[:, None] * a
+            d = np.linalg.norm(way, axis=1)
+            k = j.parts[leg] & (d < near) & (d > 1e-9)
+            bone[k], out[k], near[k] = b, way[k] / d[k, None], d[k]
+    return bone, out
+
+
 def judge(j: _Job, W, k: slice | None = None) -> dict:
     """What a skin does at the moments of the clips (of the fixed poses when there are none; or at the poses k): the share of the skin round
     the leg tops stretched over 1.5 times or under 0.67, skin buried (share of the height squared, in 1/10,000), and the
@@ -437,6 +512,12 @@ def skin(m, parts, sk, clips, base, muscle: bool = True, moves=()) -> Skin:
             used, W = name, found
             break
     if "moves_before" in rep:
+        try:
+            W, rep["eased"] = eased(j, W, clips, moves)
+        except (ValueError, IndexError, MemoryError) as e:
+            rep["eased"] = dict(left_out=True, tried=[f"could not be made ({type(e).__name__}: {e})"])
+        if used != "base" and not rep["eased"].get("left_out"):
+            rep[used] = judge(j, W)
         rep["moves"] = judge(j, W, slice(*j.big))
     rep["cpu_seconds"] = round(time.process_time() - clock, 1)
     return Skin(W, used, "" if used == "muscle" else "; ".join(whys), rep)

@@ -1043,7 +1043,7 @@ def check(shapes, skin, Pw, R, B):
 def _poses(m) -> tuple[dict, list]:
     """What the parts are fitted to: the session's clips, and the walk and trot this skeleton makes (a walk or a trot that is
     there stands for its own). At most MOMENTS in all, fewer
-    for a large skin (WORK), spread evenly over each clip. ({name: (joint places, turns)}, the names)"""
+    for a large skin (WORK), spread over each clip (_far). ({name: (joint places, turns)}, the names)"""
     every = {}
     for c in m.clips:
         _, rot, trans = CL.sample(m, c)
@@ -1057,7 +1057,7 @@ def _poses(m) -> tuple[dict, list]:
         if gait not in there:
             there[gait] = f"its own {gait}"
             every[there[gait]] = own
-    most = min(MOMENTS, int(WORK / len(m.F)))
+    most, names_of = min(MOMENTS, int(WORK / len(m.F))), m.bone_names()
     names = list(every)
     if len(names) > most:                       # more clips than moments: a walk and a trot, and others evenly
         gaits = [there["walk"], there["trot"]]
@@ -1071,9 +1071,26 @@ def _poses(m) -> tuple[dict, list]:
     out = {}
     for name, n in zip(names, count):
         Pw, Qw = every[name]
-        k = np.linspace(0, len(Pw), n, endpoint=False).astype(int)
-        out[name] = (Pw[k], G.quat_mat(Qw[k]))
+        R = G.quat_mat(Qw)
+        k = _far(R, [names_of.index(b["parent"]) if b["parent"] else -1 for b in m.bones], n)
+        out[name] = (Pw[k], R[k])
     return out, names
+
+
+def _far(R, parents, n) -> np.ndarray:
+    """(n,) moments of a clip, in order: most at even steps, and one in eight the one that is then furthest from all those taken, by the joint that is turned
+    most. Even steps can all fall beside what a clip does again and again: a pig chews, and its jaw was only ever seen shut (docs/decisions.md D87)."""
+    parents = np.asarray(parents)
+    L = np.where((parents < 0)[None, :, None, None], R, np.einsum("fjba,fjbc->fjac", R[:, parents], R))
+    n = min(n, len(R))
+    take = np.linspace(0, len(R), max(n - max(n // 8, 1), 1), endpoint=False).astype(int).tolist()
+    turned = lambda k: np.arccos(np.clip((np.einsum("fjab,jab->fj", L, L[k]) - 1) / 2, -1, 1)).max(1).round(6)
+    away = np.min([turned(k) for k in take], 0)
+    while len(take) < n:
+        away[take] = -1
+        take.append(int(away.argmax()))
+        away = np.minimum(away, turned(take[-1]))
+    return np.sort(take)
 
 
 def _shade(m, mesh):

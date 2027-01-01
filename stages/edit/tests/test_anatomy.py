@@ -45,6 +45,23 @@ def made(tmp_path_factory):
     return ans, m, clips
 
 
+def test_a_jaw_that_opens_between_even_steps_is_seen():
+    a = np.zeros((181, 3))
+    a[:, 1] = np.linspace(0, 1.5, 181)                          # a neck that goes down,
+    a[[78, 90, 105, 117, 132], 2] = 0.3                         # and a jaw on it that opens for one moment at a time
+    c, s = np.cos(a), np.sin(a)
+    o, e = np.zeros_like(a), np.ones_like(a)
+    own = np.stack([np.stack([e, o, o], -1), np.stack([o, c, -s], -1), np.stack([o, s, c], -1)], -2)
+    R = own.copy()
+    R[:, 2] = R[:, 1] @ own[:, 2]
+    opens = [78, 90, 105, 117, 132]
+    even = np.linspace(0, 181, 21, endpoint=False).astype(int)
+    assert not np.isin(even, opens).any(), "the even steps alone miss it"
+    k = AN._far(R, [-1, 0, 1], 24)
+    assert len(k) == 24 and (np.diff(k) > 0).all() and np.isin(even, k).all() and np.isin(k, opens).sum() == 3
+    assert np.array_equal(AN._far(R[:3], [-1, 0, 1], 12), [0, 1, 2])
+
+
 def test_what_it_says_and_the_regions_a_game_can_drop(made):
     ans, m, _ = made
     assert ans["maker"] == "anatomy" and ans["fitted_to"] == ["Walk", "its own trot"] and 8 <= ans["moments"] <= 12

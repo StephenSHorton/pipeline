@@ -2489,7 +2489,7 @@ Decided 2026-12-31. Continues D80 and D82, and takes up the first "still bad" of
   - *The fit.* The neck, ears and tail kept the weights they first got, which nothing had tried in these poses: one triangle of the horse's tail tip came out 20 times too wide, and the tail fanned open.
   - *The tail.* A tail is loose strands, and what each got depended on the strand: of two corners side by side one went with the root and one with the third bone, so the horse's tail split into a hook and a stump.
   - *The motion.* Wrists folded 86 to 151 degrees in the gallop, jump and kick (97 in the trot), hocks up to 107 (D84 now holds them to 122 and 96 in the air). With four bones to a corner and plain blending, skin inside such a fold is crushed however it is fitted: a fit made almost only
-    for these moves still ruined 130, 84 and 196 triangles (dog, horse, pig), about as many as are left now.
+    for these moves still ruined 130, 84 and 196 triangles (dog, horse, pig), about as many as are left now. (Wrong: it was the fit. D87.)
   - *Too few triangles* is not the main cause: the ruined ones are no thinner and no smaller than the others.
 - **What:** `skin_auto` makes the moves of D84 and Eat, and picks the 12 moments least like the walk, the trot and each other. All 12 together weigh 7% in the fit.
   - Skin the fit used to leave alone is let go only where some pose tears it. It may not take up a leg's bone, and the face is never let go: fitted, the pig's jaw was squeezed as its head went down, which no measure of single triangles showed.
@@ -2525,7 +2525,7 @@ Decided 2026-12-31. Continues D80 and D82, and takes up the first "still bad" of
   121 with the moves as they first were), where the models of D81, with the walk and the trot alone, have 154, 144 and 144; and 67, 88 and 86% of their volume. What is lost is mostly in the legs and often on one side only (the dog's left
   kneecap and calf, the horse's two shin bones); the pig's jaw bone goes too. Crushed skin in a fold leaves no room. It took 5 to 7 minutes on a busy Mac.
 - **Still bad:**
-  - The dog's and the pig's gallop and jump: 7 to 11% bad. The insides of folded wrists and hocks are crushed. That needs another way of blending, not more fitting.
+  - The dog's and the pig's gallop and jump: 7 to 11% bad. The insides of folded wrists and hocks are crushed. That needs another way of blending, not more fitting. (It did not: D87.)
   - The pig's kick is worse than it was (71 ruined, from 49): the legs stretch further, and the skin of the hocks and the hind toes pays.
   - A small corner at the dog's withers as it eats, and a strand of the horse's mane that sticks out under its throat, as before.
   - The pig's throat folds sharply in Eat, Attack and Death.
@@ -2541,6 +2541,52 @@ Decided 2026-12-31 by the owner, who picked Lunge in a presentation and saw two 
 - **What stays:** how the animal does it. The command that makes a jog is still `trot`, and a clip's `gait` still says `walk`, `trot` or `gallop`: those are kinds of step, which the checks and a game's change of pace go by.
 - **An animal without one** (a dog has no Attack_2) does not have that clip, rather than another under its name.
 - The motion did not change. Versions made before keep the names they were made with.
+
+### D87. All weights move together at the end, and the folds of the big moves are no longer crushed
+
+Decided 2027-01-01. Corrects D85, which said that with four bones to a corner and plain blending the skin inside a deep fold is crushed however it is fitted, and that it needed another way of blending.
+
+- **D85 was wrong about the weights.** The fit follows a surface and holds edges, the mends take one triangle at a time. Neither asks what is measured in the end. Asked that, over every clip at once, the same bones, four to a corner, leave 6, 14 and 1 ruined triangles in the
+  big moves (pig, dog, horse) where there were 171, 154 and 63. Twelve extra half-turn bones were tried too, in an earlier fit: 10, 18 and 15 ruined with them, 24, 21 and 2 without. They help one animal and harm another, so none are added.
+- **What:** the last step of `skin_auto`, `muscle_ease.py`. From the weights the mends leave, all weights but the sole's and the face's go downhill together on each triangle's own two stretches, over every second key of the walk and the trot, every third of each move, and the fixed poses.
+  - *How it goes down mattered more than any limit.* Going by the worst moment alone, in steps of a fixed kind, it jumped about near the bottom, and each change of a number gave another answer. The cost is smooth now, and the last 300 steps are fine ones (L-BFGS).
+  - *Low counts can be won by skin that does not follow its bone*: an early version left the pig's hoof straight where it should fold, which only a picture showed. So skin is free for a little way only (2.5% of the height on a lower leg, 5% elsewhere, 0.5% in the walk and the trot), and each further step
+    costs. Skin of a fore leg is held 20 times harder (D62). What moves, moves with its neighbours, or it costs a dent. Skin of a leg may not come in on its bone (`THICK`).
+  - In the walk, the trot and the fixed poses it costs much for a triangle to go past what it was, or past what does not show.
+  - One leg's skin never takes up another leg's bones, nor a tail or an ear a leg's.
+  - It is kept only when the moves have fewer ruined triangles and the walk, the trot and the fixed poses lose nothing. Otherwise it is tried once more in smaller steps, and then the skin before it is used. `leg_tops.eased` says which, and why.
+- **Buried skin, looked into.** A first version was refused on the horse because more skin lay inside the body. All of that is strands of the tail swinging against the hocks. It was so before (12.5 in ten-thousandths of the height squared, 12.8 now), and in pictures of the worst moments the two cannot be told apart.
+  The body's own buried skin in the walk and the trot is none, before and after. So the two are judged apart: the body's own may grow by 0.1 (0.5 was allowed when they were one number), a tail's by a quarter.
+- **Measured** on the saved files of full makes, "bad" and "ruined" as in D85. The numbers were chosen on the pig and used unchanged on the other two.
+
+  | | pig | dog | horse |
+  |---|---|---|---|
+  | walk, bad % | 0.87, now 0.66 | 0.48, now 0.27 | 0.43, now 0.27 |
+  | walk, narrowest to widest | .47 to 2.17, now .56 to 1.75 | .44 to 1.71, now .55 to 1.59 | .49 to 1.80, now .58 to 1.58 |
+  | jog, bad % | 2.07, now 2.04 | 2.45, now 2.13 | 1.19, now 0.94 |
+  | jog, narrowest to widest | .39 to 1.93, now .50 to 1.64 | .40 to 1.94, now .49 to 1.69 | .45 to 1.96, now .51 to 1.72 |
+  | Run, bad % and ruined | 9.9, 28; now 7.4, 1 | 7.1, 27; now 6.0, 0 | 2.7, 7; now 2.1, 0 |
+  | Jump | 9.1, 27; now 7.3, 0 | 10.8, 60; now 9.5, 4 | 5.6, 23; now 4.5, 0 |
+  | Attack | 3.6, 7; now 3.4, 1 | 4.4, 13; now 3.6, 1 | 0.4, 2; now 0.3, 0 |
+  | Attack_2 | 6.4, 71; now 5.1, 3 | none | 2.4, 6; now 1.6, 0 |
+  | Hurt | 1.8, 1; now 1.5, 0 | 1.6, 7; now 1.1, 2 | 0.8, 1; now 0.4, 0 |
+  | Death | 11.2, 33; now 8.4, 1 | 7.1, 35; now 6.5, 7 | 4.8, 19; now 3.6, 0 |
+  | Eat | 4.7, 4; now 4.5, 0 | 5.7, 12; now 5.1, 0 | 5.2, 5; now 3.5, 1 |
+
+  Feet slide and sink as before: the soles do not move. The whole body's volume stays within .005 of what it was at its least. Lower legs lie at most 5.4% of the height from where they were.
+- **The inside** (D61), made again, has 132, 138 and 132 parts (pig, dog, horse; 134, 137 and 131 before). Which ones are left out changes a good deal with small changes of the skin.
+  - *The pig's jawbone showed through its chin in Eat*, and the maker's own check had not seen it: it looked at moments at even steps, and the pig chews so evenly that its jaw was shut at each of them. Now one in eight of the moments is, one after another, the one furthest
+    from all those taken, by the joint that is turned most (`_far`). In Eat 1.04% of the animal's pixels were bone, now .01. With a quarter of them chosen so the pig kept 127 parts, with all of them 124, and neither showed less: the parts that go are the thin ones deep in the lower legs.
+- **Cost:** 33 to 55 s of processor time at 1,100 triangles. Past 2,500 triangles the big moves are not fitted to (D85), and this step is not made either.
+- **Still bad:**
+  - The share of skin stretched a little too far falls less than the ruined triangles do: the pig's Run and Jump are still at 7%.
+  - The dog's Death has 7 ruined triangles, and one foot is thinner there at one moment (47% of its volume, 52 before).
+  - One thin triangle under the pig's jaw closes up in Attack: it lies next to the face, which is not touched.
+  - In the pig's Death, as it falls, an inside part shows for a moment (.5% of the animal, seen from below at one side; .02 before).
+  - New bends of over 25 degrees, which the skin before did not have, are about 45 edges a clip on the pig and the dog in the mean, 8 on the horse. At the places looked at they are not seen.
+  - Denser skins gain less surely. `skin_auto` alone on denser cuts of the same animals, ruined triangles in the moves: pig at 1,700 triangles 319, now 22, horse at 1,600 142, now 17, both only at the second try; the dog at 1,886 was refused twice, for more skin
+    buried in its own body, and keeps its 562.
+- **Not checked:** other animals than these three, and any game engine.
 
 ## Open (not decided)
 
