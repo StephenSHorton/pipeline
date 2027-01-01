@@ -1,5 +1,5 @@
 // The Light Table parts: camera sync, words, the decision bar's rules, and the one-yellow-button rule.
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { SetPiece } from "../api/contract";
 import { SAMPLE_CHECK_ITEMS, SAMPLE_LINE, SAMPLE_PIECES, SAMPLE_SHOW, SAMPLE_STEPS, SAMPLE_TROUBLE, SAMPLE_EDITED, SAMPLE_EDITING, SAMPLE_VERSIONS, SAMPLE_VERSIONS_RUNNING, SAMPLE_WENT_BACK } from "../api/samples";
@@ -273,6 +273,9 @@ describe("triangles and texture size under the pictures", () => {
 });
 
 describe("versions column", () => {
+  // the samples are of 2026: in another year each row says its year too
+  beforeAll(() => void setSystemTime(new Date("2026-12-20T12:00:00Z")));
+  afterAll(() => void setSystemTime());
   test("a listbox inside a nav called Versions; the before is the selected, focusable option", () => {
     const h = renderToStaticMarkup(<VersionsColumn thumbs={{}} versions={SAMPLE_VERSIONS} before={2} now={5} onPut={noop} />);
     expect(h).toContain('<nav class="vcol" aria-label="Versions"');
