@@ -1,4 +1,4 @@
-"""Moves for any four-legged skeleton, carried over from ready-made ones: Gallop, Jump, Attack, Kick, Flinch and Death.
+"""Moves for any four-legged skeleton, carried over from ready-made ones: Run, Jump, Attack, Attack_2, Hurt and Death.
 
 The motion is Quaternius's (Ultimate Animated Animal Pack, CC0: NOTICE), kept as curves in moves_data/ (tools/moves_extract.py): how the
 body turns, how each leg leans and draws up, and when each foot is down. What is carried over is turns and never foot places, so legs of
@@ -37,8 +37,9 @@ from motion import X, Y, Z
 
 FPS = MO.GAIT_FPS
 DATA = Path(__file__).resolve().parent / "moves_data"
-MOVES = {"digitigrade": ("Gallop", "Jump", "Attack", "Flinch", "Death"), "unguligrade": ("Gallop", "Jump", "Attack", "Kick", "Flinch", "Death")}
-# an Attack is what the animal does: a lunge with paws, a headbutt with hooves. One name, so that a game asks every animal for the same
+MOVES = {"digitigrade": ("Run", "Jump", "Attack", "Hurt", "Death"), "unguligrade": ("Run", "Jump", "Attack", "Attack_2", "Hurt", "Death")}
+# names say what a game asks for, the same for every animal (D86); what the animal does is its own: Run is a gallop, Attack a lunge with paws and a
+# headbutt with hooves, Attack_2 a kick, Hurt a flinch
 OWN = ("Idle", "Eat")          # made by motion.py from its own keys, offered beside them
 SOURCE = {"digitigrade": "shibainu", "unguligrade": "horse"}
 BODY = ("hips", "spine_1", "spine_2", "chest", "neck_1", "neck_2", "head")
@@ -62,7 +63,7 @@ CROUCH = {"digitigrade": 0.5, "unguligrade": 0.68}     # the share kept of how d
 # ms of the source: feet that are down at other times than its own. Its dog gathers in mid-air before the jump and lands to push off, and in the gallop
 # its hind feet land while a fore foot still stands, so that nothing ever gathers
 DOWN = {("digitigrade", "Jump"): {"back_l": (270, 445), "back_r": (270, 445)},
-        ("digitigrade", "Gallop"): {"front_r": (92, 235), "back_l": (250, 415), "back_r": (300, 471)}}
+        ("digitigrade", "Run"): {"front_r": (92, 235), "back_l": (250, 415), "back_r": (300, 471)}}
 PUSH_SWEEP = 0.85              # and how far they go back meanwhile, in hip heights: a crouched leg reaches further
 DIP = (0.62, 0.82, 0.5)         # an animal whose head hangs this low (hip heights) keeps the last share of a jump's nose-down pitch; from the second on all of it
 OUT = {"digitigrade": 1.0, "unguligrade": 0.8}      # of how far the source's fore legs reach out in the jump: flatter, a hooved one lands on its chest
@@ -79,7 +80,7 @@ JOIN = (8, 5)                  # keys over which a jump grows out of the gallop'
 DRAG = 0.35                    # the share of the body's travel that a tail or an ear trails behind
 STREAM = {True: 16.0, False: 6.0}  # degrees a tail's root is lifted at a gallop: one that hangs down, any other
 JAW = {"digitigrade": {"Attack": [(0, 0), (0.14, 2), (0.27, 8), (0.33, 9), (0.385, 1), (0.60, 0), (1, 0)]},     # share of the move, degrees open. No more: the mouth of most
-       None: {"Flinch": [(0, 0), (0.2, 9), (0.45, 6), (0.8, 0), (1, 0)]}}                     # models is one closed skin, and stretches
+       None: {"Hurt": [(0, 0), (0.2, 9), (0.45, 6), (0.8, 0), (1, 0)]}}                     # models is one closed skin, and stretches
 ROLL = 0.3                     # of the source's roll of neck and head in the lunge: with a shut mouth the rest reads as a curious look
 SNAP = (0.07, [(0, 0), (0.25, -0.3), (0.30, 0), (0.345, 1), (0.40, 0.9), (0.52, 0), (1, 0)])      # hip heights the body is thrown forward, and when
 THROWN = 1.12                  # the kick's hind legs swing back this much further than the source's, whose own height real legs do not come to
@@ -196,11 +197,11 @@ class Move:
         self.rig, self.skin, self.sk, self.plan, self.name = rig, skin, rig.sk, plan, name
         self.d = d = source(SOURCE[plan])["moves"][name]
         self.F = F = max(12, int(round(seconds * FPS)))
-        self.v, self.ring, self.joins = speed, name == "Gallop", joins
+        self.v, self.ring, self.joins = speed, name == "Run", joins
         self.t, self.h = np.arange(F + 1) / FPS, rig.hip_h
         self.per_ms = F / d["seconds"]
         u = np.linspace(0, d["keys"] - 1, F + 1)
-        stands = name in ("Attack", "Kick", "Flinch")
+        stands = name in ("Attack", "Attack_2", "Hurt")
         home = MO.smooth((np.linspace(0, 1, F + 1) - 0.7) / 0.3) if stands else np.zeros(F + 1)      # a source that ends off its start is eased back to it
 
         def at(y):
@@ -234,7 +235,7 @@ class Move:
                 r[:, 3:] = np.stack([evened(r[:, k], EVEN, self.ring) for k in range(3, 7)], 1)
             if not d["legs"][leg][5:].any():       # a source without toes: they go with the foot
                 r[:, 5:] = r[:, 3:5]
-            if name == "Kick" and leg.startswith("back"):
+            if name == "Attack_2" and leg.startswith("back"):
                 r[:, 0] = np.where(r[:, 0] < 0, THROWN * r[:, 0], r[:, 0])
             if name == "Jump" and leg.startswith("front"):
                 r[:, 0] = np.where(r[:, 0] > 0, r[:, 0] * self.dips * OUT[plan], r[:, 0])              # and they reach down rather than out where the head hangs in front
@@ -271,7 +272,7 @@ class Move:
                 x = Q.rot(self.turns[k], X)
                 self.turns[k] = after(k, Q.axis(Z, -(1 - ROLL) * np.arctan2(x[:, 1], x[:, 0])))
             self.path[:, 2] += SNAP[0] * self.h * MO.keys(s, SNAP[1])
-        elif self.name == "Kick":
+        elif self.name == "Attack_2":
             y = np.interp(PchipInterpolator(*np.array(RUMP).T)(s), s, self.path[:, 1])
             long = self.sk.pos[sk.ix("chest")][2] - self.sk.pos[sk.ix("hips")][2]
             tip = np.arcsin(np.clip((y - self.path[:, 1]) / abs(long), -0.35, 0.35))       # only the rump: tipped over the chest, whose legs come down when the source's do
@@ -799,7 +800,7 @@ class Move:
             if not chain or not name.startswith(("tail", "ear")):
                 continue
             limits = TAIL if name == "tail" else (18.0,)
-            if name == "tail" and (self.v or self.name == "Kick"):
+            if name == "tail" and (self.v or self.name == "Attack_2"):
                 on = np.ones(self.F + 1) if self.v else MO.keys(self.t / self.t[-1], [(0, 0), (0.4, 0), (0.6, 1.4), (0.75, 1.2), (0.95, 0), (1, 0)])
                 for j, k in zip(chain, (0.7, 0.3)):
                     MO.turn(self.turned, sk, sk.names[j], Q.axis(X, np.radians(STREAM[hangs] * k) * on))
@@ -883,14 +884,14 @@ def standing(rig):
 def gallop_of(rig, skin, plan) -> Move:
     real = rig.hip_h * rig.scale
     F = max(LEAST, int(round(SECONDS[plan] * real ** POWER * FPS)))
-    return Move(rig, skin, plan, "Gallop", F / FPS, STRIDE * rig.hip_h * FPS / F).fit()
+    return Move(rig, skin, plan, "Run", F / FPS, STRIDE * rig.hip_h * FPS / F).fit()
 
 
 def made(rig, skin, plan, name, gallop: Move | None = None) -> Move:
     """One move on this skeleton. The jump needs the gallop it runs out of and into (made here when it is not given)."""
     if name not in MOVES[plan]:
         raise ValueError(f"no move {name} for this animal: it has {', '.join(offered(plan))}")
-    if name == "Gallop":
+    if name == "Run":
         return gallop or gallop_of(rig, skin, plan)
     seconds = source(SOURCE[plan])["moves"][name]["seconds"] / 1000
     if name != "Jump":
@@ -912,8 +913,8 @@ def own(rig, skin, name, nose) -> MO.Clip:
     return clip
 
 
-NOTE = {"Gallop": "A loop in place: move the model forward at speed_m_per_s (file metres) while it plays.",
-        "Jump": "Starts and ends on the first moment of Gallop, and goes forward at the same speed_m_per_s: play it once in the gallop's place.",
+NOTE = {"Run": "A loop in place: move the model forward at speed_m_per_s (file metres) while it plays.",
+        "Jump": "Starts and ends on the first moment of Run, and goes forward at the same speed_m_per_s: play it once in the gallop's place.",
         "Death": "Plays once; hold its last moment.",
         None: "Plays once, standing; starts and ends as the animal stands."}
 
@@ -926,7 +927,7 @@ def clip_of(move: Move, plan: str, name: str | None = None) -> MO.Clip:
     info = dict(hip_height_m=round(float(h), 4), seconds=round(move.F / FPS, 3), moves=list(offered(plan)),
                 dip_share_of_hip=round(float(max(d.max() for d in move.drop.values()) / h), 4))
     if v:
-        extras.update(speed_at_real_height_m_per_s=round(float(v * scale), 4), gait=move.name.lower())
+        extras.update(speed_at_real_height_m_per_s=round(float(v * scale), 4), gait="gallop" if move.ring else move.name.lower())
         info.update(stride_over_hip=STRIDE, froude=round(float((v * scale) ** 2 / (MO.G * h * scale)), 3))
     if move.ring:
         extras.update(MO.change_speeds(move.rig, plan, "gallop"), left_hind_lands_s=round(move.down["back_l"][0][0] / FPS, 4))

@@ -509,11 +509,11 @@ def spoilt(w: Worker, tmp: Path, change) -> dict:
     """check_motion's rows for the trot after change(model, clip), on a copy of the session."""
     shutil.copytree(w.session / "model", tmp / "s" / "model")
     m = Model.load(tmp / "s" / "model")
-    change(m, CL.clip_of(m, "Trot"))
+    change(m, CL.clip_of(m, "Jog"))
     m.write(tmp / "s" / "model")
     c = Worker(tmp / "s")
     c.ok("load")
-    out = judged(c, "Trot")
+    out = judged(c, "Jog")
     c.close()
     return out
 
@@ -521,22 +521,22 @@ def spoilt(w: Worker, tmp: Path, change) -> dict:
 def test_trot_makes_a_second_clip_beside_the_walk(moving):
     w, r = moving
     s = w.ok("summary")
-    assert r["clip"]["name"] == "Trot" and r["clip"]["loop"] and r["clip"]["locomotion"] == "in_place" and r["clips"] == s["clips"] == ["Walk", "Trot"]
+    assert r["clip"]["name"] == "Jog" and r["clip"]["loop"] and r["clip"]["locomotion"] == "in_place" and r["clips"] == s["clips"] == ["Walk", "Jog"]
     assert r["notes"] == [] and r["stride_cut"] == 1 and r["real_height_m"] == 1.4
     assert r["speed_at_real_height_m_per_s"] == pytest.approx(r["clip"]["speed_m_per_s"] * 1.4 / s["height_m"], rel=1e-3)
-    for said in ("made Trot", f"{r['clip']['speed_m_per_s']:.2f} m/s", f"{r['speed_at_real_height_m_per_s']:.2f} m/s at its real height"):
+    for said in ("made Jog", f"{r['clip']['speed_m_per_s']:.2f} m/s", f"{r['speed_at_real_height_m_per_s']:.2f} m/s at its real height"):
         assert said in r["summary"]["changed"], r["summary"]["changed"]
-    assert not w.ok("frames", clip="Trot", count=4)["zoomed"], "the whole animal is in the picture"
+    assert not w.ok("frames", clip="Jog", count=4)["zoomed"], "the whole animal is in the picture"
     walk = json.dumps(CL.clip_of(Model.load(w.session / "model"), "Walk"))
     again = w.ok("trot")
     m = Model.load(w.session / "model")
-    assert again["clips"] == ["Walk", "Trot"] and again["summary"]["changed"].startswith("remade Trot")
+    assert again["clips"] == ["Walk", "Jog"] and again["summary"]["changed"].startswith("remade Jog")
     assert json.dumps(CL.clip_of(m, "Walk")) == walk and [c["gait"] for c in m.clips] == ["walk", "trot"]
 
 
 def test_check_motion_passes_a_trot_as_it_is_made(moving):
     """Its moments in the air and its larger turns are no faults. (The plain skin of these tests, without muscle, does stretch.)"""
-    rows = judged(moving[0], "Trot")
+    rows = judged(moving[0], "Jog")
     bad = {k: r["text"] for k, r in rows.items() if r["status"] != "ok" and k not in ("stretch", "triangles", "turned_over")}
     assert not bad and {"in_air", "pairs", "landing"} <= set(rows)
     assert rows["in_air"]["value"] > 0.12 and rows["pairs"]["value"] == 0 and rows["landing"]["value"] < 6
@@ -602,21 +602,21 @@ def test_two_clips_come_through_every_export(moving, tmp_path):
     w = moving[0]
     rods.put_in(w)
     d = tmp_path / "animal"
-    assert w.ok("save", dir=str(d), inside=True)["clips"] == ["Walk", "Trot"]
+    assert w.ok("save", dir=str(d), inside=True)["clips"] == ["Walk", "Jog"]
     rep = check_master(d / "master.glb", 64, 100000)
     assert not fails(rep) and any(r["id"] == "inside" and "2 clip(s) exactly" in r["text"] for r in rep["rows"])
     g = GLB.load(d / "master.glb")
     said = {a["name"]: a["extras"] for a in g.J["animations"]}
-    assert [said[n]["gait"] for n in ("Walk", "Trot")] == ["walk", "trot"] and said["Trot"]["speed_m_per_s"] > said["Walk"]["speed_m_per_s"] > 0
+    assert [said[n]["gait"] for n in ("Walk", "Jog")] == ["walk", "trot"] and said["Jog"]["speed_m_per_s"] > said["Walk"]["speed_m_per_s"] > 0
     seconds = {n: e["seconds"] for n, e in said.items()}
-    assert json.loads((d / "asset.json").read_text())["rig"]["clips"] == ["Walk", "Trot"]
+    assert json.loads((d / "asset.json").read_text())["rig"]["clips"] == ["Walk", "Jog"]
     run = lambda *a: subprocess.run([sys.executable, "-B", *map(str, a)], capture_output=True, text=True, cwd=ROOT)
     for engine in ("unreal", "roblox", "sbox"):
         p = run(ROOT / f"stages/export/{engine}/export_{engine}.py", d, "--height", "1.4")
         assert p.returncode == 0, (engine, p.stdout[-1500:] + p.stderr[-1500:])
         man = json.loads((d / engine / "manifest.json").read_text())
         clips = man["rig"]["clips"] if engine == "roblox" else man["mesh"]["clips"]
-        assert {c["name"]: c["loop"] for c in clips} == {"Walk": True, "Trot": True}, engine
+        assert {c["name"]: c["loop"] for c in clips} == {"Walk": True, "Jog": True}, engine
         assert all(abs(c["seconds"] - seconds[c["name"]]) < 1e-3 for c in clips), (engine, clips)
     rows = json.loads(run(ROOT / "stages/export/unreal/check_unreal.py", d / "unreal", "--json").stdout)
     bad = [r for r in rows if str(r.get("status")).upper() == "FAIL" and r["check"] != "directx"]      # this made-up normal map is flat: neither way up
@@ -626,7 +626,7 @@ def test_two_clips_come_through_every_export(moving, tmp_path):
 
 
 # ---- the ready-made moves (D84) ----------------------------------------------------------------------------------------
-PAWS = ["gallop", "jump", "attack", "flinch", "death", "idle", "eat"]
+PAWS = ["run", "jump", "attack", "hurt", "death", "idle", "eat"]
 SKIN = ("stretch", "triangles", "turned_over")      # the plain skin of these tests, without muscle, tears in the big moves
 
 
@@ -642,28 +642,28 @@ def moves(made, tmp_path_factory):
 
 def test_one_command_makes_every_move(moves):
     w, said = moves
-    names = [n.capitalize() for n in said]
-    assert w.ok("summary")["clips"] == said["eat"]["clips"] == names and said["gallop"]["moves"] == PAWS
+    names = ["Jog" if n == "trot" else n.capitalize() for n in said]
+    assert w.ok("summary")["clips"] == said["eat"]["clips"] == names and said["run"]["moves"] == PAWS
     for n in PAWS:
         c = said[n]["clip"]
-        assert c["move"] == n and c["loop"] == (n in ("gallop", "idle", "eat")) and c["name"] in said[n]["summary"]["changed"]
-        assert (c["speed_m_per_s"] > 0) == (n in ("gallop", "jump"))
-    again = w.ok("make_move", move="flinch")
-    assert again["summary"]["changed"].startswith("remade Flinch") and sorted(again["clips"]) == sorted(names)
+        assert c["move"] == n and c["loop"] == (n in ("run", "idle", "eat")) and c["name"] in said[n]["summary"]["changed"]
+        assert (c["speed_m_per_s"] > 0) == (n in ("run", "jump"))
+    again = w.ok("make_move", move="hurt")
+    assert again["summary"]["changed"].startswith("remade Hurt") and sorted(again["clips"]) == sorted(names)
 
 
 def test_an_animal_with_paws_runs_before_its_trot_is_at_its_own_speed(moves):
     _, said = moves
     real = lambda n, k: said[n][f"{k}_at_real_height_m_per_s"]
-    assert real("walk", "speed") < real("walk", "change_up") < real("trot", "change_up") < real("trot", "speed") < real("gallop", "speed")
+    assert real("walk", "speed") < real("walk", "change_up") < real("trot", "change_up") < real("trot", "speed") < real("run", "speed")
     assert real("trot", "change_down") == pytest.approx(0.9 * real("walk", "change_up"), rel=1e-3)
-    assert real("gallop", "change_down") == pytest.approx(0.9 * real("trot", "change_up"), rel=1e-3)
+    assert real("run", "change_down") == pytest.approx(0.9 * real("trot", "change_up"), rel=1e-3)
 
 
 def test_check_motion_holds_each_move_to_what_it_is(moves):
     """What the moves are made to do is no fault; which rows each gets."""
     w = moves[0]
-    asked = {"gallop": {"loop", "in_air"}, "jump": {"in_air", "ends", "starts_from"}, "attack": {"ends", "starts_from"}, "flinch": {"ends", "starts_from"},
+    asked = {"run": {"loop", "in_air"}, "jump": {"in_air", "ends", "starts_from"}, "attack": {"ends", "starts_from"}, "hurt": {"ends", "starts_from"},
              "death": {"lies", "rests", "starts_from"}, "idle": {"loop"}, "eat": {"loop"}}
     every = set().union(*asked.values())
     for n in PAWS:
@@ -689,26 +689,26 @@ def test_check_motion_says_what_is_wrong_with_a_move(moves, tmp_path):
             for ch, keys in chans.items():
                 chans[ch] = [k if k[0] <= t else [k[0], next(q[1] for q in reversed(keys) if q[0] <= t), k[2]] for k in keys]
 
-    held("Death", 0.2), held("Flinch", 0.4), held("Jump", 0.05)
+    held("Death", 0.2), held("Hurt", 0.4), held("Jump", 0.05)
     CL.clip_of(m, "Attack")["channels"]["hips"]["y"] = [[k[0], k[1] + 0.1, k[2]] for k in CL.clip_of(m, "Attack")["channels"]["hips"]["y"]]
     m.write(tmp_path / "s" / "model")
     c = Worker(tmp_path / "s")
     c.ok("load")
-    said = {n: judged(c, n) for n in ("Death", "Flinch", "Jump", "Attack")}
+    said = {n: judged(c, n) for n in ("Death", "Hurt", "Jump", "Attack")}
     c.close()
     assert said["Death"]["lies"]["status"] == "warn" and "does not lie down" in said["Death"]["lies"]["text"]
-    assert said["Flinch"]["ends"]["status"] == "warn" and said["Jump"]["in_air"]["status"] == "warn"
+    assert said["Hurt"]["ends"]["status"] == "warn" and said["Jump"]["in_air"]["status"] == "warn"
     assert said["Attack"]["starts_from"]["status"] == "warn" and "Idle" in said["Attack"]["starts_from"]["text"]
 
 
 def test_what_make_move_refuses(made, moves, tmp_path):
     w = moves[0]
     before = state(w)
-    kick, none = w.ask("make_move", move="kick"), w.ask("make_move", move="moonwalk")
-    assert "paws" in kick["error"] and kick["valid"] == PAWS and "gallop" in none["valid"] and "kick" in none["valid"]
-    assert "not a clip name" in w.ask("make_move", move="gallop", name="a b")["error"] and state(w) == before
+    second, none = w.ask("make_move", move="attack_2"), w.ask("make_move", move="moonwalk")
+    assert "paws" in second["error"] and second["valid"] == PAWS and "run" in none["valid"] and "attack_2" in none["valid"]
+    assert "not a clip name" in w.ask("make_move", move="run", name="a b")["error"] and state(w) == before
     bare = start(made, tmp_path)
-    assert "rig_auto and skin_auto first" in bare.ask("make_move", move="gallop")["error"]
+    assert "rig_auto and skin_auto first" in bare.ask("make_move", move="run")["error"]
     bare.close()
 
 
@@ -719,7 +719,7 @@ def test_the_moves_and_their_speeds_come_through_every_export(moves, tmp_path):
     names = w.ok("save", dir=str(d))["clips"]
     assert not fails(check_master(d / "master.glb", 64, 100000))
     said = {a["name"]: a["extras"] for a in GLB.load(d / "master.glb").J["animations"]}
-    assert list(said) == names and said["Jump"]["move"] == "jump" and not said["Death"]["loop"] and said["Gallop"]["left_hind_lands_s"] > 0
+    assert list(said) == names and said["Jump"]["move"] == "jump" and not said["Death"]["loop"] and said["Run"]["left_hind_lands_s"] > 0
     tall = w.ok("summary")["height_m"]
     speeds = ("speed_m_per_s", "change_up_m_per_s", "change_down_m_per_s")
 

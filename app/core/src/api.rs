@@ -211,7 +211,7 @@ pub const EASES: [&str; 8] = [
     "linear", "in", "out", "inout", "hold", "step", "back", "spring",
 ];
 /// The ready-made moves (stages/edit/moves.py); which of them an animal has, the worker says.
-pub const MOVES: [&str; 8] = ["gallop", "jump", "attack", "kick", "flinch", "death", "idle", "eat"];
+pub const MOVES: [&str; 8] = ["run", "jump", "attack", "attack_2", "hurt", "death", "idle", "eat"];
 pub const CHANNELS_KEYED: [&str; 6] = ["rx", "ry", "rz", "x", "y", "z"];
 
 /// A view to draw or read a picture on: a named view, or a camera {from, at}.
@@ -1240,10 +1240,10 @@ of its width and no other part is touched. `stops`: what ends it. `sinks` and `o
 body bone, with stiff or skin_auto done (upper_arm_, forearm_ and head swing too when there; no back_bend). Adds a looping clip that walks in place; made again, it replaces the clip of that \
 name. Both sides step alike, half a cycle apart. `speed_m_per_s` is how fast the game must move the model for the feet to stay \
 still on the ground; it is saved in the file with the clip. The step's timing comes from the asset's real height. Then: frames \
-to see it, check_motion to check it (read `notes` first: it names a paw or a stride that did not fit), keys to change one bone (a channel keyed by hand replaces the walk's own). For a faster gait: trot, then make_move gallop, whose help says how a game goes from one to the next.")
+to see it, check_motion to check it (read `notes` first: it names a paw or a stride that did not fit), keys to change one bone (a channel keyed by hand replaces the walk's own). For a faster gait: trot, then make_move run, whose help says how a game goes from one to the next.")
             .changes().by_worker(),
         row("trot", "Animate", "Make a trot for a four-legged animal from its own legs and real size: diagonal pairs, with a moment in the air",
-            props(json!({"session": session(), "name": t("string", "the clip's name (default Trot)")}), &["session"]),
+            props(json!({"session": session(), "name": t("string", "the clip's name (default Jog)")}), &["session"]),
             "{clip, speed_at_real_height_m_per_s, stride_m, stride_cut, period_s, rise_share_of_hip, max_reach, notes, plan, summary}", json!({"session": "dog-1a2b3c"}), worker)
             .help("Needs rig_auto and skin_auto first. Only for four legs: a figure on two is refused. Adds a looping clip that trots in place, beside the walk; made again, it \
 replaces the clip of that name. A front foot and the hind foot across from it land and leave together, and twice a cycle no foot is down. `clip.speed_m_per_s` is how fast \
@@ -1253,13 +1253,13 @@ too: a skin made by an older Pipeline was made for another, so run skin_auto aga
 share of the cycle and fade from one to the other, never start the second afresh. When to change, and the gallop: make_move. Then: frames to see it, check_motion to check it (`in_air`, `pairs` and `landing` say whether it is a trot; \
 read `notes` first: it names a paw or a stride that did not fit), keys to change one bone.")
             .changes().by_worker(),
-        row("make_move", "Animate", "Give a four-legged animal a ready-made move: gallop, jump, attack, kick, flinch, death, idle or eat",
-            props(json!({"session": session(), "move": one_of(&MOVES, "attack is a lunge with paws and a headbutt with hooves; paws have no kick"),
-                "name": t("string", "the clip's name (default the move's, as Gallop)")}), &["session", "move"]),
-            "{clip, speed_at_real_height_m_per_s, change_up_at_real_height_m_per_s, change_down_at_real_height_m_per_s, notes, moves, plan, summary}", json!({"session": "dog-1a2b3c", "move": "gallop"}), worker)
+        row("make_move", "Animate", "Give a four-legged animal a ready-made move: run, jump, attack, a second attack, hurt, death, idle or eat",
+            props(json!({"session": session(), "move": one_of(&MOVES, "run is a gallop; attack a lunge with paws and a headbutt with hooves; attack_2 a kick, which paws have not; hurt a flinch"),
+                "name": t("string", "the clip's name (default the move's, as Run)")}), &["session", "move"]),
+            "{clip, speed_at_real_height_m_per_s, change_up_at_real_height_m_per_s, change_down_at_real_height_m_per_s, notes, moves, plan, summary}", json!({"session": "dog-1a2b3c", "move": "run"}), worker)
             .help("Needs rig_auto and skin_auto first, and four legs. One call makes one clip; made again, it replaces the clip of that name. `moves` in the answer lists what this animal has. \
-gallop, idle and eat loop. jump, attack, kick, flinch and death play once. A jump starts and ends on the gallop's first moment and goes on at its speed, so play it in the gallop's place as the gallop's loop comes round. \
-attack, kick and flinch start and end standing, as idle starts. Every animal's attack has that one name, so a game asks all for the same: with hooves it is a headbutt, with paws a lunge, a snap forward with the mouth hardly open, as most models' mouths are one closed skin: a real bite \
+Every animal has the same names, what a game asks for and not how this animal does it: keep to them, and name a clip of your own so too. run, idle and eat loop. jump, attack, attack_2, hurt and death play once. A jump starts and ends on the gallop's first moment and goes on at its speed, so play it in the gallop's place as the gallop's loop comes round. \
+attack, attack_2 and hurt start and end standing, as idle starts. With hooves attack is a headbutt and attack_2 a kick; with paws attack is a lunge, a snap forward with the mouth hardly open, as most models' mouths are one closed skin: a real bite \
 needs a mouth cut into the mesh and jaw keys of your own. After a death hold its last moment. \
 From walk to trot to gallop in a game: each clip says in its extras (and here in `clip`) the speed it is made for, `speed_m_per_s`, the speed from which the next faster gait plays, `change_up_m_per_s`, and the \
 speed below which the next slower one does, `change_down_m_per_s`, 10% lower so that it does not flicker between two. They are in the file's own metres; the exports write them for the exported height, in the \
@@ -1279,7 +1279,7 @@ by what that move is allowed to do.")
             props(json!({"session": session(), "clip": t("string", "")}), &["session", "clip"]),
             "{rows: [{check, value, status, text}]}", json!({"session": "dog-1a2b3c", "clip": "Bark"}), worker)
             .help("A clip made by walk, trot or make_move is held to what it is. A gallop has a moment with no foot down; a jump leaves the ground in one go. A death may lie down, does not loop, and must end \
-lying still. jump, attack, kick and flinch need not loop, but end as they start (`ends`). `starts_from` says how far a move played once starts from the clip it plays out of: the gallop for a jump, the idle for \
+lying still. jump, attack, attack_2 and hurt need not loop, but end as they start (`ends`). `starts_from` says how far a move played once starts from the clip it plays out of: the gallop for a jump, the idle for \
 the others. warn is something to look at, fail something that is wrong.").by_worker(),
     ]
 }
@@ -1552,15 +1552,15 @@ pub fn recipes() -> Value {
             {"name": "frames", "args": {"clip": "Walk", "count": 8, "view": "right"}},
             {"name": "check_motion", "args": {"clip": "Walk"}, "why": "stretch names the bone where the skin pulls most"},
             {"name": "trot", "why": "the faster gait, one call too: a second clip beside the walk. Leave out whichever was not asked for"},
-            {"name": "frames", "args": {"clip": "Trot", "count": 12, "view": "right"}},
-            {"name": "check_motion", "args": {"clip": "Trot"}, "why": "in_air, pairs and landing: that it is a trot; the skin is pulled further than in the walk, so look where triangles says"}
+            {"name": "frames", "args": {"clip": "Jog", "count": 12, "view": "right"}},
+            {"name": "check_motion", "args": {"clip": "Jog"}, "why": "in_air, pairs and landing: that it is a trot; the skin is pulled further than in the walk, so look where triangles says"}
         ]},
-        {"ask": "make an animal run, jump, attack, flinch, die, stand or eat", "calls": [
+        {"ask": "make an animal run, jump, attack, be hurt, die, stand or eat", "calls": [
             {"name": "rig_auto"}, {"name": "skin_auto"},
-            {"name": "make_move", "args": {"move": "gallop"}, "why": "one call a move; the answer's moves lists what this animal has: a kick only with hooves"},
+            {"name": "make_move", "args": {"move": "run"}, "why": "one call a move; the answer's moves lists what this animal has: attack_2 only with hooves"},
             {"name": "make_move", "args": {"move": "jump"}, "why": "runs out of the gallop and back into it"},
-            {"name": "make_move", "args": {"move": "idle"}, "why": "the attacks, the flinch and the death start as it does"},
-            {"name": "frames", "args": {"clip": "Gallop", "count": 12, "view": "right"}},
+            {"name": "make_move", "args": {"move": "idle"}, "why": "the attacks, the hurt and the death start as it does"},
+            {"name": "frames", "args": {"clip": "Run", "count": 12, "view": "right"}},
             {"name": "check_motion", "args": {"clip": "Jump"}, "why": "it is allowed what a jump does; the skin bends further than in a walk, so look where triangles says"}
         ]},
         {"ask": "rig a robot or a golem (solid parts, no bending)", "calls": [
@@ -1982,7 +1982,7 @@ mod tests {
         for m in MOVES {
             check(&mv.args, &json!({"session": "s", "move": m}), "").unwrap();
         }
-        check(&mv.args, &json!({"session": "s", "move": "gallop", "name": "Run"}), "").unwrap();
+        check(&mv.args, &json!({"session": "s", "move": "run", "name": "Dash"}), "").unwrap();
         assert!(check(&mv.args, &json!({"session": "s"}), "").is_err());
         assert_eq!(check(&mv.args, &json!({"session": "s", "move": "moonwalk"}), "").unwrap_err().valid, MOVES);
         assert!(mv.changes_model && mv.worker);

@@ -389,7 +389,7 @@ def test_skin_that_is_kept_is_fitted_only_where_a_pose_tears_it():
 def test_the_bigger_moves_are_fitted_to_lightly_and_never_the_face(skinned, case, monkeypatch):
     _, m, mesh, b, sk, before = skinned
     moves = MV.poses(m)
-    assert {"Gallop", "Jump", "Eat"} <= set(moves) and "Idle" not in moves
+    assert {"Run", "Jump", "Eat"} <= set(moves) and "Idle" not in moves
     given = {}
     monkeypatch.setattr(MU, "skin", lambda *a, moves=(): given.update(moves=moves) or MU.Skin(a[4], "base"))
     monkeypatch.setattr(MU, "MOVED", len(mesh.T))

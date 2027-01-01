@@ -84,8 +84,8 @@ def test_the_skeleton_follows_a_body_standing_off_centre(tmp_path, parts):
 def test_hooved_animals_get_their_own_plan_and_clips():
     assert B.plan_for("Horse") is B.UNGULIGRADE and B.plan_for("two brown cows") is B.UNGULIGRADE
     assert B.plan_for("Dog") is B.DIGITIGRADE and B.plan_for(None) is B.DIGITIGRADE
-    assert R.default_clips(B.UNGULIGRADE) == ["Walk", "Trot", "Idle", "Eat"]
-    assert R.default_clips(B.DIGITIGRADE) == ["Walk", "Trot", "Idle", "Sit", "Bark"]
+    assert R.default_clips(B.UNGULIGRADE) == ["Walk", "Jog", "Idle", "Eat"]
+    assert R.default_clips(B.DIGITIGRADE) == ["Walk", "Jog", "Idle", "Sit", "Bark"]
 
 
 def test_skeleton_names_and_rest(parts):
@@ -258,19 +258,19 @@ def test_the_made_file_passes_its_checks(made):
     fails = [r for r in doc["check"]["rows"] if r["status"] == "FAIL"]
     assert not fails, fails
     names = list(json.loads((out / "animate.json").read_text())["clips"])
-    assert names == ["Walk", "Trot", "Idle", "Sit", "Bark"]
+    assert names == ["Walk", "Jog", "Idle", "Sit", "Bark"]
     clips = doc["check"]["clips"]
-    for c in ("Walk", "Trot"):
+    for c in ("Walk", "Jog"):
         assert clips[c]["speed_m_per_s"] > 0 and clips[c]["seam_mm"] < 0.1
         for leg, f in clips[c]["feet"].items():
             assert 0.3 < f["contact_share"] < 0.8, (c, leg)
             assert f["slide_cm_s_p90"] is not None and f["slide_cm_s_p90"] <= C.SLIDE_CM_S, (c, leg)
             assert f["lift_cm"] > 1.0, (c, leg)
-    assert clips["Trot"]["speed_m_per_s"] > clips["Walk"]["speed_m_per_s"]
+    assert clips["Jog"]["speed_m_per_s"] > clips["Walk"]["speed_m_per_s"]
     for c in ("Idle", "Bark", "Sit"):
         assert clips[c]["speed_m_per_s"] == 0
     info = doc["clips"]
-    assert info["Trot"]["crouch_share_of_hip"] <= max(c["sink"] for c in TR.CARRY.values()) + TR.CROUCH + 1e-4
+    assert info["Jog"]["crouch_share_of_hip"] <= max(c["sink"] for c in TR.CARRY.values()) + TR.CROUCH + 1e-4
     assert info["Walk"]["crouch_share_of_hip"] <= max(c["sink"] for c in WK.CARRY.values()) + WK.CROUCH + 1e-4, "carried low, then dips at most CROUCH"
     assert info["Sit"]["body_tip_deg"] > 5 and info["Sit"]["depth"] > 0
 
@@ -339,7 +339,7 @@ def test_our_own_gaits_do_not_jerk_at_the_join(made):
     made-up dog's hanging tail does tick at its tip there in the trot (springs against the floor), which is said."""
     rep = C.check(made[1] / "dog_animated.glb")
     said = {n: [w["bone"] for w in c["join"] if not w["bone"].startswith("tail")] for n, c in rep["clips"].items()}
-    assert said == {n: [] for n in rep["clips"]} and {"Walk", "Trot"} <= set(said)
+    assert said == {n: [] for n in rep["clips"]} and {"Walk", "Jog"} <= set(said)
     assert not rep["clips"]["Walk"]["join"]
 
 
@@ -358,8 +358,8 @@ def test_a_paw_floating_in_the_mesh_is_measured_where_it_is_set_down(tmp_path):
     # is still in the air at its rest height (counted as standing, its last move of the swing read as a slide)
     P, F = QD.surface(QD.blocks())
     P[:, 1] += 0.006
-    doc = R.make(QD.write_glb(tmp_path / "m.glb", P, F), tmp_path / "out", "a farm dog", 0.7, stem="dog", clips=["Trot"])
-    for leg, f in doc["check"]["clips"]["Trot"]["feet"].items():
+    doc = R.make(QD.write_glb(tmp_path / "m.glb", P, F), tmp_path / "out", "a farm dog", 0.7, stem="dog", clips=["Jog"])
+    for leg, f in doc["check"]["clips"]["Jog"]["feet"].items():
         assert f["slide_keys"] >= 5, (leg, f)
         assert f["slide_cm_s_p90"] < 1.2, (leg, f)
 
@@ -427,7 +427,7 @@ def test_a_tail_grown_onto_the_hind_legs_is_cut_free(tmp_path):
     b = B.read(m, "a horse")
     assert b.fused_tail and "tail" in b.parts
     doc = R.make(QD.make(tmp_path / "q.glb", normals=True, hanging_tail=True), tmp_path / "out", "a horse", 1.6,
-                 ["Trot"], "horse")
+                 ["Jog"], "horse")
     assert doc["openings"]["tail"]["cut_spots"] > 0
     pl = C.Player(tmp_path / "out" / "horse_animated.glb")
     tails = [k for k, j in enumerate(pl.joints) if pl.names[j].startswith("tail")]

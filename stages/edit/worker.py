@@ -627,7 +627,7 @@ class Worker:
     def c_trot(self, m: Model, a):
         import trot as TR
         import two_legs as TL
-        name = a.get("name") or "Trot"
+        name = a.get("name") or "Jog"
         if not m.rig.get("legs") and TL.fits(m):
             raise Refused("a trot is a gait of four legs, a front foot and the hind foot across from it coming down together: a figure on two legs has none. "
                           "Use walk, or make a run of your own with clip and keys")
@@ -656,7 +656,7 @@ class Worker:
         self._four_legs(m, name, "make_move", "make_move is for four-legged animals rigged by rig_auto")
         mine = [n.lower() for n in MV.offered(WK._measured(m)[3])]
         if move not in mine:
-            raise Refused(f"no {move} for an animal with {'hooves' if 'kick' in mine else 'paws'}: it has {', '.join(mine)}", mine)
+            raise Refused(f"no {move} for an animal with {'hooves' if 'attack_2' in mine else 'paws'}: it has {', '.join(mine)}", mine)
         c, info = MV.on_model(m, move.capitalize(), name)
         info["moves"] = mine
         did, told = self._gait_kept(m, c, info)
@@ -668,9 +668,9 @@ class Worker:
     def _meets(self, m: Model, c: dict) -> tuple | None:
         """How far a one-shot starts from the clip it plays out of (a jump from the gallop, the others from the idle): (which move that is, its clip
         or None, metres or None)."""
-        if c.get("move") not in ("jump", "attack", "kick", "flinch", "death"):
+        if c.get("move") not in ("jump", "attack", "attack_2", "hurt", "death"):
             return None
-        want = "gallop" if c["move"] == "jump" else "idle"
+        want = "run" if c["move"] == "jump" else "idle"
         other = next((x for x in m.clips if x.get("move") == want and any(x["channels"].values())), None)
         if other is None:
             return want, None, None

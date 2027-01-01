@@ -2,7 +2,7 @@
 """Step animate: give a four-legged animal its own skeleton, skin and clips, and check them.
 
     $PY stages/animate/run.py MASTER.glb --out DIR [--words "Dog"] [--height-file height.json]
-        [--concept VERSION/concept] [--clips Walk,Trot,Idle,Sit,Bark] [--stem dog]
+        [--concept VERSION/concept] [--clips Walk,Jog,Idle,Sit,Bark] [--stem dog]
 
 Reads one master-style GLB (one mesh, +Z front, +Y up, feet on y = 0: export/<stem>/master.glb). Writes into DIR:
 <stem>_animated.glb (the same mesh, material and textures, skinned, one animation per clip; where the generator
@@ -40,7 +40,7 @@ import views as VW  # noqa: E402
 import write as WR  # noqa: E402
 
 VERSION = 1
-ALL = ("Walk", "Trot", "Idle", "Sit", "Bark", "Eat")
+ALL = ("Walk", "Jog", "Idle", "Sit", "Bark", "Eat")
 SIT_TURNED = 8   # a seat may turn over this many small triangles at its deepest (where the folded hind legs meet)
 
 
@@ -106,7 +106,7 @@ def surface_paint(g):
 
 
 def default_clips(plan: B.Plan) -> list[str]:
-    return ["Walk", "Trot", "Idle"] + (["Eat"] if plan is B.UNGULIGRADE else ["Sit", "Bark"])
+    return ["Walk", "Jog", "Idle"] + (["Eat"] if plan is B.UNGULIGRADE else ["Sit", "Bark"])
 
 
 def make(model: Path, out: Path, words: str | None = None, real_height: float | None = None,
@@ -141,7 +141,7 @@ def make(model: Path, out: Path, words: str | None = None, real_height: float | 
         if c == "Walk":
             clip = WK.fitted(sk, scale, sole, WK.BEND[b.plan.name], WK.HANGING if any("hangs down" in n for n in b.notes) else 1.0,
                              plan=b.plan.name)
-        elif c == "Trot":
+        elif c == "Jog":
             clip = TR.fitted(sk, scale, sole, WK.HANGING if any("hangs down" in n for n in b.notes) else 1.0, plan=b.plan.name)
         elif c == "Idle":
             clip = MO.idle(rig)

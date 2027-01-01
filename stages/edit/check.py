@@ -53,8 +53,8 @@ LIES = 0.6                # and its trunk is on the ground, with its middle unde
 LEAP = 0.2                # share of a jump with no foot down, in one go, at the least
 # what each ready-made move may do. down: the least share of the clip each foot is on the ground (1: it never leaves it). folds: how far, in
 # degrees from rest, a fore foot and any other bone may turn; picks, a little past what the moves the owner accepted reach on a dog, a horse and a pig
-MOVES = {"gallop": dict(down=0.12, folds=(155, 100)), "jump": dict(down=0.05, folds=(155, 110)), "attack": dict(down=0.2, folds=(155, 100)),
-         "kick": dict(down=0.2, folds=(100, 110)), "flinch": dict(down=1, folds=(100, 100)),
+MOVES = {"run": dict(down=0.12, folds=(155, 100)), "jump": dict(down=0.05, folds=(155, 110)), "attack": dict(down=0.2, folds=(155, 100)),
+         "attack_2": dict(down=0.2, folds=(100, 110)), "hurt": dict(down=1, folds=(100, 100)),
          "death": dict(down=0, folds=(110, 100)), "idle": dict(down=1, folds=(100, 100)), "eat": dict(down=1, folds=(100, 100))}
 HOOVES = {"attack": (100, 100)}    # with hooves it is a headbutt, whose fore legs stay down: they fold less than a lunge's
 DOWN_THERE = ("death", "eat")  # moves in which more than the feet may come to the ground: the trunk, the muzzle
@@ -223,7 +223,7 @@ def move_facts(move: str, Xs, y: dict, trunk, loose, stand: float, H: float, tim
     """What a ready-made move does. Xs: the skin at each key; y: leg -> how high the lowest point of its paw is; trunk, loose: which corners are the
     trunk's, and the tail's and ears'; stand: how high the trunk's middle is at rest."""
     up = ~np.any([v < v.min() + RESTING * H for v in y.values()], 0)[:-1]
-    if move == "gallop" and not up.all():                    # a loop: a flight that runs over the join is one
+    if move == "run" and not up.all():                       # a loop: a flight that runs over the join is one
         up = np.roll(up, -int(np.argmin(up)))
     runs = np.diff(np.flatnonzero(np.diff(np.r_[0, up.astype(int), 0])))[::2]
     mid = Xs[:, trunk, 1].mean(1)
@@ -236,7 +236,7 @@ def move_facts(move: str, Xs, y: dict, trunk, loose, stand: float, H: float, tim
 def move_rows(t: dict, seam_mm: float) -> list[tuple]:
     """(check, value, all right or not, words) for check and check_motion."""
     move = t["move"]
-    if move == "gallop":
+    if move == "run":
         ok = t["air_share"] >= AIR
         return [("in_air", t["air_share"], ok, f"no foot is down for {t['air_share']:.0%} of the gallop" + ("" if ok else f", and a gallop has at least {AIR:.0%}"))]
     if move == "death":
@@ -335,7 +335,7 @@ def check(path) -> dict:
         if ex.get("loop", True):
             row("ok" if seam < 1e-4 else "FAIL", name, f"loop seam {seam * 1000:.3f} mm")
         if ex.get("loop", moving) and seam < 1e-4:
-            c["join"] = join_speed(pl, times, ovs, H, move == "gallop")
+            c["join"] = join_speed(pl, times, ovs, H, move == "run")
             row("warn" if c["join"] else "ok", name, join_words(c["join"]))
         if moving and "speed_m_per_s" not in ex:
             row("FAIL", name, "a walking clip with no speed in its extras")

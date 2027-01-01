@@ -145,7 +145,7 @@ def _tail_up(rig, local, hips_t):
     return out
 
 
-def trot(rig: MO.Rig, plan: str = "digitigrade", tail: float = 1.0, name: str = "Trot") -> MO.Clip:
+def trot(rig: MO.Rig, plan: str = "digitigrade", tail: float = 1.0, name: str = "Jog") -> MO.Clip:
     """plan: how it carries itself (CARRY and the other tables). tail: how much of its swing the tail makes."""
     sk, h, carry = rig.sk, rig.hip_h, CARRY[plan]
     body_len = abs(sk.pos[sk.ix("chest")][2] - sk.pos[sk.ix("hips")][2])
@@ -186,12 +186,12 @@ def trot(rig: MO.Rig, plan: str = "digitigrade", tail: float = 1.0, name: str = 
     return MO.close(MO.Clip(name, MO.GAIT_FPS, local, hips_t, extras, ft["planted"], info))
 
 
-def fitted(sk, scale: float, sole: dict, tail: float = 1.0, name: str = "Trot", plan: str = "digitigrade") -> MO.Clip:
+def fitted(sk, scale: float, sole: dict, tail: float = 1.0, name: str = "Jog", plan: str = "digitigrade") -> MO.Clip:
     """The trot with a stride worth the name, each paw set down on the ground where its leg can reach it (walk.settled)."""
     return WK.settled(lambda s: trot(MO.Rig(sk, scale, s, 1.0), plan, tail, name), sole, SHUFFLE)
 
 
-def on_model(m, name="Trot"):
+def on_model(m, name="Jog"):
     """The trot for an edit session's model (rigged by rig_auto): (clip in clips.py's form, info)."""
     import clips as CL
     sk, scale, sole, plan = WK._measured(m)

@@ -146,7 +146,7 @@ def test_a_tail_down_to_the_ground_stays_off_it_and_is_not_bent_further():
 
 def test_the_attacks_and_the_flinch_move_the_head(gallops):
     """An animal that only stands passes every other test of a standing move."""
-    for plan, real, name in (("digitigrade", 0.4, "Attack"), ("digitigrade", 0.4, "Flinch"), ("unguligrade", 1.9, "Attack"), ("unguligrade", 1.9, "Flinch")):
+    for plan, real, name in (("digitigrade", 0.4, "Attack"), ("digitigrade", 0.4, "Hurt"), ("unguligrade", 1.9, "Attack"), ("unguligrade", 1.9, "Hurt")):
         rig, skin, _ = gallops[plan, real]
         sk, k = rig.sk, MV.made(rig, skin, plan, name)
         P, Qw = MO.fk(sk, k.turned, k.hips_t)
@@ -166,7 +166,7 @@ def test_the_attacks_and_the_flinch_move_the_head(gallops):
 def test_a_kick_is_thrown_from_the_fore_feet(gallops):
     """Holding the whole body up, not the rump, left the animal hanging in the air through its kick."""
     rig, skin, _ = gallops["unguligrade", 1.9]
-    k = MV.made(rig, skin, "unguligrade", "Kick")
+    k = MV.made(rig, skin, "unguligrade", "Attack_2")
     P, Qw = MO.fk(rig.sk, k.turned, k.hips_t)
     low = {leg: skin.low(P, Qw, f) for leg, f in skin.foot.items()}
     top = int(np.maximum(low["back_l"], low["back_r"]).argmax())
@@ -216,13 +216,13 @@ def test_an_animal_that_carries_its_head_low_does_not_dive(gallops):
 def test_a_joint_folded_too_far_is_told(gallops, monkeypatch):
     rig, skin, g = gallops["unguligrade", 1.9]
     assert not [n for n in g.told() if "folded" in n]
-    monkeypatch.setitem(CK.MOVES, "gallop", dict(down=0.1, folds=(20, 20)))
+    monkeypatch.setitem(CK.MOVES, "run", dict(down=0.1, folds=(20, 20)))
     assert any("front_foot_l by" in n and "folded further" in n for n in g.told())
 
 
 def test_the_kick_throws_the_hind_feet_up_behind(gallops):
     rig, skin, g = gallops["unguligrade", 1.9]
-    k = MV.made(rig, skin, "unguligrade", "Kick")
+    k = MV.made(rig, skin, "unguligrade", "Attack_2")
     P, _ = MO.fk(rig.sk, k.turned, k.hips_t)
     for s in "lr":
         toe = P[:, rig.sk.ix(f"back_toe_{s}")]
@@ -231,11 +231,11 @@ def test_the_kick_throws_the_hind_feet_up_behind(gallops):
 
 def test_an_animal_is_offered_what_suits_it(gallops):
     paws, hooves = (set(MV.offered(p)) for p in ("digitigrade", "unguligrade"))
-    assert "Attack" in paws and hooves - paws == {"Kick"} and not paws - hooves      # one name for what both can do, whatever it looks like
+    assert "Attack" in paws and hooves - paws == {"Attack_2"} and not paws - hooves      # one name for what both can do, whatever it looks like
     assert CK.folds_allowed("attack", "unguligrade")[0] < CK.folds_allowed("attack", "digitigrade")[0]
     rig, skin, _ = gallops["digitigrade", 0.4]
-    with pytest.raises(ValueError, match="no move Kick for this animal: it has Gallop"):
-        MV.made(rig, skin, "digitigrade", "Kick")
+    with pytest.raises(ValueError, match="no move Attack_2 for this animal: it has Run"):
+        MV.made(rig, skin, "digitigrade", "Attack_2")
 
 
 # ---- what a game reads
@@ -273,10 +273,10 @@ def test_the_gaits_carry_them_and_keep_their_keys(animal):
 def test_a_clip_says_what_a_game_needs(gallops):
     rig, skin, g = gallops["unguligrade", 1.9]
     c = CL.keyed(rig.sk, MV.clip_of(g, "unguligrade"))
-    assert c["loop"] is True and c["gait"] == "gallop" and c["move"] == "gallop" and c["locomotion"] == "in_place"
+    assert c["loop"] is True and c["gait"] == "gallop" and c["move"] == "run" and c["locomotion"] == "in_place"
     assert abs(c["speed_m_per_s"] - MV.STRIDE * rig.hip_h / c["seconds"]) < 1e-3 and "change_down_m_per_s" in c and "change_up_m_per_s" not in c
-    f = CL.keyed(rig.sk, MV.clip_of(MV.made(rig, skin, "unguligrade", "Flinch"), "unguligrade", "Ouch"))
-    assert f["name"] == "Ouch" and f["loop"] is False and f["move"] == "flinch" and f["locomotion"] == "stationary" and "gait" not in f
+    f = CL.keyed(rig.sk, MV.clip_of(MV.made(rig, skin, "unguligrade", "Hurt"), "unguligrade", "Ouch"))
+    assert f["name"] == "Ouch" and f["loop"] is False and f["move"] == "hurt" and f["locomotion"] == "stationary" and "gait" not in f
 
 
 def test_eat_shares_the_bend_out(animal):

@@ -1306,7 +1306,7 @@ These follow from the decisions above and the corrections below.
   before and now at one scale, for the whole clip and from every side. The light goes round with the camera. Play or
   pause, normal or slow (a third), and a clip picker when there is more than one clip. Each tile says which model it is
   ("Version 3", "edited from Version 3", a file's name); a row says so when it opens on another clip than the others,
-  or one side has not got it. A row without the picked clip stands still and says "No Kick" (corrected 2026-12-31: it went back to
+  or one side has not got it. A row without the picked clip stands still and says "No Attack_2" (corrected 2026-12-31: it went back to
   the clip it opened with, and a gallop was taken for a lunge). One row is drawn as coarse as the light table; two or more at one screen pixel each, because
   their tiles are a half or a third as tall.
 - **Left out:** accepting, notes and a list of past presentations. It is for looking; judging stays on the light table.
@@ -2416,7 +2416,7 @@ Decided 2026-12-31. The owner saw a first try on the horse ("they look wonderful
   much, pulled a kicking hind leg out of its hip, and had a seam in the gallop.
 - **What:** `stages/edit/moves.py`, for any four-legged skeleton `rig_auto` makes. Paws get Gallop, Jump, Attack, Flinch and Death; hooves the same and Kick; both the Idle and Eat that
   `motion.py` already had. No Kick for paws: the source dog has none, and a dog does not kick.
-  **Attack** is a lunge with paws and a headbutt with hooves. They had those names at first; the owner asked for one (2026-12-31), so that a game can ask every animal for the same move.
+  **Attack** is a lunge with paws and a headbutt with hooves. They had those names at first. Since D86 every move has such a name: here Gallop is now Run, Kick Attack_2, Flinch Hurt, and Trot Jog.
 - **Source:** Quaternius's Horse and Shiba Inu, CC0 (NOTICE), kept as curves (89 kB, `tools/moves_extract.py`), no mesh and no skeleton. The bull was measured too and is not used: nothing in the skeleton tells which hooved
   animal is more like a bull.
 - **How:** turns are carried over, never foot places. In the air a leg takes the source's lean and how far it is drawn up, so it cannot leave its hip. On the ground its foot is locked, over no more ground than the leg can
@@ -2531,6 +2531,16 @@ Decided 2026-12-31. Continues D80 and D82, and takes up the first "still bad" of
   - The pig's throat folds sharply in Eat, Attack and Death.
   - The inside loses parts to the bigger moves (above).
 - **Not checked:** other animals than these three, a cat, a real animal of 1,200 to 2,500 triangles (its time is not known), and any game engine.
+
+### D86. A clip's name is what a game asks for, the same for every animal
+
+Decided 2026-12-31 by the owner, who picked Lunge in a presentation and saw two of three animals do something else: "all of the animation names need to take on generic categories like 'attack'".
+
+- **Names:** Idle, Walk, Jog, Run, Jump, Attack, Attack_2, Hurt, Death, Eat. Jog was Trot, Run was Gallop, Attack was Lunge or Headbutt, Attack_2 was Kick, Hurt was Flinch. `move` in a clip's extras and in
+  `make_move` is the same word in small letters.
+- **What stays:** how the animal does it. The command that makes a jog is still `trot`, and a clip's `gait` still says `walk`, `trot` or `gallop`: those are kinds of step, which the checks and a game's change of pace go by.
+- **An animal without one** (a dog has no Attack_2) does not have that clip, rather than another under its name.
+- The motion did not change. Versions made before keep the names they were made with.
 
 ## Open (not decided)
 

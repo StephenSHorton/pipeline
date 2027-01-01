@@ -253,22 +253,22 @@ def run(c: Check, asset: str, frm: int) -> None:
     c.must(bool(wk) and wk["clip"]["speed_m_per_s"] > 0 and wk["clip"]["loop"] and wk["notes"] == [], "walk makes a looping clip with its speed", wk)
     c.refused("walk", {"session": s, "back_bend": 40}, "a back bend past 15 degrees")
     tr = c.works("trot", {"session": s})
-    c.must(bool(tr) and tr["clip"]["name"] == "Trot" and tr["clip"]["speed_m_per_s"] > 1.5 * wk["clip"]["speed_m_per_s"] and tr["notes"] == []
-           and tr["clips"] == ["Bark", "Walk", "Trot"], "trot makes a second, faster clip beside the walk", tr)
+    c.must(bool(tr) and tr["clip"]["name"] == "Jog" and tr["clip"]["speed_m_per_s"] > 1.5 * wk["clip"]["speed_m_per_s"] and tr["notes"] == []
+           and tr["clips"] == ["Bark", "Walk", "Jog"], "trot makes a second, faster clip beside the walk", tr)
     c.refused("trot", {"session": s, "back_bend": 5}, "an argument only the walk has")
-    rows = {r["check"]: r for r in (c.works("check_motion", {"session": s, "clip": "Trot"}) or {"rows": []})["rows"]}
+    rows = {r["check"]: r for r in (c.works("check_motion", {"session": s, "clip": "Jog"}) or {"rows": []})["rows"]}
     c.must(all(rows.get(k, {}).get("status") == "ok" for k in ("in_air", "pairs", "landing", "loop", "loop_speed", "ground", "foot_front_l", "foot_back_r")),
            "check_motion finds a trot in it", rows)
     c.refused("make_move", {"session": s, "move": "moonwalk"}, "a move it does not know (the schema)", "no such value")
-    c.refused("make_move", {"session": s, "move": "kick"}, "a kick for an animal with paws", "paws")
-    gl = c.works("make_move", {"session": s, "move": "gallop"})
-    c.must(bool(gl) and gl["clips"] == ["Bark", "Walk", "Trot", "Gallop"] and gl["clip"]["speed_m_per_s"] > tr["clip"]["speed_m_per_s"] > tr["clip"]["change_up_m_per_s"]
+    c.refused("make_move", {"session": s, "move": "attack_2"}, "a kick for an animal with paws", "paws")
+    gl = c.works("make_move", {"session": s, "move": "run"})
+    c.must(bool(gl) and gl["clips"] == ["Bark", "Walk", "Jog", "Run"] and gl["clip"]["speed_m_per_s"] > tr["clip"]["speed_m_per_s"] > tr["clip"]["change_up_m_per_s"]
            > gl["clip"]["change_down_m_per_s"] > wk["clip"]["change_up_m_per_s"], "the gallop is the fastest, and a dog changes to it before its trot's own speed", gl)
     c.works("make_move", {"session": s, "move": "jump"})
     rows = {r["check"]: r for r in (c.works("check_motion", {"session": s, "clip": "Jump"}) or {"rows": []})["rows"]}
     c.must("loop" not in rows and all(rows.get(k, {}).get("status") == "ok" for k in ("in_air", "ends", "starts_from", "ground")), "check_motion lets a jump leave the ground", rows)
     c.works("undo", {"session": s})
-    c.must((c.works("make_move", {"session": s, "move": "idle"}) or {}).get("clips") == ["Bark", "Walk", "Trot", "Gallop", "Idle"], "undo took the jump back")
+    c.must((c.works("make_move", {"session": s, "move": "idle"}) or {}).get("clips") == ["Bark", "Walk", "Jog", "Run", "Idle"], "undo took the jump back")
     cm = c.works("check_motion", {"session": s, "clip": "Bark"})
     c.must(bool(cm) and "rows" in json.dumps(cm), "check_motion gives its rows", cm)
 
