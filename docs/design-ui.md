@@ -443,7 +443,7 @@ me"). Build agents testing the app never run this against Stephen's own app.
 - **One camera:** drag any tile and all turn; Shift or the right button pans; the wheel zooms (a pinch, where the rows
   scroll). The arrow keys turn the models. Every model is framed to its own size, before and now of a row at one scale.
 - **One clock:** Play or Pause, Normal or Slow (a third), and a clip picker when there is more than one clip. A model
-  without the picked clip stands still and says so under its name ("No Lunge"; one side without it: "Before has no Trot"); one with no clip at all stands. Before a pick, rows that open on different clips say which ("Plays Walk"). When before and now have different lengths, both stand
+  without the picked clip stands still and says so under its name ("No Kick"; one side without it: "Before has no Trot"); one with no clip at all stands. Before a pick, rows that open on different clips say which ("Plays Walk"). When before and now have different lengths, both stand
   under the name. With reduced motion it starts paused.
 - **Skin / Half / Inside** beside them when a model shown has inside parts, for all of them at once (D77); the clip plays on.
 - Nothing here accepts or makes a version, and no button is yellow.

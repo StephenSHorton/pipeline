@@ -656,7 +656,7 @@ class Worker:
         self._four_legs(m, name, "make_move", "make_move is for four-legged animals rigged by rig_auto")
         mine = [n.lower() for n in MV.offered(WK._measured(m)[3])]
         if move not in mine:
-            raise Refused(f"no {move} for an animal with {'paws' if 'lunge' in mine else 'hooves'}: it has {' and '.join(n for n in mine if n in ('lunge', 'headbutt', 'kick'))}", mine)
+            raise Refused(f"no {move} for an animal with {'hooves' if 'kick' in mine else 'paws'}: it has {', '.join(mine)}", mine)
         c, info = MV.on_model(m, move.capitalize(), name)
         info["moves"] = mine
         did, told = self._gait_kept(m, c, info)
@@ -668,7 +668,7 @@ class Worker:
     def _meets(self, m: Model, c: dict) -> tuple | None:
         """How far a one-shot starts from the clip it plays out of (a jump from the gallop, the others from the idle): (which move that is, its clip
         or None, metres or None)."""
-        if c.get("move") not in ("jump", "lunge", "headbutt", "kick", "flinch", "death"):
+        if c.get("move") not in ("jump", "attack", "kick", "flinch", "death"):
             return None
         want = "gallop" if c["move"] == "jump" else "idle"
         other = next((x for x in m.clips if x.get("move") == want and any(x["channels"].values())), None)
@@ -841,7 +841,7 @@ class Worker:
                 continue
             ang = float(np.degrees(CL.Q.angle(rot[:, j])).max())
             fore = b["name"].startswith("front_foot_")
-            most = CK.TROT_WRIST if c.get("gait") == "trot" and fore else CK.MOVES.get(c.get("move"), {"folds": (100, 100)})["folds"][0 if fore else 1]
+            most = CK.TROT_WRIST if c.get("gait") == "trot" and fore else CK.folds_allowed(c.get("move"), m.rig.get("plan"))[0 if fore else 1]
             row(f"range_{b['name']}", round(ang, 1), "ok" if ang <= most else ("warn" if ang <= 170 else "fail"),
                 f"{b['name']} turns up to {ang:.1f} degrees from rest")
         fails = sum(r["status"] == "fail" for r in rows)

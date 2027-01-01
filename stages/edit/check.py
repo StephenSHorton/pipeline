@@ -53,11 +53,17 @@ LIES = 0.6                # and its trunk is on the ground, with its middle unde
 LEAP = 0.2                # share of a jump with no foot down, in one go, at the least
 # what each ready-made move may do. down: the least share of the clip each foot is on the ground (1: it never leaves it). folds: how far, in
 # degrees from rest, a fore foot and any other bone may turn; picks, a little past what the moves the owner accepted reach on a dog, a horse and a pig
-MOVES = {"gallop": dict(down=0.12, folds=(155, 100)), "jump": dict(down=0.05, folds=(155, 110)), "lunge": dict(down=0.2, folds=(155, 100)),
-         "headbutt": dict(down=0.2, folds=(100, 100)), "kick": dict(down=0.2, folds=(100, 110)), "flinch": dict(down=1, folds=(100, 100)),
+MOVES = {"gallop": dict(down=0.12, folds=(155, 100)), "jump": dict(down=0.05, folds=(155, 110)), "attack": dict(down=0.2, folds=(155, 100)),
+         "kick": dict(down=0.2, folds=(100, 110)), "flinch": dict(down=1, folds=(100, 100)),
          "death": dict(down=0, folds=(110, 100)), "idle": dict(down=1, folds=(100, 100)), "eat": dict(down=1, folds=(100, 100))}
+HOOVES = {"attack": (100, 100)}    # with hooves it is a headbutt, whose fore legs stay down: they fold less than a lunge's
 DOWN_THERE = ("death", "eat")  # moves in which more than the feet may come to the ground: the trunk, the muzzle
 STRETCH = 1.8             # an edge longer than this many times its rest length is a warn
+
+
+def folds_allowed(move, plan) -> tuple:
+    """(a fore foot, any other bone): how far each may turn from rest, in degrees."""
+    return (HOOVES.get(move) if plan == "unguligrade" else None) or MOVES.get(move, {"folds": (100, 100)})["folds"]
 
 
 class Player:

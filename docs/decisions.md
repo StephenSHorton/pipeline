@@ -1306,7 +1306,7 @@ These follow from the decisions above and the corrections below.
   before and now at one scale, for the whole clip and from every side. The light goes round with the camera. Play or
   pause, normal or slow (a third), and a clip picker when there is more than one clip. Each tile says which model it is
   ("Version 3", "edited from Version 3", a file's name); a row says so when it opens on another clip than the others,
-  or one side has not got it. A row without the picked clip stands still and says "No Lunge" (corrected 2026-12-31: it went back to
+  or one side has not got it. A row without the picked clip stands still and says "No Kick" (corrected 2026-12-31: it went back to
   the clip it opened with, and a gallop was taken for a lunge). One row is drawn as coarse as the light table; two or more at one screen pixel each, because
   their tiles are a half or a third as tall.
 - **Left out:** accepting, notes and a list of past presentations. It is for looking; judging stays on the light table.
@@ -2414,8 +2414,9 @@ Decided 2026-12-31. The owner saw a first try on the horse ("they look wonderful
 
 - **Problem:** the edit session could make an animal walk and trot, and nothing else. A first try with ready-made motion looked right but put hooves in the ground, let them slide, bent the tail's root far too
   much, pulled a kicking hind leg out of its hip, and had a seam in the gallop.
-- **What:** `stages/edit/moves.py`, for any four-legged skeleton `rig_auto` makes. Paws get Gallop, Jump, Lunge, Flinch and Death; hooves Gallop, Jump, Headbutt, Kick, Flinch and Death; both the Idle and Eat that
+- **What:** `stages/edit/moves.py`, for any four-legged skeleton `rig_auto` makes. Paws get Gallop, Jump, Attack, Flinch and Death; hooves the same and Kick; both the Idle and Eat that
   `motion.py` already had. No Kick for paws: the source dog has none, and a dog does not kick.
+  **Attack** is a lunge with paws and a headbutt with hooves. They had those names at first; the owner asked for one (2026-12-31), so that a game can ask every animal for the same move.
 - **Source:** Quaternius's Horse and Shiba Inu, CC0 (NOTICE), kept as curves (89 kB, `tools/moves_extract.py`), no mesh and no skeleton. The bull was measured too and is not used: nothing in the skeleton tells which hooved
   animal is more like a bull.
 - **How:** turns are carried over, never foot places. In the air a leg takes the source's lean and how far it is drawn up, so it cannot leave its hip. On the ground its foot is locked, over no more ground than the leg can
@@ -2512,7 +2513,7 @@ Decided 2026-12-31. Continues D80 and D82, and takes up the first "still bad" of
   |---|---|---|---|
   | Gallop | 7.2, 23; now 7.1, 27 | 3.8, 6; now 2.7, 7 | 9.5, 25; now 9.9, 28 |
   | Jump | 12.1, 82; now 10.8, 60 | 9.3, 57; now 5.6, 23 | 15.2, 114; now 9.1, 27 |
-  | Lunge or Headbutt | 5.9, 24; now 4.4, 13 | 0.6, 3; now 0.4, 2 | 3.6, 9; now 3.6, 7 |
+  | Attack | 5.9, 24; now 4.4, 13 | 0.6, 3; now 0.4, 2 | 3.6, 9; now 3.6, 7 |
   | Kick | none | 2.1, 5; now 2.3, 6 | 5.7, 49; now 6.4, 71 |
   | Flinch | 1.7, 6; now 1.6, 7 | 1.2, 3; now 0.8, 1 | 1.8, 1; now 1.8, 1 |
   | Death | 7.4, 44; now 7.1, 35 | 6.2, 23; now 4.8, 19 | 11.1, 31; now 11.2, 33 |
@@ -2527,7 +2528,7 @@ Decided 2026-12-31. Continues D80 and D82, and takes up the first "still bad" of
   - The dog's and the pig's gallop and jump: 7 to 11% bad. The insides of folded wrists and hocks are crushed. That needs another way of blending, not more fitting.
   - The pig's kick is worse than it was (71 ruined, from 49): the legs stretch further, and the skin of the hocks and the hind toes pays.
   - A small corner at the dog's withers as it eats, and a strand of the horse's mane that sticks out under its throat, as before.
-  - The pig's throat folds sharply in Eat, Headbutt and Death.
+  - The pig's throat folds sharply in Eat, Attack and Death.
   - The inside loses parts to the bigger moves (above).
 - **Not checked:** other animals than these three, a cat, a real animal of 1,200 to 2,500 triangles (its time is not known), and any game engine.
 

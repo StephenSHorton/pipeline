@@ -22,6 +22,7 @@ import quat as Q  # noqa: E402
 import skeleton as SK  # noqa: E402
 import trot as TR  # noqa: E402
 import walk as WK  # noqa: E402
+import check as CK  # noqa: E402
 
 ALL = [(p, h, n) for p, h in (("digitigrade", 0.4), ("digitigrade", 0.9), ("unguligrade", 0.7), ("unguligrade", 1.9)) for n in MV.MOVES[p]]
 
@@ -145,7 +146,7 @@ def test_a_tail_down_to_the_ground_stays_off_it_and_is_not_bent_further():
 
 def test_the_attacks_and_the_flinch_move_the_head(gallops):
     """An animal that only stands passes every other test of a standing move."""
-    for plan, real, name in (("digitigrade", 0.4, "Lunge"), ("digitigrade", 0.4, "Flinch"), ("unguligrade", 1.9, "Headbutt"), ("unguligrade", 1.9, "Flinch")):
+    for plan, real, name in (("digitigrade", 0.4, "Attack"), ("digitigrade", 0.4, "Flinch"), ("unguligrade", 1.9, "Attack"), ("unguligrade", 1.9, "Flinch")):
         rig, skin, _ = gallops[plan, real]
         sk, k = rig.sk, MV.made(rig, skin, plan, name)
         P, Qw = MO.fk(sk, k.turned, k.hips_t)
@@ -153,11 +154,11 @@ def test_the_attacks_and_the_flinch_move_the_head(gallops):
         nose = P[:, j] + Q.rot(Qw[:, j], sk.tip[j] - sk.pos[j]) - sk.tip[j]
         jaw = np.degrees(Q.angle(k.turned[:, sk.ix("jaw")])).max() if "jaw" in sk.names else None
         assert np.linalg.norm(nose, axis=1).max() > 0.12 * k.h, name
-        if name == "Lunge":                                     # back, then forward past where it stands; the mouth hardly opens
+        if name == "Attack" and plan == "digitigrade":                                     # back, then forward past where it stands; the mouth hardly opens
             snap = nose[: k.F // 2, 2]
             assert snap[: snap.argmax()].min() < -0.05 * k.h and snap.max() > 0.12 * k.h
             assert jaw is None or 5 < jaw < 10
-        if name == "Headbutt":                                  # down, then up past where it stands
+        if name == "Attack" and plan == "unguligrade":                                  # down, then up past where it stands
             low = nose[:, 1].argmin()
             assert nose[low, 1] < -0.2 * k.h and nose[low:, 1].max() > 0.05 * k.h
 
@@ -215,7 +216,7 @@ def test_an_animal_that_carries_its_head_low_does_not_dive(gallops):
 def test_a_joint_folded_too_far_is_told(gallops, monkeypatch):
     rig, skin, g = gallops["unguligrade", 1.9]
     assert not [n for n in g.told() if "folded" in n]
-    monkeypatch.setitem(MV.CHECK, "gallop", dict(down=0.1, folds=(20, 20)))
+    monkeypatch.setitem(CK.MOVES, "gallop", dict(down=0.1, folds=(20, 20)))
     assert any("front_foot_l by" in n and "folded further" in n for n in g.told())
 
 
@@ -229,8 +230,9 @@ def test_the_kick_throws_the_hind_feet_up_behind(gallops):
 
 
 def test_an_animal_is_offered_what_suits_it(gallops):
-    assert "Lunge" in MV.offered("digitigrade") and not {"Kick", "Headbutt"} & set(MV.offered("digitigrade"))
-    assert {"Kick", "Headbutt"} <= set(MV.offered("unguligrade")) and "Lunge" not in MV.offered("unguligrade")
+    paws, hooves = (set(MV.offered(p)) for p in ("digitigrade", "unguligrade"))
+    assert "Attack" in paws and hooves - paws == {"Kick"} and not paws - hooves      # one name for what both can do, whatever it looks like
+    assert CK.folds_allowed("attack", "unguligrade")[0] < CK.folds_allowed("attack", "digitigrade")[0]
     rig, skin, _ = gallops["digitigrade", 0.4]
     with pytest.raises(ValueError, match="no move Kick for this animal: it has Gallop"):
         MV.made(rig, skin, "digitigrade", "Kick")

@@ -1,4 +1,4 @@
-"""Moves for any four-legged skeleton, carried over from ready-made ones: Gallop, Jump, Headbutt or Lunge, Kick, Flinch and Death.
+"""Moves for any four-legged skeleton, carried over from ready-made ones: Gallop, Jump, Attack, Kick, Flinch and Death.
 
 The motion is Quaternius's (Ultimate Animated Animal Pack, CC0: NOTICE), kept as curves in moves_data/ (tools/moves_extract.py): how the
 body turns, how each leg leans and draws up, and when each foot is down. What is carried over is turns and never foot places, so legs of
@@ -32,12 +32,13 @@ from scipy.interpolate import CubicSpline, PchipInterpolator
 
 import motion as MO
 import quat as Q
-from check import MOVES as CHECK
+from check import folds_allowed
 from motion import X, Y, Z
 
 FPS = MO.GAIT_FPS
 DATA = Path(__file__).resolve().parent / "moves_data"
-MOVES = {"digitigrade": ("Gallop", "Jump", "Lunge", "Flinch", "Death"), "unguligrade": ("Gallop", "Jump", "Headbutt", "Kick", "Flinch", "Death")}
+MOVES = {"digitigrade": ("Gallop", "Jump", "Attack", "Flinch", "Death"), "unguligrade": ("Gallop", "Jump", "Attack", "Kick", "Flinch", "Death")}
+# an Attack is what the animal does: a lunge with paws, a headbutt with hooves. One name, so that a game asks every animal for the same
 OWN = ("Idle", "Eat")          # made by motion.py from its own keys, offered beside them
 SOURCE = {"digitigrade": "shibainu", "unguligrade": "horse"}
 BODY = ("hips", "spine_1", "spine_2", "chest", "neck_1", "neck_2", "head")
@@ -77,8 +78,8 @@ WRIST, HOCK, TOES = (95.0, 122.0), (80.0, 96.0), (60.0, 90.0)     # degrees: a f
 JOIN = (8, 5)                  # keys over which a jump grows out of the gallop's own, the first two being just those, and those over which it goes back into it
 DRAG = 0.35                    # the share of the body's travel that a tail or an ear trails behind
 STREAM = {True: 16.0, False: 6.0}  # degrees a tail's root is lifted at a gallop: one that hangs down, any other
-JAW = {"Lunge": [(0, 0), (0.14, 2), (0.27, 8), (0.33, 9), (0.385, 1), (0.60, 0), (1, 0)],      # share of the move, degrees open. No more: the mouth of most
-       "Flinch": [(0, 0), (0.2, 9), (0.45, 6), (0.8, 0), (1, 0)]}                             # models is one closed skin, and stretches
+JAW = {"digitigrade": {"Attack": [(0, 0), (0.14, 2), (0.27, 8), (0.33, 9), (0.385, 1), (0.60, 0), (1, 0)]},     # share of the move, degrees open. No more: the mouth of most
+       None: {"Flinch": [(0, 0), (0.2, 9), (0.45, 6), (0.8, 0), (1, 0)]}}                     # models is one closed skin, and stretches
 ROLL = 0.3                     # of the source's roll of neck and head in the lunge: with a shut mouth the rest reads as a curious look
 SNAP = (0.07, [(0, 0), (0.25, -0.3), (0.30, 0), (0.345, 1), (0.40, 0.9), (0.52, 0), (1, 0)])      # hip heights the body is thrown forward, and when
 THROWN = 1.12                  # the kick's hind legs swing back this much further than the source's, whose own height real legs do not come to
@@ -199,7 +200,7 @@ class Move:
         self.t, self.h = np.arange(F + 1) / FPS, rig.hip_h
         self.per_ms = F / d["seconds"]
         u = np.linspace(0, d["keys"] - 1, F + 1)
-        stands = name in ("Headbutt", "Lunge", "Kick", "Flinch")
+        stands = name in ("Attack", "Kick", "Flinch")
         home = MO.smooth((np.linspace(0, 1, F + 1) - 0.7) / 0.3) if stands else np.zeros(F + 1)      # a source that ends off its start is eased back to it
 
         def at(y):
@@ -265,7 +266,7 @@ class Move:
             for k in BODY:
                 if k in self.turns:
                     self.turns[k] = after(k, Q.axis(X, -cut * (1 + LIFTS * k.startswith(("neck", "head")))))
-        elif self.name == "Lunge":
+        elif self.name == "Attack" and self.plan == "digitigrade":
             for k in ("neck_1", "neck_2", "head"):
                 x = Q.rot(self.turns[k], X)
                 self.turns[k] = after(k, Q.axis(Z, -(1 - ROLL) * np.arctan2(x[:, 1], x[:, 0])))
@@ -293,8 +294,9 @@ class Move:
             if leg.startswith("front"):
                 share, back, fwd = BLADE
                 MO.turn(self.local, sk, f"front_shoulder_{leg[-1]}", Q.axis(X, -np.clip(share * r[:, 0], back, fwd)))
-        if self.name in JAW:
-            MO.turn(self.local, sk, "jaw", Q.axis(X, np.radians(MO.keys(np.linspace(0, 1, self.F + 1), JAW[self.name]))))
+        jaw = {**JAW[None], **JAW.get(self.plan, {})}.get(self.name)
+        if jaw:
+            MO.turn(self.local, sk, "jaw", Q.axis(X, np.radians(MO.keys(np.linspace(0, 1, self.F + 1), jaw))))
         if self.joins is not None:                             # the first and last keys are the gallop's own, so that its speed goes on too
             for k, g, w in self.beside():
                 self.local[k] = Q.slerp(self.local[k], self.joins.local[g], w)
@@ -691,7 +693,7 @@ class Move:
         if turn.max() > JERK:
             k, j = np.unravel_index(turn.argmax(), turn.shape)
             out.append(f"{self.sk.names[j]} turns {turn.max():.0f} degrees from one key to the next at {k / FPS:.2f} s")
-        fore, other = CHECK[self.name.lower()]["folds"]
+        fore, other = folds_allowed(self.name.lower(), self.plan)
         folds = np.degrees(Q.angle(self.turned)).max(0)
         far = [f"{n} by {a:.0f}" for n, a in zip(self.sk.names, folds) if a > (fore if n.startswith("front_foot_") else other)]
         if far:
