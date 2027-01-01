@@ -110,9 +110,113 @@ def test_ends(made):
         late = np.linalg.norm(np.diff(P[-4:, rig.sk.ix("chest")], axis=0), axis=1).max()
         assert late < 0.005 * k.h, "it lies still by the end"
     else:
-        stands = MO.idle(rig).local[0]
+        idle = MO.idle(rig)
         for e in (0, -1):
-            assert np.degrees(Q.angle(Q.mul(Q.inv(stands), k.turned[e]))).max() < 1.0 and np.linalg.norm(k.hips_t[e] - k.hips_t[0]) < 1e-3 * k.h
+            assert np.degrees(Q.angle(Q.mul(Q.inv(idle.local[0]), k.turned[e]))).max() < 1e-3 and np.linalg.norm(k.hips_t[e] - idle.hips_t[0]) < 1e-6 * k.h
+
+
+def test_the_tail_is_never_bent_further_than_it_may(made):
+    """Lifted off the ground it is turned near its root: bent at its third bone, a horse's stood up like a hook."""
+    rig, _, _, k, *_ = made
+    assert all(np.degrees(Q.angle(k.turned[:, j])).max() < most + 0.01 for j, most in zip(rig.sk.chains["tail"], MV.RAISED))
+    assert MV.RAISED[2] <= 20 and MV.RAISED[3] <= 20
+
+
+def test_a_tail_down_to_the_ground_stays_off_it_and_is_not_bent_further():
+    with tempfile.TemporaryDirectory() as t:
+        m, _ = M.load(QD.make(Path(t) / "q.glb"))
+    b = B.read(m, "a horse")
+    sk = SK.build(b)
+    top = sk.pos[sk.ix("tail_1")]
+    for i, j in enumerate(sk.chains["tail"]):                   # hung from its root to just over the ground
+        sk.pos[j], sk.tip[j] = (top * [1, 1 - 0.24 * k, 1] - [0, 0, 0.01 * k] for k in (i, i + 1))
+    skin = MV.Skin(sk)
+    rig = MO.Rig(sk, 1.6 / m.height, {leg: 0.0 for leg in sk.legs}, 1.0)
+    g = MV.gallop_of(rig, skin, "unguligrade")
+    lifted = 0
+    for name in MV.MOVES["unguligrade"]:
+        k = MV.made(rig, skin, "unguligrade", name, g)
+        turn = [np.degrees(Q.angle(k.turned[:, j])).max() for j in sk.chains["tail"]]
+        assert all(a < most + 0.01 for a, most in zip(turn, MV.RAISED)), (name, turn)
+        assert skin.low(*MO.fk(sk, k.turned, k.hips_t), skin.part["tail"]).min() > -0.01 * k.h, name
+        lifted = max(lifted, turn[0])
+    assert lifted > MV.TAIL[0], "nothing had to be lifted: the test shows nothing"
+
+
+def test_the_attacks_and_the_flinch_move_the_head(gallops):
+    """An animal that only stands passes every other test of a standing move."""
+    for plan, real, name in (("digitigrade", 0.4, "Lunge"), ("digitigrade", 0.4, "Flinch"), ("unguligrade", 1.9, "Headbutt"), ("unguligrade", 1.9, "Flinch")):
+        rig, skin, _ = gallops[plan, real]
+        sk, k = rig.sk, MV.made(rig, skin, plan, name)
+        P, Qw = MO.fk(sk, k.turned, k.hips_t)
+        j = sk.ix("head")
+        nose = P[:, j] + Q.rot(Qw[:, j], sk.tip[j] - sk.pos[j]) - sk.tip[j]
+        jaw = np.degrees(Q.angle(k.turned[:, sk.ix("jaw")])).max() if "jaw" in sk.names else None
+        assert np.linalg.norm(nose, axis=1).max() > 0.12 * k.h, name
+        if name == "Lunge":                                     # back, then forward past where it stands; the mouth hardly opens
+            snap = nose[: k.F // 2, 2]
+            assert snap[: snap.argmax()].min() < -0.05 * k.h and snap.max() > 0.12 * k.h
+            assert jaw is None or 5 < jaw < 10
+        if name == "Headbutt":                                  # down, then up past where it stands
+            low = nose[:, 1].argmin()
+            assert nose[low, 1] < -0.2 * k.h and nose[low:, 1].max() > 0.05 * k.h
+
+
+def test_a_kick_is_thrown_from_the_fore_feet(gallops):
+    """Holding the whole body up, not the rump, left the animal hanging in the air through its kick."""
+    rig, skin, _ = gallops["unguligrade", 1.9]
+    k = MV.made(rig, skin, "unguligrade", "Kick")
+    P, Qw = MO.fk(rig.sk, k.turned, k.hips_t)
+    low = {leg: skin.low(P, Qw, f) for leg, f in skin.foot.items()}
+    top = int(np.maximum(low["back_l"], low["back_r"]).argmax())
+    assert min(low["front_l"][top], low["front_r"][top]) < 0.01 * k.h and max(low["back_l"][top], low["back_r"][top]) > 0.5 * k.h
+    assert (np.min(list(low.values()), 0) > 0.02 * k.h).sum() <= 0.3 * k.F      # the source's own hop, no longer
+
+
+def test_the_left_hind_foot_lands_when_the_gallop_says(gallops):
+    for (plan, _), (rig, skin, g) in gallops.items():
+        low = skin.low(*MO.fk(rig.sk, g.turned, g.hips_t), skin.foot["back_l"])[:-1]
+        down = low < 0.004 * g.h
+        first = [k for k in range(g.F) if down[k] and not down[k - 1]]
+        assert first == [round(MV.clip_of(g, plan).extras["left_hind_lands_s"] * MV.FPS)], plan
+
+
+def test_the_jump_goes_on_at_the_gallops_own_pace(gallops):
+    """Its first keys, and its last, are the gallop's: a pose that meets at another speed still jerks."""
+    for (plan, _), (rig, skin, g) in gallops.items():
+        k = MV.made(rig, skin, plan, "Jump", g)
+        for e, off in ((1, 1.0), (-2, 6.0)):
+            assert np.degrees(Q.angle(Q.mul(Q.inv(g.turned[e]), k.turned[e]))).max() < off, (plan, e)
+
+
+def test_a_jump_is_pushed_off_from_the_ground(gallops):
+    """The hind feet are down before the hips are at their lowest, and stay until they rise."""
+    for (plan, _), (rig, skin, g) in gallops.items():
+        k = MV.made(rig, skin, plan, "Jump", g)
+        y = k.hips_t[:, 1]
+        low = int(y[:y.argmax()].argmin())
+        assert k.on["back_l"][low] or k.on["back_r"][low], plan
+
+
+def test_an_animal_that_carries_its_head_low_does_not_dive(gallops):
+    rig, skin, g = gallops["unguligrade", 1.9]
+    dips = {}
+    for hangs in (1.0, 0.6):
+        low = MV.Skin.__new__(MV.Skin)
+        low.__dict__.update(skin.__dict__, V=skin.V.copy())
+        head = low.part["head"]
+        low.V[head, 1] = np.maximum(low.V[head, 1], hangs * rig.hip_h)
+        low.V[np.flatnonzero(head)[0], 1] = hangs * rig.hip_h
+        k = MV.Move(rig, low, "unguligrade", "Jump", 1.4, g.v, g)
+        dips[hangs] = np.arctan2(-Q.rot(k.turns["hips"], MO.Z)[:, 1], Q.rot(k.turns["hips"], MO.Z)[:, 2]).max()
+    assert dips[0.6] == pytest.approx(0.5 * dips[1.0], rel=0.02)
+
+
+def test_a_joint_folded_too_far_is_told(gallops, monkeypatch):
+    rig, skin, g = gallops["unguligrade", 1.9]
+    assert not [n for n in g.told() if "folded" in n]
+    monkeypatch.setitem(MV.CHECK, "gallop", dict(down=0.1, folds=(20, 20)))
+    assert any("front_foot_l by" in n and "folded further" in n for n in g.told())
 
 
 def test_the_kick_throws_the_hind_feet_up_behind(gallops):
@@ -125,8 +229,8 @@ def test_the_kick_throws_the_hind_feet_up_behind(gallops):
 
 
 def test_an_animal_is_offered_what_suits_it(gallops):
-    assert "Bite" in MV.offered("digitigrade") and not {"Kick", "Headbutt"} & set(MV.offered("digitigrade"))
-    assert {"Kick", "Headbutt"} <= set(MV.offered("unguligrade")) and "Bite" not in MV.offered("unguligrade")
+    assert "Lunge" in MV.offered("digitigrade") and not {"Kick", "Headbutt"} & set(MV.offered("digitigrade"))
+    assert {"Kick", "Headbutt"} <= set(MV.offered("unguligrade")) and "Lunge" not in MV.offered("unguligrade")
     rig, skin, _ = gallops["digitigrade", 0.4]
     with pytest.raises(ValueError, match="no move Kick for this animal: it has Gallop"):
         MV.made(rig, skin, "digitigrade", "Kick")

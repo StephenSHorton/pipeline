@@ -53,7 +53,7 @@ LIES = 0.6                # and its trunk is on the ground, with its middle unde
 LEAP = 0.2                # share of a jump with no foot down, in one go, at the least
 # what each ready-made move may do. down: the least share of the clip each foot is on the ground (1: it never leaves it). folds: how far, in
 # degrees from rest, a fore foot and any other bone may turn; picks, a little past what the moves the owner accepted reach on a dog, a horse and a pig
-MOVES = {"gallop": dict(down=0.12, folds=(155, 100)), "jump": dict(down=0.05, folds=(155, 110)), "bite": dict(down=0.2, folds=(155, 100)),
+MOVES = {"gallop": dict(down=0.12, folds=(155, 100)), "jump": dict(down=0.05, folds=(155, 110)), "lunge": dict(down=0.2, folds=(155, 100)),
          "headbutt": dict(down=0.2, folds=(100, 100)), "kick": dict(down=0.2, folds=(100, 110)), "flinch": dict(down=1, folds=(100, 100)),
          "death": dict(down=0, folds=(110, 100)), "idle": dict(down=1, folds=(100, 100)), "eat": dict(down=1, folds=(100, 100))}
 DOWN_THERE = ("death", "eat")  # moves in which more than the feet may come to the ground: the trunk, the muzzle

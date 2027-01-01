@@ -165,6 +165,25 @@ def test_the_back_follows_the_spine_not_the_legs(parts):
         assert W[np.ix_(b.parts[leg], [j for j in legs if sk.names[j].endswith(leg[-2:])])].sum(1).mean() > 0.7
 
 
+def test_every_lock_of_a_tail_follows_the_same_bones(tmp_path):
+    """A tail of loose ribbons: heat ran down one and not the next, so spots side by side went with the root and with the third bone."""
+    m, _ = M.load(QD.make(tmp_path / "q.glb", hanging_tail=True))
+    b = B.read(m, "a horse")
+    sk = SK.build(b)
+    tail = sk.chains["tail"]
+    top, end = sk.pos[tail[0]], sk.tip[tail[-1]]
+    s = np.repeat(np.linspace(0, 1, 21), 2)
+    V = top + s[:, None] * (end - top) + np.tile([[0.03, 0, 0], [-0.03, 0, 0]], (21, 1))
+    W = np.zeros((42, len(sk.names)))
+    W[::2, tail[0]], W[1::2, tail[2]] = 0.8, 0.8                 # the two locks as the heat left them
+    W[:, sk.ix("hips")] = 0.2
+    out = SKIN.along_tail(V, W, sk)
+    assert np.allclose(out.sum(1), 1) and np.allclose(out[:, sk.ix("hips")], 0.2)
+    assert np.abs(out[::2] - out[1::2]).max() < 0.25             # side by side, nearly alike
+    far = (out[:, tail] * np.arange(len(tail))).sum(1)[::2]
+    assert (np.diff(far) > -0.02).all() and out[0, tail[0]] > 0.7 and out[-1, tail[-1]] > 0.6
+
+
 def test_the_haunch_swings_with_its_thigh_and_the_belly_does_not(parts):
     """The outer skin beside the thigh follows that thigh; the line between the legs follows neither (two legs would
     pull it opposite ways), and no spot follows a leg of the other side."""

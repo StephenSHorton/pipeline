@@ -24,7 +24,7 @@ import numpy as np
 
 MOVES = {"hoof": {"Gallop": "Gallop", "Jump": "Gallop_Jump", "Headbutt": "Attack_Headbutt", "Kick": "Attack_Kick",
                   "Flinch": "Idle_HitReact1", "Death": "Death"},
-         "paw": {"Gallop": "Gallop", "Jump": "Gallop_Jump", "Bite": "Attack", "Flinch": "Idle_HitReact1", "Death": "Death"}}
+         "paw": {"Gallop": "Gallop", "Jump": "Gallop_Jump", "Lunge": "Attack", "Flinch": "Idle_HitReact1", "Death": "Death"}}
 BODY = {"hips": "Back", "spine_1": "Torso", "spine_2": "Torso2", "chest": "Torso3", "neck_1": "Neck1", "neck_2": "Neck3", "head": "Head"}
 # where each stretch of a leg starts and ends: the whole leg, the foot, the toe. The pack gives the same names to different joints: in the
 # hoofed animals FrontLowerLeg is the carpus (a horse's knee), in those with paws the elbow, and IKFrontLeg is the wrist, so that a paw has no toe of its own

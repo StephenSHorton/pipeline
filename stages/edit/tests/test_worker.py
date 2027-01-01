@@ -626,7 +626,7 @@ def test_two_clips_come_through_every_export(moving, tmp_path):
 
 
 # ---- the ready-made moves (D84) ----------------------------------------------------------------------------------------
-PAWS = ["gallop", "jump", "bite", "flinch", "death", "idle", "eat"]
+PAWS = ["gallop", "jump", "lunge", "flinch", "death", "idle", "eat"]
 SKIN = ("stretch", "triangles", "turned_over")      # the plain skin of these tests, without muscle, tears in the big moves
 
 
@@ -663,7 +663,7 @@ def test_an_animal_with_paws_runs_before_its_trot_is_at_its_own_speed(moves):
 def test_check_motion_holds_each_move_to_what_it_is(moves):
     """What the moves are made to do is no fault; which rows each gets."""
     w = moves[0]
-    asked = {"gallop": {"loop", "in_air"}, "jump": {"in_air", "ends", "starts_from"}, "bite": {"ends", "starts_from"}, "flinch": {"ends", "starts_from"},
+    asked = {"gallop": {"loop", "in_air"}, "jump": {"in_air", "ends", "starts_from"}, "lunge": {"ends", "starts_from"}, "flinch": {"ends", "starts_from"},
              "death": {"lies", "rests", "starts_from"}, "idle": {"loop"}, "eat": {"loop"}}
     every = set().union(*asked.values())
     for n in PAWS:
@@ -690,15 +690,15 @@ def test_check_motion_says_what_is_wrong_with_a_move(moves, tmp_path):
                 chans[ch] = [k if k[0] <= t else [k[0], next(q[1] for q in reversed(keys) if q[0] <= t), k[2]] for k in keys]
 
     held("Death", 0.2), held("Flinch", 0.4), held("Jump", 0.05)
-    CL.clip_of(m, "Bite")["channels"]["hips"]["y"] = [[k[0], k[1] + 0.1, k[2]] for k in CL.clip_of(m, "Bite")["channels"]["hips"]["y"]]
+    CL.clip_of(m, "Lunge")["channels"]["hips"]["y"] = [[k[0], k[1] + 0.1, k[2]] for k in CL.clip_of(m, "Lunge")["channels"]["hips"]["y"]]
     m.write(tmp_path / "s" / "model")
     c = Worker(tmp_path / "s")
     c.ok("load")
-    said = {n: judged(c, n) for n in ("Death", "Flinch", "Jump", "Bite")}
+    said = {n: judged(c, n) for n in ("Death", "Flinch", "Jump", "Lunge")}
     c.close()
     assert said["Death"]["lies"]["status"] == "warn" and "does not lie down" in said["Death"]["lies"]["text"]
     assert said["Flinch"]["ends"]["status"] == "warn" and said["Jump"]["in_air"]["status"] == "warn"
-    assert said["Bite"]["starts_from"]["status"] == "warn" and "Idle" in said["Bite"]["starts_from"]["text"]
+    assert said["Lunge"]["starts_from"]["status"] == "warn" and "Idle" in said["Lunge"]["starts_from"]["text"]
 
 
 def test_what_make_move_refuses(made, moves, tmp_path):

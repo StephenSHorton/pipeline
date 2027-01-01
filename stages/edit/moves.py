@@ -1,4 +1,4 @@
-"""Moves for any four-legged skeleton, carried over from ready-made ones: Gallop, Jump, Headbutt or Bite, Kick, Flinch and Death.
+"""Moves for any four-legged skeleton, carried over from ready-made ones: Gallop, Jump, Headbutt or Lunge, Kick, Flinch and Death.
 
 The motion is Quaternius's (Ultimate Animated Animal Pack, CC0: NOTICE), kept as curves in moves_data/ (tools/moves_extract.py): how the
 body turns, how each leg leans and draws up, and when each foot is down. What is carried over is turns and never foot places, so legs of
@@ -11,10 +11,13 @@ any length can follow them:
     difference from the source's path is spread over the time in the air
   - then the body is brought down as far as the locked legs need (`sunk`). A leg is never stretched
   - nothing goes under the ground: feet, body and tail are lifted by their own lowest skin
-  - the gallop is worked out as a ring; the jump takes its first and last key from it, so one runs into the other
-  - standing moves start and end as the animal stands, which is how motion.idle starts
+  - the gallop is worked out as a ring; the jump grows out of it and back into it over a few keys (JOIN), so one runs into the other at its own speed
+  - standing moves start and end exactly as the animal stands, which is how motion.idle starts
   - a fallen body is laid on the ground by its skin: the trunk first, then neck, legs and tail are raised off the floor they would sink in
-  - the tail follows on springs, held within TAIL of how it stands
+  - the tail follows on springs, each bone within TAIL of how it stands, or within RAISED where it has to be lifted off the ground
+
+Where the source does what a real skeleton cannot wear, or what does not read, it is changed: the dog's jump and gallop (DOWN, CROUCH, TUCK), the dive
+of an animal that carries its head low (DIP), the kick's rump (RUMP) and the lunge's rolled head (ROLL). Folds in the air are held softly (WRIST, HOCK, TOES).
 
 Lengths are shares of the hip height h. What a move is worth on an animal is told in its info (`notes`).
 """
@@ -29,11 +32,12 @@ from scipy.interpolate import CubicSpline, PchipInterpolator
 
 import motion as MO
 import quat as Q
+from check import MOVES as CHECK
 from motion import X, Y, Z
 
 FPS = MO.GAIT_FPS
 DATA = Path(__file__).resolve().parent / "moves_data"
-MOVES = {"digitigrade": ("Gallop", "Jump", "Bite", "Flinch", "Death"), "unguligrade": ("Gallop", "Jump", "Headbutt", "Kick", "Flinch", "Death")}
+MOVES = {"digitigrade": ("Gallop", "Jump", "Lunge", "Flinch", "Death"), "unguligrade": ("Gallop", "Jump", "Headbutt", "Kick", "Flinch", "Death")}
 OWN = ("Idle", "Eat")          # made by motion.py from its own keys, offered beside them
 SOURCE = {"digitigrade": "shibainu", "unguligrade": "horse"}
 BODY = ("hips", "spine_1", "spine_2", "chest", "neck_1", "neck_2", "head")
@@ -43,23 +47,42 @@ STRIDE, SECONDS, POWER = 2.2, {"digitigrade": 0.62, "unguligrade": 0.546}, 0.36
 JUMP = {"digitigrade": 1.2, "unguligrade": 1.0}    # the jump's time over the source's, beside the gallop's: a dog is in the air as long as its height asks
 SWEEP = 0.62                   # how far a foot goes back while it is down, at the most
 LEAST = 20                     # keys: the shortest gallop
-PULL = {"front": 0.22, "back": 0.10}   # how far from under its joint the middle of that may be
+PULL = {"front": 0.22, "back": 0.16}   # how far from under its joint the middle of that may be
 GIVE = 0.05                    # how far the body may come down for a leg before its foot lets go instead
 FIRM = 0.985                   # a locked leg is no straighter than this share of its length
 FREE = (0.94, 0.985)           # one in the air eases from the first to the second
 EVEN = 1.3                     # keys: the feet's own turns are evened out over this many in the gallop and the jump
 FOLDED = 0.45                  # and folds no shorter than this share of how it stands
-HEEL = (-6.0, 50.0)            # degrees: how far a foot that is down tips from how it stands, toe up and heel up
+HEEL = (-6.0, 50.0)            # degrees: how far a foot that is down tips from how it stands, leaning back from its toe and forward over it
+REACH = -38.0                  # and back while the animal moves on: a leg that reaches far out lands straight, not folded over an upright foot
+TUCK = {"digitigrade": (-36.0, -95.0, 0.86)}  # a paw's fore leg in the jump, tucked under the chest: its lean back at the most, its foot's, in degrees, and how long it
+                               # may be then; the source's lies flat back along the belly, and there it sinks into a real chest
+CROUCH = {"digitigrade": 0.5, "unguligrade": 0.68}     # the share kept of how deep the source crouches before it jumps
+# ms of the source: feet that are down at other times than its own. Its dog gathers in mid-air before the jump and lands to push off, and in the gallop
+# its hind feet land while a fore foot still stands, so that nothing ever gathers
+DOWN = {("digitigrade", "Jump"): {"back_l": (270, 445), "back_r": (270, 445)},
+        ("digitigrade", "Gallop"): {"front_r": (92, 235), "back_l": (250, 415), "back_r": (300, 471)}}
+PUSH_SWEEP = 0.85              # and how far they go back meanwhile, in hip heights: a crouched leg reaches further
+DIP = (0.62, 0.82, 0.5)         # an animal whose head hangs this low (hip heights) keeps the last share of a jump's nose-down pitch; from the second on all of it
+OUT = {"digitigrade": 1.0, "unguligrade": 0.8}      # of how far the source's fore legs reach out in the jump: flatter, a hooved one lands on its chest
+LIFTS = 0.6                    # and lifts its head against the rest by this share of what was taken off
 CLEAR = 0.04                   # a foot that is not down is at least this high in the middle of its swing
 LIFT = 0.018                   # and this high from its first key in the air to its last, so that it does not brush the ground at another speed
 RISE = {"digitigrade": 0.6, "unguligrade": 0.8}    # the share of the source's up and down the hips keep in the gallop
 BLADE = (0.4, -0.3, 0.15)      # a shoulder blade's turn: share of the leg's lean, the most back and forward (motion.BLADE)
 DEEP, JERK = 0.14, 60.0        # past these, dip in hip heights and degrees from key to key, the notes say so
-TAIL = (25.0, 22.0, 20.0, 20.0)    # degrees each tail bone may turn from how it stands
+TAIL = (25.0, 22.0, 18.0, 15.0)    # degrees each tail bone may swing from how it stands
+RAISED = (45.0, 32.0, 20.0, 16.0)  # and may be turned in all, where the tail has to be lifted off the ground: most of it near the root, or its tip hooks up
+WRIST, HOCK, TOES = (95.0, 122.0), (80.0, 96.0), (60.0, 90.0)     # degrees: a fore foot in the air folds softly from the first to the second, at the most; a hind one; and any toes
+JOIN = (8, 5)                  # keys over which a jump grows out of the gallop's own, the first two being just those, and those over which it goes back into it
 DRAG = 0.35                    # the share of the body's travel that a tail or an ear trails behind
 STREAM = {True: 16.0, False: 6.0}  # degrees a tail's root is lifted at a gallop: one that hangs down, any other
-JAW = {"Bite": [(0, 0), (0.14, 2), (0.27, 27), (0.33, 29), (0.385, 1), (0.60, 0), (1, 0)],      # share of the move, degrees open: snaps shut as it reaches
-       "Flinch": [(0, 0), (0.2, 9), (0.45, 6), (0.8, 0), (1, 0)]}
+JAW = {"Lunge": [(0, 0), (0.14, 2), (0.27, 8), (0.33, 9), (0.385, 1), (0.60, 0), (1, 0)],      # share of the move, degrees open. No more: the mouth of most
+       "Flinch": [(0, 0), (0.2, 9), (0.45, 6), (0.8, 0), (1, 0)]}                             # models is one closed skin, and stretches
+ROLL = 0.3                     # of the source's roll of neck and head in the lunge: with a shut mouth the rest reads as a curious look
+SNAP = (0.07, [(0, 0), (0.25, -0.3), (0.30, 0), (0.345, 1), (0.40, 0.9), (0.52, 0), (1, 0)])      # hip heights the body is thrown forward, and when
+THROWN = 1.12                  # the kick's hind legs swing back this much further than the source's, whose own height real legs do not come to
+RUMP = [(0, 0), (0.25, 0.25), (0.45, 0.45), (0.55, 0.54), (0.72, 0.595), (0.87, 0.80), (1, 1)]     # share of the kick: of the source's. The rump stays up until the hind legs are stretched
 FALLS = (0.30, 0.55)           # of Death: from the first the body is let down on its side, and by the second it lies
 SINKS = {"leg": 14.0, "tail": 60.0}    # degrees: how far a limb that lies in the air above the ground sinks towards it, at the knee and along the tail
 
@@ -176,7 +199,7 @@ class Move:
         self.t, self.h = np.arange(F + 1) / FPS, rig.hip_h
         self.per_ms = F / d["seconds"]
         u = np.linspace(0, d["keys"] - 1, F + 1)
-        stands = name in ("Headbutt", "Bite", "Kick", "Flinch")
+        stands = name in ("Headbutt", "Lunge", "Kick", "Flinch")
         home = MO.smooth((np.linspace(0, 1, F + 1) - 0.7) / 0.3) if stands else np.zeros(F + 1)      # a source that ends off its start is eased back to it
 
         def at(y):
@@ -192,9 +215,14 @@ class Move:
             q = Q.continuous(Q.norm(at(np.r_[q[:-1], q[:1] * np.sign(q[-1] @ q[0])] if self.ring else q)))
             self.turns[k] = Q.mul(q, Q.slerp(np.tile(Q.I, (F + 1, 1)), np.tile(Q.inv(q[-1]), (F + 1, 1)), home)) if stands else q
         self.path = ends(at(d["hips"])) * self.h
+        self.shaped(u)
         if speed:                                  # the jump goes as high as the source's, and joins the gallop at its ends
             a = self.path[:, 1]
             self.path[:, 1] = RISE[plan] * a if self.ring else a - (1 - RISE[plan]) * a[0]
+            if name == "Jump":
+                a = self.path[:, 1]
+                before = np.arange(F + 1) < a.argmax()
+                self.path[:, 1] = np.where(before & (a < a[0]), a[0] + CROUCH[plan] * (a - a[0]), a)
         self.leg = {}
         for leg, r in d["legs"].items():
             r = at(r.T)
@@ -205,12 +233,51 @@ class Move:
                 r[:, 3:] = np.stack([evened(r[:, k], EVEN, self.ring) for k in range(3, 7)], 1)
             if not d["legs"][leg][5:].any():       # a source without toes: they go with the foot
                 r[:, 5:] = r[:, 3:5]
+            if name == "Kick" and leg.startswith("back"):
+                r[:, 0] = np.where(r[:, 0] < 0, THROWN * r[:, 0], r[:, 0])
+            if name == "Jump" and leg.startswith("front"):
+                r[:, 0] = np.where(r[:, 0] > 0, r[:, 0] * self.dips * OUT[plan], r[:, 0])              # and they reach down rather than out where the head hangs in front
+                if plan in TUCK:
+                    a, b, far = TUCK[plan]
+                    back = MO.smooth(np.degrees(-r[:, 0]) / -a)
+                    r[:, 0], r[:, 3] = (-soft(-r[:, k], -0.6 * np.radians(x), -np.radians(x)) for k, x in ((0, a), (3, b)))
+                    r[:, 5] = r[:, 3]
+                    r[:, 2] = np.minimum(r[:, 2], 1 - (1 - far) * back)
             self.leg[leg] = r
         self.drop = {"front": np.zeros(F + 1), "back": np.zeros(F + 1)}
+        self.need = {"front": np.zeros(F + 1), "back": np.zeros(F + 1)}
         self.long = abs(self.sk.pos[self.sk.ix("chest")][2] - self.sk.pos[self.sk.ix("hips")][2])
         self.body()
 
     # ---- the body
+
+    def shaped(self, u):
+        """What of the source's body does not suit every animal: a jump's dive, a lunge's rolled head, a kick whose rump sinks too soon."""
+        sk, F = self.sk, self.F
+        self.dips = 1.0
+        s = np.linspace(0, 1, F + 1)
+        after = lambda k, q: Q.norm(Q.mul(q, self.turns[k]))
+        if self.name == "Jump":
+            low = self.skin.V[self.skin.part["head"], 1].min() / self.h if self.skin.part["head"].any() else DIP[1]
+            self.dips = float(np.interp(low, DIP[:2], (DIP[2], 1.0)))
+            z = Q.rot(self.turns["hips"], Z)
+            cut = (1 - self.dips) * np.maximum(np.arctan2(-z[:, 1], z[:, 2]), 0)
+            for k in BODY:
+                if k in self.turns:
+                    self.turns[k] = after(k, Q.axis(X, -cut * (1 + LIFTS * k.startswith(("neck", "head")))))
+        elif self.name == "Lunge":
+            for k in ("neck_1", "neck_2", "head"):
+                x = Q.rot(self.turns[k], X)
+                self.turns[k] = after(k, Q.axis(Z, -(1 - ROLL) * np.arctan2(x[:, 1], x[:, 0])))
+            self.path[:, 2] += SNAP[0] * self.h * MO.keys(s, SNAP[1])
+        elif self.name == "Kick":
+            y = np.interp(PchipInterpolator(*np.array(RUMP).T)(s), s, self.path[:, 1])
+            long = self.sk.pos[sk.ix("chest")][2] - self.sk.pos[sk.ix("hips")][2]
+            tip = np.arcsin(np.clip((y - self.path[:, 1]) / abs(long), -0.35, 0.35))       # only the rump: tipped over the chest, whose legs come down when the source's do
+            self.path[:, 1] = y
+            for k in BODY:
+                if k in self.turns and not k.startswith(("neck", "head")):
+                    self.turns[k] = after(k, Q.axis(X, tip))
 
     def body(self):
         sk = self.sk
@@ -228,6 +295,18 @@ class Move:
                 MO.turn(self.local, sk, f"front_shoulder_{leg[-1]}", Q.axis(X, -np.clip(share * r[:, 0], back, fwd)))
         if self.name in JAW:
             MO.turn(self.local, sk, "jaw", Q.axis(X, np.radians(MO.keys(np.linspace(0, 1, self.F + 1), JAW[self.name]))))
+        if self.joins is not None:                             # the first and last keys are the gallop's own, so that its speed goes on too
+            for k, g, w in self.beside():
+                self.local[k] = Q.slerp(self.local[k], self.joins.local[g], w)
+                self.hips[k] += w * (self.joins.hips[g] - self.hips[k])
+
+    def beside(self):
+        """Near a jump's ends: (its key, the gallop's key that would play then, how much it is still the gallop's)."""
+        G = self.joins.F
+        for k in range(JOIN[0] + 1):
+            yield k, k % G, float(1 - MO.smooth((k - 2) / (JOIN[0] - 2)))
+        for k in range(JOIN[1] + 1):
+            yield self.F - k, (G - k) % G, float(1 - MO.smooth((k - 1) / (JOIN[1] - 1)))
 
     def lowered(self):
         """(turns, the hips' path) with the body brought down by self.drop."""
@@ -259,9 +338,13 @@ class Move:
     def spells(self):
         """Per leg [[first key, how many]] on the ground, no longer than the leg can sweep at this speed."""
         F, out = self.F, {}
-        most = max(4, int(np.floor(SWEEP * self.h / self.v * FPS)) + 1) if self.v else F + 1
+        goes = lambda sweep: max(4, int(np.floor(sweep * self.h / self.v * FPS)) + 1) if self.v else F + 1
         for leg, spells in self.d["down"].items():
-            r = []
+            r, most = [], goes(SWEEP)
+            if leg in DOWN.get((self.plan, self.name), {}):
+                spells = [DOWN[self.plan, self.name][leg]]
+                if self.name == "Jump":
+                    most = goes(PUSH_SWEEP)
             for a, b in spells:
                 a, b = a * self.per_ms, b * self.per_ms
                 first, last = int(np.ceil(a - 0.25)), int(np.floor(b + 0.25))
@@ -288,6 +371,8 @@ class Move:
                     k = on[0]
                     r = [x for x in r if x[0] > n - k + 3 and x[0] + x[1] < F - k - 3]
                     r = [[0, n - k]] + r + [[F - k, k + 1]]
+                else:                                              # a foot that comes down as the gallop's does is the same footfall
+                    r = [[g, min(n, x[0] + x[1] - g)] if abs(x[0] - g) <= 3 and g <= JOIN[0] else x for x in r]
                 out[leg] = r
         return out
 
@@ -301,7 +386,7 @@ class Move:
             for m, (a, n) in enumerate(self.down[leg]):
                 i = (a + np.arange(n)) % self.F if self.ring else a + np.arange(n)
                 t = np.arange(n) / FPS
-                stuck = self.joins is not None and (a == 0 or a + n - 1 == self.F)
+                stuck = self.joins is not None and (a == 0 or a + n - 1 == self.F or a == self.joins.down[leg][0][0] <= JOIN[0])
                 if not stuck and self.name != "Death":
                     a, n = self._held(leg, a, n, P, toe)
                     self.down[leg][m] = [a % self.F if self.ring else a, n]
@@ -310,8 +395,11 @@ class Move:
                     first, last = a == 0, a + n - 1 >= self.F
                     self.at[leg, m] = L["down"].copy() if first or last or self.name == "Death" else np.array([np.median(toe[i, 0]), L["down"][1], np.median(toe[i, 2])])
                     continue
+                j = self.joins
+                if j is not None and a and a == j.down[leg][0][0] and a <= JOIN[0]:
+                    self.at[leg, m] = j.at[leg, 0].copy()
+                    continue
                 if stuck:
-                    j = self.joins
                     self.at[leg, m] = np.array([L["down"][0], L["down"][1], j.toe[leg][0, 2] + self.v * (0 if a == 0 else (n - 1) / FPS)])
                     continue
                 self.at[leg, m] = np.array([L["down"][0], L["down"][1], self._start(leg, i, P, toe)])
@@ -360,14 +448,32 @@ class Move:
             if self.joins is not None:
                 hold[[0, -1]] = True
                 off[[0, -1]] = self.joins.toe[leg][0] - toe[[0, -1]]
-            self.toe[leg] = toe + filled(off, hold, self.ring)
+            off = filled(off, hold, self.ring)
+            off[:, 1] *= self.near(on)                             # only the stride is carried through the air, so that the foot comes up as the source's
+            self.toe[leg] = toe + off
             # the foot's lean and the toe's: on the ground flat, or as far tipped as the reach asks (`tipped`)
-            self.foot[leg] = self._eased(ankle - toe, L["A"] - L["T"], on, HEEL)
+            self.foot[leg] = self._eased(ankle - toe, L["A"] - L["T"], on, (REACH if self.v else HEEL[0], HEEL[1]))
             self.end[leg] = self._eased(tip - toe, L["E"] - L["T"], on, (0.0, 0.0))
             self.on[leg], self.knee[leg] = on, (knee - hip, ankle - hip)
         self.P, self.Qw = P, Qw
         self.tipped()
         self.kept_up()
+        if self.joins is not None:
+            for leg in self.rig.legs:
+                for mine, theirs in ((self.toe, self.joins.toe), (self.foot, self.joins.foot), (self.end, self.joins.end)):
+                    for k, g, w in self.beside():
+                        mine[leg][k] += w * (theirs[leg][g] - mine[leg][k])
+
+    def near(self, on):
+        """1 while a foot is down, 0 in the middle of its time in the air."""
+        w = np.ones(self.F + 1)
+        if self.name != "Death":
+            for a, b in self.gaps(on):
+                k = np.arange(a, b)
+                w[k % self.F if self.ring else k] = 1 - np.sin(np.pi * (k - a + 1) / (b - a + 1)) ** 2
+            if self.ring:
+                w[-1] = w[0]
+        return w
 
     def _eased(self, v, v0, on, room):
         """The world lean (forward, side) of a stretch that is `v`, its rest being v0, held within room (degrees) of rest while on the ground."""
@@ -389,7 +495,7 @@ class Move:
 
     def tipped(self):
         """The heel comes up where a locked leg would else not reach, and as smoothly as the rest goes."""
-        tries = np.radians(np.arange(HEEL[0], HEEL[1] + 25, 1.0))
+        tries = np.radians(np.arange(REACH if self.v else HEEL[0], HEEL[1] + 25, 1.0))
         for leg, L in self.rig.legs.items():
             on = self.on[leg]
             if not on.any():
@@ -471,11 +577,11 @@ class Move:
                     limit = max(FIRM * (L["l1"] + L["l2"]), float(np.linalg.norm(L["A"] - L["R"])) + 1e-3 * self.h)
                     over = np.maximum(over, np.where(self.on[leg], d - limit, 0))
             worst = max(worst, float(over.max()))
-            self.drop[end] = evened(self.drop[end] + 1.2 * over, 2.5, self.ring, 2) if over.max() > 0 else self.drop[end]
+            self.need[end] = self.need[end] + 1.2 * over
+            self.drop[end] = evened(self.need[end], 2.5, self.ring, 2)        # evened out afresh each round: over and over, it would spread to the whole clip
             if self.joins is not None:
-                g = self.joins.drop[end][0]
-                near = 1 - window(self.F, 8)
-                self.drop[end] = self.drop[end] * (1 - near) + g * near
+                for k, g, w in self.beside():
+                    self.drop[end][k] += w * (self.joins.drop[end][g] - self.drop[end][k])
             elif not self.v and self.name != "Death":
                 self.drop[end] = self.drop[end] * window(self.F, 6)
         return worst
@@ -516,7 +622,14 @@ class Move:
             up = Qw[:, self.sk.parent[ch[0]]]
             for j, a, b in ((ch[0], L["K"] - L["R"], K - hip), (ch[1], L["A"] - L["K"], A - K), (ch[2], L["T"] - L["A"], T - A), (ch[3], L["E"] - L["T"], E)):
                 q = Q.aim(a, X, b, side)
-                l[:, j] = Q.norm(Q.mul(Q.inv(up), q))
+                own = Q.norm(Q.mul(Q.inv(up), q))
+                if j in ch[2:] and self.name != "Death":       # short legs fold the wrist nearly in half to take the source's turns
+                    own = np.where(own[:, 3:] < 0, -own, own)
+                    turn = Q.angle(own)
+                    k = np.where(self.on[leg], 1.0, soft(turn, *np.radians(TOES if j == ch[3] else WRIST if L["front"] else HOCK)) / np.maximum(turn, 1e-9))
+                    own = Q.slerp(np.tile(Q.I, (self.F + 1, 1)), own, k)
+                    q = Q.norm(Q.mul(up, own))
+                l[:, j] = own
                 up = q
         return l, H, asked
 
@@ -529,11 +642,16 @@ class Move:
             up = self.under()
             if max(self.sunk(), up) < 5e-4 * self.h:
                 break
-        self.feet()
-        self.turned, self.hips_t, self.asked = self.solved()
-        if self.name == "Death":
-            self.laid()
-        self.tail()
+        for _ in range(4):
+            self.feet()
+            self.turned, self.hips_t, self.asked = self.solved()
+            if self.name == "Death":
+                self.laid()
+            self.tail()
+            left = np.maximum(-self.skin.low(*MO.fk(self.sk, self.turned, self.hips_t), self.skin.part["tail"]), 0)
+            if self.name == "Death" or left.max() < 4e-3 * self.h:
+                break
+            self.hips[:, 1] += evened(left, 2.0, self.ring, 2) * (window(self.F, 6) if not self.ring else 1)      # what the tail may not be turned, the body stays up
         if self.name == "Death":                                       # an ear, or the ribs between two keys of the fall
             left = np.maximum(-self.skin.low(*MO.fk(self.sk, self.turned, self.hips_t), np.ones(len(self.skin.V), bool)), 0)
             self.hips_t[:, 1] += evened(left, 1.0, False, 2)
@@ -541,8 +659,24 @@ class Move:
             self.turned[-1], self.hips_t[-1] = self.turned[0], self.hips_t[0]
         elif self.joins is not None:
             self.turned[[0, -1]], self.hips_t[[0, -1]] = self.joins.turned[0], self.joins.hips_t[0]
+        else:
+            self.met()
         self.turned = Q.continuous(self.turned)
         return self
+
+    def met(self):
+        """A standing move starts, and but for a death ends, exactly as Idle starts, whatever the legs' lengths."""
+        first = standing(self.rig)
+        k = np.arange(self.F + 1)
+        for e, near in ((0, 1 - MO.smooth(k / 6)), (-1, 1 - MO.smooth((self.F - k) / 6))):
+            if e and self.name == "Death":
+                break
+            gap = Q.norm(Q.mul(Q.inv(self.turned[e]), first[0]))
+            gap = np.where(gap[:, 3:] < 0, -gap, gap)
+            for i in np.flatnonzero(near):
+                self.turned[i] = Q.norm(Q.mul(self.turned[i], Q.slerp(np.tile(Q.I, (len(gap), 1)), gap, float(near[i]))))
+            self.hips_t += near[:, None] * (first[1] - self.hips_t[e])
+            self.turned[e], self.hips_t[e] = first
 
     def told(self) -> list:
         """What does not fit this animal well, in words."""
@@ -557,6 +691,11 @@ class Move:
         if turn.max() > JERK:
             k, j = np.unravel_index(turn.argmax(), turn.shape)
             out.append(f"{self.sk.names[j]} turns {turn.max():.0f} degrees from one key to the next at {k / FPS:.2f} s")
+        fore, other = CHECK[self.name.lower()]["folds"]
+        folds = np.degrees(Q.angle(self.turned)).max(0)
+        far = [f"{n} by {a:.0f}" for n, a in zip(self.sk.names, folds) if a > (fore if n.startswith("front_foot_") else other)]
+        if far:
+            out.append(f"{', '.join(far)} degrees: folded further than a leg should in this move, which this animal's build does not suit (short legs, a long body, a joint out of line)")
         return out
 
     # ---- a fallen body
@@ -592,9 +731,10 @@ class Move:
             self.raised([sk.names[ch[0]]], (1.0,), skin.part[leg])
             self.raised([sk.names[ch[1]]], (1.0,), skin.foot[leg], fall=SINKS["leg"] * lying)
 
-    def raised(self, bones, share, who, about=None, ease=1.5, fall=None):
+    def raised(self, bones, share, who, about=None, ease=1.5, fall=None, most=None):
         """Turns a limb up at its joints until its lowest skin is on the ground, where it would be under it. about: the axis (F, 3) it turns
-        about; left out, the level one that lifts it straight up. fall: (F,) degrees it may also sink, where it hangs above the ground."""
+        about; left out, the level one that lifts it straight up. fall: (F,) degrees it may also sink, where it hangs above the ground.
+        most: how far, in degrees, each of the bones may be turned from how it stands."""
         if not who.any():
             return
         sk, l, H = self.sk, self.turned, self.hips_t
@@ -604,10 +744,14 @@ class Move:
 
         def turned(a):
             q = base.copy()
-            for j, k in zip(js, share):
+            for i, (j, k) in enumerate(zip(js, share)):
                 _, Qw = MO.fk(sk, q, H)
                 inner = Q.rot(Q.inv(Qw[:, sk.parent[j]]), axis)
                 q[:, j] = Q.norm(Q.mul(_about(inner, k * a), q[:, j]))
+                if most is not None:
+                    x = np.where(q[:, j, 3:] < 0, -q[:, j], q[:, j])
+                    far, m = Q.angle(x), np.radians(most[i])
+                    q[:, j] = Q.slerp(np.tile(Q.I, (self.F + 1, 1)), x, np.minimum(far, m) / np.maximum(far, 1e-9))
             return q
 
         P, Qw = MO.fk(sk, base, H)
@@ -660,22 +804,21 @@ class Move:
             self.sprung(chain, (1.4 if hangs else 2.2) if name == "tail" else 4.0, limits)
         if not tails or not self.skin.part["tail"].any():
             return
-        names, share = [sk.names[j] for j in tails[:3]], (0.2, 0.3, 0.5)
+        names, share = [sk.names[j] for j in tails], (0.5, 0.3, 0.12, 0.08)
         if self.name == "Death":
             lying = MO.smooth((np.arange(self.F + 1) / self.F - FALLS[0]) / (1 - FALLS[0]))
-            self.raised(names, share, self.skin.part["tail"], ease=3.0, fall=SINKS["tail"] * lying)
+            self.raised(names, share, self.skin.part["tail"], ease=3.0, fall=SINKS["tail"] * lying, most=RAISED)
             self.starts(tails)
             return
         if self.joins is not None:                                     # still the gallop's at both ends
-            w = window(self.F, 6)
-            for j in tails:
-                self.turned[:, j] = Q.slerp(np.broadcast_to(self.joins.turned[0, j], self.turned[:, j].shape), self.turned[:, j], w)
+            for k, g, w in self.beside():
+                self.turned[k, tails] = Q.slerp(self.turned[k, tails], self.joins.turned[g, tails], w)
         elif not self.ring:
             w = window(self.F, 6)
             for j in tails:
                 self.turned[:, j] = Q.slerp(np.tile(Q.I, (self.F + 1, 1)), self.turned[:, j], w)
         side = Q.rot(MO.fk(sk, self.turned, self.hips_t)[1][:, sk.ix("hips")], X)
-        self.raised(names, share, self.skin.part["tail"], side, 3.0)
+        self.raised(names, share, self.skin.part["tail"], side, 3.0, most=RAISED)
         self.starts(tails)
 
     def starts(self, tails):
@@ -725,6 +868,12 @@ class Move:
 def _about(axis, a):
     """Turns by a (F,) about unit axes (F, 3)."""
     return np.concatenate([axis * np.sin(a / 2)[:, None], np.cos(a / 2)[:, None]], 1)
+
+
+def standing(rig):
+    """(turns, the hips' place) Idle starts with."""
+    c = MO.idle(rig)
+    return c.local[0], c.hips_t[0]
 
 
 # ------------------------------------------------------------------------------------------------ what the rest of the code asks for

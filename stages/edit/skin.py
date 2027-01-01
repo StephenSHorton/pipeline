@@ -22,6 +22,7 @@ ACROSS = (0.85, 0.25)
 UP = (0.7, 1.5)
 ALONG = (0.8, 1.6)
 MIDDLE = (0.8, 0.2)  # the same way out as ACROSS, after the evening out: the belly's middle line stays with the body
+TAIL_SOFT = 0.05   # of a tail's length: how softly one of its bones hands over to the next
 EVEN = 0.08        # of the leg's length: how far that is evened out over the skin
 
 
@@ -139,6 +140,27 @@ def _heat(m: Mesh, sk: Skeleton, b: Body, D, A, L, area) -> tuple[np.ndarray, np
     return W / np.maximum(W.sum(1, keepdims=True), 1e-12), near
 
 
+def along_tail(V, W, sk: Skeleton) -> np.ndarray:
+    """What the tail holds of each spot, shared out among its bones by how far down the tail the spot is. The heat runs down a tail made of loose
+    ribbons (a horse's) and up none of them, so one lock's tip went with the root and the next one's with the third bone: any bend split it."""
+    tail = [j for j in sk.chains.get("tail", []) if sk.deform[j]]
+    if len(tail) < 2:
+        return W
+    ends = np.concatenate([[sk.pos[tail[0]]], [sk.tip[j] for j in tail]])
+    at = np.r_[0, np.cumsum(np.linalg.norm(np.diff(ends, axis=0), axis=1))]
+    D, S = np.zeros((2, len(V), len(tail)))
+    for i, (a, e) in enumerate(zip(ends, ends[1:])):
+        t = np.clip((V - a) @ (e - a) / max((e - a) @ (e - a), 1e-12), 0, 1)
+        D[:, i], S[:, i] = np.linalg.norm(V - a - t[:, None] * (e - a), axis=1), at[i] + t * (at[i + 1] - at[i])
+    s = S[np.arange(len(V)), D.argmin(1)]
+    past = np.ones((len(V), len(tail) + 1))                                # how far each spot is past the start of each bone, softly
+    past[:, 1:-1] = 1 / (1 + np.exp(-(s[:, None] - at[1:-1]) / (TAIL_SOFT * at[-1])))
+    past[:, -1] = 0
+    W = W.copy()
+    W[:, tail] = W[:, tail].sum(1, keepdims=True) * (past[:, :-1] - past[:, 1:])
+    return W
+
+
 def weights(m: Mesh, sk: Skeleton, b: Body, top: int = 4) -> tuple[np.ndarray, dict]:
     V = m.V
     n, nj = len(V), len(sk.names)
@@ -173,6 +195,7 @@ def weights(m: Mesh, sk: Skeleton, b: Body, top: int = 4) -> tuple[np.ndarray, d
         mine[:, list(chain) + up] = True
         W += hold[:, i:i + 1] * _heat(m, sk, b, D, mine, L, area)[0]
     W /= np.maximum(W.sum(1, keepdims=True), 1e-12)
+    W = along_tail(V, W, sk)
     # the sole goes with the toe bone alone: a paw that is down must not be pulled along by the wrist or hock above
     # it (a blend of the two slid the planted paw forward as the paw rolled off its toes), easing into the blend
     # over the toe joint's own height above it

@@ -2413,13 +2413,23 @@ Decided 2026-12-31. The owner saw a first try on the horse ("they look wonderful
 
 - **Problem:** the edit session could make an animal walk and trot, and nothing else. A first try with ready-made motion looked right but put hooves in the ground, let them slide, bent the tail's root far too
   much, pulled a kicking hind leg out of its hip, and had a seam in the gallop.
-- **What:** `stages/edit/moves.py`, for any four-legged skeleton `rig_auto` makes. Paws get Gallop, Jump, Bite, Flinch and Death; hooves Gallop, Jump, Headbutt, Kick, Flinch and Death; both the Idle and Eat that
+- **What:** `stages/edit/moves.py`, for any four-legged skeleton `rig_auto` makes. Paws get Gallop, Jump, Lunge, Flinch and Death; hooves Gallop, Jump, Headbutt, Kick, Flinch and Death; both the Idle and Eat that
   `motion.py` already had. No Kick for paws: the source dog has none, and a dog does not kick.
 - **Source:** Quaternius's Horse and Shiba Inu, CC0 (NOTICE), kept as curves (89 kB, `tools/moves_extract.py`), no mesh and no skeleton. The bull was measured too and is not used: nothing in the skeleton tells which hooved
   animal is more like a bull.
 - **How:** turns are carried over, never foot places. In the air a leg takes the source's lean and how far it is drawn up, so it cannot leave its hip. On the ground its foot is locked, over no more ground than the leg can
-  sweep, and the body comes down as far as the legs need. Where the source's legs stretch, the foot lets go sooner. Then everything is lifted by its own lowest skin. The gallop is worked out as a ring, the jump starts
-  and ends on the gallop's first key, standing moves start and end as Idle starts, and a fallen body is laid on its side by its skin. The tail follows on springs, at most 25 degrees a bone.
+  sweep, and the body comes down as far as the legs need. Where the source's legs stretch, the foot lets go sooner. Then everything is lifted by its own lowest skin. The gallop is worked out as a ring, the jump grows
+  out of it and back into it over 8 and 5 keys, at the gallop's own speed, standing moves start and end exactly as Idle starts, and a fallen body is laid on its side by its skin. The tail follows on springs, its four bones at most
+  25, 22, 18 and 15 degrees from how they stand; where it has to be lifted off the ground, 45, 32, 20 and 16. The lift is spread over all four, most at the root: at the third bone alone it bent a horse's tail by 90 degrees, into a hook.
+- **Where the source is changed,** each after looking at the first result on the three animals:
+  - *The dog's jump.* The source gathers in mid-air and lands to push off, its fore legs flat along its belly. Now the hind feet are down before the hips are at their lowest, the crouch is half as deep, and the fore legs are tucked
+    under the chest, not in it.
+  - *The dog's gallop* has its hind feet land as the fore feet leave, so that there is a moment when it is gathered.
+  - *The jump of an animal that carries its head low.* A pig's nose hangs 0.62 hip heights up, a horse's 0.88; with the same dive the pig's fore feet came down inside its jaw. Such an animal keeps half of the nose-down pitch and lifts its head.
+  - *The kick.* The source's rump sinks before its legs are stretched. It stays up now, tipped over fore feet that stand, and the hooves reach 54% of the horse's full height, where they came to 30.
+  - *The lunge* was called Bite. Most models' mouths are one closed skin, and the jaw opened 25 degrees tore it, and read as a curious look. The jaw opens 9 degrees, the head rolls less, the body snaps forward. A real bite needs a mouth cut
+    into the mesh.
+  - Feet and toes in the air fold softly up to a limit (a fore foot 122 degrees, a hind one 96), and a foot that reaches far out lands on a straight leg, not folded over an upright foot.
 - **Speeds and sizes are picks:** a gallop goes 2.2 hip heights a cycle; its time goes with the hip height to the power .36 (0.60 s horse, 0.45 s dog and pig). A dog's jump takes 1.2 times the source's time, which is
   what its height asks of gravity.
 - **When to change gait** is in the clips' extras, `change_up_m_per_s` and `change_down_m_per_s`, in the file's metres. Walk to trot is at Froude 0.35 (speed squared over 9.81 times real hip height), published for horses
@@ -2440,26 +2450,33 @@ Decided 2026-12-31. The owner saw a first try on the horse ("they look wonderful
 
   | | now | target |
   |---|---|---|
-  | a foot that is down moves over the ground, Gallop and Jump | nothing while it is locked; up to 0.4% by its skin, but at the horse's and pig's landing with the left fore up to 4.2% in the last part of a key | 1.0% |
-  | the same, standing moves | up to 0.5%; Kick 1.3 to 2.4% as one hind foot lands | 0.5% |
-  | feet, tail and body under the ground | up to 0.6% in the gallop, 1.1% in the dog's jump, 0.8% the horse's tail in the jump | 0.5% |
+  | a foot that is down moves over the ground, Gallop and Jump | nothing while it is locked; up to 0.4% by its skin, but 1.3% at one hind foot of the dog and 4.5% (horse) and 2.9% (pig) at the left fore, in the last part of the key in which it lands | 1.0% |
+  | the same, standing moves | up to 0.5%; Kick 1.4 to 2.5% as one hind foot lands | 0.5% |
+  | feet, tail and body under the ground | up to 0.4%, 0.7% in the dog's jump | 0.5% |
   | a leg leaves its hip | 0 | 0.1% |
-  | the most a bone turns in 1/60 s | gallop 29 (horse), 33 (dog), 34 (pig) degrees; jump 38 | 30, dog 40; jump 40 |
+  | the most a bone turns in 1/60 s | gallop 26 (horse), 29 (dog), 32 (pig) degrees; jump the same; kick 30 | 30, dog 40; jump 40 |
   | the gallop's last key against its first | 0 | the same |
 - **One command, `make_move`, told which move,** beside `walk` and `trot`, which keep their own. A name beats nine commands: an agent reads one help text, and the answer lists what this animal has.
 - **`check_motion` holds each move to what it is** (docs/edit-worker.md has the table): a jump may leave the ground, a death may lie down, and a move played once need not loop but must end as it starts. The limits are picks, just past what
   the dog, the horse and the pig reach. To tell a jerk at a loop's join from one the motion makes itself, the rest of the clip is now looked at nearer to the join (from 4 keys off, not 6), and a gallop's legs are held against
   any of its legs: a horse's fore foot happens to leave the ground at the join.
+- **What does not suit an animal is told** in the answer's `notes`: a body that has to come down far, a jerk, and now a joint folded past what `check_motion` allows.
 - **The exports now say the speeds.** They grew the model to its real height and left the speeds in the clips' extras as they were, so a 2.1 m horse's file said 1.6 m/s for a gallop of 4.8. The speeds grow with the model now, and
   every engine's `manifest.json` has them, as an FBX cannot hold them.
 - **Tried** on the dog, the horse and the pig over the app's own HTTP commands: rig, skin, every move, undo, `check_motion`, save and the three exports. The only failed check was the horse's Jump: skin at the tip of its tail, held by the tail's first
   bone, went 0.34 cm into the ground (0.29 is allowed). With the skin of D85 no check fails on the three.
+- **Tried on animals bent out of shape** (the same dog and horse with legs half or twice as long, the body half or twice as long, a knee or a hock out of line): nothing breaks and every standing move ends as it starts. What does not suit them
+  is told: a paw on legs half as long, or with a body twice as long, folds a fore leg by 110 to 113 degrees in the gallop and turns a foot by 123 to 129 in one key.
 - **Still bad:**
-  - The skin was fitted to walking and trotting. In the big moves it tears and folds: 7 to 12% of it is badly bent on average in the gallop and 12 to 19% in the jump, against 1 to 3% in the trot. D85 fits it to these poses and mends part of it.
-  - Feet slip as an animal falls dead (3 to 15% of h).
-  - Between two keys a hind foot can dip into the ground as it pushes off, most in the dog's jump (1.1% of h, half a centimetre).
-  - The dog's jump gathers all four feet in the air before it pushes off, as the source's does.
-- **Not checked:** other animals than these three, a cat, a figure on two legs, any game engine, and the change from gait to gait as it plays.
+  - The skin, in the big moves (D85).
+  - A paw on short legs or with a long body, above: it gets a note, not a gallop of its own.
+  - Feet slip as an animal falls dead (2 to 15% of h).
+  - The left fore slips as it lands in the gallop (above).
+  - The horse's chest sinks from 58 to 43% of h as it lands from the jump, over legs that reach far out.
+  - The lunge is no bite, and its mouth stays nearly shut.
+  - The horse's hind legs go through its tail, as in the walk.
+  - The horse's fore knees give as it eats, which looks a little like a bow.
+- **Not checked:** other animals than these three, a cat, a figure on two legs, any game engine, and how any of it looks as it plays: it was judged from still pictures and numbers.
 
 ### D85. The skin is fitted, lightly, to the bigger moves as well
 
@@ -2468,11 +2485,13 @@ Decided 2026-12-31. Continues D80 and D82, and takes up the first "still bad" of
 - **Problem:** the skin was made for the walk and the trot alone. In the gallop, jump, attacks, flinch, death and eating it tore and folded.
 - **Causes, looked for before anything was tuned:**
   - *The fit.* The neck, ears and tail kept the weights they first got, which nothing had tried in these poses: one triangle of the horse's tail tip came out 20 times too wide, and the tail fanned open.
-  - *The motion.* Wrists fold 86 to 151 degrees in the gallop, jump and kick (97 in the trot), hocks up to 107. With four bones to a corner and plain blending, skin inside such a fold is crushed however it is fitted: a fit made almost only
+  - *The tail.* A tail is loose strands, and what each got depended on the strand: of two corners side by side one went with the root and one with the third bone, so the horse's tail split into a hook and a stump.
+  - *The motion.* Wrists folded 86 to 151 degrees in the gallop, jump and kick (97 in the trot), hocks up to 107 (D84 now holds them to 122 and 96 in the air). With four bones to a corner and plain blending, skin inside such a fold is crushed however it is fitted: a fit made almost only
     for these moves still ruined 130, 84 and 196 triangles (dog, horse, pig), about as many as are left now.
   - *Too few triangles* is not the main cause: the ruined ones are no thinner and no smaller than the others.
 - **What:** `skin_auto` makes the moves of D84 and Eat, and picks the 12 moments least like the walk, the trot and each other. All 12 together weigh 7% in the fit.
   - Skin the fit used to leave alone is let go only where some pose tears it. It may not take up a leg's bone, and the face is never let go: fitted, the pig's jaw was squeezed as its head went down, which no measure of single triangles showed.
+  - Along the tail a corner's share is now split between the tail's bones by its place along the tail (`skin.along_tail`), so strands side by side move together.
   - Bad triangles are mended in two rounds: for the walk and the trot exactly as before, then for the moves. A mend of the second round may not push a triangle past the limits in the walk or the trot.
   - Whether the muscle skin is used at all is still judged on the walk and the trot.
   - Above 2,500 triangles, or when the moves cannot be made for a skeleton, only the walk and the trot are used, and `leg_tops.without_moves` says so. An animal of 3,980 triangles took 13 minutes with the moves on a busy Mac.
@@ -2480,34 +2499,34 @@ Decided 2026-12-31. Continues D80 and D82, and takes up the first "still bad" of
 
   | | dog | horse | pig |
   |---|---|---|---|
-  | walk, bad % | 0.49, now 0.55 | 0.43, now 0.42 | 0.91, now 0.87 |
-  | walk, narrowest to widest | .36 to 1.73, now .41 to 1.63 | .53 to 1.85, now .50 to 1.86 | .41 to 2.12, now .42 to 2.18 |
-  | trot, bad % | 2.47, now 2.65 | 1.18, now 1.31 | 2.13, now 2.09 |
-  | trot, narrowest to widest | .36 to 1.86, now .37 to 1.81 | .43 to 1.89, now .45 to 1.95 | .38 to 1.89, now .37 to 1.94 |
+  | walk, bad % | 0.49, now 0.48 | 0.43, now 0.43 | 0.91, now 0.91 |
+  | walk, narrowest to widest | .36 to 1.73, now .44 to 1.71 | .53 to 1.85, now .49 to 1.80 | .41 to 2.12, now .47 to 2.17 |
+  | trot, bad % | 2.47, now 2.45 | 1.18, now 1.19 | 2.13, now 2.1 |
+  | trot, narrowest to widest | .36 to 1.86, now .40 to 1.94 | .43 to 1.89, now .45 to 1.96 | .38 to 1.89, now .39 to 1.93 |
   | ruined, walk and trot | 0, now 0 | 0, now 0 | 1, now 1 |
 
-- **The bigger moves**, bad % and ruined triangles, both skins on the same keys:
+- **The bigger moves**, bad % and ruined triangles. The first is this fit on the moves as they first were, the second with the moves and the tail as they are now:
 
   | | dog | horse | pig |
   |---|---|---|---|
-  | Gallop | 8.8, 38; now 7.2, 23 | 7.2, 30; now 4.1, 5 | 12.4, 40; now 9.5, 24 |
-  | Jump | 13.8, 112; now 12.1, 77 | 12.5, 101; now 9.6, 54 | 18.9, 133; now 15.2, 96 |
-  | Bite or Headbutt | 8.1, 53; now 5.9, 24 | 1.6, 11; now 0.6, 3 | 4.5, 23; now 3.6, 9 |
-  | Kick | none | 3.3, 23; now 2.3, 6 | 6.5, 61; now 5.7, 44 |
-  | Flinch | 2.0, 15; now 1.7, 6 | 3.3, 21; now 1.5, 4 | 2.9, 6; now 1.8, 1 |
-  | Death | 10.1, 64; now 7.7, 44 | 9.2, 56; now 6.1, 21 | 15.5, 54; now 11.2, 32 |
-  | Eat | 7.3, 22; now 6.1, 8 | 7.0, 15; now 5.4, 2 | 5.3, 4; now 3.9, 4 |
+  | Gallop | 7.2, 23; now 7.1, 27 | 3.8, 6; now 2.7, 7 | 9.5, 25; now 9.9, 28 |
+  | Jump | 12.1, 82; now 10.8, 60 | 9.3, 57; now 5.6, 23 | 15.2, 114; now 9.1, 27 |
+  | Lunge or Headbutt | 5.9, 24; now 4.4, 13 | 0.6, 3; now 0.4, 2 | 3.6, 9; now 3.6, 7 |
+  | Kick | none | 2.1, 5; now 2.3, 6 | 5.7, 49; now 6.4, 71 |
+  | Flinch | 1.7, 6; now 1.6, 7 | 1.2, 3; now 0.8, 1 | 1.8, 1; now 1.8, 1 |
+  | Death | 7.4, 44; now 7.1, 35 | 6.2, 23; now 4.8, 19 | 11.1, 31; now 11.2, 33 |
+  | Eat | 6.2, 8; now 5.7, 12 | 5.5, 2; now 5.2, 5 | 4.0, 4; now 4.7, 4 |
 
 - **Cost:** about twice the time: `skin_auto` took 85, 74 and 105 s of processor time before (dog, horse, pig) and 168, 165 and 181 s now, run side by side.
 - **Tails swing a little differently** in the bigger moves, because a tail is lifted off the ground by its own skin. The horse's was held too high by its torn tip.
-- **The inside** (D61) stays under the skin: at most 0.03% of its places come out in any clip, the deepest 1.6% of the body's length (pig, kick). **It pays for it.** Made with every clip there, Idle too, it has 134, 118 and 121
-  parts (dog, horse, pig), where the models of D81, with the walk and the trot alone, have 154, 144 and 144; and 68, 76 and 80% of their volume. What is lost is mostly in the legs and often on one side only (the dog's left shin bone and knee, the horse's left forearm bone); the pig's jaw bone goes too.
-  Crushed skin in a fold leaves no room. Which parts go changes with the clips: without the Idle the horse kept 128. Of the 115 or so moments looked at, Idle and Eat take a third or more, being the longest clips.
+- **The inside** (D61) stays under the skin: at most 0.4% of the body's length of a part comes through in any clip. **It pays for the moves.** Made with every clip there, Idle too, it has 137, 131 and 134 parts (dog, horse, pig; 134, 118 and
+  121 with the moves as they first were), where the models of D81, with the walk and the trot alone, have 154, 144 and 144; and 67, 88 and 86% of their volume. What is lost is mostly in the legs and often on one side only (the dog's left
+  kneecap and calf, the horse's two shin bones); the pig's jaw bone goes too. Crushed skin in a fold leaves no room. It took 5 to 7 minutes on a busy Mac.
 - **Still bad:**
-  - The jump: 10 to 15% bad. The dog's legs bunch into its chest as it gathers, and the insides of folded wrists and hocks are crushed. That needs gentler folds in the motion or another way of blending, not more fitting.
+  - The dog's and the pig's gallop and jump: 7 to 11% bad. The insides of folded wrists and hocks are crushed. That needs another way of blending, not more fitting.
+  - The pig's kick is worse than it was (71 ruined, from 49): the legs stretch further, and the skin of the hocks and the hind toes pays.
   - A small corner at the dog's withers as it eats, and a strand of the horse's mane that sticks out under its throat, as before.
-  - Some folds in the pig's throat are sharper than before in Eat, Headbutt and Death.
-  - A strand at the tip of the horse's tail bends up away from the rest in the jump, the flinch and as it falls dead.
+  - The pig's throat folds sharply in Eat, Headbutt and Death.
   - The inside loses parts to the bigger moves (above).
 - **Not checked:** other animals than these three, a cat, a real animal of 1,200 to 2,500 triangles (its time is not known), and any game engine.
 

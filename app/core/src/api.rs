@@ -211,7 +211,7 @@ pub const EASES: [&str; 8] = [
     "linear", "in", "out", "inout", "hold", "step", "back", "spring",
 ];
 /// The ready-made moves (stages/edit/moves.py); which of them an animal has, the worker says.
-pub const MOVES: [&str; 9] = ["gallop", "jump", "bite", "headbutt", "kick", "flinch", "death", "idle", "eat"];
+pub const MOVES: [&str; 9] = ["gallop", "jump", "lunge", "headbutt", "kick", "flinch", "death", "idle", "eat"];
 pub const CHANNELS_KEYED: [&str; 6] = ["rx", "ry", "rz", "x", "y", "z"];
 
 /// A view to draw or read a picture on: a named view, or a camera {from, at}.
@@ -1186,8 +1186,8 @@ the bone: give them their own side's bone (value 1 for head on lower_jaw_cap_res
         row("inside_make", "Rig", "Put parts inside the skin (what shows when a game opens the model up), on its own bones",
             props(json!({"session": session(), "maker": one_of(&["anatomy"], "what makes them; anatomy (default): the muscle, tendon and bone of a four-legged animal")}), &["session"]),
             "{parts, regions, materials, triangles, maker, left_out, slimmed, shows, eyes, fitted_to, moments, bones_that_give, summary}", json!({"session": "dog-1a2b3c"}), worker)
-            .help("anatomy is for a four-legged animal from rig_auto with skin_auto done, and takes two or three minutes (up to ten \
-for a skin of 4,000 triangles, many clips or a busy Mac). It fits about 150 closed parts under this animal's own skin in the session's clips and its own walk and trot (`fitted_to`), so make \
+            .help("anatomy is for a four-legged animal from rig_auto with skin_auto done, and takes two or three minutes with the walk and the trot alone, four to seven with every ready-made move (up to ten \
+for a skin of 4,000 triangles or a busy Mac). It fits about 120 to 150 closed parts, fewer the more big moves there are (a deep fold leaves no room), under this animal's own skin in the session's clips and its own walk and trot (`fitted_to`), so make \
 the clips first and make the parts again after adding one: in a clip they were not fitted to, a part may come through the skin. `left_out` names \
 each part that had no room, and why; `shows` each that stays though a little of it comes through in some moment, and how far \
 (a share of the body's length); `eyes` says if the skull was set by the painted eyes. Look at the result. The parts are kept beside the skin, never in it: every other command works on the skin \
@@ -1253,20 +1253,22 @@ too: a skin made by an older Pipeline was made for another, so run skin_auto aga
 share of the cycle and fade from one to the other, never start the second afresh. When to change, and the gallop: make_move. Then: frames to see it, check_motion to check it (`in_air`, `pairs` and `landing` say whether it is a trot; \
 read `notes` first: it names a paw or a stride that did not fit), keys to change one bone.")
             .changes().by_worker(),
-        row("make_move", "Animate", "Give a four-legged animal a ready-made move: gallop, jump, bite or headbutt, kick, flinch, death, idle or eat",
-            props(json!({"session": session(), "move": one_of(&MOVES, "paws have no headbutt or kick, hooves no bite"),
+        row("make_move", "Animate", "Give a four-legged animal a ready-made move: gallop, jump, lunge or headbutt, kick, flinch, death, idle or eat",
+            props(json!({"session": session(), "move": one_of(&MOVES, "paws have no headbutt or kick, hooves no lunge"),
                 "name": t("string", "the clip's name (default the move's, as Gallop)")}), &["session", "move"]),
             "{clip, speed_at_real_height_m_per_s, change_up_at_real_height_m_per_s, change_down_at_real_height_m_per_s, notes, moves, plan, summary}", json!({"session": "dog-1a2b3c", "move": "gallop"}), worker)
             .help("Needs rig_auto and skin_auto first, and four legs. One call makes one clip; made again, it replaces the clip of that name. `moves` in the answer lists what this animal has. \
-gallop, idle and eat loop. jump, bite, headbutt, kick, flinch and death play once. A jump starts and ends on the gallop's first moment and goes on at its speed, so play it in the gallop's place as the gallop's loop comes round. \
-bite, headbutt, kick and flinch start and end standing, as idle starts. After a death hold its last moment. \
+gallop, idle and eat loop. jump, lunge, headbutt, kick, flinch and death play once. A jump starts and ends on the gallop's first moment and goes on at its speed, so play it in the gallop's place as the gallop's loop comes round. \
+lunge, headbutt, kick and flinch start and end standing, as idle starts. lunge is a snap forward with the mouth hardly open, as most models' mouths are one closed skin: a real bite \
+needs a mouth cut into the mesh and jaw keys of your own. After a death hold its last moment. \
 From walk to trot to gallop in a game: each clip says in its extras (and here in `clip`) the speed it is made for, `speed_m_per_s`, the speed from which the next faster gait plays, `change_up_m_per_s`, and the \
 speed below which the next slower one does, `change_down_m_per_s`, 10% lower so that it does not flicker between two. They are in the file's own metres; the exports write them for the exported height, in the \
 clips of their manifest.json. Play each gait at the model's speed over its `speed_m_per_s`, so that the feet do not slide. Walk and trot start as the left hind foot lands and the gallop does not: its extras say when \
 that foot lands, `left_hind_lands_s`. To go over, fade while both play, the gallop started at that time plus the share of the trot's cycle already played (round the loop), never afresh. The walk becomes a \
 trot at 0.35 on the Froude scale (speed squared over 9.81 times hip height) for all; the trot becomes a gallop at 1.1 with hooves and 0.55 with paws, so a dog runs sooner for its size: on three test \
 animals, dog 1.2 then 1.5 m/s, pig 1.4 then 2.5, horse 2.1 then 3.75. \
-skin_auto fits the skin to the walk and the trot, and these moves bend it further, the jump and death the most: look at frames, and read `triangles` in check_motion. Then: frames to see it, check_motion to check it \
+skin_auto fits the skin to these moves too, but lightly, the walk and the trot first, and the jump and death still bend it the most: look at frames, and read `triangles` in check_motion. Above 2,500 triangles it fits \
+the walk and the trot only (`leg_tops.without_moves` says so), and a skin made by an older Pipeline knew no moves: run skin_auto again. `notes` says what does not suit this animal, as a joint folded further than a leg should on short legs. Then: frames to see it, check_motion to check it \
 by what that move is allowed to do.")
             .changes().by_worker(),
         row("frames", "Animate", "One sheet of the posed, textured model through a clip",
@@ -1277,7 +1279,7 @@ by what that move is allowed to do.")
             props(json!({"session": session(), "clip": t("string", "")}), &["session", "clip"]),
             "{rows: [{check, value, status, text}]}", json!({"session": "dog-1a2b3c", "clip": "Bark"}), worker)
             .help("A clip made by walk, trot or make_move is held to what it is. A gallop has a moment with no foot down; a jump leaves the ground in one go. A death may lie down, does not loop, and must end \
-lying still. jump, bite, headbutt, kick and flinch need not loop, but end as they start (`ends`). `starts_from` says how far a move played once starts from the clip it plays out of: the gallop for a jump, the idle for \
+lying still. jump, lunge, headbutt, kick and flinch need not loop, but end as they start (`ends`). `starts_from` says how far a move played once starts from the clip it plays out of: the gallop for a jump, the idle for \
 the others. warn is something to look at, fail something that is wrong.").by_worker(),
     ]
 }
@@ -1555,7 +1557,7 @@ pub fn recipes() -> Value {
         ]},
         {"ask": "make an animal run, jump, attack, flinch, die, stand or eat", "calls": [
             {"name": "rig_auto"}, {"name": "skin_auto"},
-            {"name": "make_move", "args": {"move": "gallop"}, "why": "one call a move; the answer's moves lists what this animal has: a bite with paws, a headbutt and a kick with hooves"},
+            {"name": "make_move", "args": {"move": "gallop"}, "why": "one call a move; the answer's moves lists what this animal has: a lunge with paws, a headbutt and a kick with hooves"},
             {"name": "make_move", "args": {"move": "jump"}, "why": "runs out of the gallop and back into it"},
             {"name": "make_move", "args": {"move": "idle"}, "why": "the attacks, the flinch and the death start as it does"},
             {"name": "frames", "args": {"clip": "Gallop", "count": 12, "view": "right"}},

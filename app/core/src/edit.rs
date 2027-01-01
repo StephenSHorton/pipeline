@@ -154,7 +154,8 @@ fn timeout_of(cmd: &str) -> Duration {
         "paint" | "recolour" | "metal" | "weather" => 180,
         // stiff (D70) paints its new ends; joint_sweep holds every part against every other at each step: 13 joints of a 4,100
         // triangle golem took about a minute on a busy Mac; check_motion does so for a clip's frames
-        "stiff" | "check_motion" => 180,
+        // make_move (D84): 1 to 7 s, and up to 37 s for a jump on an odd skeleton when the Mac was very busy
+        "stiff" | "check_motion" | "make_move" => 180,
         "joint_sweep" => 600,
         "open" | "save" | "load" | "subdivide" => 180,
         // folding a large mesh down runs in Python: 149 s for 90,000 triangles to 2,000 on this Mac (2026-12-18)
