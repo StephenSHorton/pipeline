@@ -25,6 +25,7 @@ import numpy as np
 
 import motion as MO
 import quat as Q
+import tail_clear as TC
 from motion import X, Y
 
 BEND = {"digitigrade": 7.0, "unguligrade": 3.0}   # degrees, least to most, by body plan
@@ -94,6 +95,7 @@ def on_model(m, name="Walk", bend=None):
     sk, scale, sole, plan = _measured(m)
     bend = BEND[plan] if bend is None else float(bend)
     clip = fitted(sk, scale, sole, bend, _hanging(m), name, plan)
+    clip = TC.cleared(clip, sk, m.P, m.F, m.W)
     ears = {k: (c, 4.0) for k, c in sk.chains.items() if k.startswith("ear")}
     clip = MO.close(MO.springs(sk, clip, ears))
     return CL.keyed(sk, clip), dict(clip.info, plan=plan, real_height_m=m.meta.get("height_m"))
@@ -106,6 +108,7 @@ def poses(m) -> list:
     sk, scale, sole, plan = _measured(m)
     out = []
     for clip in (fitted(sk, scale, sole, BEND[plan], _hanging(m), plan=plan), TR.fitted(sk, scale, sole, _hanging(m), plan=plan)):
+        clip = TC.cleared(clip, sk, m.P, m.F, m.W)
         Pw, Qw = MO.fk(sk, clip.local, clip.hips_t)
         out.append((Pw[:-1], Qw[:-1]))
     return out

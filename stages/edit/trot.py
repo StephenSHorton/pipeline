@@ -26,6 +26,7 @@ import numpy as np
 
 import motion as MO
 import quat as Q
+import tail_clear as TC
 import walk as WK
 from motion import X, Y
 
@@ -196,6 +197,7 @@ def on_model(m, name="Jog"):
     import clips as CL
     sk, scale, sole, plan = WK._measured(m)
     clip = fitted(sk, scale, sole, WK._hanging(m), name, plan)
+    clip = TC.cleared(clip, sk, m.P, m.F, m.W)
     ears = {k: (c, 4.0) for k, c in sk.chains.items() if k.startswith("ear")}
     clip = MO.close(MO.springs(sk, clip, ears))
     return CL.keyed(sk, clip), dict(clip.info, plan=plan, real_height_m=m.meta.get("height_m"))

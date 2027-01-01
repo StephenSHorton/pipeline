@@ -36,6 +36,7 @@ import walk as WK  # noqa: E402
 import openings as OP  # noqa: E402
 import skeleton as SK  # noqa: E402
 import skin as SKIN  # noqa: E402
+import tail_clear as TC  # noqa: E402
 import views as VW  # noqa: E402
 import write as WR  # noqa: E402
 
@@ -173,6 +174,8 @@ def make(model: Path, out: Path, words: str | None = None, real_height: float | 
         clip = MO.springs(sk, clip, chains, floor=floor)
         if tails and "tail" in b.parts:
             clip = tail_off_ground(m, sk, W, clip, b.parts["tail"], tails)
+        if clip.extras.get("loop"):
+            clip = TC.cleared(clip, sk, V, m.T, W)
         out_clips.append(MO.close(clip))
     stem = stem or model.parent.name or "model"
     out.mkdir(parents=True, exist_ok=True)

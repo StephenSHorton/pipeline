@@ -32,6 +32,7 @@ from scipy.interpolate import CubicSpline, PchipInterpolator
 
 import motion as MO
 import quat as Q
+import tail_clear as TC
 from check import folds_allowed
 from motion import X, Y, Z
 
@@ -77,6 +78,7 @@ TAIL = (25.0, 22.0, 18.0, 15.0)    # degrees each tail bone may swing from how i
 RAISED = (45.0, 32.0, 20.0, 16.0)  # and may be turned in all, where the tail has to be lifted off the ground: most of it near the root, or its tip hooks up
 WRIST, HOCK, TOES = (95.0, 122.0), (80.0, 96.0), (60.0, 90.0)     # degrees: a fore foot in the air folds softly from the first to the second, at the most; a hind one; and any toes
 JOIN = (8, 5)                  # keys over which a jump grows out of the gallop's own, the first two being just those, and those over which it goes back into it
+TAILS = (18, 18)               # the same for its tail, which is slow: in so few keys it would flick
 DRAG = 0.35                    # the share of the body's travel that a tail or an ear trails behind
 STREAM = {True: 16.0, False: 6.0}  # degrees a tail's root is lifted at a gallop: one that hangs down, any other
 JAW = {"digitigrade": {"Attack": [(0, 0), (0.14, 2), (0.27, 8), (0.33, 9), (0.385, 1), (0.60, 0), (1, 0)]},     # share of the move, degrees open. No more: the mouth of most
@@ -112,8 +114,10 @@ def source(animal: str) -> dict:
 class Skin:
     """The skin's corners and their weights, to see how low each part of the animal comes. Without one the bones stand for it."""
 
-    def __init__(self, sk, V=None, W=None):
+    def __init__(self, sk, V=None, W=None, T=None):
+        """T: the triangles; with them the tail is kept clear of the hind legs."""
         self.sk = sk
+        self.tail = TC.Tail(sk, V, T, W) if T is not None else None
         if V is None:                              # a corner at the end of each bone and at its joint
             n = [j for j in range(len(sk.names)) if sk.deform[j]]
             V = np.concatenate([sk.pos[n], sk.tip[n]])
@@ -303,13 +307,13 @@ class Move:
                 self.local[k] = Q.slerp(self.local[k], self.joins.local[g], w)
                 self.hips[k] += w * (self.joins.hips[g] - self.hips[k])
 
-    def beside(self):
+    def beside(self, join=JOIN):
         """Near a jump's ends: (its key, the gallop's key that would play then, how much it is still the gallop's)."""
         G = self.joins.F
-        for k in range(JOIN[0] + 1):
-            yield k, k % G, float(1 - MO.smooth((k - 2) / (JOIN[0] - 2)))
-        for k in range(JOIN[1] + 1):
-            yield self.F - k, (G - k) % G, float(1 - MO.smooth((k - 1) / (JOIN[1] - 1)))
+        for k in range(join[0] + 1):
+            yield k, k % G, float(1 - MO.smooth((k - 2) / (join[0] - 2)))
+        for k in range(join[1] + 1):
+            yield self.F - k, (G - k) % G, float(1 - MO.smooth((k - 1) / (join[1] - 1)))
 
     def lowered(self):
         """(turns, the hips' path) with the body brought down by self.drop."""
@@ -658,6 +662,7 @@ class Move:
         if self.name == "Death":                                       # an ear, or the ribs between two keys of the fall
             left = np.maximum(-self.skin.low(*MO.fk(self.sk, self.turned, self.hips_t), np.ones(len(self.skin.V), bool)), 0)
             self.hips_t[:, 1] += evened(left, 1.0, False, 2)
+        self.cleared()
         if self.ring:
             self.turned[-1], self.hips_t[-1] = self.turned[0], self.hips_t[0]
         elif self.joins is not None:
@@ -814,7 +819,7 @@ class Move:
             self.starts(tails)
             return
         if self.joins is not None:                                     # still the gallop's at both ends
-            for k, g, w in self.beside():
+            for k, g, w in self.beside(TAILS):
                 self.turned[k, tails] = Q.slerp(self.turned[k, tails], self.joins.turned[g, tails], w)
         elif not self.ring:
             w = window(self.F, 6)
@@ -823,6 +828,11 @@ class Move:
         side = Q.rot(MO.fk(sk, self.turned, self.hips_t)[1][:, sk.ix("hips")], X)
         self.raised(names, share, self.skin.part["tail"], side, 3.0, most=RAISED)
         self.starts(tails)
+
+    def cleared(self):
+        """The tail out of the way of the hind legs, and nothing of it lower for that."""
+        if self.skin.tail is not None:
+            self.turned = self.skin.tail.clear(self.turned, self.hips_t, getattr(self, "fps", FPS), self.ring, (True, self.name != "Death"))
 
     def starts(self, tails):
         """A one-shot's tail begins, and but for a dead one's ends, as it stands: raising it off the ground is spread over the keys near by."""
@@ -907,6 +917,7 @@ def own(rig, skin, name, nose) -> MO.Clip:
     k.rig, k.skin, k.sk, k.name, k.h, k.v, k.ring, k.joins = rig, skin, rig.sk, name, rig.hip_h, 0.0, True, None
     k.F, k.fps, k.turned, k.hips_t = len(clip.local) - 1, clip.fps, clip.local, clip.hips_t
     k.tail()
+    k.cleared()
     k.raised(["neck_1"], (1.0,), skin.part["head"], np.tile(-X, (k.F + 1, 1)), 3.0)        # a broad muzzle goes no deeper than the grass
     k.turned[-1] = k.turned[0]
     clip.local = Q.continuous(k.turned)
@@ -940,7 +951,7 @@ def on_model(m, move: str, name: str | None = None):
     import clips as CL
     import walk as WK
     sk, scale, sole, plan = WK._measured(m)
-    rig, skin = MO.Rig(sk, scale, sole, 1.0), Skin(sk, m.P, m.W)
+    rig, skin = MO.Rig(sk, scale, sole, 1.0), Skin(sk, m.P, m.W, m.F)
     if move in OWN:
         c = own(rig, skin, move, sk.tip[sk.ix("head")])
         c.name = name or move
@@ -956,7 +967,7 @@ def poses(m, gallop: Move | None = None) -> dict:
     which bends the neck further than any of them, and without the Idle."""
     import walk as WK
     sk, scale, sole, plan = WK._measured(m)
-    rig, skin = MO.Rig(sk, scale, sole, 1.0), Skin(sk, m.P, m.W)
+    rig, skin = MO.Rig(sk, scale, sole, 1.0), Skin(sk, m.P, m.W, m.F)
     g = gallop or gallop_of(rig, skin, plan)
     out = {n: MO.fk(sk, k.turned, k.hips_t) for n in MOVES[plan] for k in [made(rig, skin, plan, n, g)]}
     e = own(rig, skin, "Eat", sk.tip[sk.ix("head")])

@@ -122,6 +122,15 @@ def job(monkeypatch):
                            Pw=np.concatenate([Pw, Pw[:1]]), R=G.quat_mat(np.concatenate([Qw, Qw[:1]])), look=Finder(V, T, np.ones(len(T), bool), HIGH)), W
 
 
+def _eased_with(monkeypatch, j, W):
+    """What eased() makes its Ease of."""
+    got, real = [], MU.Ease
+    with monkeypatch.context() as m:
+        m.setattr(MU, "Ease", lambda *a: got.append(a) or real(*a))
+        MU.eased(j, W, [turns(15)], [turns(100)])
+    return got[0]
+
+
 def test_it_is_kept_when_the_moves_gain_and_says_so(job):
     j, W = job
     new, note = MU.eased(j, W, [turns(15)], [turns(100)])
@@ -129,12 +138,26 @@ def test_it_is_kept_when_the_moves_gain_and_says_so(job):
 
 
 @pytest.mark.parametrize("bad, says", [(lambda W: W, "ruined"), (lambda W: np.eye(2)[np.arange(len(W)) % 2], "stretched"), (lambda W: W * np.nan, "not a number")])
-def test_a_worse_skin_is_left_out_with_the_reason_after_two_tries(job, monkeypatch, bad, says):
+def test_a_worse_skin_is_left_out_with_the_reason(job, monkeypatch, bad, says):
     j, W = job
-    rates = []
-    monkeypatch.setattr(MU.Ease, "run", lambda self, rate=None: rates.append(rate) or (bad(W), {}))
+    monkeypatch.setattr(MU.Ease, "run", lambda self, rate=None, start=None: (bad(W), dict(cost=1.0)))
     was = MU.eased(j, W, [turns(15)], [turns(100)])
-    assert was[0] is W and was[1]["left_out"] and rates == list(MU.RATES) and len(was[1]["tried"]) == 2 and says in was[1]["tried"][0], was[1]
+    assert was[0] is W and was[1]["left_out"] and 1 <= len(was[1]["tried"]) <= 2 and says in was[1]["tried"][0], was[1]
+
+
+@pytest.mark.parametrize("costs, rounds, kept", [((9.0, 5.0, 3.0), 3, 2), ((9.0, 8.9, 1.0), 2, 1), ((5.0, 9.0, 1.0), 2, 0)], ids=["each better", "hardly better", "worse"])
+def test_each_round_sets_out_from_the_best_so_far_while_it_gains(job, monkeypatch, costs, rounds, kept):
+    j, W = job
+    good, starts, made = MU.Ease(*_eased_with(monkeypatch, j, W)).run()[0], [], []
+
+    def run(self, rate=None, start=None):
+        starts.append(start)
+        made.append(good + 0.0)
+        return made[-1], dict(cost=costs[len(made) - 1])
+    monkeypatch.setattr(MU.Ease, "run", run)
+    new, note = MU.eased(j, W, [turns(15)], [turns(100)])
+    assert len(made) == rounds and new is made[kept] and note["cost"] == costs[kept]
+    assert starts[0] is None and starts[1] is made[0] and (rounds < 3 or starts[2] is made[1])
 
 
 def test_one_leg_never_takes_up_anothers_bones(job, monkeypatch):

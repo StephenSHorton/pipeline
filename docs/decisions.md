@@ -2588,6 +2588,41 @@ Decided 2027-01-01. Corrects D85, which said that with four bones to a corner an
     buried in its own body, and keeps its 562.
 - **Not checked:** other animals than these three, and any game engine.
 
+### D88. The tail gives way to the hind legs, and the last skin step starts again from its best
+
+Decided 2027-01-01. Takes back "hind legs go through the tail" from the known faults of D78, D81 and D84, for all moves but the kick and the fall.
+
+- **Problem:** a horse's tail hangs close behind its hind legs and is as wide as the gap between its hocks. Nothing knew that both take room, so each leg that swung back went through it: in 90% of the walk. The dog's tail did the same in its Death, which no note had.
+- **What:** `stages/edit/tail_clear.py`, after every clip's body, legs and springs are made (walk, trot, all of `moves.py`, and the looping clips of `run.py`), and in the clips the skin is fitted to. The tail's four bones are turned the least that keeps its skin clear of the hind legs', back or to
+  the side, whichever is less, evened over the keys, most of it at the root, and not into the ground. Only the tail is turned. A move starts, and but for a death ends, as it did.
+  - *How it sees a leg.* Legs and tail are filled with balls, the largest that fit under each place of the skin, which go with the bones. The tail's skin alone was not enough: the dog's thick tail closed round its hock, and then no place on the tail was in the leg.
+  - *The balls only suggest.* They are near the truth, not on it, and a tail turned for nothing changes what the skin is fitted to. So nothing is turned unless the skin itself crosses, by its winding number.
+  - *A tail's root is left out*: skin shared with the rump, and places that roll into the rump when the tail is lifted behind legs that stand. Counted as a leg, they held the tail down.
+  - *From where it hangs a tail can be caught between two legs that go back together*, as in a gallop. So it is also tried from behind the legs, and the cheaper is taken.
+- **Measured** on full makes, against the versions before. Skin of tail and hind legs that lies in the other, mean over the clip and worst moment, in 1/10,000 of the height squared:
+
+  | | before | now |
+  |---|---|---|
+  | horse, Walk | 50, 119 | 0, 0 |
+  | horse, Jog | 17, 68 | 0, 0 |
+  | horse, Run | 59, 217 | 0.1, 1 |
+  | horse, Jump | 29, 233 | 0.2, 5 |
+  | horse, Attack_2 | 47, 266 | 41, 244 |
+  | horse, Death | 331, 740 | 23, 73 |
+  | dog, Death | 97, 211 | 33, 60 |
+  | dog, Jump | 0.2, 6 | 2.2, 19 |
+
+  The pig's tail touches nothing, before or after. An independent test, triangle against triangle, agreed: the walk went from 58 of 61 frames crossed to none.
+- **Beside the run a jump's tail takes 18 keys to leave and to rejoin its pose** (`TAILS` in `moves.py`), the rest of the body 8 and 5: lifted behind the legs it has further to go, and in 5 keys it flicked. Its tip's largest step went from 7.0% of the height to 2.8%.
+- **The last skin step (D87) settled by luck.** The tail's small changes to the moves took the ruined triangles in them from 1, 14 and 6 (horse, dog, pig) to 9, 33 and 16. It goes down into the nearest of many valleys, and running it longer changes nothing. Which one depends mostly on the bones it lets go of
+  first. Now it takes smaller steps, and up to three rounds, each from the best so far with all its bones to choose from again, as long as a round gains 3%. By its own count, from the same start: horse 7, now 2; dog 18, now 7; pig 16, still 16.
+- **Cost:** `skin_auto` takes about twice as long as before, 5 to 8 minutes for these three at low priority on three threads. The tail itself took 11 to 27 s a move on a busy Mac.
+- **Still bad:**
+  - *The kick.* At its top both thighs are level with the tail's root, and the tail is wedged between them however it is turned.
+  - In Death the tail still touches the legs a little, and it ends held out behind them in the air, not on the ground.
+  - The pig and the dog, made anew, have more ruined triangles than the versions made under D87 (16 against 6, 28 against 14), so those versions stand. The rounds make a bad end rarer, not impossible.
+- **Not checked:** other animals than these three, and any game engine.
+
 ## Open (not decided)
 
 - **Triangle count per asset class.** Settled for six kinds by D34; a finer split (a small prop against a large one) is open.

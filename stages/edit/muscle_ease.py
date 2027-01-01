@@ -40,7 +40,7 @@ DENT = 45.0              # and how much more where the skin beside it does not c
 EVERY = (2, 3)           # every second key of the walk and the trot is looked at, every third of a move
 STEPS = (300, 40, 50)    # rough steps with every bone a spot may take, then between one bone less and the next, and with just those it keeps;
 FINE = 300               # and then so many fine ones, to the bottom
-RATE = 0.04              # how far one rough step goes at first; next to nothing at the end
+RATE = 0.02              # how far one rough step goes at first; next to nothing at the end
 TINY = 0.004             # a bone with less weight than this is let go
 
 
@@ -184,8 +184,9 @@ class Ease:
         gone = np.stack([((X - self.at[:, k]) ** 2).mean(1) for k in range(w.shape[1])], 1)
         return gone * (w / np.maximum(1 - w, 1e-6)) ** 2
 
-    def run(self, rate=None) -> tuple[np.ndarray, dict]:
-        """The weights, and what they cost before and after. rate: how far the first steps go, RATE when not given."""
+    def run(self, rate=None, start=None) -> tuple[np.ndarray, dict]:
+        """The weights, and what they cost before and after. rate: how far the first steps go, RATE when not given. start: the weights to set out
+        from, with every bone to choose from again; left out, the ones it was made with."""
         rate, v = rate or RATE, self.free
         may = self.may & v[:, None]
         begin = lambda w: np.sqrt(w + 1e-3) * may                            # a weight is a square over the sum of its spot's: never below 0
@@ -196,7 +197,7 @@ class Ease:
             cost, g = self.slope(w)
             return cost, 2 * x / np.maximum((x * x).sum(1, keepdims=True), 1e-12) * (g - (g * w).sum(1, keepdims=True)) * may
 
-        x = begin(self.w0)
+        x = begin(self.w0 if start is None else np.take_along_axis(start, self.idx, 1))
         m1, m2 = np.zeros_like(x), np.zeros_like(x)                          # Adam (Kingma and Ba, 2015)
         rounds = max(int(may.sum(1).max()) - self.most, 0)
         drops = (STEPS[0] + STEPS[1] * np.arange(rounds)).tolist()

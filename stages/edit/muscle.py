@@ -25,7 +25,7 @@ import muscle_geom as G
 import muscle_poses as PO
 import muscle_tissue as TS
 from muscle_contact import AT, Finder
-from muscle_ease import RATE, Ease, around
+from muscle_ease import Ease, around
 from muscle_fit import Fit, blend
 from muscle_mend import Mend
 
@@ -60,7 +60,9 @@ PICKS = 12           # how many moments of the ready-made moves, those least lik
 BIG = 0.07           # and how much they count together, beside the walk's and the trot's 1 - FIXED and the fixed poses' FIXED: more helps them
                      # hardly at all, for the folds are what they are, and costs the trot
 RINGS = 2            # at the end all weights are eased together for those moves (muscle_ease.py): a spot may take the bones of the skin this many spots round it,
-RATES = (RATE, 0.02)     # first in steps this large, then, when that is no better than the skin there was, in these; then that skin is kept
+RATES = (0.02,) * 3  # how large the first steps are, round after round: it settles in the nearest of many valleys, a deep one or not, mostly by which bones it
+                     # let go of first. So each round sets out from the best so far with all its bones to choose from again,
+GAINS = 0.97         # as long as the last one brought the cost under this share of the best before it
 SAME = 0.05          # how much more of the skin the walk or the trot may leave badly stretched for it, as a share of what it was,
 UNDER = (0.1, 1.25)  # how much more skin may be buried in them (share of the height squared, in 1/10,000), and how many times as much where a tail lies
                      # against the legs: it hangs there, and swings a little into them before this too; no picture shows a little more or less of that
@@ -363,12 +365,15 @@ def eased(j: _Job, W, clips, moves) -> tuple[np.ndarray, dict]:
         size = j.look.area[found[1]] / len(AT) / k.stop / m.height ** 2 * 1e4
         return dict(ruined=ruins, bad=bad, buried=[round(float(size[x].sum()), 2) for x in (~by, by)])
 
-    was, tried = look(W), []
+    was, tried, best, kept = look(W), [], None, None
     for rate in RATES:
-        new, note = e.run(rate)
+        new, note = e.run(rate, None if best is None else best[0])
         if not np.isfinite(new).all():
             tried.append("not a number")
-            continue
+            break
+        gains = best is None or note["cost"] < GAINS * best[1]
+        if best is None or note["cost"] < best[1]:
+            best = new, note["cost"]
         now = look(new)
         note |= dict(rate=rate, ruined_before=was["ruined"], ruined=now["ruined"], buried_before=was["buried"], buried=now["buried"])
         why = [x for x, no in (
@@ -377,9 +382,14 @@ def eased(j: _Job, W, clips, moves) -> tuple[np.ndarray, dict]:
             ("stretched more of a clip's skin", any(b > (1 + SAME) * a + 5e-4 for a, b in zip(was["bad"], now["bad"]))),
             (f"buried {now['buried']} (the body, a tail) against {was['buried']}",
              now["buried"][0] > was["buried"][0] + UNDER[0] or now["buried"][1] > max(UNDER[1] * was["buried"][1], UNDER[0]))) if no]
-        if not why:
-            return new, note | dict(tried=tried)
-        tried.append("; ".join(why))
+        if why:
+            tried.append("; ".join(why))
+        elif kept is None or (now["ruined"][1], note["cost"]) < (kept[1]["ruined"][1], kept[1]["cost"]):
+            kept = new, note
+        if not gains:
+            break
+    if kept is not None:
+        return kept[0], kept[1] | dict(tried=tried)
     return W, dict(left_out=True, tried=tried, ruined_before=was["ruined"], buried_before=was["buried"])
 
 
