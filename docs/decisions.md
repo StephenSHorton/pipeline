@@ -1305,8 +1305,9 @@ These follow from the decisions above and the corrections below.
   same share of the clip, also when one is longer; then both lengths stand under its name. Each row is framed to its own size,
   before and now at one scale, for the whole clip and from every side. The light goes round with the camera. Play or
   pause, normal or slow (a third), and a clip picker when there is more than one clip. Each tile says which model it is
-  ("Version 3", "edited from Version 3", a file's name); a row says so when it plays another clip than the picked one, or
-  one side has not got it. One row is drawn as coarse as the light table; two or more at one screen pixel each, because
+  ("Version 3", "edited from Version 3", a file's name); a row says so when it opens on another clip than the others,
+  or one side has not got it. A row without the picked clip stands still and says "No Lunge" (corrected 2026-12-31: it went back to
+  the clip it opened with, and a gallop was taken for a lunge). One row is drawn as coarse as the light table; two or more at one screen pixel each, because
   their tiles are a half or a third as tall.
 - **Left out:** accepting, notes and a list of past presentations. It is for looking; judging stays on the light table.
 - **Known limit:** an agent gives its own name (`by`), so `replace` stops a mix-up, not a liar.

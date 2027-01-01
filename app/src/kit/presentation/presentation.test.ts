@@ -46,11 +46,13 @@ test("a picked clip plays where a model has it; the others keep theirs", () => {
   expect(items.map((it) => clipOf(it, "Nod"))).toEqual(["Nod", "Nod", null]);
   expect(clipSaid(items, null)).toBe("Walk");
   const mixed = [m(["Walk", "Bark"], "Walk"), m(["Trot"], "Trot")];
-  expect(mixed.map((it) => clipOf(it, "Bark"))).toEqual(["Bark", "Trot"]);
+  expect(mixed.map((it) => clipOf(it, "Bark"))).toEqual(["Bark", null]);
   expect(clipSaid(mixed, null)).toBeNull();
-  // the picker says the pick; the row without it says what it plays
+  // the picker says the pick; the row without it stands, and says why
   expect(clipSaid(mixed, "Bark")).toBe("Bark");
-  expect(mixed.map((it) => clipNotes(it, "Bark", "Bark"))).toEqual([[], ["Plays Trot"]]);
+  expect(mixed.map((it) => clipNotes(it, "Bark", "Bark"))).toEqual([[], ["No Bark"]]);
+  // before a pick, each says what it plays
+  expect(mixed.map((it) => clipNotes(it, null, null))).toEqual([["Plays Walk"], ["Plays Trot"]]);
   // and a side that stands still beside a moving one says why
   const added = { ...m(["Walk", "Trot"], "Walk"), before: { file: "y", what: "y", clips: ["Walk"] } };
   expect(clipNotes(added, "Trot", "Trot")).toEqual(["Before has no Trot"]);

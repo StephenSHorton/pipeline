@@ -45,8 +45,11 @@ const clipsOf = (it: PresentedItem) => [...new Set([...it.now.clips, ...(it.befo
 /** Every clip there is to pick, in the order the rows have them. */
 export const allClips = (items: PresentedItem[]): string[] => [...new Set(items.flatMap(clipsOf))];
 
-/** The clip a row plays: the picked one where it has it, else the one the agent asked for. */
-export const clipOf = (it: PresentedItem, picked: string | null): string | null => (picked && clipsOf(it).includes(picked) ? picked : it.clip);
+/**
+ * The clip a row plays: the picked one, and before a pick the one the agent asked for. A row without the picked clip plays
+ * none: under another clip's name its own would be taken for that clip.
+ */
+export const clipOf = (it: PresentedItem, picked: string | null): string | null => (picked == null ? it.clip : clipsOf(it).includes(picked) ? picked : null);
 
 /** What the clip picker says: the picked clip; before a pick, the one every moving row plays, null when they differ. */
 export function clipSaid(items: PresentedItem[], picked: string | null): string | null {
@@ -58,7 +61,7 @@ export function clipSaid(items: PresentedItem[], picked: string | null): string 
 /** Under a row's name, when it does not simply play what the picker says: its own clip, and a side that has not got it. */
 export function clipNotes(it: PresentedItem, picked: string | null, said: string | null): string[] {
   const clip = clipOf(it, picked);
-  if (clip == null) return [];
+  if (clip == null) return picked != null && clipsOf(it).length ? [`No ${picked}`] : [];
   const out = clip === said ? [] : [`Plays ${clip}`];
   if (it.before && !it.before.clips.includes(clip)) out.push(`Before has no ${clip}`);
   if (!it.now.clips.includes(clip)) out.push(`Now has no ${clip}`);
